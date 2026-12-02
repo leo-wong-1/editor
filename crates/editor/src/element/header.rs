@@ -503,8 +503,8 @@ pub(crate) fn render_buffer_header(
 }
 
 /// The header's menu, behind both a right click and its menu button: opening the file (`open`
-/// is its label and where to land, addons add their own ways after it), the file's other
-/// entries, then the ones for the whole multibuffer.
+/// is its label and where to land, addons add their own ways before it), the file's other
+/// entries (copy, then reveal), then the ones for the whole multibuffer.
 fn build_header_menu(
     editor: &Entity<Editor>,
     file: Option<Arc<dyn File>>,
@@ -517,6 +517,13 @@ fn build_header_menu(
     let editor = editor.clone();
     ContextMenu::build(window, cx, move |mut menu, window, cx| {
         let has_open_entry = open.is_some();
+        menu = editor.update(cx, |editor, cx| {
+            let mut menu = menu;
+            for addon in editor.addons.values() {
+                menu = addon.extend_buffer_header_context_menu(menu, &buffer_snapshot, window, cx);
+            }
+            menu
+        });
         if let Some((label, jump_data)) = open {
             menu = menu.entry(
                 label,
@@ -526,19 +533,14 @@ fn build_header_menu(
                 }),
             );
         }
-        menu = editor.update(cx, |editor, cx| {
-            let mut menu = menu;
-            for addon in editor.addons.values() {
-                menu = addon.extend_buffer_header_context_menu(menu, &buffer_snapshot, window, cx);
-            }
-            menu
-        });
         if has_open_entry {
             menu = menu.separator();
         }
 
-        let shows_project_file_actions =
-            editor.read(cx).addons.values().all(|addon| addon.shows_project_file_actions());
+        let addon_reveal_entries = editor.update(cx, |editor, cx| {
+            editor.addons.values().find_map(|addon| addon.buffer_header_reveal_entries(&buffer_snapshot, cx))
+        });
+        let shows_project_file_actions = addon_reveal_entries.is_none();
         let mut has_file_entries = false;
         if let Some(file) = file
             && let Some(project) = editor.read(cx).project()
@@ -579,7 +581,13 @@ fn build_header_menu(
                         }),
                     )
                 })
-                .when(reveal_in_project_panel.is_some() || parent_abs_path.is_some(), |menu| menu.separator())
+                .when(
+                    reveal_in_project_panel.is_some()
+                        || parent_abs_path.is_some()
+                        || addon_reveal_entries.as_ref().is_some_and(|entries| !entries.is_empty()),
+                    |menu| menu.separator(),
+                )
+                .extend(addon_reveal_entries.into_iter().flatten())
                 .when_some(reveal_in_project_panel, |menu, entry_id| {
                     menu.entry(
                         "Reveal In Project Panel",

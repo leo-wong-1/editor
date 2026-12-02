@@ -1808,7 +1808,7 @@ impl GitGraph {
         cx: &mut Context<Self>,
     ) {
         match event {
-            CommitDetailsEvent::OpenFile(repo_path) => {
+            CommitDetailsEvent::OpenFile(repo_path) | CommitDetailsEvent::OpenDiff(repo_path) => {
                 let (Some(sha), Some(repository)) = (self.commit_details.read(cx).sha(), self.get_repository(cx))
                 else {
                     return;
@@ -1853,7 +1853,7 @@ impl GitGraph {
                     cx,
                 );
             }
-            CommitDetailsEvent::OpenFileInProject(repo_path) => {
+            CommitDetailsEvent::RevealFileInProject(repo_path) => {
                 if let Some(repository) = self.get_repository(cx) {
                     open_file_in_project(&self.workspace, &repository, repo_path, window, cx);
                 }

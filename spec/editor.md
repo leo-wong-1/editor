@@ -173,9 +173,9 @@
   default text colour on hover.
 - A multibuffer header shows one hover control, the "⋮" menu button (it also
   stays while its menu is open). There is no "Open File" button: clicking
-  the filename opens the file, and the menu's first entry does the same
-  under the addon's label ("Open File", or e.g. "Open Revision"), followed
-  by the addon's own entries. A labelled button duplicated the filename
+  the filename opens the file, and the menu's open group ends with an entry
+  that does the same under the addon's label ("Open File", or e.g. "Open
+  Revision"), after the addon's own open entries. A labelled button duplicated the filename
   click and a second one (commit view) made the row wordy. The diff stat
   follows the path on the left, where it gets read (at the right edge it
   went unnoticed). Opening from a multibuffer is mouse-only (header
@@ -184,9 +184,10 @@
   the clicked spot, never the multibuffer's selections.
 - A multibuffer header's menu (right click anywhere on the header, or its
   "⋮" button) ends with a "Fold All" / "Unfold All"
-  group (every file in the multibuffer). Addons can drop its project-tree
+  group (every file in the multibuffer). Addons can replace its project-tree
   entries (Reveal In Project Panel, Open in Terminal) via
-  `shows_project_file_actions`.
+  `buffer_header_reveal_entries`, e.g. the commit diff's "Reveal File in
+  Project".
 - Find-references results can hide references in test code:
   `editor::ToggleTestReferences`, also "Hide/Show Test References" at the end
   of the header context menu (there is no toolbar row or button for it). While

@@ -114,6 +114,9 @@ pub(crate) struct CommitFileSource {
     pub(crate) details: Entity<CommitDetailsPanel>,
     /// Lines added and removed by the commit in this file.
     pub(crate) diff_stat: (usize, usize),
+    /// The commit view the file comes from, kept alive for the sidebar even
+    /// when it isn't open as a tab.
+    pub(crate) _commit_view: gpui::AnyEntity,
 }
 
 impl SoloDiffView {

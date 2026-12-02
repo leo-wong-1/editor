@@ -84,6 +84,7 @@ use ui::ButtonStyle;
 use ui::Clickable as _;
 use ui::Color;
 use ui::ContextMenu;
+use ui::ContextMenuEntry;
 use ui::Disableable as _;
 use ui::Divider;
 use ui::Icon;
@@ -99,6 +100,7 @@ use util::truncate_and_trailoff;
 use workspace::Item;
 use workspace::ItemHandle;
 use workspace::ItemNavHistory;
+use workspace::RevealInProjectPanel;
 use workspace::Toast;
 use workspace::ToolbarItemEvent;
 use workspace::ToolbarItemLocation;
@@ -115,6 +117,7 @@ use workspace::searchable::SearchableItemHandle;
 
 use crate::commit_details_panel::CommitDetailsEvent;
 use crate::commit_details_panel::CommitDetailsPanel;
+use crate::commit_details_panel::REVEAL_FILE_IN_PROJECT;
 use crate::commit_details_panel::file_diff_stats;
 use crate::revision_semantics::RevisionSemanticsProvider;
 use crate::revision_semantics::project_file_path;
@@ -127,7 +130,6 @@ actions!(
         pub ApplyCurrentStash,
         pub PopCurrentStash,
         pub DropCurrentStash,
-        OpenFileAtHead,
     ]
 );
 
@@ -157,6 +159,21 @@ pub(crate) struct CommitView {
     semantics_provider: Rc<RevisionSemanticsProvider>,
     _load_diff_task: Task<Result<()>>,
     _revision_subscriptions: Vec<Subscription>,
+    /// Holds the view while it is opened without a tab ("Open Revision" or
+    /// "Open File Diff" from the graph), until the revision or file diff tab
+    /// takes it over. If the file fails to load the tab never opens and the
+    /// view stays alive (rare, so not worth tracking).
+    keep_alive: Option<Entity<CommitView>>,
+}
+
+/// Keeps a commit view alive while one of its revision tabs is open, since the
+/// revision's sidebar acts through it and it may not be open as a tab.
+struct CommitViewOwner(#[expect(dead_code, reason = "only held")] Entity<CommitView>);
+
+impl Addon for CommitViewOwner {
+    fn to_any(&self) -> &dyn Any {
+        self
+    }
 }
 
 pub(crate) struct GitBlob {
@@ -325,33 +342,13 @@ impl Addon for CommitDiffAddon {
         Some("Open Revision")
     }
 
-    fn shows_project_file_actions(&self) -> bool {
-        false
-    }
-
     fn extend_buffer_header_context_menu(
         &self,
         menu: ContextMenu,
         buffer: &language::BufferSnapshot,
         _window: &mut Window,
-        cx: &mut App,
+        _cx: &mut App,
     ) -> ContextMenu {
-        let file_to_open = buffer.file().and_then(|file| {
-            let commit_view = self.commit_view.upgrade()?;
-            let commit_view = commit_view.read(cx);
-            let project_path =
-                commit_view.repository.read(cx).repo_path_to_project_path(&RepoPath::from_rel_path(file.path()), cx)?;
-            let exists_at_head = commit_view
-                .workspace
-                .upgrade()?
-                .read(cx)
-                .project()
-                .read(cx)
-                .entry_for_path(&project_path, cx)
-                .is_some();
-            exists_at_head.then(|| Arc::clone(file))
-        });
-
         let repo_path = buffer.file().map(|file| RepoPath::from_rel_path(file.path()));
         menu.when_some(repo_path, |menu, repo_path| {
             let commit_view = self.commit_view.clone();
@@ -359,12 +356,30 @@ impl Addon for CommitDiffAddon {
                 commit_view.update(cx, |view, cx| view.open_file_diff(&repo_path, window, cx)).log_err();
             })
         })
-        .when_some(file_to_open, |menu, file| {
-            let commit_view = self.commit_view.clone();
-            menu.entry("Open File in Project", Some(Box::new(OpenFileAtHead)), move |window, cx| {
-                commit_view.update(cx, |view, cx| view.open_file_at_head(&file, window, cx)).log_err();
-            })
-        })
+    }
+
+    /// "Reveal File in Project" in place of the project tree entries, which act on the project file.
+    fn buffer_header_reveal_entries(
+        &self,
+        buffer: &language::BufferSnapshot,
+        _cx: &mut App,
+    ) -> Option<Vec<ContextMenuEntry>> {
+        let repo_path = buffer.file().map(|file| RepoPath::from_rel_path(file.path()));
+        let commit_view = self.commit_view.clone();
+        Some(
+            repo_path
+                .map(|repo_path| {
+                    ContextMenuEntry::new(REVEAL_FILE_IN_PROJECT)
+                        .action(Box::new(RevealInProjectPanel::default()))
+                        .handler(move |window, cx| {
+                            commit_view
+                                .update(cx, |view, cx| view.reveal_file_in_project(&repo_path, window, cx))
+                                .log_err();
+                        })
+                })
+                .into_iter()
+                .collect(),
+        )
     }
 }
 
@@ -511,6 +526,19 @@ impl CommitView {
 
                 workspace
                     .update_in(cx, |workspace, window, cx| {
+                        let as_tab = !matches!(initial_file, Some(InitialFile::Revision(_) | InitialFile::FileDiff(_)));
+                        if !as_tab
+                            && let Some(initial_file) = &initial_file
+                            && let Some(existing) = workspace.git_history_panes().into_iter().find_map(|pane| {
+                                pane.read(cx)
+                                    .items_of_type::<CommitView>()
+                                    .find(|view| view.read(cx).commit.sha == commit_sha)
+                            })
+                        {
+                            existing.update(cx, |view, cx| view.show_initial_file(initial_file, window, cx));
+                            workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
+                            return;
+                        }
                         let project = workspace.project();
                         let workspace_entity = cx.entity();
                         let workspace_handle = cx.weak_entity();
@@ -542,6 +570,12 @@ impl CommitView {
                                 });
                             view._revision_subscriptions.push(subscription);
                         });
+                        if !as_tab {
+                            // Only the revision or file diff opens; the commit view stays out of the tabs.
+                            commit_view.update(cx, |view, _| view.keep_alive = Some(commit_view.clone()));
+                            workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
+                            return;
+                        }
                         // Reopening a commit replaces its tab, in whichever history pane holds it.
                         let pane = workspace
                             .git_history_panes()
@@ -627,7 +661,11 @@ impl CommitView {
                 this.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
                 this.open_file_diff(repo_path, window, cx);
             }
-            CommitDetailsEvent::OpenFileInProject(repo_path) => {
+            CommitDetailsEvent::OpenDiff(repo_path) => {
+                this.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
+                this.scroll_to_file(repo_path, window, cx);
+            }
+            CommitDetailsEvent::RevealFileInProject(repo_path) => {
                 open_file_in_project(&this.workspace, &this.repository, repo_path, window, cx);
             }
             CommitDetailsEvent::DeployRefMenu { .. } => {}
@@ -760,6 +798,7 @@ impl CommitView {
             semantics_provider,
             _load_diff_task: load_diff_task,
             _revision_subscriptions: Vec::new(),
+            keep_alive: None,
         }
     }
 
@@ -887,9 +926,11 @@ impl CommitView {
         };
         let repo_path = RepoPath::from_rel_path(file.path());
         let provider = Rc::clone(&self.semantics_provider);
+        let owner = self.keep_alive.take().unwrap_or_else(|| cx.entity());
         editor.update(cx, |editor, _| {
             editor.set_side_card(Some(self.details.clone().into()));
             editor.set_semantics_provider(Some(provider));
+            editor.register_addon(CommitViewOwner(owner));
         });
         self.details.update(cx, |details, cx| details.reveal_file(&repo_path, cx));
         let focus_handle = editor.read(cx).focus_handle(cx);
@@ -990,7 +1031,13 @@ impl CommitView {
             .diff()
             .and_then(|commit_diff| commit_diff.files.iter().find(|file| &file.path == repo_path).map(file_diff_stats))
             .unwrap_or_default();
-        let source = CommitFileSource { sha: self.commit.sha.clone(), details: self.details.clone(), diff_stat };
+        let source = CommitFileSource {
+            sha: self.commit.sha.clone(),
+            details: self.details.clone(),
+            diff_stat,
+            _commit_view: cx.entity().into(),
+        };
+        let commit_view = cx.weak_entity();
         let pane = workspace
             .read(cx)
             .pane_for_item_id(cx.entity_id())
@@ -1013,6 +1060,7 @@ impl CommitView {
                 cx,
             );
             window.focus(&view.focus_handle(cx), cx);
+            commit_view.update(cx, |view, _| view.keep_alive = None).ok();
         });
     }
 
@@ -1036,12 +1084,17 @@ impl CommitView {
         // Bring this tab forward, since the click may come from the sidebar of
         // another tab (e.g. a revision) in front of it. Deferred, because
         // activating the tab reads this view.
+        // A view opened without a tab (revision or file diff from the graph) gets one now.
         let workspace = self.workspace.clone();
-        let commit_view_id = cx.entity_id();
+        let commit_view = cx.entity();
         window.defer(cx, move |window, cx| {
             workspace
                 .update(cx, |workspace, cx| {
+                    let commit_view_id = commit_view.entity_id();
                     let Some(pane) = workspace.pane_for_item_id(commit_view_id) else {
+                        commit_view.update(cx, |view, _| view.keep_alive = None);
+                        let pane = workspace.git_history_pane().clone();
+                        pane.update(cx, |pane, cx| pane.add_item(Box::new(commit_view), true, true, None, window, cx));
                         return;
                     };
                     workspace.set_active_git_history_pane(&pane, window, cx);
@@ -1068,12 +1121,12 @@ impl CommitView {
         });
     }
 
-    fn open_file_at_head(&self, file: &Arc<dyn File>, window: &mut Window, cx: &mut Context<Self>) {
-        let repo_path = RepoPath::from_rel_path(file.path());
-        open_file_in_project(&self.workspace, &self.repository, &repo_path, window, cx);
+    fn reveal_file_in_project(&self, repo_path: &RepoPath, window: &mut Window, cx: &mut Context<Self>) {
+        open_file_in_project(&self.workspace, &self.repository, repo_path, window, cx);
     }
 
-    fn open_file_at_head_action(&mut self, _: &OpenFileAtHead, window: &mut Window, cx: &mut Context<Self>) {
+    /// `RevealInProjectPanel` (cmd-shift-e) in the diff: the cursor's file, as in an editor.
+    fn reveal_in_project_panel(&mut self, _: &RevealInProjectPanel, window: &mut Window, cx: &mut Context<Self>) {
         let Some(file) = self
             .editor
             .read(cx)
@@ -1084,7 +1137,7 @@ impl CommitView {
         else {
             return;
         };
-        self.open_file_at_head(&file, window, cx);
+        self.reveal_file_in_project(&RepoPath::from_rel_path(file.path()), window, cx);
     }
 
     fn apply_stash(workspace: &Workspace, window: &mut Window, cx: &mut App) {
@@ -1504,7 +1557,7 @@ impl Item for CommitView {
 
 static COMMIT_VIEW_ACTIONS: std::sync::LazyLock<gpui::ActionTable<CommitView>> = std::sync::LazyLock::new(|| {
     let mut t = gpui::ActionTable::<CommitView>::default();
-    t.add(CommitView::open_file_at_head_action);
+    t.add(CommitView::reveal_in_project_panel);
     t
 });
 
@@ -1673,12 +1726,6 @@ mod tests {
     fn commit_diff_addon_open_file_label() {
         let addon = CommitDiffAddon { file_statuses: FxHashMap::default(), commit_view: WeakEntity::new_invalid() };
         assert_eq!(addon.open_file_label(), Some("Open Revision"));
-    }
-
-    #[test]
-    fn commit_diff_addon_hides_project_file_actions() {
-        let addon = CommitDiffAddon { file_statuses: FxHashMap::default(), commit_view: WeakEntity::new_invalid() };
-        assert!(!addon.shows_project_file_actions());
     }
 
     #[test]

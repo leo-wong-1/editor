@@ -32,6 +32,8 @@ See `theme.md`.
   history, stash): "Open File", "Open Diff", "Open File Diff", "Open
   Revision", "Open File History". Action names follow (`git::OpenFile`).
 - "Show in X" reveals something in another place ("Show in Git History").
+  Going to a file's place in the project is "Reveal", after the editor's
+  "Reveal In Project Panel" ("Reveal File in Project" from history).
 - "View" is kept only for commands that open a picker or modal
   ("View Stash", "View Commit") and for tool output named after the tool
   ("View Log", "View HIR").

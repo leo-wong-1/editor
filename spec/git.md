@@ -282,7 +282,7 @@ blobs with no language server, so they are not mixed into editor panes.
   in the buffer, so definitions and references are never asked for there.
 - A revision's right-click menu disables, as in any read-only editor, Rename,
   Format, Code Actions, Cut and Paste.
-- Focusing a dock panel or an editor pane (opening a file, Open File in Project
+- Focusing a dock panel or an editor pane (opening a file, Reveal File in Project
   from a commit, File Finder, …) switches back to Editor mode.
 - A preview (e.g. Markdown) of a revision keeps its commit's sidebar,
   since the sidebar follows the commit the active tab belongs to.
@@ -346,27 +346,49 @@ blobs with no language server, so they are not mixed into editor panes.
 ## Changed files context menu
 
 Right-clicking a changed file in the commit details sidebar (graph or commit
-view) offers:
+view) and the commit diff's buffer header menu ("⋮" or right click) share one
+layout, grouped like the git panel's file menu: open entries, copy entries,
+then reveal.
 
-- "Open Revision": opens the file's revision tab at that commit. From the
-  graph this opens the commit view, then its revision.
+- Sidebar: "Open Diff" / "Open File Diff" / "Open Revision" | "Copy Path" /
+  "Copy Relative Path" | "Reveal File in Project". Clicking a file is "Open
+  Diff" (as the git panel's click), unless a revision or file diff tab is
+  active (see Commit view).
+- Buffer header: "Open File Diff" / "Open Revision" | "Copy Path" / "Copy
+  Relative Path" | "Reveal File in Project" | "Fold All" / "Unfold All". "Open
+  Diff" is left out: the header is already in it. Its filename click is "Open
+  Revision".
+- "Open Diff": the commit view scrolled to that file (from the graph it opens
+  the commit view first).
+- "Open Revision": opens the file's revision tab at that commit.
+- From the graph, "Open Revision" and "Open File Diff" open only that one tab.
+  They are built from the commit view's buffers, so a commit view is still
+  made, but not added as a tab: the revision or file diff tab keeps it alive
+  (its sidebar acts through it). If the commit is already open in a tab, that
+  view is reused. "Open Diff" from such a tab's sidebar adds the commit view
+  as a tab then. Trade-off: if the file fails to load, the hidden view is
+  never released.
 - "Open File Diff": opens the file at that commit as a single-file diff
   against its parent, showing the whole file (the same view as the git
   panel's "Open File Diff", toggle "Show Changes Only" included), as a tab in
-  the history pane. It reuses the commit view's buffer and diff (from the
-  graph it opens the commit view first, as for "Open Revision"), is
+  the history pane. It reuses the commit view's buffer and diff, is
   read-only with no staging toolbar, keeps the commit's sidebar like a
   revision tab, and reopening it focuses the existing tab. While it is the
   active tab, clicking a changed file opens that file's diff (the click acts
-  on the visible tab's mode). The commit diff's buffer header menu has the
-  same entry, after "Open Revision".
-- "Open File in Project": opens the file from the project in Editor mode. If
-  the path is no longer a file in the project (moved or deleted since the
-  commit), a toast says so instead. The commit diff's buffer header menu has
-  the same entry (same label, same behaviour) right after "Open Revision",
-  shown only while the file is in the project.
-- The commit diff's buffer header menu leaves out "Reveal In Project Panel"
-  and "Open in Terminal": the excerpt is a revision, not the project file.
+  on the visible tab's mode).
+- "Copy Relative Path" is relative to the repository in the sidebar (as in
+  the git panel) and to the worktree in the header (as in any editor); they
+  differ only for a repository nested inside a worktree.
+- "Reveal File in Project": opens the file from the project in Editor mode
+  (the project panel follows the active file). If the path is no longer a
+  file in the project (moved or deleted since the commit), a toast says so
+  instead. It is `workspace::RevealInProjectPanel` (cmd-shift-e), the same
+  action as the editor's "Reveal In Project Panel": in the commit diff it acts
+  on the cursor's file. It replaces the header's "Reveal In Project Panel" and
+  "Open in Terminal", which act on the project file, not the revision.
+- Both menus name the same actions (`CopyPath`, `CopyRelativePath`,
+  `RevealInProjectPanel`), so a key hint shows wherever that binding applies.
+  The sidebar has no keyboard selection, so its own keys act on nothing.
 - Changed file rows have no hover tooltip, so it doesn't compete with the
   menu.
 

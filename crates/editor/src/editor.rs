@@ -531,6 +531,7 @@ use ui::ButtonStyle;
 use ui::Clickable;
 use ui::Color;
 use ui::ContextMenu;
+use ui::ContextMenuEntry;
 use ui::Disclosure;
 use ui::IconButton;
 use ui::IconButtonShape;
@@ -865,6 +866,8 @@ pub trait Addon: 'static {
         None
     }
 
+    /// Adds entries to the buffer header menu's first group, ahead of the
+    /// open entry ("Open File" or `open_file_label`).
     fn extend_buffer_header_context_menu(
         &self,
         menu: ContextMenu,
@@ -885,11 +888,11 @@ pub trait Addon: 'static {
         None
     }
 
-    /// Whether buffer headers offer actions on the file's place in the
-    /// project tree ("Reveal In Project Panel", "Open in Terminal"). Off for
-    /// excerpts from another revision, such as a commit diff.
-    fn shows_project_file_actions(&self) -> bool {
-        true
+    /// Replaces the buffer header menu's project tree entries ("Reveal In
+    /// Project Panel", "Open in Terminal") when `Some`, for excerpts from
+    /// another revision, such as a commit diff.
+    fn buffer_header_reveal_entries(&self, _: &BufferSnapshot, _: &mut App) -> Option<Vec<ContextMenuEntry>> {
+        None
     }
 
     fn to_any(&self) -> &dyn Any;
@@ -3851,7 +3854,6 @@ pub(crate) struct LineHighlight {
 
 #[cfg(test)]
 mod tests {
-    use std::any::Any;
     use std::sync::Arc;
 
     use gpui::Modifiers;
@@ -3861,26 +3863,12 @@ mod tests {
     use text::Selection;
     use text::SelectionGoal;
 
-    use super::Addon;
     use super::ColumnarMode;
     use super::DiffViewStyle;
     use super::Editor;
     use super::EditorMode;
     use super::MinimapVisibility;
     use super::ScrollbarMarkerState;
-
-    struct DefaultAddon;
-
-    impl Addon for DefaultAddon {
-        fn to_any(&self) -> &dyn Any {
-            self
-        }
-    }
-
-    #[test]
-    fn addon_shows_project_file_actions_by_default() {
-        assert!(DefaultAddon.shows_project_file_actions());
-    }
 
     #[test]
     fn scrollbar_marker_refresh_reports_whether_markers_changed() {

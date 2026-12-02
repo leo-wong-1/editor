@@ -89,23 +89,31 @@ use ui::Tooltip;
 use ui::WithScrollbar as _;
 use ui::h_flex;
 use ui::v_flex;
+use workspace::CopyPath;
+use workspace::CopyRelativePath;
+use workspace::RevealInProjectPanel;
 
 use crate::file_list::INDENT_GUIDE_LEFT_OFFSET;
 use crate::file_list::LIST_ITEM_HEIGHT;
 use crate::file_list::TREE_INDENT;
 use crate::git_status_icon;
 
+/// Shared with the commit diff's buffer header menu.
+pub(crate) const REVEAL_FILE_IN_PROJECT: &str = "Reveal File in Project";
+
 const COPIED_STATE_DURATION: Duration = Duration::from_secs(2);
 
 pub(crate) enum CommitDetailsEvent {
     /// A changed file was clicked.
     OpenFile(RepoPath),
-    /// "Open Revision" on a changed file's context menu.
-    OpenRevision(RepoPath),
+    /// "Open Diff" on a changed file's context menu: the commit diff at that file.
+    OpenDiff(RepoPath),
     /// "Open File Diff" on a changed file's context menu.
     OpenFileDiff(RepoPath),
-    /// "Open File in Project" on a changed file's context menu.
-    OpenFileInProject(RepoPath),
+    /// "Open Revision" on a changed file's context menu.
+    OpenRevision(RepoPath),
+    /// "Reveal File in Project" on a changed file's context menu.
+    RevealFileInProject(RepoPath),
     /// A ref chip was right-clicked.
     DeployRefMenu { position: Point<Pixels>, name: SharedString },
 }
@@ -285,24 +293,35 @@ impl CommitDetailsPanel {
         cx: &mut Context<CommitDetailsPanel>,
     ) {
         let panel = cx.weak_entity();
+        let abs_path =
+            self.repository.upgrade().map(|repository| repository.read(cx).repo_path_to_abs_path(&repo_path));
         let context_menu = ContextMenu::build(window, cx, move |menu, _, _| {
-            menu.entry("Open Revision", None, {
+            let emit = |event: fn(RepoPath) -> CommitDetailsEvent| {
                 let panel = panel.clone();
                 let repo_path = repo_path.clone();
-                move |_, cx| {
-                    panel.update(cx, |_, cx| cx.emit(CommitDetailsEvent::OpenRevision(repo_path.clone()))).ok();
+                move |_: &mut Window, cx: &mut App| {
+                    panel.update(cx, |_, cx| cx.emit(event(repo_path.clone()))).ok();
                 }
-            })
-            .entry("Open File Diff", None, {
-                let panel = panel.clone();
-                let repo_path = repo_path.clone();
-                move |_, cx| {
-                    panel.update(cx, |_, cx| cx.emit(CommitDetailsEvent::OpenFileDiff(repo_path.clone()))).ok();
-                }
-            })
-            .entry("Open File in Project", None, move |_, cx| {
-                panel.update(cx, |_, cx| cx.emit(CommitDetailsEvent::OpenFileInProject(repo_path.clone()))).ok();
-            })
+            };
+            let relative_path = repo_path.display().to_owned();
+            menu.entry("Open Diff", None, emit(CommitDetailsEvent::OpenDiff))
+                .entry("Open File Diff", None, emit(CommitDetailsEvent::OpenFileDiff))
+                .entry("Open Revision", None, emit(CommitDetailsEvent::OpenRevision))
+                .separator()
+                .when_some(abs_path, |menu, abs_path| {
+                    menu.entry("Copy Path", Some(Box::new(CopyPath)), move |_, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(abs_path.to_string_lossy().into_owned()));
+                    })
+                })
+                .entry("Copy Relative Path", Some(Box::new(CopyRelativePath)), move |_, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(relative_path.clone()));
+                })
+                .separator()
+                .entry(
+                    REVEAL_FILE_IN_PROJECT,
+                    Some(Box::new(RevealInProjectPanel::default())),
+                    emit(CommitDetailsEvent::RevealFileInProject),
+                )
         });
         window.focus(&context_menu.focus_handle(cx), cx);
         let subscription = cx.subscribe(&context_menu, |this: &mut CommitDetailsPanel, _, _: &DismissEvent, cx| {
