@@ -281,8 +281,8 @@
     (`ui::utils::SPOTLIGHT_DIM`) so they stand out. Every match is the same
     rounded box, kept 1px inside its line so boxes on neighbouring lines
     don't touch: outlined with plain text colour inside (a transparent
-    background highlight is painted as an outline), and solid yellow for the
-    active one (theme.md), which is not also painted as a selection.
+    background highlight is painted as an outline), and One's active-match fill for
+    the active one (theme.md), which is not also painted as a selection.
   - Word diffs are not drawn while the text is dimmed: any background
     highlight keeps its text bright, so they would read as matches. The
     added / removed line backgrounds stay.

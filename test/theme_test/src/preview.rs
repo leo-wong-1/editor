@@ -146,7 +146,9 @@ const fn fill_color(theme: &Theme, fill: Fill) -> Option<Hsla> {
 /// The style of one span, with the editor's contrast fix applied to text over a fill.
 fn span_style(theme: &Theme, row_bg: Hsla, span: &Span) -> HighlightStyle {
     let syntax = |capture: &str| {
-        theme.syntax().style_for_name(capture).unwrap_or_else(|| HighlightStyle {
+        // Resolved like the editor: the longest matching capture prefix.
+        let syntax = theme.syntax();
+        syntax.highlight_id(capture).and_then(|id| syntax.get(id as usize)).copied().unwrap_or_else(|| HighlightStyle {
             color: Some(theme.colors().editor_foreground),
             ..HighlightStyle::default()
         })

@@ -8,62 +8,48 @@
   `cargo run -p theme_test` opens it; `cargo run -p theme_test -- <file.png>`
   saves a screenshot and exits. Check palette changes there, and add a sample
   to it when a new colour role needs one.
-- Tune a colour by editing the palette in `theme::built_in`, running
-  `theme_test`, and reading the ladder's APCA numbers; the palette tests hold
-  the rules below, so a change that breaks one fails `cargo test -p theme`.
+- Tune a colour by editing the palette in `theme::built_in` and running
+  `theme_test`; the ladder shows each text role's APCA contrast.
 
 ## Contrast and roles
 
-- The role of a colour decides its shade, and both appearances keep the same
-  text ladder on the card, each step clearly weaker than the one before: text,
-  code, muted, comments and punctuation, inlay hints, line numbers. Comments
-  stay under two thirds of the contrast of code and above
-  `theme::contrast::MINIMUM_CONTRAST`. The light dim steps fade towards the
-  card instead of lightening, so a light comment is about 3:1 in WCAG terms:
-  matching the dark hierarchy was chosen over WCAG AA for comments.
-- Contrast is measured in APCA everywhere (`theme::contrast`): the palette
-  tests, and the runtime fix that recolours text below `MINIMUM_CONTRAST` (45)
-  in the editor, the Markdown preview and the terminal. WCAG 2 ratios overrate
-  dark themes, so one ratio gave a soft dark comment and a loud light one.
-- Fills behind code are roles too, tuned per appearance so code over them
-  needs no recolouring: search matches in undimmed text keep the pastel
-  Nord yellow at a per-appearance opacity; the active match is the same
-  yellow, solid, and is the one fill whose text is recoloured at runtime.
-  Where search dims the text around the matches (editor.md) they get a
-  `search_match_border` outline and no fill; occurrences of the symbol under the cursor and the
-  matching bracket use `symbol`, between the active line and the selection in
-  strength; filled-element hover uses `hover`, which is visible on the chrome
-  in both appearances.
-- Accepted gap: dark Nord red and deep blue are below `MINIMUM_CONTRAST` on
-  the card, so the terminal lightens them while the editor shows them as they
-  are.
+- Contrast is measured in APCA (`theme::contrast`): the runtime fix recolours
+  text below `MINIMUM_CONTRAST` (45) in the editor, the Markdown preview and
+  the terminal. One's colours are kept as they are
+  rather than tuned to a ladder, so low-contrast roles (dark comments, light
+  bright white in the terminal) rely on that fix.
+- Where search dims the text around the matches (editor.md) they get a
+  `search_match_border` outline and no fill; the active match keeps One's
+  active-match fill and is the one fill whose text is recoloured at runtime.
 
 ## Themes and palette
 
-- There are two themes, Nord (dark) and Nord Light, both built in Rust in
-  `theme::built_in`, so there is no theme JSON, no refinement or fallback
-  derivation, and no `theme_settings` crate. To change colours, edit
-  `theme::built_in` and rebuild.
+- There are two themes, One Dark and One Light, Zed's default theme, both
+  built in Rust in `theme::built_in`, so there is no theme JSON, no refinement
+  or fallback derivation, and no `theme_settings` crate. To change colours,
+  edit `theme::built_in` and rebuild.
 - The theme follows the OS light/dark appearance and nothing else: there is no
   setting or toggle. `ed` syncs it at startup, when a workspace window opens,
   and when a window reports an appearance change
   (`Window::observe_appearance`), then refreshes every window. Native window
   chrome is not overridden, so it follows the OS too.
-- `theme::built_in` is the single origin of every colour, in three layers:
-  raw hex values (the Nord palette, plus the light inks), a `Palette` of role
-  colours per appearance derived from them by formula (`shade` scales RGB
-  channels, `mix` flattens a translucent colour onto a surface, alpha via
-  `Hsla::alpha`), and theme fields that reference roles only, through
-  constructors shared by both appearances. No theme field holds a colour from
-  outside the palette (except the macOS traffic lights).
-- Both appearances follow the same rules. The card is the far end of the
-  lightness scale from the text, with the chrome one step in: darker than the
-  chrome when dark, lighter when light. Popups are the lightest surface.
-  Borders, hovers and selected fills step from the chrome towards the text.
-- Light inks: the pastel Nord accents are too pale for text on a light
-  surface, and shading them only greys them, so the light palette has its own
-  accents, the Nord hues deepened to read as text on the light card (APCA 65)
-  and chrome (APCA 55).
+- `theme::built_in` is the single origin of every colour: a `Palette` per
+  appearance holding One's values from Zed's `assets/themes/one/one.json` as
+  RGBA hex, and theme fields that read the palette through constructors
+  shared by both appearances. Fields One leaves unset take the nearest One
+  colour (focused borders, renamed, conflict markers, diff hunks from the
+  version-control colours). No theme field holds a colour from outside the
+  palette (except the macOS traffic lights).
+- Kept from ed's earlier Nord theme, so indent guides look as before: the
+  accent list (Nord frost and aurora when dark, the same hues deepened when
+  light), which colours editor indent guides by depth and also the git graph,
+  blame and window accents; and the panel / plain indent guide colour (Nord
+  snow when dark, Nord polar night when light) at 10% opacity, 18% when
+  active.
+- The syntax theme is One's, plus `comment.todo` (comment keywords,
+  editor.md) in bold warning yellow, and `lifetime` (Rust) in One's keyword
+  purple. Captures One leaves out fall back to
+  their prefix (`type.builtin` → `type`) or stay unstyled.
 - Each theme is one lazily built `static`: `built_in::theme_for(appearance)`
   returns it, and `theme::theme()` (re-exported `built_in::theme()`) returns the
   active one as `&'static Theme` with no context argument, picked by one
@@ -88,10 +74,7 @@
   colour, and an open diagnostic hover.
 - `WindowAppearance` is `Light` or `Dark` only. macOS vibrant and
   high-contrast appearances map onto them by name.
-- Terminal bright / dim ANSI colours are the normal colour shaded away from /
-  towards the card: +20% / -30% when dark, -20% / +35% when light. Light ANSI
-  white and bright white are greys that stay readable on the light card;
-  bright white, which programs use for emphasis, is the darker one.
+- Terminal colours, bright and dim variants included, are One's as listed.
 - `StatusColors` only has the fields the UI reads; unused `_background` /
   `_border` variants and `predictive` are gone.
 - There are no Vim/Helix theme colours (`vim_*`).

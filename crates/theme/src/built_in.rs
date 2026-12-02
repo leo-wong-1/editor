@@ -7,7 +7,7 @@ use gpui::FontWeight;
 use gpui::HighlightStyle;
 use gpui::Hsla;
 use gpui::WindowBackgroundAppearance;
-use gpui::rgb;
+use gpui::rgba;
 use gpui::transparent_black;
 use gpui_shared_string::SharedString;
 
@@ -28,7 +28,7 @@ pub const UNNECESSARY_CODE_FADE: f32 = 0.3;
 
 static LIGHT_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// The active theme: Nord with the floating-card chrome, dark or light after the OS appearance.
+/// The active theme: Zed's One Dark or One Light after the OS appearance.
 /// Edit the palettes below to change the look.
 #[inline]
 pub fn theme() -> &'static Theme {
@@ -37,9 +37,8 @@ pub fn theme() -> &'static Theme {
 
 /// The theme of one appearance. Both are built lazily, once.
 pub fn theme_for(appearance: Appearance) -> &'static Theme {
-    static DARK_THEME: LazyLock<Theme> = LazyLock::new(|| build("nord", "Nord", Appearance::Dark, &DARK));
-    static LIGHT_THEME: LazyLock<Theme> =
-        LazyLock::new(|| build("nord-light", "Nord Light", Appearance::Light, &LIGHT));
+    static DARK_THEME: LazyLock<Theme> = LazyLock::new(|| build("one-dark", "One Dark", Appearance::Dark, &DARK));
+    static LIGHT_THEME: LazyLock<Theme> = LazyLock::new(|| build("one-light", "One Light", Appearance::Light, &LIGHT));
     match appearance {
         Appearance::Dark => &DARK_THEME,
         Appearance::Light => &LIGHT_THEME,
@@ -59,453 +58,508 @@ fn build(id: &str, name: &'static str, appearance: Appearance, p: &Palette) -> T
         styles: ThemeStyles {
             window_background_appearance: WindowBackgroundAppearance::Opaque,
             system: system_colors(),
-            accents: accent_colors(p),
+            accents: AccentColors(p.accents.map(color)),
             colors: theme_colors(p),
             status: status_colors(p),
-            cursor_colors: cursor_colors(p),
+            cursor_colors: CursorColors { cursor: color(p.cursor), selection: color(p.selection) },
             syntax: syntax_theme(p),
         },
     }
 }
 
-// Nord palette: with the light inks below, the only raw colour values. Everything else derives from these.
-const DARK0: u32 = 0x2e3440;
-const DARK1: u32 = 0x3b4252;
-const DARK2: u32 = 0x434c5e;
-const DARK3: u32 = 0x4c566a;
-const LIGHT0: u32 = 0xd8dee9;
-const LIGHT1: u32 = 0xe5e9f0;
-const LIGHT2: u32 = 0xeceff4;
-const FROST0: u32 = 0x8fbcbb;
-const FROST1: u32 = 0x88c0d0;
-const FROST2: u32 = 0x81a1c1;
-const FROST3: u32 = 0x5e81ac;
-const RED: u32 = 0xbf616a;
-const ORANGE: u32 = 0xd08770;
-const YELLOW: u32 = 0xebcb8b;
-const GREEN: u32 = 0xa3be8c;
-const PURPLE: u32 = 0xb48ead;
-
-// Light inks: the Nord accents deepened to read as text on the light card and chrome. Pastel
-// Nord accents are too pale for text on a light surface, and shading them only turns them grey.
-const INK_RED: u32 = 0xb0424e;
-const INK_ORANGE: u32 = 0xb3583a;
-const INK_YELLOW: u32 = 0x8f6a12;
-const INK_GREEN: u32 = 0x4f7a3a;
-const INK_PURPLE: u32 = 0x8f5a8a;
-const INK_TEAL: u32 = 0x2f7d7b;
-const INK_CYAN: u32 = 0x1f7891;
-const INK_BLUE: u32 = 0x46689a;
-const INK_DEEP_BLUE: u32 = 0x3b5b8c;
-
-/// Roles: what each palette colour (or a formula of it) is used for. Theme fields read these only.
+/// One Dark / One Light as shipped by Zed (`assets/themes/one/one.json`), as RGBA hex, plus the
+/// accents and indent guides kept from ed's earlier Nord theme. Fields Zed leaves unset take the
+/// nearest One colour.
 struct Palette {
-    /// Everything around the cards: gaps, title bar, status bar, tab bar, side docks.
-    chrome: u32,
-    /// Editor and terminal cards, the far end of the lightness scale from the text (darker than
-    /// the chrome when dark, lighter when light); the active tab joins its card.
-    card: u32,
-    popup: u32,
     border: u32,
-    /// Hover fill of filled elements, painted at half opacity.
-    hover: u32,
-    highlight: u32,
-    selected: u32,
-    /// Line numbers and guides, the weakest step of the text ladder.
-    faint: u32,
-    selection: u32,
-    /// Occurrences of the symbol under the cursor and the matching bracket: weaker than the
-    /// selection, stronger than the active line.
-    symbol: u32,
-    /// Opacity of the search match fill over the card, where matches sit in undimmed text. Text
-    /// over it stays readable without the runtime contrast fix recolouring it.
-    search_match: f32,
-    // The text ladder, strongest first: each step is clearly weaker than the one before, in
-    // both appearances (measured in APCA, see the tests).
+    border_variant: u32,
+    border_focused: u32,
+    border_selected: u32,
+    border_disabled: u32,
+    /// Panels, tab bar, popups.
+    surface: u32,
+    /// Window background, title bar, status bar.
+    background: u32,
+    title_bar_inactive: u32,
+    element_background: u32,
+    element_hover: u32,
+    element_active: u32,
+    element_disabled: u32,
     text: u32,
-    /// Code and terminal text, one step softer than `text`.
-    text_soft: u32,
     text_muted: u32,
-    /// Comments and punctuation.
-    text_dim: u32,
-    /// Inlay hints and predictions.
-    code_hint: u32,
-    red: u32,
-    orange: u32,
-    yellow: u32,
-    green: u32,
-    purple: u32,
-    teal: u32,
-    cyan: u32,
-    blue: u32,
-    deep_blue: u32,
-    ignored: u32,
-    word_added: u32,
-    word_deleted: u32,
-    ansi_black: u32,
-    ansi_bright_black: u32,
-    ansi_white: u32,
-    ansi_bright_white: u32,
-    /// Terminal bright / dim variants of an ANSI colour, as `shade` percentages. Bright moves
-    /// away from the card and dim towards it, so the signs flip with the appearance.
-    bright: i32,
-    dim: i32,
+    text_placeholder: u32,
+    accent: u32,
+    /// Editor and terminal background, the active tab.
+    editor: u32,
+    editor_foreground: u32,
+    search_match: u32,
+    search_active_match: u32,
+    scrollbar_thumb: u32,
+    scrollbar_track_border: u32,
+    active_line: u32,
+    line_number: u32,
+    active_line_number: u32,
+    hover_line_number: u32,
+    wrap_guide: u32,
+    active_wrap_guide: u32,
+    highlight_read: u32,
+    highlight_write: u32,
+    terminal_background: u32,
+    terminal_foreground: u32,
+    terminal_bright_foreground: u32,
+    terminal_dim_foreground: u32,
+    /// Normal, bright and dim of black, red, green, yellow, blue, magenta, cyan, white.
+    ansi: [[u32; 3]; 8],
+    vc_added: u32,
+    vc_modified: u32,
+    vc_deleted: u32,
+    vc_word_added: u32,
+    vc_word_deleted: u32,
+    /// Status triples: foreground, background, border.
+    warning: [u32; 3],
+    success: [u32; 3],
+    error: [u32; 3],
+    info_background: u32,
+    hint: u32,
+    hint_background: u32,
+    ignored_background: u32,
+    cursor: u32,
+    selection: u32,
+    syntax: SyntaxPalette,
+    /// Kept from ed's Nord theme: they colour the editor's indent guides by depth, so the guides
+    /// look as before. Also used by the git graph, blame and window accents.
+    accents: [u32; 7],
+    /// Kept from ed's Nord theme: panel indent guides and the editor's when not coloured by depth,
+    /// painted at 10% opacity, 18% when active.
+    indent_guide: u32,
 }
 
-const DARK_CHROME: u32 = shade(DARK0, -30);
-const DARK_CARD: u32 = shade(DARK_CHROME, -33);
+struct SyntaxPalette {
+    number: u32,
+    comment: u32,
+    comment_doc: u32,
+    constant: u32,
+    constructor: u32,
+    function: u32,
+    keyword: u32,
+    type_: u32,
+    property: u32,
+    string: u32,
+    bracket: u32,
+    punctuation_special: u32,
+    predictive: u32,
+    selector: u32,
+    diff_plus: u32,
+    diff_minus: u32,
+}
+
 const DARK: Palette = Palette {
-    chrome: DARK_CHROME,
-    card: DARK_CARD,
-    popup: shade(DARK1, -30),
-    border: DARK1,
-    hover: DARK1,
-    highlight: DARK2,
-    selected: DARK3,
-    faint: DARK3,
-    selection: shade(DARK3, 50),
-    symbol: mix(DARK2, DARK_CARD, 65),
-    search_match: 0.3,
-    text: LIGHT2,
-    text_soft: LIGHT0,
-    text_muted: shade(LIGHT0, -20),
-    text_dim: shade(LIGHT0, -30),
-    code_hint: shade(DARK3, 20),
-    red: RED,
-    orange: ORANGE,
-    yellow: YELLOW,
-    green: GREEN,
-    purple: PURPLE,
-    teal: FROST0,
-    cyan: FROST1,
-    blue: FROST2,
-    deep_blue: FROST3,
-    ignored: shade(YELLOW, -40),
-    word_added: shade(GREEN, -50),
-    word_deleted: shade(RED, -50),
-    ansi_black: DARK1,
-    ansi_bright_black: DARK3,
-    ansi_white: LIGHT1,
-    ansi_bright_white: LIGHT2,
-    bright: 20,
-    dim: -30,
+    border: 0x464b57ff,
+    border_variant: 0x363c46ff,
+    border_focused: 0x47679eff,
+    border_selected: 0x293b5bff,
+    border_disabled: 0x414754ff,
+    surface: 0x2f343eff,
+    background: 0x3b414dff,
+    title_bar_inactive: 0x2e343eff,
+    element_background: 0x2e343eff,
+    element_hover: 0x363c46ff,
+    element_active: 0x454a56ff,
+    element_disabled: 0x2e343eff,
+    text: 0xdce0e5ff,
+    text_muted: 0xa9afbcff,
+    text_placeholder: 0x878a98ff,
+    accent: 0x74ade8ff,
+    editor: 0x282c33ff,
+    editor_foreground: 0xacb2beff,
+    search_match: 0x74ade866,
+    search_active_match: 0xe8af7466,
+    scrollbar_thumb: 0xc8ccd44c,
+    scrollbar_track_border: 0x2e333cff,
+    active_line: 0x2f343ebf,
+    line_number: 0x4e5a5fff,
+    active_line_number: 0xd0d4daff,
+    hover_line_number: 0xacb0b4ff,
+    wrap_guide: 0xc8ccd40d,
+    active_wrap_guide: 0xc8ccd41a,
+    highlight_read: 0x74ade81a,
+    highlight_write: 0x555a6366,
+    terminal_background: 0x282c34ff,
+    terminal_foreground: 0xabb2bfff,
+    terminal_bright_foreground: 0xdce0e5ff,
+    terminal_dim_foreground: 0x636d83ff,
+    ansi: [
+        [0x282c34ff, 0x636d83ff, 0x3b3f4aff],
+        [0xe06c75ff, 0xea858bff, 0xa7545aff],
+        [0x98c379ff, 0xaad581ff, 0x6d8f59ff],
+        [0xe5c07bff, 0xffd885ff, 0xb8985bff],
+        [0x61afefff, 0x85c1ffff, 0x457cadff],
+        [0xc678ddff, 0xd398ebff, 0x8d54a0ff],
+        [0x56b6c2ff, 0x6ed5deff, 0x3c818aff],
+        [0xabb2bfff, 0xfafafaff, 0x8f969bff],
+    ],
+    vc_added: 0x27a657ff,
+    vc_modified: 0xd3b020ff,
+    vc_deleted: 0xe06c76ff,
+    vc_word_added: 0x2ea04859,
+    vc_word_deleted: 0x78081bcc,
+    warning: [0xdec184ff, 0xdec1841a, 0x5d4c2fff],
+    success: [0xa1c181ff, 0xa1c1811a, 0x38482fff],
+    error: [0xd07277ff, 0xd072771a, 0x4c2b2cff],
+    info_background: 0x74ade81a,
+    hint: 0x788ca6ff,
+    hint_background: 0x5a6f891a,
+    ignored_background: 0x696b771a,
+    cursor: 0x74ade8ff,
+    selection: 0x74ade83d,
+    syntax: SyntaxPalette {
+        number: 0xbf956aff,
+        comment: 0x5d636fff,
+        comment_doc: 0x878e98ff,
+        constant: 0xdfc184ff,
+        constructor: 0x73ade9ff,
+        function: 0x73ade9ff,
+        keyword: 0xb477cfff,
+        type_: 0x6eb4bfff,
+        property: 0xd07277ff,
+        string: 0xa1c181ff,
+        bracket: 0xb2b9c6ff,
+        punctuation_special: 0xb1574bff,
+        predictive: 0x5a6a87ff,
+        selector: 0xdfc184ff,
+        diff_plus: 0x98c379ff,
+        diff_minus: 0xe06c75ff,
+    },
+    // Nord frost and aurora.
+    accents: [0x81a1c1ff, 0x88c0d0ff, 0xbf616aff, 0xd08770ff, 0xebcb8bff, 0xa3be8cff, 0xb48eadff],
+    indent_guide: 0xd8dee9ff,
 };
 
-const LIGHT_CARD: u32 = shade(LIGHT2, 5);
-const LIGHT_HIGHLIGHT: u32 = shade(LIGHT0, -10);
 const LIGHT: Palette = Palette {
-    chrome: LIGHT1,
-    card: LIGHT_CARD,
-    popup: shade(LIGHT2, 10),
-    border: LIGHT0,
-    hover: LIGHT_HIGHLIGHT,
-    highlight: LIGHT_HIGHLIGHT,
-    selected: shade(LIGHT0, -18),
-    faint: mix(DARK3, LIGHT_CARD, 35),
-    selection: FROST2,
-    symbol: mix(LIGHT_HIGHLIGHT, LIGHT_CARD, 65),
-    search_match: 0.5,
-    text: DARK0,
-    text_soft: DARK1,
-    text_muted: DARK3,
-    // The dim steps fade towards the card rather than lighten, which would turn them blue.
-    text_dim: mix(DARK3, LIGHT_CARD, 65),
-    code_hint: mix(DARK3, LIGHT_CARD, 45),
-    red: INK_RED,
-    orange: INK_ORANGE,
-    yellow: INK_YELLOW,
-    green: INK_GREEN,
-    purple: INK_PURPLE,
-    teal: INK_TEAL,
-    cyan: INK_CYAN,
-    blue: INK_BLUE,
-    deep_blue: INK_DEEP_BLUE,
-    ignored: shade(YELLOW, -40),
-    word_added: mix(GREEN, LIGHT_CARD, 55),
-    word_deleted: mix(RED, LIGHT_CARD, 40),
-    // White stays readable on the light card instead of being literal white, and bright white,
-    // which programs use for emphasis, is the stronger of the two.
-    ansi_black: DARK1,
-    ansi_bright_black: DARK3,
-    ansi_white: shade(DARK3, 35),
-    ansi_bright_white: DARK2,
-    bright: -20,
-    dim: 35,
+    border: 0xc9c9caff,
+    border_variant: 0xdfdfe0ff,
+    border_focused: 0x7d82e8ff,
+    border_selected: 0xcbcdf6ff,
+    border_disabled: 0xd3d3d4ff,
+    surface: 0xebebecff,
+    background: 0xdcdcddff,
+    title_bar_inactive: 0xebebecff,
+    element_background: 0xebebecff,
+    element_hover: 0xdfdfe0ff,
+    element_active: 0xcacacaff,
+    element_disabled: 0xebebecff,
+    text: 0x242529ff,
+    text_muted: 0x58585aff,
+    text_placeholder: 0x7e8086ff,
+    accent: 0x5c78e2ff,
+    editor: 0xfafafaff,
+    editor_foreground: 0x242529ff,
+    search_match: 0x5c79e266,
+    search_active_match: 0xd0a92366,
+    scrollbar_thumb: 0x383a414c,
+    scrollbar_track_border: 0xeeeeeeff,
+    active_line: 0xebebecbf,
+    line_number: 0xb4b4bbff,
+    active_line_number: 0x44454bff,
+    hover_line_number: 0x61616bff,
+    wrap_guide: 0x383a410d,
+    active_wrap_guide: 0x383a411a,
+    highlight_read: 0x5c78e225,
+    highlight_write: 0xa3a3a466,
+    terminal_background: 0xfafafaff,
+    terminal_foreground: 0x2a2c33ff,
+    terminal_bright_foreground: 0x2a2c33ff,
+    terminal_dim_foreground: 0xbbbbbbff,
+    ansi: [
+        [0x000000ff, 0x000000ff, 0x555555ff],
+        [0xde3e35ff, 0xde3e35ff, 0x9c2b26ff],
+        [0x3f953aff, 0x3f953aff, 0x2b6927ff],
+        [0xd2b67cff, 0xd2b67cff, 0xa48c5aff],
+        [0x2f5af3ff, 0x2f5af3ff, 0x2140abff],
+        [0x950095ff, 0xa00095ff, 0x6a006aff],
+        [0x0997b3ff, 0x0bbcd6ff, 0x0a7b92ff],
+        [0xbbbbbbff, 0xffffffff, 0x888888ff],
+    ],
+    vc_added: 0x27a657ff,
+    vc_modified: 0xd3b020ff,
+    vc_deleted: 0xe06c76ff,
+    vc_word_added: 0x2ea04859,
+    vc_word_deleted: 0xf85149cc,
+    warning: [0xa48819ff, 0xfaf2e6ff, 0xf4e7d1ff],
+    success: [0x669f59ff, 0xdfeadbff, 0xc8dcc1ff],
+    error: [0xd36151ff, 0xfbdfd9ff, 0xf6c6bdff],
+    info_background: 0xe2e2faff,
+    hint: 0x7274a7ff,
+    hint_background: 0xe2e2faff,
+    ignored_background: 0xdcdcddff,
+    cursor: 0x5c78e2ff,
+    selection: 0x5c78e23d,
+    syntax: SyntaxPalette {
+        number: 0xad6e25ff,
+        comment: 0xa2a3a7ff,
+        comment_doc: 0x7c7e86ff,
+        constant: 0xc18401ff,
+        constructor: 0x5c78e2ff,
+        function: 0x5b79e3ff,
+        keyword: 0xa449abff,
+        type_: 0x3882b7ff,
+        property: 0xd3604fff,
+        string: 0x649f57ff,
+        bracket: 0x4d4f52ff,
+        punctuation_special: 0xb92b46ff,
+        predictive: 0x9b9ec6ff,
+        selector: 0x669f59ff,
+        diff_plus: 0x50a14fff,
+        diff_minus: 0xe45649ff,
+    },
+    // Nord frost and aurora, deepened to read as text on a light surface.
+    accents: [0x46689aff, 0x1f7891ff, 0xb0424eff, 0xb3583aff, 0x8f6a12ff, 0x4f7a3aff, 0x8f5a8aff],
+    indent_guide: 0x3b4252ff,
 };
-
-/// Search matches keep the pastel Nord yellow in both appearances: translucent behind undimmed
-/// text, solid for the active match, whose text is recoloured at runtime.
-const SEARCH_MATCH: u32 = YELLOW;
 
 fn theme_colors(p: &Palette) -> ThemeColors {
     let transparent = transparent_black();
-    let scrollbar = color(p.highlight).alpha(0.5);
-    let scrollbar_hover = color(p.highlight).alpha(0.67);
-    let indent_guide = color(p.text_soft).alpha(0.1);
-    let indent_guide_active = color(p.text_soft).alpha(0.18);
+    let indent_guide = color(p.indent_guide).alpha(0.1);
+    let indent_guide_active = color(p.indent_guide).alpha(0.18);
+    let [ansi_black, ansi_red, ansi_green, ansi_yellow, ansi_blue, ansi_magenta, ansi_cyan, ansi_white] = p.ansi;
     ThemeColors {
         border: color(p.border),
-        border_variant: color(p.border),
-        border_focused: color(p.border),
-        border_selected: color(p.border),
+        border_variant: color(p.border_variant),
+        border_focused: color(p.border_focused),
+        border_selected: color(p.border_selected),
         border_transparent: transparent,
-        border_disabled: color(p.faint),
-        elevated_surface_background: color(p.popup),
-        surface_background: color(p.chrome),
-        background: color(p.chrome),
-        element_background: color(p.border),
-        element_hover: color(p.hover).alpha(0.5),
-        element_active: color(p.border),
-        element_selected: color(p.border),
-        element_selection_background: color(p.selection).alpha(0.5),
-        element_disabled: color(p.border),
+        border_disabled: color(p.border_disabled),
+        elevated_surface_background: color(p.surface),
+        surface_background: color(p.surface),
+        background: color(p.background),
+        element_background: color(p.element_background),
+        element_hover: color(p.element_hover),
+        element_active: color(p.element_active),
+        element_selected: color(p.element_active),
+        element_selection_background: color(p.selection),
+        element_disabled: color(p.element_disabled),
         ghost_element_background: transparent,
-        ghost_element_hover: color(p.highlight),
-        ghost_element_active: color(p.highlight),
-        ghost_element_selected: color(p.selected),
-        ghost_element_disabled: color(p.border),
+        ghost_element_hover: color(p.element_hover),
+        ghost_element_active: color(p.element_active),
+        ghost_element_selected: color(p.element_active),
+        ghost_element_disabled: color(p.element_disabled),
         text: color(p.text),
         text_muted: color(p.text_muted),
-        text_placeholder: color(p.text_muted),
-        text_disabled: color(p.text_muted),
-        text_accent: color(p.cyan),
+        text_placeholder: color(p.text_placeholder),
+        text_disabled: color(p.text_placeholder),
+        text_accent: color(p.accent),
         icon: color(p.text),
         icon_muted: color(p.text_muted),
-        icon_disabled: color(p.text_muted),
-        icon_placeholder: color(p.border),
-        icon_accent: color(p.cyan),
-        status_bar_background: color(p.chrome),
-        title_bar_background: color(p.chrome),
-        title_bar_inactive_background: color(p.chrome),
-        toolbar_background: color(p.card),
-        tab_bar_background: color(p.chrome),
-        tab_inactive_background: color(p.chrome),
-        tab_active_background: color(p.card),
-        search_match_background: color(SEARCH_MATCH).alpha(p.search_match),
-        search_active_match_background: color(SEARCH_MATCH),
+        icon_disabled: color(p.text_placeholder),
+        icon_placeholder: color(p.text_muted),
+        icon_accent: color(p.accent),
+        status_bar_background: color(p.background),
+        title_bar_background: color(p.background),
+        title_bar_inactive_background: color(p.title_bar_inactive),
+        toolbar_background: color(p.editor),
+        tab_bar_background: color(p.surface),
+        tab_inactive_background: color(p.surface),
+        tab_active_background: color(p.editor),
+        search_match_background: color(p.search_match),
+        search_active_match_background: color(p.search_active_match),
         search_match_border: color(p.text_muted),
-        panel_background: color(p.chrome),
-        panel_focused_border: color(p.cyan),
+        panel_background: color(p.surface),
+        panel_focused_border: color(p.border_focused),
         panel_indent_guide: indent_guide,
         panel_indent_guide_hover: indent_guide_active,
         panel_indent_guide_active: indent_guide_active,
-        panel_overlay_background: color(p.chrome),
-        // `element_hover` flattened onto the chrome: the overlay must stay opaque.
-        panel_overlay_hover: color(mix(p.hover, p.chrome, 50)),
-        pane_focused_border: color(p.cyan),
+        panel_overlay_background: color(p.surface),
+        panel_overlay_hover: color(p.element_hover),
+        pane_focused_border: color(p.border_focused),
         pane_group_border: color(p.border),
-        scrollbar_thumb_background: scrollbar,
-        scrollbar_thumb_hover_background: scrollbar_hover,
-        scrollbar_thumb_active_background: scrollbar_hover,
-        scrollbar_thumb_border: transparent,
-        scrollbar_track_background: color(p.chrome),
-        scrollbar_track_border: transparent,
-        minimap_thumb_background: scrollbar,
-        minimap_thumb_hover_background: scrollbar_hover,
-        minimap_thumb_active_background: scrollbar_hover,
-        minimap_thumb_border: transparent,
-        editor_foreground: color(p.text),
+        scrollbar_thumb_background: color(p.scrollbar_thumb),
+        scrollbar_thumb_hover_background: color(p.element_hover),
+        scrollbar_thumb_active_background: color(p.element_hover),
+        scrollbar_thumb_border: color(p.element_hover),
+        scrollbar_track_background: transparent,
+        scrollbar_track_border: color(p.scrollbar_track_border),
+        minimap_thumb_background: color(p.scrollbar_thumb),
+        minimap_thumb_hover_background: color(p.element_hover),
+        minimap_thumb_active_background: color(p.element_hover),
+        minimap_thumb_border: color(p.element_hover),
+        editor_foreground: color(p.editor_foreground),
         editor_code_lens_foreground: None,
-        editor_background: color(p.card),
-        editor_gutter_background: color(p.card),
-        editor_active_line_background: color(p.border).alpha(0.5),
-        editor_highlighted_line_background: color(p.highlight),
-        editor_line_number: color(p.faint),
-        editor_active_line_number: color(p.text),
-        editor_hover_line_number: color(p.text_soft),
-        editor_invisible: color(p.text_dim),
-        editor_wrap_guide: color(p.faint),
-        editor_active_wrap_guide: color(p.faint),
+        editor_background: color(p.editor),
+        editor_gutter_background: color(p.editor),
+        editor_active_line_background: color(p.active_line),
+        editor_highlighted_line_background: color(p.surface),
+        editor_line_number: color(p.line_number),
+        editor_active_line_number: color(p.active_line_number),
+        editor_hover_line_number: color(p.hover_line_number),
+        editor_invisible: color(p.line_number),
+        editor_wrap_guide: color(p.wrap_guide),
+        editor_active_wrap_guide: color(p.active_wrap_guide),
         editor_indent_guide: indent_guide,
         editor_indent_guide_active: indent_guide_active,
-        editor_document_highlight_read_background: color(p.symbol),
-        editor_document_highlight_write_background: color(p.symbol),
-        editor_document_highlight_bracket_background: color(p.symbol),
-        editor_diff_hunk_added_background: color(p.green).alpha(0.12),
-        editor_diff_hunk_added_hollow_background: color(p.green).alpha(0.06),
-        editor_diff_hunk_added_hollow_border: color(p.green).alpha(0.36),
-        editor_diff_hunk_deleted_background: color(p.red).alpha(0.12),
-        editor_diff_hunk_deleted_hollow_background: color(p.red).alpha(0.06),
-        editor_diff_hunk_deleted_hollow_border: color(p.red).alpha(0.36),
-        terminal_background: color(p.card),
-        terminal_foreground: color(p.text_soft),
-        terminal_bright_foreground: color(p.text),
-        terminal_dim_foreground: color(shade(p.text_soft, p.dim)),
-        terminal_ansi_background: color(p.card),
-        terminal_ansi_black: color(p.ansi_black),
-        terminal_ansi_bright_black: color(p.ansi_bright_black),
-        terminal_ansi_dim_black: color(shade(p.ansi_black, p.dim)),
-        terminal_ansi_red: color(p.red),
-        terminal_ansi_bright_red: color(shade(p.red, p.bright)),
-        terminal_ansi_dim_red: color(shade(p.red, p.dim)),
-        terminal_ansi_green: color(p.green),
-        terminal_ansi_bright_green: color(shade(p.green, p.bright)),
-        terminal_ansi_dim_green: color(shade(p.green, p.dim)),
-        terminal_ansi_yellow: color(p.yellow),
-        terminal_ansi_bright_yellow: color(shade(p.yellow, p.bright)),
-        terminal_ansi_dim_yellow: color(shade(p.yellow, p.dim)),
-        terminal_ansi_blue: color(p.blue),
-        terminal_ansi_bright_blue: color(shade(p.blue, p.bright)),
-        terminal_ansi_dim_blue: color(shade(p.blue, p.dim)),
-        terminal_ansi_magenta: color(p.purple),
-        terminal_ansi_bright_magenta: color(shade(p.purple, p.bright)),
-        terminal_ansi_dim_magenta: color(shade(p.purple, p.dim)),
-        terminal_ansi_cyan: color(p.cyan),
-        terminal_ansi_bright_cyan: color(p.teal),
-        terminal_ansi_dim_cyan: color(shade(p.cyan, p.dim)),
-        terminal_ansi_white: color(p.ansi_white),
-        terminal_ansi_bright_white: color(p.ansi_bright_white),
-        terminal_ansi_dim_white: color(shade(p.ansi_white, p.dim)),
-        link_text_hover: color(p.teal),
-        version_control_added: color(p.green),
-        version_control_deleted: color(p.red),
-        version_control_modified: color(p.yellow),
-        version_control_renamed: color(p.orange),
-        version_control_conflict: color(p.red),
-        version_control_ignored: color(p.ignored),
-        version_control_word_added: color(p.word_added),
-        version_control_word_deleted: color(p.word_deleted),
-        version_control_conflict_marker_ours: color(p.green).alpha(0.125),
-        version_control_conflict_marker_theirs: color(p.red).alpha(0.125),
+        editor_document_highlight_read_background: color(p.highlight_read),
+        editor_document_highlight_write_background: color(p.highlight_write),
+        editor_document_highlight_bracket_background: color(p.highlight_read),
+        editor_diff_hunk_added_background: color(p.vc_added).alpha(0.12),
+        editor_diff_hunk_added_hollow_background: color(p.vc_added).alpha(0.06),
+        editor_diff_hunk_added_hollow_border: color(p.vc_added).alpha(0.36),
+        editor_diff_hunk_deleted_background: color(p.vc_deleted).alpha(0.12),
+        editor_diff_hunk_deleted_hollow_background: color(p.vc_deleted).alpha(0.06),
+        editor_diff_hunk_deleted_hollow_border: color(p.vc_deleted).alpha(0.36),
+        terminal_background: color(p.terminal_background),
+        terminal_foreground: color(p.terminal_foreground),
+        terminal_bright_foreground: color(p.terminal_bright_foreground),
+        terminal_dim_foreground: color(p.terminal_dim_foreground),
+        terminal_ansi_background: color(p.terminal_background),
+        terminal_ansi_black: color(ansi_black[0]),
+        terminal_ansi_bright_black: color(ansi_black[1]),
+        terminal_ansi_dim_black: color(ansi_black[2]),
+        terminal_ansi_red: color(ansi_red[0]),
+        terminal_ansi_bright_red: color(ansi_red[1]),
+        terminal_ansi_dim_red: color(ansi_red[2]),
+        terminal_ansi_green: color(ansi_green[0]),
+        terminal_ansi_bright_green: color(ansi_green[1]),
+        terminal_ansi_dim_green: color(ansi_green[2]),
+        terminal_ansi_yellow: color(ansi_yellow[0]),
+        terminal_ansi_bright_yellow: color(ansi_yellow[1]),
+        terminal_ansi_dim_yellow: color(ansi_yellow[2]),
+        terminal_ansi_blue: color(ansi_blue[0]),
+        terminal_ansi_bright_blue: color(ansi_blue[1]),
+        terminal_ansi_dim_blue: color(ansi_blue[2]),
+        terminal_ansi_magenta: color(ansi_magenta[0]),
+        terminal_ansi_bright_magenta: color(ansi_magenta[1]),
+        terminal_ansi_dim_magenta: color(ansi_magenta[2]),
+        terminal_ansi_cyan: color(ansi_cyan[0]),
+        terminal_ansi_bright_cyan: color(ansi_cyan[1]),
+        terminal_ansi_dim_cyan: color(ansi_cyan[2]),
+        terminal_ansi_white: color(ansi_white[0]),
+        terminal_ansi_bright_white: color(ansi_white[1]),
+        terminal_ansi_dim_white: color(ansi_white[2]),
+        link_text_hover: color(p.accent),
+        version_control_added: color(p.vc_added),
+        version_control_deleted: color(p.vc_deleted),
+        version_control_modified: color(p.vc_modified),
+        version_control_renamed: color(p.accent),
+        version_control_conflict: color(p.warning[0]),
+        version_control_ignored: color(p.text_placeholder),
+        version_control_word_added: color(p.vc_word_added),
+        version_control_word_deleted: color(p.vc_word_deleted),
+        version_control_conflict_marker_ours: color(p.success[0]).alpha(0.1),
+        version_control_conflict_marker_theirs: color(p.accent).alpha(0.1),
     }
 }
 
 fn status_colors(p: &Palette) -> StatusColors {
+    let [warning, warning_background, warning_border] = p.warning.map(color);
+    let [success, success_background, success_border] = p.success.map(color);
+    let [error, error_background, error_border] = p.error.map(color);
     StatusColors {
-        conflict: color(p.red),
-        created: color(p.green),
-        created_background: color(p.green).alpha(0.25),
-        deleted: color(p.red),
-        deleted_background: color(p.red).alpha(0.25),
-        error: color(p.red),
-        error_background: color(p.red).alpha(0.2),
-        error_border: color(p.red),
-        hidden: color(p.text_dim),
-        hint: color(p.text_dim),
-        hint_background: color(p.popup),
-        hint_border: color(p.border),
-        ignored: color(p.ignored),
-        ignored_background: color(p.popup),
+        conflict: warning,
+        created: success,
+        created_background: success_background,
+        deleted: error,
+        deleted_background: error_background,
+        error,
+        error_background,
+        error_border,
+        hidden: color(p.text_placeholder),
+        hint: color(p.hint),
+        hint_background: color(p.hint_background),
+        hint_border: color(p.border_selected),
+        ignored: color(p.text_placeholder),
+        ignored_background: color(p.ignored_background),
         ignored_border: color(p.border),
-        info: color(p.text_dim),
-        info_background: color(p.popup),
-        info_border: color(p.border),
-        modified: color(p.yellow),
-        renamed: color(p.orange),
-        success: color(p.green),
-        success_background: color(p.popup),
-        success_border: color(p.border),
+        info: color(p.accent),
+        info_background: color(p.info_background),
+        info_border: color(p.border_selected),
+        modified: warning,
+        renamed: color(p.accent),
+        success,
+        success_background,
+        success_border,
         unreachable: color(p.text_muted),
-        warning: color(p.yellow),
-        warning_background: color(p.yellow).alpha(0.2),
-        warning_border: color(p.yellow),
+        warning,
+        warning_background,
+        warning_border,
     }
-}
-
-/// The local cursor and selection.
-fn cursor_colors(p: &Palette) -> CursorColors {
-    CursorColors { cursor: color(p.text), selection: color(p.selection).alpha(0.5) }
-}
-
-fn accent_colors(p: &Palette) -> AccentColors {
-    AccentColors([p.blue, p.cyan, p.red, p.orange, p.yellow, p.green, p.purple].map(color))
 }
 
 fn system_colors() -> SystemColors {
     SystemColors {
         transparent: transparent_black(),
-        mac_os_traffic_light_red: color(0xec6b5f),
-        mac_os_traffic_light_yellow: color(0xf4bf4e),
-        mac_os_traffic_light_green: color(0x62c454),
+        mac_os_traffic_light_red: color(0xec6b5fff),
+        mac_os_traffic_light_yellow: color(0xf4bf4eff),
+        mac_os_traffic_light_green: color(0x62c454ff),
     }
 }
 
 fn syntax_theme(p: &Palette) -> SyntaxTheme {
+    let s = &p.syntax;
     let italic = |hex| HighlightStyle { font_style: Some(FontStyle::Italic), ..fg(hex) };
     let bold = |hex| HighlightStyle { font_weight: Some(FontWeight::BOLD), ..fg(hex) };
     SyntaxTheme::new(
         [
-            ("attribute", fg(p.teal)),
-            ("boolean", fg(p.blue)),
-            ("comment", fg(p.text_dim)),
-            ("comment.doc", fg(p.text_dim)),
-            ("comment.todo", bold(p.yellow)),
-            ("constant", fg(p.text_soft)),
-            ("constructor", fg(p.orange)),
-            ("definition.function", fg(p.orange)),
-            ("embedded", fg(p.orange)),
-            ("emphasis", italic(p.blue)),
-            ("emphasis.strong", bold(p.blue)),
-            ("enum", fg(p.orange)),
-            ("function", fg(p.text_soft)),
-            ("function.method", fg(p.text_soft)),
-            ("hint", fg(p.code_hint)),
-            ("keyword", fg(p.blue)),
-            ("label", fg(p.blue)),
-            ("lifetime", fg(p.teal)),
-            ("link_text", HighlightStyle { font_style: Some(FontStyle::Normal), ..fg(p.blue) }),
-            ("link_uri", fg(p.blue)),
-            ("number", fg(p.purple)),
-            ("operator", fg(p.text_dim)),
-            ("predictive", fg(p.code_hint)),
-            ("preproc", fg(p.deep_blue)),
-            ("primary", fg(p.text)),
-            ("property", fg(p.text_soft)),
-            ("punctuation", fg(p.text_dim)),
-            ("punctuation.bracket", fg(p.text_dim)),
-            ("punctuation.delimiter", fg(p.text_dim)),
-            ("punctuation.list_marker", fg(p.text_dim)),
-            ("punctuation.special", fg(p.text_dim)),
-            ("string", fg(p.green)),
-            ("string.escape", fg(p.yellow)),
-            ("string.regex", fg(p.green)),
-            ("string.special", fg(p.green)),
-            ("tag", fg(p.blue)),
-            ("text.literal", fg(p.green)),
-            ("title", bold(p.cyan)),
-            ("type", fg(p.cyan)),
-            ("type.builtin", fg(p.cyan)),
-            ("type.super", fg(p.cyan)),
-            ("variable", fg(p.text_soft)),
-            ("variable.parameter", fg(p.text_soft)),
-            ("variable.special", fg(p.blue)),
-            ("variant", fg(p.purple)),
+            ("attribute", fg(p.accent)),
+            ("boolean", fg(s.number)),
+            ("comment", fg(s.comment)),
+            ("comment.doc", fg(s.comment_doc)),
+            // ed's comment keyword highlighting; One has no colour for it.
+            ("comment.todo", bold(p.warning[0])),
+            ("constant", fg(s.constant)),
+            ("constructor", fg(s.constructor)),
+            ("diff.minus", fg(s.diff_minus)),
+            ("diff.plus", fg(s.diff_plus)),
+            ("embedded", fg(p.text)),
+            ("emphasis", fg(p.accent)),
+            ("emphasis.strong", bold(s.number)),
+            ("enum", fg(s.type_)),
+            ("function", fg(s.function)),
+            ("hint", fg(p.hint)),
+            ("keyword", fg(s.keyword)),
+            ("label", fg(p.accent)),
+            // One leaves lifetimes uncoloured; ed gives them One's keyword purple.
+            ("lifetime", fg(s.keyword)),
+            ("link_text", italic(s.function)),
+            ("link_uri", fg(s.type_)),
+            ("namespace", fg(p.text)),
+            ("number", fg(s.number)),
+            ("operator", fg(s.type_)),
+            ("predictive", italic(s.predictive)),
+            ("preproc", fg(s.keyword)),
+            ("primary", fg(p.editor_foreground)),
+            ("property", fg(s.property)),
+            ("punctuation", fg(p.editor_foreground)),
+            ("punctuation.bracket", fg(s.bracket)),
+            ("punctuation.delimiter", fg(s.bracket)),
+            ("punctuation.list_marker", fg(s.property)),
+            ("punctuation.markup", fg(s.property)),
+            ("punctuation.special", fg(s.punctuation_special)),
+            ("selector", fg(s.selector)),
+            ("selector.pseudo", fg(p.accent)),
+            ("string", fg(s.string)),
+            ("string.escape", fg(s.comment_doc)),
+            ("string.regex", fg(s.number)),
+            ("string.special", fg(s.number)),
+            ("string.special.symbol", fg(s.number)),
+            ("tag", fg(p.accent)),
+            ("text.literal", fg(s.string)),
+            ("title", fg(s.property)),
+            ("type", fg(s.type_)),
+            ("variable", fg(p.editor_foreground)),
+            ("variable.parameter", fg(s.property)),
+            ("variable.special", fg(s.number)),
+            ("variant", fg(s.function)),
         ]
         .map(|(name, style): (&str, HighlightStyle)| (name.to_owned(), style)),
     )
 }
 
+/// An RGBA hex colour, `0xrrggbbaa`.
 fn color(hex: u32) -> Hsla {
-    rgb(hex).into()
+    rgba(hex).into()
 }
 
 fn fg(hex: u32) -> HighlightStyle {
     HighlightStyle { color: Some(color(hex)), ..HighlightStyle::default() }
-}
-
-/// Scales each RGB channel by `100 + percent` percent, clamped: negative darkens, positive lightens.
-const fn shade(hex: u32, percent: i32) -> u32 {
-    let scale = (100 + percent) as u32;
-    let mut out = 0;
-    let mut shift = 0;
-    while shift < 24 {
-        let channel = ((hex >> shift) & 0xff) * scale / 100;
-        out |= (if channel > 0xff { 0xff } else { channel }) << shift;
-        shift += 8;
-    }
-    out
-}
-
-/// `top` at `percent` opacity flattened onto `bottom`, for surfaces that must stay opaque.
-const fn mix(top: u32, bottom: u32, percent: u32) -> u32 {
-    let mut out = 0;
-    let mut shift = 0;
-    while shift < 24 {
-        let channel = (((top >> shift) & 0xff) * percent + ((bottom >> shift) & 0xff) * (100 - percent) + 50) / 100;
-        out |= channel << shift;
-        shift += 8;
-    }
-    out
 }
 
 #[cfg(test)]
@@ -513,182 +567,82 @@ mod tests {
     use gpui::Rgba;
 
     use super::*;
-    use crate::contrast::MINIMUM_CONTRAST;
-    use crate::contrast::apca_contrast;
-
-    /// APCA contrast of opaque `text` on `background`, the metric the runtime contrast fix uses.
-    fn contrast(text: u32, background: u32) -> f32 {
-        apca_contrast(color(text), color(background)).abs()
-    }
 
     #[test]
-    fn color_parses_rgb_hex() {
-        for hex in [0x88c0d0, 0x3b4252, 0x000000] {
+    fn color_parses_rgba_hex() {
+        for hex in [0x74ade866, 0x282c33ff, 0x00000000] {
             let rgba = Rgba::from(color(hex));
-            let channels = [rgba.r, rgba.g, rgba.b].map(|channel| (channel * 255.).round() as u32);
-            assert_eq!((channels[0] << 16) | (channels[1] << 8) | channels[2], hex);
-            assert_eq!(rgba.a, 1.);
+            let channels = [rgba.r, rgba.g, rgba.b, rgba.a].map(|channel| (channel * 255.).round() as u32);
+            assert_eq!((channels[0] << 24) | (channels[1] << 16) | (channels[2] << 8) | channels[3], hex);
         }
     }
 
     #[test]
     fn fg_sets_only_color() {
-        assert_eq!(fg(RED), HighlightStyle { color: Some(color(RED)), ..HighlightStyle::default() });
+        assert_eq!(fg(0xd07277ff), HighlightStyle { color: Some(color(0xd07277ff)), ..HighlightStyle::default() });
     }
 
     #[test]
-    fn shade_scales_and_clamps_channels() {
-        assert_eq!(shade(DARK0, 0), DARK0);
-        assert_eq!(shade(DARK0, -30), 0x20242c);
-        assert_eq!(shade(RED, 20), 0xe5747f);
-        assert_eq!(shade(YELLOW, 20), 0xfff3a6);
-        assert_eq!(shade(LIGHT0, -100), 0x000000);
-    }
-
-    #[test]
-    fn mix_flattens_top_onto_bottom() {
-        assert_eq!(mix(DARK1, DARK0, 100), DARK1);
-        assert_eq!(mix(DARK1, DARK0, 0), DARK0);
-        assert_eq!(mix(DARK.border, DARK.chrome, 50), 0x2e333f);
-        assert_eq!(mix(DARK.border, DARK.chrome, 60), 0x303643);
-    }
-
-    #[test]
-    fn dark_roles_derive_from_palette() {
-        assert_eq!(DARK.chrome, 0x20242c);
-        assert_eq!(DARK.card, 0x15181d);
-        assert_eq!(DARK.popup, 0x292e39);
-        assert_eq!(DARK.selection, 0x72819f);
-        assert_eq!(DARK.symbol, 0x333a47);
-        assert_eq!(DARK.text_muted, 0xacb1ba);
-        assert_eq!(DARK.text_dim, 0x979ba3);
-        assert_eq!(DARK.code_hint, 0x5b677f);
-        assert_eq!(DARK.ignored, 0x8d7953);
-    }
-
-    #[test]
-    fn light_roles_derive_from_palette() {
-        assert_eq!(LIGHT.chrome, 0xe5e9f0);
-        assert_eq!(LIGHT.card, 0xf7faff);
-        assert_eq!(LIGHT.popup, 0xffffff);
-        assert_eq!(LIGHT.highlight, 0xc2c7d1);
-        assert_eq!(LIGHT.selected, 0xb1b6bf);
-        assert_eq!(LIGHT.faint, 0xbbc1cb);
-        assert_eq!(LIGHT.symbol, 0xd5d9e1);
-        assert_eq!(LIGHT.text_dim, 0x888f9e);
-        assert_eq!(LIGHT.code_hint, 0xaab0bc);
-        assert_eq!(LIGHT.word_added, 0xc9d9c0);
-    }
-
-    #[test]
-    fn text_ladder_steps_down_in_both_appearances() {
-        for p in [&DARK, &LIGHT] {
-            let ladder = [p.text, p.text_soft, p.text_muted, p.text_dim, p.code_hint, p.faint];
-            for (stronger, weaker) in ladder.iter().zip(&ladder[1..]) {
-                assert!(contrast(*stronger, p.card) > contrast(*weaker, p.card), "{stronger:06x} then {weaker:06x}");
-            }
-            // Down to comments, text needs no runtime recolouring on the card.
-            assert!(contrast(p.text_dim, p.card) >= MINIMUM_CONTRAST, "{:06x}", p.text_dim);
-            // Comments are clearly weaker than code, hints clearly weaker than comments.
-            assert!(contrast(p.text_dim, p.card) < contrast(p.text_soft, p.card) * 0.67);
-            assert!(contrast(p.code_hint, p.card) < contrast(p.text_dim, p.card) * 0.75);
-        }
-    }
-
-    #[test]
-    fn light_inks_are_readable_on_card_and_chrome() {
-        // The inks exist for this; the dark theme keeps the Nord accents as they are.
-        let p = &LIGHT;
-        for ink in [p.red, p.orange, p.yellow, p.green, p.purple, p.teal, p.cyan, p.blue, p.deep_blue] {
-            assert!(contrast(ink, p.card) >= 65., "{ink:06x} on {:06x}", p.card);
-            assert!(contrast(ink, p.chrome) >= 55., "{ink:06x} on {:06x}", p.chrome);
-        }
-    }
-
-    #[test]
-    fn fills_behind_code_keep_it_readable_and_apart() {
-        for p in [&DARK, &LIGHT] {
-            let search = mix(SEARCH_MATCH, p.card, (p.search_match * 100.) as u32);
-            let selection = mix(p.selection, p.card, 50);
-            let active_line = mix(p.border, p.card, 50);
-            for fill in [search, selection, p.symbol, p.word_added, p.word_deleted] {
-                assert!(contrast(p.text_soft, fill) >= MINIMUM_CONTRAST, "{:06x} on {fill:06x}", p.text_soft);
-            }
-            // Lightness order from the card: active line, symbol, selection.
-            let distance = |fill: u32| (color(fill).l - color(p.card).l).abs();
-            assert!(distance(active_line) < distance(p.symbol));
-            assert!(distance(p.symbol) < distance(selection));
-        }
-    }
-
-    #[test]
-    fn light_hover_shows_on_the_chrome() {
-        for p in [&DARK, &LIGHT] {
-            let hover = mix(p.hover, p.chrome, 50);
-            assert!((color(hover).l - color(p.chrome).l).abs() > 0.03, "{hover:06x} on {:06x}", p.chrome);
-        }
-    }
-
-    #[test]
-    fn themes_share_the_floating_chrome() {
-        for (appearance, name) in [(Appearance::Dark, "Nord"), (Appearance::Light, "Nord Light")] {
+    fn themes_follow_zed_one_layout() {
+        for (appearance, name) in [(Appearance::Dark, "One Dark"), (Appearance::Light, "One Light")] {
             let theme = theme_for(appearance);
             assert_eq!(theme.name.as_ref(), name);
             assert_eq!(theme.appearance, appearance);
 
             let colors = theme.colors();
-            assert_eq!(colors.background, colors.panel_background);
-            assert_eq!(colors.title_bar_background, colors.panel_background);
-            assert_eq!(colors.status_bar_background, colors.panel_background);
+            assert_eq!(colors.title_bar_background, colors.background);
+            assert_eq!(colors.status_bar_background, colors.background);
             assert_eq!(colors.tab_bar_background, colors.panel_background);
             assert_eq!(colors.tab_active_background, colors.editor_background);
             assert_eq!(colors.terminal_ansi_background, colors.terminal_background);
             assert!(colors.panel_overlay_hover.is_opaque());
             assert_eq!(colors.element_selection_background, theme.cursor_colors().selection);
-            // The card is further from the text than the chrome is.
-            assert_eq!(colors.editor_background.l > colors.panel_background.l, appearance.is_light());
             assert_eq!(colors.text.l < colors.editor_background.l, appearance.is_light());
         }
+        assert_eq!(theme_for(Appearance::Dark).colors().editor_background, color(0x282c33ff));
+        assert_eq!(theme_for(Appearance::Light).colors().editor_background, color(0xfafafaff));
     }
 
     #[test]
-    fn terminal_bright_and_dim_bracket_normal() {
-        for appearance in [Appearance::Dark, Appearance::Light] {
-            let colors = theme_for(appearance).colors();
-            let card = colors.terminal_background.l;
-            for (dim, normal, bright) in [
-                (colors.terminal_ansi_dim_red, colors.terminal_ansi_red, colors.terminal_ansi_bright_red),
-                (colors.terminal_ansi_dim_green, colors.terminal_ansi_green, colors.terminal_ansi_bright_green),
-                (colors.terminal_ansi_dim_blue, colors.terminal_ansi_blue, colors.terminal_ansi_bright_blue),
-            ] {
-                // Dim fades towards the card, bright stands out from it.
-                assert!((dim.l - card).abs() < (normal.l - card).abs());
-                assert!((normal.l - card).abs() < (bright.l - card).abs());
-            }
-        }
+    fn indent_guides_keep_nord_colors() {
+        let dark = theme_for(Appearance::Dark);
+        assert_eq!(dark.colors().editor_indent_guide, color(0xd8dee9ff).alpha(0.1));
+        assert_eq!(dark.colors().panel_indent_guide_active, color(0xd8dee9ff).alpha(0.18));
+        assert_eq!(dark.accents().color_for_index(0), color(0x81a1c1ff));
+        let light = theme_for(Appearance::Light);
+        assert_eq!(light.colors().panel_indent_guide, color(0x3b4252ff).alpha(0.1));
+        assert_eq!(light.accents().color_for_index(2), color(0xb0424eff));
     }
 
     #[test]
-    fn status_colors_use_nord_surfaces() {
+    fn status_colors_share_one_triples() {
         let status = status_colors(&DARK);
-        assert_eq!(status.ignored_background, status.hint_background);
-        assert_eq!(status.ignored_border, status.hint_border);
-        assert_eq!(status.error_background, color(RED).alpha(0.2));
-        assert_eq!(status_colors(&LIGHT).error_background, color(INK_RED).alpha(0.2));
+        assert_eq!(status.conflict, status.warning);
+        assert_eq!(status.modified, status.warning);
+        assert_eq!(status.created, status.success);
+        assert_eq!(status.deleted_background, status.error_background);
+        assert_eq!(status.error_background, color(0xd072771a));
+        assert_eq!(status_colors(&LIGHT).error_background, color(0xfbdfd9ff));
     }
 
     #[test]
     fn syntax_theme_resolves_capture_names() {
         let syntax = theme_for(Appearance::Dark).syntax();
-        assert_eq!(syntax.style_for_name("keyword").and_then(|style| style.color), Some(color(FROST2)));
-        assert_eq!(syntax.style_for_name("title").and_then(|style| style.font_weight), Some(FontWeight::BOLD));
+        assert_eq!(syntax.style_for_name("keyword").and_then(|style| style.color), Some(color(0xb477cfff)));
+        assert_eq!(
+            syntax.style_for_name("emphasis.strong").and_then(|style| style.font_weight),
+            Some(FontWeight::BOLD)
+        );
+        assert_eq!(syntax.style_for_name("predictive").and_then(|style| style.font_style), Some(FontStyle::Italic));
         assert!(syntax.highlight_id("string.escape").is_some());
-        assert_eq!(syntax.style_for_name("lifetime").and_then(|style| style.color), Some(color(FROST0)));
-        assert_eq!(syntax.style_for_name("variant").and_then(|style| style.color), Some(color(PURPLE)));
+        assert_eq!(syntax.style_for_name("comment.todo").and_then(|style| style.color), Some(color(0xdec184ff)));
+        assert_eq!(syntax.style_for_name("lifetime").and_then(|style| style.color), Some(color(0xb477cfff)));
+        // Captures One leaves out fall back to their prefix.
+        assert_eq!(syntax.highlight_id("type.builtin"), syntax.highlight_id("type"));
         assert!(syntax.style_for_name("missing").is_none());
 
         let light = theme_for(Appearance::Light).syntax();
-        assert_eq!(light.style_for_name("keyword").and_then(|style| style.color), Some(color(INK_BLUE)));
+        assert_eq!(light.style_for_name("keyword").and_then(|style| style.color), Some(color(0xa449abff)));
     }
 
     #[test]
@@ -726,7 +680,6 @@ mod tests {
     #[test]
     fn accent_colors_cycle() {
         let accents = theme_for(Appearance::Dark).accents();
-        assert_eq!(accents.color_for_index(0), color(FROST2));
         assert_eq!(accents.color_for_index(accents.0.len() as u32), accents.color_for_index(0));
     }
 }

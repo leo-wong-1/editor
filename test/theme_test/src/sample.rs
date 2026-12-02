@@ -86,7 +86,7 @@ pub(crate) const CODE: &[(Row, &[Span])] = &[
         Row::Plain,
         &[
             s("fn ", "keyword"),
-            s("mix", "definition.function"),
+            s("mix", "function.definition"),
             s("(", "punctuation.bracket"),
             on(Fill::Symbol, "top", "variable.parameter"),
             s(": ", "punctuation.delimiter"),
@@ -235,7 +235,7 @@ mod tests {
                 if let Ink::Syntax(capture) | Ink::Unnecessary(capture) = span.ink
                     && !capture.is_empty()
                 {
-                    assert!(syntax.style_for_name(capture).is_some(), "{capture}");
+                    assert!(syntax.highlight_id(capture).is_some(), "{capture}");
                 }
             }
         }
