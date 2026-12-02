@@ -1,6 +1,4 @@
-use std::cell::Cell;
 use std::ops::Range;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use actions::editor::MoveDown;
@@ -114,8 +112,6 @@ use super::GitTreeDirEntry;
 use super::GitTreeStatusEntry;
 use super::MAX_PANEL_EDITOR_LINES;
 use super::SelectionTargetKind;
-use super::SetSortByName;
-use super::SetSortByPath;
 use super::ToggleTreeView;
 use super::git_commit_editor_style;
 use super::git_commit_font_size;
@@ -127,7 +123,6 @@ use crate::file_list::GitStatusEntry;
 use crate::file_list::INDENT_GUIDE_LEFT_OFFSET;
 use crate::file_list::LIST_ITEM_HEIGHT;
 use crate::file_list::TREE_INDENT;
-use crate::git_panel_view_options::GitPanelSortBy;
 use crate::git_panel_view_options::GitPanelViewOptions;
 use crate::git_status_icon;
 // lint: expect(module_cycle)
@@ -196,64 +191,6 @@ fn git_panel_context_menu(
     })
 }
 
-fn git_panel_view_options_menu(focus_handle: FocusHandle, window: &mut Window, cx: &mut App) -> Entity<ContextMenu> {
-    let view_options_menu_state = Rc::new(Cell::new(GitPanelViewOptions::get(cx)));
-
-    ContextMenu::build_persistent(window, cx, move |context_menu, _, _| {
-        let state = view_options_menu_state.get();
-
-        context_menu
-            .context(focus_handle.clone())
-            .header("View")
-            .item({
-                let view_options_menu_state = Rc::clone(&view_options_menu_state);
-                ContextMenuEntry::new("List").toggle(IconPosition::End, !state.tree_view).handler(move |window, cx| {
-                    if state.tree_view {
-                        view_options_menu_state.set(GitPanelViewOptions { tree_view: false, ..state });
-                        window.dispatch_action(Box::new(ToggleTreeView), cx);
-                    }
-                })
-            })
-            .item({
-                let view_options_menu_state = Rc::clone(&view_options_menu_state);
-                ContextMenuEntry::new("Tree").toggle(IconPosition::End, state.tree_view).handler(move |window, cx| {
-                    if !state.tree_view {
-                        view_options_menu_state.set(GitPanelViewOptions { tree_view: true, ..state });
-                        window.dispatch_action(Box::new(ToggleTreeView), cx);
-                    }
-                })
-            })
-            .when(!state.tree_view, |this| {
-                this.separator()
-                    .header("Sort By")
-                    .item({
-                        let view_options_menu_state = Rc::clone(&view_options_menu_state);
-                        ContextMenuEntry::new("Path")
-                            .toggle(IconPosition::End, state.sort_by == GitPanelSortBy::Path)
-                            .handler(move |window, cx| {
-                                if !state.tree_view {
-                                    view_options_menu_state
-                                        .set(GitPanelViewOptions { sort_by: GitPanelSortBy::Path, ..state });
-                                    window.dispatch_action(Box::new(SetSortByPath), cx);
-                                }
-                            })
-                    })
-                    .item({
-                        let view_options_menu_state = Rc::clone(&view_options_menu_state);
-                        ContextMenuEntry::new("Name")
-                            .toggle(IconPosition::End, state.sort_by == GitPanelSortBy::Name)
-                            .handler(move |window, cx| {
-                                if !state.tree_view {
-                                    view_options_menu_state
-                                        .set(GitPanelViewOptions { sort_by: GitPanelSortBy::Name, ..state });
-                                    window.dispatch_action(Box::new(SetSortByName), cx);
-                                }
-                            })
-                    })
-            })
-    })
-}
-
 /// Around the commit editor: vertical movement stops there instead of reaching the panel.
 static COMMIT_EDITOR_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitPanel>> = std::sync::LazyLock::new(|| {
     let mut t = gpui::ActionTable::<GitPanel>::default();
@@ -303,8 +240,6 @@ static GIT_PANEL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitPanel>> = std
     t.add(GitPanel::focus_changes_list);
     t.add(GitPanel::focus_editor);
     t.add(GitPanel::toggle_commit_editor);
-    t.add(GitPanel::set_sort_by_path);
-    t.add(GitPanel::set_sort_by_name);
     t.add(GitPanel::toggle_tree_view);
     t.add(GitPanel::increase_font_size);
     t.add(GitPanel::decrease_font_size);
@@ -444,16 +379,15 @@ impl GitPanel {
         path + file_name + depth * 2
     }
 
-    fn render_view_options_menu(&self, id: impl Into<ElementId>) -> impl IntoElement {
+    fn render_view_toggle(&self, cx: &Context<Self>) -> impl IntoElement {
+        let is_tree_view = GitPanelViewOptions::get(cx).tree_view;
+        let tooltip = if is_tree_view { "Show Flat View" } else { "Show Tree View" };
         let focus_handle = self.focus_handle.clone();
-
-        PopoverMenu::new(id.into())
-            .trigger_with_tooltip(
-                IconButton::new("view-options-menu-trigger", IconName::Filter).icon_size(IconSize::Small),
-                Tooltip::text("View Options"),
-            )
-            .menu(move |window, cx| Some(git_panel_view_options_menu(focus_handle.clone(), window, cx)))
-            .anchor(Anchor::TopRight)
+        IconButton::new("toggle-tree-view", IconName::ListTree)
+            .icon_size(IconSize::Small)
+            .toggle_state(is_tree_view)
+            .tooltip(move |_, cx| Tooltip::for_action_in(tooltip, &ToggleTreeView, &focus_handle, cx))
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_tree_view(&ToggleTreeView, window, cx)))
     }
 
     fn render_git_commit_menu(
@@ -625,7 +559,7 @@ impl GitPanel {
                 .child(
                     h_flex()
                         .gap_1()
-                        .child(self.render_view_options_menu("view_options_menu"))
+                        .child(self.render_view_toggle(cx))
                         .child(self.render_git_changes_actions_button(cx)),
                 ),
         )

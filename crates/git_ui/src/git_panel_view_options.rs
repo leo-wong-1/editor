@@ -1,24 +1,17 @@
 use gpui::App;
 use gpui::Global;
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) enum GitPanelSortBy {
-    #[default]
-    Path,
-    Name,
-}
-
 /// How the git panel and the project diff list changed files. Session-wide and
-/// not persisted: every window starts with the tree view.
+/// not persisted: every window starts with the tree view. The flat view is
+/// always sorted by path.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GitPanelViewOptions {
-    pub(crate) sort_by: GitPanelSortBy,
     pub(crate) tree_view: bool,
 }
 
 impl Default for GitPanelViewOptions {
     fn default() -> Self {
-        Self { sort_by: GitPanelSortBy::Path, tree_view: true }
+        Self { tree_view: true }
     }
 }
 
@@ -43,14 +36,10 @@ impl GitPanelViewOptions {
 #[cfg(test)]
 mod tests {
 
-    use super::GitPanelSortBy;
     use super::GitPanelViewOptions;
 
     #[test]
-    fn default_is_tree_sorted_by_path() {
-        assert_eq!(
-            GitPanelViewOptions::default(),
-            GitPanelViewOptions { sort_by: GitPanelSortBy::Path, tree_view: true }
-        );
+    fn default_is_tree() {
+        assert_eq!(GitPanelViewOptions::default(), GitPanelViewOptions { tree_view: true });
     }
 }

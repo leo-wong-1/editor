@@ -76,7 +76,6 @@ use workspace::item::SaveOptions;
 use crate::conflict_view;
 use crate::file_list::GitStatusEntry;
 use crate::git_panel::GitPanel;
-use crate::git_panel_view_options::GitPanelSortBy;
 use crate::git_panel_view_options::GitPanelViewOptions;
 
 /// Loading every changed file at once makes the first one land no sooner than the
@@ -705,30 +704,8 @@ const SORT_PREFIX: u64 = 1;
 /// for sorting and multibuffer identity; the path shown in the UI comes from the
 /// buffer's own `File`.
 fn project_diff_path_key(repo_path: &RepoPath, cx: &App) -> PathKey {
-    let view_options = GitPanelViewOptions::get(cx);
-    let path = project_diff_sort_path(repo_path, view_options.tree_view, view_options.sort_by);
+    let path = if GitPanelViewOptions::get(cx).tree_view { tree_sort_path(repo_path) } else { repo_path.into_arc() };
     PathKey::with_sort_prefix(SORT_PREFIX, path)
-}
-
-fn project_diff_sort_path(repo_path: &RelPath, tree_view: bool, sort_by: GitPanelSortBy) -> Arc<RelPath> {
-    if tree_view {
-        tree_sort_path(repo_path)
-    } else {
-        match sort_by {
-            GitPanelSortBy::Path => repo_path.into_arc(),
-            GitPanelSortBy::Name => name_sort_path(repo_path),
-        }
-    }
-}
-
-/// Builds a synthetic path that sorts by file name first, falling back to the
-/// full path to keep the key unique per file.
-fn name_sort_path(repo_path: &RelPath) -> Arc<RelPath> {
-    let Some(file_name) = repo_path.file_name() else {
-        return repo_path.into_arc();
-    };
-    let synthetic = format!("{}/{}", file_name, repo_path.as_unix_str());
-    RelPath::from_unix_str(&synthetic).map_or_else(|_| repo_path.into_arc(), |path| path.into_arc())
 }
 
 /// Builds a synthetic path whose natural component-wise ordering reproduces a

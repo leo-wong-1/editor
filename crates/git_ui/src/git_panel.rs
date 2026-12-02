@@ -87,7 +87,6 @@ use workspace::notifications::NotifyTaskExt as _;
 
 use crate::file_list::GitStatusEntry;
 use crate::git_graph;
-use crate::git_panel_view_options::GitPanelSortBy;
 use crate::git_panel_view_options::GitPanelViewOptions;
 // lint: expect(module_cycle)
 use crate::project_diff::ProjectDiff;
@@ -131,10 +130,6 @@ actions!(
         pub FirstEntry,
         /// Select last git panel menu item, and show it in the diff view
         pub LastEntry,
-        /// Sorts entries by path.
-        SetSortByPath,
-        /// Sorts entries by name.
-        SetSortByName,
         /// Toggles showing entries in tree vs flat view.
         ToggleTreeView,
         /// Expands the selected entry to show its children.
@@ -864,14 +859,6 @@ impl GitPanel {
         }
     }
 
-    fn set_sort_by_path(&mut self, _: &SetSortByPath, _: &mut Window, cx: &mut Context<Self>) {
-        GitPanelViewOptions::update(cx, |options| options.sort_by = GitPanelSortBy::Path);
-    }
-
-    fn set_sort_by_name(&mut self, _: &SetSortByName, _: &mut Window, cx: &mut Context<Self>) {
-        GitPanelViewOptions::update(cx, |options| options.sort_by = GitPanelSortBy::Name);
-    }
-
     fn toggle_tree_view(&mut self, _: &ToggleTreeView, _: &mut Window, cx: &mut Context<Self>) {
         GitPanelViewOptions::update(cx, |options| options.tree_view = !options.tree_view);
     }
@@ -969,7 +956,6 @@ impl GitPanel {
         self.entry_count = 0;
         self.max_width_item_index = None;
 
-        let GitPanelViewOptions { sort_by, .. } = GitPanelViewOptions::get(cx);
         let is_tree_view = matches!(self.view_mode, GitPanelViewMode::Tree(_));
 
         if let Some(active_repo) = self.active_repository.as_ref()
@@ -1066,14 +1052,7 @@ impl GitPanel {
         }
 
         if !is_tree_view {
-            let sort_entries = |entries: &mut Vec<GitStatusEntry>| match sort_by {
-                GitPanelSortBy::Path => entries.sort_by(|a, b| a.repo_path.cmp(&b.repo_path)),
-                GitPanelSortBy::Name => entries.sort_by(|a, b| {
-                    a.repo_path.file_name().cmp(&b.repo_path.file_name()).then_with(|| a.repo_path.cmp(&b.repo_path))
-                }),
-            };
-
-            sort_entries(&mut entries);
+            entries.sort_by(|a, b| a.repo_path.cmp(&b.repo_path));
         }
 
         let mut push_entry =
