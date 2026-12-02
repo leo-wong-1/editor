@@ -5,7 +5,7 @@ use languages::bash::bash_tasks;
 use languages::go::go_tasks;
 use languages::json::composer_script_task;
 use languages::json::package_script_task;
-use languages::markdown::shell_block_task;
+use languages::markdown::code_block_task;
 use languages::package_json::PackageJsonData;
 use languages::python::python_tasks;
 use languages::typescript::js_test_tasks;
@@ -27,12 +27,12 @@ fn package_json(file: &str) -> PackageJsonData {
 }
 
 #[test]
-fn markdown_shell_blocks_run_their_code_from_the_file_folder() {
+fn markdown_code_blocks_run_their_code_from_the_file_folder() {
     let contexts = runnable_contexts("markdown/README.md");
     let tasks = contexts
         .iter()
         .filter_map(|(row, cx)| {
-            let task = shell_block_task(cx)?;
+            let task = code_block_task(cx)?;
             Some((line(*row, &task), task.env["CODE_BLOCK"].clone()))
         })
         .collect::<Vec<_>>();
@@ -44,6 +44,7 @@ fn markdown_shell_blocks_run_their_code_from_the_file_folder() {
             ("10: zsh -c \"$CODE_BLOCK\" (markdown)", "pwd\n"),
             ("14: sh -c \"$CODE_BLOCK\" (markdown)", "id\n"),
             ("18: fish -c \"$CODE_BLOCK\" (markdown)", "set -l x 1\necho $x\n"),
+            ("23: uv run python -c \"$CODE_BLOCK\" (markdown)", "print(\"hi from python\")\n"),
         ]
         .map(|(line, code)| (line.to_owned(), code.to_owned()))
     );

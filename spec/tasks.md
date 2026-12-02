@@ -39,9 +39,10 @@ instead of a template silently failing to resolve.
   does nothing.
 - Only the buffer's own language contributes runnables; code
   embedded in it (e.g. a markdown code block) does not.
-- Markdown fenced code blocks tagged `sh`/`shell`, `bash`, `zsh` or `fish` get
-  a run icon on the opening fence that runs the block's code with that shell
-  (`<shell> -c`), from the markdown file's folder. The code reaches the shell
+- Markdown fenced code blocks tagged `sh`/`shell`, `bash`, `zsh`, `fish` or
+  `python`/`py`/`python3` get a run icon on the opening fence that runs the
+  block's code with that shell (`<shell> -c`) or `uv run python -c`, from the
+  markdown file's folder. The code reaches the shell
   through the `CODE_BLOCK` env var, so the outer task shell never re-parses it.
 - Clicking the icon is the only way to run one (there is no keyboard action
   for the nearest task). The icon shows running / passed / failed state.

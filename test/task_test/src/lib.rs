@@ -17,7 +17,7 @@ fn scanner(dir: &str) -> fn(&str) -> Vec<FoundRunnable> {
         "bash" => languages::bash::bash_runnables,
         "go" => languages::go::go_runnables,
         "json" => languages::json::manifest_scripts,
-        "markdown" => languages::markdown::shell_blocks,
+        "markdown" => languages::markdown::code_blocks,
         "python" => languages::python::python_runnables,
         "ts" => languages::typescript::js_test_runnables,
         _ => panic!("no scanner for {dir}"),

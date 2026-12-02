@@ -16,30 +16,35 @@ use task::SpawnInTerminal;
 use crate::LanguageDef;
 use crate::lines;
 
-/// Environment variable carrying a code block's text into the shell that runs it.
+/// Environment variable carrying a code block's text into the program that runs it.
 /// Passing it through the environment keeps the user's shell from re-parsing the code.
 const CODE_BLOCK_ENV: &str = "CODE_BLOCK";
 
-/// Runnable tag and the shell that runs that block.
-const SHELL_BLOCKS: [(&str, &str); 4] =
-    [("markdown-sh", "sh"), ("markdown-bash", "bash"), ("markdown-zsh", "zsh"), ("markdown-fish", "fish")];
+/// Runnable tag, the block's language, and the program and arguments before `-c` that run it.
+const CODE_BLOCKS: [(&str, &str, &str, &[&str]); 5] = [
+    ("markdown-sh", "sh", "sh", &[]),
+    ("markdown-bash", "bash", "bash", &[]),
+    ("markdown-zsh", "zsh", "zsh", &[]),
+    ("markdown-fish", "fish", "fish", &[]),
+    ("markdown-python", "python", "uv", &["run", "python"]),
+];
 
 struct MarkdownContextProvider;
 
 impl ContextProvider for MarkdownContextProvider {
     fn find_runnables(&self, source: &str) -> Vec<FoundRunnable> {
-        shell_blocks(source)
+        code_blocks(source)
     }
 
     fn runnables(&self, cx: RunContext, _: &App) -> Task<Vec<SpawnInTerminal>> {
-        Task::ready(shell_block_task(&cx).into_iter().collect())
+        Task::ready(code_block_task(&cx).into_iter().collect())
     }
 }
 
-/// The fenced code blocks tagged with a shell, at the tag, with their code as `code`.
-pub fn shell_blocks(source: &str) -> Vec<FoundRunnable> {
+/// The fenced code blocks tagged with a runnable language, at the tag, with their code as `code`.
+pub fn code_blocks(source: &str) -> Vec<FoundRunnable> {
     let mut found = Vec::new();
-    // The fence of the open block, where its code starts, and its runnable if it is a shell's.
+    // The fence of the open block, where its code starts, and its runnable if it has one.
     let mut open: Option<(&str, usize, Option<FoundRunnable>)> = None;
     for (offset, line) in lines(source) {
         let text = line.trim_start();
@@ -61,6 +66,7 @@ pub fn shell_blocks(source: &str) -> Vec<FoundRunnable> {
                     "bash" => Some("markdown-bash"),
                     "zsh" => Some("markdown-zsh"),
                     "fish" => Some("markdown-fish"),
+                    "python" | "py" | "python3" => Some("markdown-python"),
                     _ => None,
                 };
                 let at = offset + line.len() - info.trim_start().len();
@@ -73,16 +79,13 @@ pub fn shell_blocks(source: &str) -> Vec<FoundRunnable> {
     found
 }
 
-/// Runs the block's code (the `code` capture) with `shell -c`, from the markdown file's folder.
-pub fn shell_block_task(cx: &RunContext) -> Option<SpawnInTerminal> {
-    let (_, shell) = SHELL_BLOCKS.iter().find(|(tag, _)| *tag == cx.tag.as_ref())?;
+/// Runs the block's code (the `code` capture) with `<program> -c`, from the markdown file's folder.
+/// Python runs through `uv run python`, which finds the project from that folder.
+pub fn code_block_task(cx: &RunContext) -> Option<SpawnInTerminal> {
+    let (_, language, program, args) = CODE_BLOCKS.iter().find(|(tag, ..)| *tag == cx.tag.as_ref())?;
     let code = cx.capture("code")?;
-    let task = SpawnInTerminal::new(
-        format!("run {shell} code block"),
-        *shell,
-        vec!["-c".to_owned(), format!("\"${CODE_BLOCK_ENV}\"")],
-        cx.dir(),
-    );
+    let args = args.iter().map(|arg| (*arg).to_owned()).chain(["-c".to_owned(), format!("\"${CODE_BLOCK_ENV}\"")]);
+    let task = SpawnInTerminal::new(format!("run {language} code block"), *program, args.collect(), cx.dir());
     Some(SpawnInTerminal { env: FxHashMap::from_iter([(CODE_BLOCK_ENV.to_owned(), code.to_owned())]), ..task })
 }
 
@@ -121,17 +124,17 @@ mod tests {
 
     use language::RunContext;
 
-    use crate::markdown::shell_block_task;
+    use crate::markdown::code_block_task;
 
     #[test]
-    fn shell_block_task_runs_code_from_env() {
+    fn code_block_task_runs_code_from_env() {
         let cx = RunContext {
             tag: "markdown-fish".into(),
             captures: rustc_hash::FxHashMap::from_iter([("code".to_owned(), "echo 'a' \"$HOME\"\n".to_owned())]),
             file: PathBuf::from("/notes/a.md"),
             ..RunContext::default()
         };
-        let task = shell_block_task(&cx).unwrap();
+        let task = code_block_task(&cx).unwrap();
         assert_eq!(task.full_label, "run fish code block");
         assert_eq!(task.command.as_deref(), Some("fish"));
         assert_eq!(task.args, ["-c", "\"$CODE_BLOCK\""]);
@@ -140,21 +143,27 @@ mod tests {
 
         for tag in ["markdown-sh", "markdown-bash", "markdown-zsh"] {
             let shell = tag.trim_start_matches("markdown-");
-            let task = shell_block_task(&RunContext { tag: tag.into(), ..cx.clone() }).unwrap();
+            let task = code_block_task(&RunContext { tag: tag.into(), ..cx.clone() }).unwrap();
             assert_eq!(task.command.as_deref(), Some(shell));
         }
-        assert!(shell_block_task(&RunContext { tag: "markdown-python".into(), ..cx.clone() }).is_none());
-        assert!(shell_block_task(&RunContext { captures: rustc_hash::FxHashMap::default(), ..cx }).is_none());
+        let python = code_block_task(&RunContext { tag: "markdown-python".into(), ..cx.clone() }).unwrap();
+        assert_eq!(python.full_label, "run python code block");
+        assert_eq!(python.command.as_deref(), Some("uv"));
+        assert_eq!(python.args, ["run", "python", "-c", "\"$CODE_BLOCK\""]);
+        assert!(code_block_task(&RunContext { tag: "markdown-rust".into(), ..cx.clone() }).is_none());
+        assert!(code_block_task(&RunContext { captures: rustc_hash::FxHashMap::default(), ..cx }).is_none());
     }
 
     #[test]
-    fn shell_blocks_carry_their_code_and_skip_other_fences() {
-        let source = "# T\n```rust\n```sh\n```\n~~~ shell extra\nls\npwd\n~~~\n```bash\necho\n";
-        let found = super::shell_blocks(source);
+    fn code_blocks_carry_their_code_and_skip_other_fences() {
+        let source = "# T\n```rust\n```sh\n```\n~~~ shell extra\nls\npwd\n~~~\n```py\nprint(1)\n```\n```bash\necho\n";
+        let found = super::code_blocks(source);
         // An unclosed block is not offered.
-        assert_eq!(found.len(), 1);
+        assert_eq!(found.len(), 2);
         assert_eq!(found[0].tags[0].0.as_ref(), "markdown-sh");
         assert_eq!(&source[found[0].offset..found[0].offset + 5], "shell");
         assert_eq!(found[0].captures["code"], "ls\npwd\n");
+        assert_eq!(found[1].tags[0].0.as_ref(), "markdown-python");
+        assert_eq!(found[1].captures["code"], "print(1)\n");
     }
 }

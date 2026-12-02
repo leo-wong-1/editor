@@ -22,7 +22,7 @@ echo $x
 ```
 
 ```python
-print("not runnable")
+print("hi from python")
 ```
 
 ```
