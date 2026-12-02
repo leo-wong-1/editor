@@ -75,13 +75,13 @@ pub(crate) use image_store::ImageStore;
 use image_store::ImageStoreEvent;
 use language::Buffer;
 use language::BufferEvent;
+use language::CodeLabel;
 use language::DiskState;
 use language::Language;
 use language::LanguageRegistry;
 use language::Location;
 use language::WorktreeId;
 use language::language_settings::InlayHintKind;
-use language_core::CodeLabel;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
 use lsp::LanguageServerSelector;
@@ -682,7 +682,7 @@ pub struct Symbol {
     pub path: SymbolLocation,
     pub label: CodeLabel,
     pub name: String,
-    pub kind: language_core::SymbolKind,
+    pub kind: language::SymbolKind,
     pub range: Range<Unclipped<PointUtf16>>,
     pub container_name: Option<String>,
 }

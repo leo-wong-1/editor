@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use gpui_shared_string::SharedString;
@@ -34,14 +33,7 @@ pub struct LanguageConfig {
     /// increased in the following line.
     #[serde(default, deserialize_with = "deserialize_regex")]
     pub increase_indent_pattern: Option<Regex>,
-    /// A regex that is used to determine whether the indentation level should be
-    /// decreased in the following line.
-    #[serde(default, deserialize_with = "deserialize_regex")]
-    pub decrease_indent_pattern: Option<Regex>,
-    /// A list of rules for decreasing indentation. Each rule pairs a regex with a set of valid
-    /// "block-starting" tokens. When a line matches a pattern, its indentation is aligned with
-    /// the most recent line that began with a corresponding token. This enables context-aware
-    /// outdenting, like aligning an `else` with its `if`.
+    /// A line matching any of these patterns goes one indentation level out.
     #[serde(default)]
     pub decrease_indent_patterns: Vec<DecreaseIndentConfig>,
     /// A list of characters that trigger the automatic insertion of a closing
@@ -49,9 +41,6 @@ pub struct LanguageConfig {
     /// bracket is inserted.
     #[serde(default)]
     pub autoclose_before: String,
-    /// A placeholder used internally by Semantic Index.
-    #[serde(default)]
-    pub collapsed_placeholder: String,
     /// A line comment string that is inserted in e.g. `toggle comments` action.
     /// A language can have multiple flavours of line comments. All of the provided line comments are
     /// used for comment continuations on the next line, but only the first one is used for Editor::ToggleComments.
@@ -61,7 +50,7 @@ pub struct LanguageConfig {
     #[serde(default)]
     pub block_comment: Option<BlockCommentConfig>,
     /// Delimiters and configuration for recognizing and formatting documentation comments.
-    #[serde(default, alias = "documentation")]
+    #[serde(default)]
     pub documentation_comment: Option<BlockCommentConfig>,
     /// List markers that are inserted unchanged on newline (e.g., `- `, `* `, `+ `).
     #[serde(default)]
@@ -88,10 +77,6 @@ pub struct LanguageConfig {
     /// When set, selections can be wrapped using prefix/suffix pairs on both sides.
     #[serde(default)]
     pub wrap_characters: Option<WrapCharactersConfig>,
-    /// If true, this language is only for syntax highlighting via an injection into other
-    /// languages, but should not appear to the user as a distinct language.
-    #[serde(default)]
-    pub hidden: bool,
     /// Whether typing the `>` of an opening tag inserts its closing tag.
     #[serde(default)]
     pub jsx_tag_auto_close: bool,
@@ -108,11 +93,6 @@ impl LanguageConfig {
     pub fn from_toml(config: &str) -> Result<Self, toml::de::Error> {
         toml::from_str::<Self>(config)
     }
-
-    pub fn load(config_path: impl AsRef<Path>) -> anyhow::Result<Self> {
-        let config = std::fs::read_to_string(config_path.as_ref())?;
-        Self::from_toml(&config).map_err(anyhow::Error::from)
-    }
 }
 
 impl Default for LanguageConfig {
@@ -124,7 +104,6 @@ impl Default for LanguageConfig {
             brackets: BracketPairConfig::default(),
             auto_indent_using_last_non_empty_line: true,
             increase_indent_pattern: None,
-            decrease_indent_pattern: None,
             decrease_indent_patterns: Vec::new(),
             autoclose_before: String::new(),
             line_comments: Vec::new(),
@@ -136,9 +115,7 @@ impl Default for LanguageConfig {
             rewrap_prefixes: Vec::new(),
             overrides: FxHashMap::default(),
             word_characters: FxHashSet::default(),
-            collapsed_placeholder: String::new(),
             wrap_characters: None,
-            hidden: false,
             jsx_tag_auto_close: false,
             completion_query_characters: FxHashSet::default(),
             linked_edit_characters: FxHashSet::default(),
@@ -149,7 +126,7 @@ impl Default for LanguageConfig {
 #[derive(Clone, Debug, Deserialize, Default)]
 pub struct DecreaseIndentConfig {
     #[serde(default, deserialize_with = "deserialize_regex")]
-    pub pattern: Option<Regex>,
+    pub(crate) pattern: Option<Regex>,
 }
 
 /// Configuration for continuing ordered lists with auto-incrementing numbers.
@@ -177,7 +154,7 @@ pub struct LanguageMatcher {
     pub path_suffixes: Vec<SharedString>,
     /// A regex pattern that determines whether the language should be assigned to a file or not.
     #[serde(default, serialize_with = "serialize_regex", deserialize_with = "deserialize_regex")]
-    pub first_line_pattern: Option<Regex>,
+    pub(crate) first_line_pattern: Option<Regex>,
 }
 
 impl Ord for LanguageMatcher {
@@ -208,7 +185,7 @@ impl PartialEq for LanguageMatcher {
 }
 
 /// The configuration for block comments for this language.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct BlockCommentConfig {
     /// A start tag of block comment.
     pub start: Arc<str>,
@@ -220,50 +197,27 @@ pub struct BlockCommentConfig {
     pub tab_size: u32,
 }
 
-impl<'de> Deserialize<'de> for BlockCommentConfig {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum BlockCommentConfigHelper {
-            New { start: Arc<str>, end: Arc<str>, prefix: Arc<str>, tab_size: u32 },
-            Old([Arc<str>; 2]),
-        }
-
-        match BlockCommentConfigHelper::deserialize(deserializer)? {
-            BlockCommentConfigHelper::New { start, end, prefix, tab_size } => {
-                Ok(BlockCommentConfig { start, end, prefix, tab_size })
-            }
-            BlockCommentConfigHelper::Old([start, end]) => {
-                Ok(BlockCommentConfig { start, end, prefix: "".into(), tab_size: 0 })
-            }
-        }
-    }
-}
-
 #[derive(Clone, Deserialize, Default, Debug)]
 pub struct LanguageConfigOverride {
     #[serde(default)]
-    pub line_comments: Override<Vec<Arc<str>>>,
+    pub(crate) line_comments: Override<Vec<Arc<str>>>,
     #[serde(default)]
-    pub block_comment: Override<BlockCommentConfig>,
+    pub(crate) block_comment: Override<BlockCommentConfig>,
     #[serde(skip)]
-    pub disabled_bracket_ixs: Vec<u16>,
+    pub(crate) disabled_bracket_ixs: Vec<u16>,
     #[serde(default)]
-    pub word_characters: Override<FxHashSet<char>>,
+    pub(crate) word_characters: Override<FxHashSet<char>>,
     #[serde(default)]
-    pub completion_query_characters: Override<FxHashSet<char>>,
+    pub(crate) completion_query_characters: Override<FxHashSet<char>>,
     #[serde(default)]
-    pub linked_edit_characters: Override<FxHashSet<char>>,
+    pub(crate) linked_edit_characters: Override<FxHashSet<char>>,
     #[serde(default)]
-    pub prefer_label_for_snippet: Option<bool>,
+    pub(crate) prefer_label_for_snippet: Option<bool>,
 }
 
 #[derive(Clone, Deserialize, Debug, Serialize)]
 #[serde(untagged)]
-pub enum Override<T> {
+pub(crate) enum Override<T> {
     Remove { remove: bool },
     Set(T),
 }
@@ -275,7 +229,7 @@ impl<T> Default for Override<T> {
 }
 
 impl<T> Override<T> {
-    pub const fn as_option<'a>(this: Option<&'a Self>, original: Option<&'a T>) -> Option<&'a T> {
+    pub(crate) const fn as_option<'a>(this: Option<&'a Self>, original: Option<&'a T>) -> Option<&'a T> {
         match this {
             Some(Self::Set(value)) => Some(value),
             Some(Self::Remove { remove: true }) => None,
@@ -291,10 +245,10 @@ impl<T> Override<T> {
 #[derive(Clone, Debug, Default)]
 pub struct BracketPairConfig {
     /// A list of character pairs that should be treated as brackets in the context of a given language.
-    pub pairs: Vec<BracketPair>,
+    pub(crate) pairs: Vec<BracketPair>,
     /// A list of scopes (`string`, `comment`) for which a given bracket should not be active.
     /// N-th entry in `[Self::disabled_scopes_by_bracket_ix]` contains a list of disabled scopes for an n-th entry in `[Self::pairs]`.
-    pub disabled_scopes_by_bracket_ix: Vec<Vec<String>>,
+    pub(crate) disabled_scopes_by_bracket_ix: Vec<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -366,4 +320,37 @@ where
 fn deserialize_regex_vec<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Regex>, D::Error> {
     let sources = Vec::<String>::deserialize(d)?;
     sources.into_iter().map(|source| Regex::new(&source)).collect::<Result<_, _>>().map_err(de::Error::custom)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LanguageConfig;
+
+    #[test]
+    fn from_toml_reads_comments_and_indent_patterns() {
+        let config = LanguageConfig::from_toml(
+            r#"
+            name = "Test"
+            auto_indent_using_last_non_empty_line = false
+            path_suffixes = ["t"]
+            block_comment = { start = "/*", prefix = "* ", end = "*/", tab_size = 1 }
+            increase_indent_pattern = ":\\s*$"
+            decrease_indent_patterns = [{ pattern = "^\\s*else\\b" }]
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.name.as_ref(), "Test");
+        assert_eq!(config.matcher.path_suffixes, ["t"]);
+        let comment = config.block_comment.unwrap();
+        assert_eq!((&*comment.start, &*comment.prefix, &*comment.end, comment.tab_size), ("/*", "* ", "*/", 1));
+        assert!(config.increase_indent_pattern.unwrap().is_match("if x:"));
+        assert!(config.decrease_indent_patterns[0].pattern.as_ref().unwrap().is_match("  else:"));
+        assert!(config.documentation_comment.is_none());
+    }
+
+    #[test]
+    fn from_toml_rejects_removed_block_comment_pair() {
+        let config = "name = \"Test\"\nauto_indent_using_last_non_empty_line = true\nblock_comment = [\"/*\", \"*/\"]";
+        LanguageConfig::from_toml(config).unwrap_err();
+    }
 }

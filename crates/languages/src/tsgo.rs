@@ -6,10 +6,10 @@ use anyhow::Result;
 use async_trait::async_trait;
 use fs::Fs;
 use gpui::AsyncApp;
+use language::LanguageName;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
 use language::ServerNotInstalled;
-use language_core::LanguageName;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerName;
 use rustc_hash::FxHashMap;
@@ -102,7 +102,7 @@ impl LspAdapter for TsgoLspAdapter {
         &self,
         item: &lsp_types::CompletionItem,
         _: &Arc<language::Language>,
-    ) -> Option<language_core::CodeLabel> {
+    ) -> Option<language::CodeLabel> {
         use lsp_types::CompletionItemKind as Kind;
         let label_len = item.label.len();
         let highlight_id = match item.kind? {
@@ -124,7 +124,7 @@ impl LspAdapter for TsgoLspAdapter {
         } else {
             item.label.clone()
         };
-        Some(language_core::CodeLabel::filtered(
+        Some(language::CodeLabel::filtered(
             text,
             label_len,
             item.filter_text.as_deref(),

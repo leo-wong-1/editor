@@ -528,7 +528,7 @@ mod tests {
     #[test]
     fn scan_runnables_places_what_the_language_finds() {
         let language = |provider| {
-            Arc::new(language::Language::new(language_core::LanguageConfig::default()).with_context_provider(provider))
+            Arc::new(language::Language::new(language::LanguageConfig::default()).with_context_provider(provider))
         };
         let buffer = text::Buffer::new(BufferId::new(1).unwrap(), "a\n  run\nrun");
         let snapshot = buffer.snapshot();

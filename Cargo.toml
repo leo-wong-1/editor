@@ -37,7 +37,6 @@ gpui_util = { path = "crates/gpui_util" }
 icons = { path = "crates/icons" }
 image_viewer = { path = "crates/image_viewer" }
 language = { path = "crates/language" }
-language_core = { path = "crates/language_core" }
 language_selector = { path = "crates/language_selector" }
 language_tools = { path = "crates/language_tools" }
 languages = { path = "crates/languages" }

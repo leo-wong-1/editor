@@ -1,7 +1,6 @@
 use std::sync::atomic::AtomicBool;
 mod active_buffer_language;
 
-use std::ops::Not as _;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -28,9 +27,9 @@ use gpui::Window;
 use gpui::actions;
 use gpui_util::ResultExt as _;
 use language::Buffer;
+use language::LanguageMatcher;
+use language::LanguageName;
 use language::LanguageRegistry;
-use language_core::LanguageMatcher;
-use language_core::LanguageName;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::Project;
@@ -136,9 +135,6 @@ impl LanguageSelectorDelegate {
         let candidates = language_registry
             .language_names()
             .into_iter()
-            .filter_map(|name| {
-                language_registry.available_language_for_name(name.as_ref())?.hidden().not().then_some(name)
-            })
             .enumerate()
             .map(|(candidate_id, name)| StringMatchCandidate::new(candidate_id, name.as_ref()))
             .collect::<Vec<_>>();

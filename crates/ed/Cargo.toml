@@ -10,7 +10,6 @@ name = "ed"
 path = "src/main.rs"
 
 [dependencies]
-language_core.workspace = true
 rope.workspace = true
 gpui_util.workspace = true
 gpui_shared_string.workspace = true

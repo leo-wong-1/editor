@@ -16,7 +16,6 @@ gpui.workspace = true
 gpui_shared_string.workspace = true
 gpui_util.workspace = true
 language.workspace = true
-language_core.workspace = true
 log.workspace = true
 picker.workspace = true
 project.workspace = true

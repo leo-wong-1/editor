@@ -20,7 +20,6 @@ futures.workspace = true
 gpui.workspace = true
 itertools.workspace = true
 language.workspace = true
-language_core.workspace = true
 lexer.workspace = true
 log.workspace = true
 lsp.workspace = true

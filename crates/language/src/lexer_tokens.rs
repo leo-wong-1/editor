@@ -7,18 +7,18 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 
 use clock::Global;
-use language_core::CaptureId;
-use language_core::HighlightId;
-use language_core::HighlightMap;
 use lexer::Bracket;
 use lexer::Class;
 use parking_lot::Mutex;
 use rope::Point;
 use text::BufferSnapshot as TextBufferSnapshot;
 
+use crate::HighlightId;
+use crate::HighlightMap;
 use crate::Language;
 use crate::build_highlight_map;
 use crate::comment_keywords;
+use crate::highlight_map::CaptureId;
 
 /// Buffers larger than this are not lexed, as every edit lexes the whole buffer.
 const MAX_BUFFER_LEN: usize = 1024 * 1024;
@@ -427,12 +427,12 @@ impl LexerTokens {
 
 #[cfg(test)]
 mod tests {
-    use language_core::LanguageConfig;
-    use language_core::LanguageName;
     use text::Buffer as TextBuffer;
     use text::BufferId;
 
     use super::*;
+    use crate::LanguageConfig;
+    use crate::LanguageName;
 
     fn tokens(source: &str) -> Tokens {
         Tokens::new(lexer::grammar("rust").unwrap(), source)

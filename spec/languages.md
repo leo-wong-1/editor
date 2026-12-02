@@ -1,8 +1,11 @@
 # Languages
 
 - Module layering in `language`, with no use going back up: leaf types (`file`,
-  `char_classifier`, `text_diff`, `language_settings`, `task_context`) →
+  `char_classifier`, `text_diff`, `language_settings`, `task_context`,
+  `language_config`, `language_name`, `code_label`, `highlight_map`,
+  `server_status`) →
   `available_languages` → `language_registry` → `lexer_tokens` → `buffer`.
+  There is no `language_core` crate: nothing used it without `language`.
   Settings are data and know nothing about
   buffers: a buffer caches its language's settings, refreshed when the
   language or file changes (`Buffer::settings`, no lookup), and resolves an
@@ -84,6 +87,12 @@
     JSON/JSONC, Terraform/Terraform Vars, TSX/TypeScript/JavaScript).
   - A language's lexer grammar is the one named like it (or aliased to its
     name); `config.toml` has no `grammar` key.
+  - `config.toml` (`LanguageConfig`) is what the lexer cannot know: file
+    matching, comment delimiters, autoclose/surround pairs, indent patterns,
+    per-scope overrides, word characters. Outdent rules are only
+    `decrease_indent_patterns`; a block comment is always the
+    `{ start, prefix, end, tab_size }` table. There are no hidden languages:
+    every registered language is listed in the selector.
 - One `LanguageRegistry` per process, a gpui global set at startup
   (`LanguageRegistry::global(cx)`), like `Fs::global(cx)`. There is no
   `AppState`: nothing threads the registry or the fs through workspace

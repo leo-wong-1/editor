@@ -31,7 +31,6 @@ use gpui::Context;
 use gpui::EventEmitter;
 use gpui::HighlightStyle;
 use gpui::Task;
-use language_core::highlight_map::HighlightId;
 use lsp::LanguageServerId;
 use lsp_types::DiagnosticSeverity;
 use rope::ChunkBitmaps;
@@ -67,6 +66,7 @@ use crate::PLAIN_TEXT;
 use crate::diagnostic_set::DiagnosticEntry;
 use crate::diagnostic_set::DiagnosticEntryRef;
 use crate::diagnostic_set::DiagnosticSet;
+use crate::highlight_map::HighlightId;
 use crate::language_settings::LanguageSettings;
 use crate::language_settings::all_language_settings;
 use crate::lexer_tokens;
@@ -2198,7 +2198,7 @@ pub struct WordsQuery<'a> {
 fn bracket_indent_suggestions(
     text: &TextBufferSnapshot,
     tokens: &Tokens,
-    config: &language_core::LanguageConfig,
+    config: &crate::LanguageConfig,
     row_range: Range<u32>,
 ) -> Vec<Option<IndentSuggestion>> {
     let prev_non_blank_row = (0..row_range.start).rev().find(|row| !text.is_line_blank(*row));
@@ -2214,11 +2214,10 @@ fn bracket_indent_suggestions(
         .collect::<Vec<_>>();
     let mut indent_change_rows = Vec::<(u32, Ordering)>::new();
     for_each_line(text, rows, |row, line| {
-        let decreases = config.decrease_indent_pattern.as_ref().is_some_and(|regex| regex.is_match(line))
-            || config
-                .decrease_indent_patterns
-                .iter()
-                .any(|rule| rule.pattern.as_ref().is_some_and(|regex| regex.is_match(line)));
+        let decreases = config
+            .decrease_indent_patterns
+            .iter()
+            .any(|rule| rule.pattern.as_ref().is_some_and(|regex| regex.is_match(line)));
         if decreases {
             indent_change_rows.push((row, Ordering::Less));
         }
@@ -2240,7 +2239,7 @@ fn bracket_indent_suggestions(
 
 fn indent_suggestions(
     text: &TextBufferSnapshot,
-    config: &language_core::LanguageConfig,
+    config: &crate::LanguageConfig,
     row_range: Range<u32>,
     prev_non_blank_row: Option<u32>,
     indent_ranges: &[Range<Point>],
@@ -2819,12 +2818,12 @@ mod file_deletion_tests {
 mod indent_tests {
     use std::cmp::Ordering;
 
-    use language_core::LanguageConfig;
     use text::Buffer as TextBuffer;
     use text::BufferId;
 
     use super::bracket_indent_suggestions;
     use super::for_each_line;
+    use crate::LanguageConfig;
     use crate::lexer_tokens::Tokens;
 
     /// The basis row and change of each row from `first_row` on.
@@ -2858,7 +2857,9 @@ mod indent_tests {
     fn patterns_indent_and_outdent() {
         let config = LanguageConfig {
             increase_indent_pattern: Some(regex::Regex::new(r":\s*$").unwrap()),
-            decrease_indent_pattern: Some(regex::Regex::new(r"^\s*else\b").unwrap()),
+            decrease_indent_patterns: vec![crate::DecreaseIndentConfig {
+                pattern: Some(regex::Regex::new(r"^\s*else\b").unwrap()),
+            }],
             ..LanguageConfig::default()
         };
         let rows = |source| suggestions("python", &config, source, 1);

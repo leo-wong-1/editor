@@ -17,11 +17,6 @@ use gpui::EntityId;
 use gpui::Global;
 use gpui::Subscription;
 use gpui_util::post_inc;
-use language_core::BinaryStatus;
-use language_core::LanguageId;
-use language_core::LanguageMatcher;
-use language_core::LanguageName;
-use language_core::ManifestName;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
 use parking_lot::Mutex;
@@ -30,10 +25,15 @@ use rope::Rope;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
+use crate::BinaryStatus;
 use crate::CachedLspAdapter;
 use crate::File;
 use crate::Language;
+use crate::LanguageId;
+use crate::LanguageMatcher;
+use crate::LanguageName;
 use crate::LspAdapter;
+use crate::ManifestName;
 use crate::PLAIN_TEXT;
 use crate::available_languages::AvailableLanguage;
 use crate::available_languages::AvailableLanguages;
@@ -133,13 +133,12 @@ impl LanguageRegistry {
         &self,
         name: LanguageName,
         matcher: Arc<LanguageMatcher>,
-        hidden: bool,
         manifest_name: Option<ManifestName>,
         load: LanguageLoader,
     ) {
         let state = &mut *self.state.write();
 
-        let was_loaded = state.available_languages.register(name.clone(), matcher, hidden, manifest_name, load);
+        let was_loaded = state.available_languages.register(name.clone(), matcher, manifest_name, load);
         if was_loaded {
             state.languages.retain(|language| language.name() != name);
         }
@@ -164,7 +163,6 @@ impl LanguageRegistry {
             id: language.id,
             name: language.name(),
             matcher: Arc::clone(&language.config.matcher),
-            hidden: language.config.hidden,
             manifest_name: None,
             load: Arc::new(|| async { Err(anyhow!("already loaded")) }.boxed()),
             loaded: true,

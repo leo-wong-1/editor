@@ -2,10 +2,10 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
-pub struct HighlightMap(Arc<[Option<HighlightId>]>);
+pub(crate) struct HighlightMap(Arc<[Option<HighlightId>]>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CaptureId(pub u32);
+pub(crate) struct CaptureId(pub(crate) u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HighlightId(NonZeroU32);
@@ -14,7 +14,7 @@ impl HighlightId {
     pub const TABSTOP_INSERT_ID: HighlightId = HighlightId(NonZeroU32::new(u32::MAX - 1).unwrap());
     pub const TABSTOP_REPLACE_ID: HighlightId = HighlightId(NonZeroU32::new(u32::MAX - 2).unwrap());
 
-    pub fn new(capture_id: u32) -> Self {
+    pub(crate) fn new(capture_id: u32) -> Self {
         Self(NonZeroU32::new(capture_id + 1).unwrap_or(NonZeroU32::MAX))
     }
 }
@@ -27,12 +27,12 @@ impl From<HighlightId> for usize {
 
 impl HighlightMap {
     #[inline]
-    pub fn from_ids(highlight_ids: impl IntoIterator<Item = Option<HighlightId>>) -> Self {
+    pub(crate) fn from_ids(highlight_ids: impl IntoIterator<Item = Option<HighlightId>>) -> Self {
         Self(highlight_ids.into_iter().collect())
     }
 
     #[inline]
-    pub fn get(&self, capture_id: CaptureId) -> Option<HighlightId> {
+    pub(crate) fn get(&self, capture_id: CaptureId) -> Option<HighlightId> {
         self.0.get(capture_id.0 as usize).copied().flatten()
     }
 }

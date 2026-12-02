@@ -1,7 +1,7 @@
+use std::borrow::Borrow;
 use std::sync::Arc;
 
-use language_core::ManifestName;
-// Re-export ManifestName from language_core.
+use gpui_shared_string::SharedString;
 use path::rel_path::RelPath;
 
 use crate::WorktreeId;
@@ -25,4 +25,37 @@ pub trait ManifestProvider {
 pub trait ManifestDelegate: Send + Sync {
     fn worktree_id(&self) -> WorktreeId;
     fn exists(&self, path: &RelPath, is_dir: Option<bool>) -> bool;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ManifestName(SharedString);
+
+impl Borrow<SharedString> for ManifestName {
+    fn borrow(&self) -> &SharedString {
+        &self.0
+    }
+}
+
+impl Borrow<str> for ManifestName {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<SharedString> for ManifestName {
+    fn from(value: SharedString) -> Self {
+        Self(value)
+    }
+}
+
+impl From<ManifestName> for SharedString {
+    fn from(value: ManifestName) -> Self {
+        value.0
+    }
+}
+
+impl AsRef<SharedString> for ManifestName {
+    fn as_ref(&self) -> &SharedString {
+        &self.0
+    }
 }

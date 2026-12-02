@@ -16,7 +16,6 @@ gpui.workspace = true
 gpui_shared_string.workspace = true
 icons.workspace = true
 language.workspace = true
-language_core.workspace = true
 lsp.workspace = true
 project.workspace = true
 smallvec.workspace = true

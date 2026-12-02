@@ -5,7 +5,7 @@ use gpui::Entity;
 use indexmap::IndexMap;
 use language::Buffer;
 use language::CachedLspAdapter;
-use language_core::LanguageName;
+use language::LanguageName;
 use lsp::AdapterServerCapabilities;
 use lsp::LanguageServer;
 use lsp::LanguageServerId;

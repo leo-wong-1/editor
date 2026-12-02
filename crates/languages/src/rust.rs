@@ -18,21 +18,21 @@ use gpui::AppContext as _;
 use gpui::AsyncApp;
 use gpui_shared_string::SharedString;
 use language::ClientCommand;
+use language::CodeLabel;
 use language::ContextProvider;
+use language::HighlightId;
 use language::Language;
 use language::LibraryProvider;
 use language::LibraryRoot;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
+use language::ManifestName;
 use language::ManifestProvider;
 use language::ManifestQuery;
 use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
 use language::language_settings::SemanticTokenRules;
 use language::language_settings::WordsCompletionMode;
-use language_core::CodeLabel;
-use language_core::ManifestName;
-use language_core::highlight_map::HighlightId;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
@@ -448,18 +448,18 @@ impl LspAdapter for RustLspAdapter {
         Some(label)
     }
 
-    async fn label_for_symbol(&self, symbol: &language_core::Symbol, language: &Arc<Language>) -> Option<CodeLabel> {
+    async fn label_for_symbol(&self, symbol: &language::Symbol, language: &Arc<Language>) -> Option<CodeLabel> {
         let name = &symbol.name;
         let (prefix, suffix) = match symbol.kind {
-            language_core::SymbolKind::Method | language_core::SymbolKind::Function => ("fn ", "();"),
-            language_core::SymbolKind::Struct => ("struct ", ";"),
-            language_core::SymbolKind::Enum => ("enum ", "{}"),
-            language_core::SymbolKind::Interface => ("trait ", "{}"),
-            language_core::SymbolKind::Constant => ("const ", ":()=();"),
-            language_core::SymbolKind::Module => ("mod ", ";"),
-            language_core::SymbolKind::Package => ("extern crate ", ";"),
-            language_core::SymbolKind::TypeParameter => ("type ", "=();"),
-            language_core::SymbolKind::EnumMember => {
+            language::SymbolKind::Method | language::SymbolKind::Function => ("fn ", "();"),
+            language::SymbolKind::Struct => ("struct ", ";"),
+            language::SymbolKind::Enum => ("enum ", "{}"),
+            language::SymbolKind::Interface => ("trait ", "{}"),
+            language::SymbolKind::Constant => ("const ", ":()=();"),
+            language::SymbolKind::Module => ("mod ", ";"),
+            language::SymbolKind::Package => ("extern crate ", ";"),
+            language::SymbolKind::TypeParameter => ("type ", "=();"),
+            language::SymbolKind::EnumMember => {
                 let prefix = "enum E {";
                 return Some(CodeLabel::new(
                     name.clone(),

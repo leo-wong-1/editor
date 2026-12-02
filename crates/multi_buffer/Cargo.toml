@@ -16,7 +16,6 @@ gpui.workspace = true
 indexmap.workspace = true
 itertools.workspace = true
 language.workspace = true
-language_core.workspace = true
 log.workspace = true
 path.workspace = true
 rope.workspace = true

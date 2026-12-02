@@ -441,9 +441,9 @@ impl SemanticsProvider for RevisionSemanticsProvider {
 
 #[cfg(test)]
 mod tests {
+    use language::CodeLabel;
+    use language::SymbolKind;
     use language::WorktreeId;
-    use language_core::CodeLabel;
-    use language_core::SymbolKind;
     use lsp::LanguageServerId;
     use lsp::LanguageServerName;
     use path::rel_path::RelPath;

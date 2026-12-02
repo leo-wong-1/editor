@@ -86,8 +86,8 @@ use gpui_shared_string::SharedString;
 use gpui_util::ResultExt;
 use language::CharClassifier;
 use language::Language;
+use language::LanguageName;
 use language::LanguageRegistry;
-use language_core::LanguageName;
 use log::Level;
 use parser::MarkdownEvent;
 use parser::MarkdownTag;
@@ -868,7 +868,7 @@ fn render_blocks(source: &str, events: &[(Range<usize>, MarkdownEvent)]) -> Vec<
 struct MarkdownEventIndex(usize);
 
 /// The highlight runs of a piece of code block text, relative to its start.
-type HighlightRuns = Vec<(Range<usize>, language_core::HighlightId)>;
+type HighlightRuns = Vec<(Range<usize>, language::HighlightId)>;
 type CodeBlockHighlights = FxHashMap<MarkdownEventIndex, HighlightRuns>;
 
 impl ParsedMarkdown {

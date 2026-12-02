@@ -16,7 +16,6 @@ gpui_util.workspace = true
 icons.workspace = true
 itertools.workspace = true
 language.workspace = true
-language_core.workspace = true
 lsp.workspace = true
 lsp_types.workspace = true
 multi_buffer.workspace = true

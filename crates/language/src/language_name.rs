@@ -12,7 +12,7 @@ static NEXT_LANGUAGE_ID: AtomicUsize = AtomicUsize::new(0);
 pub struct LanguageId(usize);
 
 impl LanguageId {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(NEXT_LANGUAGE_ID.fetch_add(1, SeqCst))
     }
 }
@@ -48,7 +48,7 @@ impl LanguageName {
     /// is stored as a flat file directly under the snippets directory; a `/`
     /// (or `\`) would otherwise place it in a subdirectory that is never
     /// scanned, making the snippet impossible to use.
-    pub fn snippet_scope_id(&self) -> String {
+    pub(crate) fn snippet_scope_id(&self) -> String {
         self.lsp_id().replace(['/', '\\'], "")
     }
 }

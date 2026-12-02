@@ -11,7 +11,6 @@ path = "src/git_ui.rs"
 icons.workspace = true
 gpui_shared_string.workspace = true
 path.workspace = true
-language_core.workspace = true
 gpui_util.workspace = true
 rope.workspace = true
 sum_tree.workspace = true

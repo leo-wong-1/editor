@@ -108,9 +108,9 @@ fn definition_symbol(
 
 #[cfg(test)]
 mod tests {
+    use language::CodeLabel;
+    use language::SymbolKind;
     use language::WorktreeId;
-    use language_core::CodeLabel;
-    use language_core::SymbolKind;
     use lsp::LanguageServerId;
     use path::rel_path::RelPath;
     use rope::Unclipped;

@@ -430,7 +430,7 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
 
 #[cfg(test)]
 mod tests {
-    use language_core::LanguageConfig;
+    use language::LanguageConfig;
 
     use super::*;
 

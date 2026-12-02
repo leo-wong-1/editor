@@ -11,8 +11,10 @@ use async_trait::async_trait;
 use gpui::App;
 use gpui::AsyncApp;
 use gpui::Task;
+use language::CodeLabel;
 use language::ContextProvider;
 use language::FoundRunnable;
+use language::HighlightId;
 use language::Language;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
@@ -22,8 +24,6 @@ use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
 use language::language_settings::SemanticTokenRules;
 use language::language_settings::WordsCompletionMode;
-use language_core::CodeLabel;
-use language_core::highlight_map::HighlightId;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerName;
 use regex::Regex;
@@ -190,46 +190,46 @@ impl LspAdapter for GoLspAdapter {
         None
     }
 
-    async fn label_for_symbol(&self, symbol: &language_core::Symbol, language: &Arc<Language>) -> Option<CodeLabel> {
+    async fn label_for_symbol(&self, symbol: &language::Symbol, language: &Arc<Language>) -> Option<CodeLabel> {
         let name = &symbol.name;
         let (text, filter_range, display_range) = match symbol.kind {
-            language_core::SymbolKind::Method | language_core::SymbolKind::Function => {
+            language::SymbolKind::Method | language::SymbolKind::Function => {
                 let text = format!("func {name} () {{}}");
                 let filter_range = 5..5 + name.len();
                 let display_range = 0..filter_range.end;
                 (text, filter_range, display_range)
             }
-            language_core::SymbolKind::Struct => {
+            language::SymbolKind::Struct => {
                 let text = format!("type {name} struct {{}}");
                 let filter_range = 5..5 + name.len();
                 let display_range = 0..text.len();
                 (text, filter_range, display_range)
             }
-            language_core::SymbolKind::Interface => {
+            language::SymbolKind::Interface => {
                 let text = format!("type {name} interface {{}}");
                 let filter_range = 5..5 + name.len();
                 let display_range = 0..text.len();
                 (text, filter_range, display_range)
             }
-            language_core::SymbolKind::Class => {
+            language::SymbolKind::Class => {
                 let text = format!("type {name} T");
                 let filter_range = 5..5 + name.len();
                 let display_range = 0..filter_range.end;
                 (text, filter_range, display_range)
             }
-            language_core::SymbolKind::Constant => {
+            language::SymbolKind::Constant => {
                 let text = format!("const {name} = nil");
                 let filter_range = 6..6 + name.len();
                 let display_range = 0..filter_range.end;
                 (text, filter_range, display_range)
             }
-            language_core::SymbolKind::Variable => {
+            language::SymbolKind::Variable => {
                 let text = format!("var {name} = nil");
                 let filter_range = 4..4 + name.len();
                 let display_range = 0..filter_range.end;
                 (text, filter_range, display_range)
             }
-            language_core::SymbolKind::Module => {
+            language::SymbolKind::Module => {
                 let text = format!("package {name}");
                 let filter_range = 8..8 + name.len();
                 let display_range = 0..filter_range.end;

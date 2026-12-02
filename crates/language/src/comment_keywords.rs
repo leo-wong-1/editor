@@ -4,11 +4,10 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use language_core::CaptureId;
-use language_core::HighlightId;
-use language_core::HighlightMap;
-
+use crate::HighlightId;
+use crate::HighlightMap;
 use crate::build_highlight_map;
+use crate::highlight_map::CaptureId;
 
 const CAPTURE_NAME: &str = "comment.todo";
 const KEYWORD: &[u8] = b"TODO";

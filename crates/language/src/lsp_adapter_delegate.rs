@@ -9,11 +9,11 @@ use fs::Fs;
 use futures::future::Shared;
 use gpui::EntityId;
 use gpui::Task;
-use language_core::BinaryStatus;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerName;
 use rustc_hash::FxHashMap;
 
+use crate::BinaryStatus;
 use crate::LanguageRegistry;
 use crate::LspAdapter;
 

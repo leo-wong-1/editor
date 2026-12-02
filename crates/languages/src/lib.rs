@@ -5,16 +5,16 @@ use fs::Fs;
 use futures::FutureExt as _;
 use gpui::App;
 use language::ContextProvider;
+use language::LanguageConfig;
 use language::LanguageRegistry;
 use language::LoadedLanguage;
 use language::LspAdapter;
+use language::ManifestName;
 use language::ManifestProvider;
 use language::PLAIN_TEXT;
 use language::language_settings::AllLanguageSettings;
 use language::language_settings::LanguageSettings;
 use language::language_settings::SemanticTokenRules;
-use language_core::LanguageConfig;
-use language_core::ManifestName;
 use project::library::LibraryProviders;
 use python::PyprojectTomlManifestProvider;
 use rust::CargoLibraryProvider;
@@ -131,7 +131,6 @@ fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App)
     languages.register_language(
         config.name.clone(),
         Arc::clone(&config.matcher),
-        config.hidden,
         manifest_name.clone(),
         Arc::new(move || {
             let loaded = LoadedLanguage {

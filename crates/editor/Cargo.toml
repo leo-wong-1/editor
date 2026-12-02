@@ -28,7 +28,6 @@ icons.workspace = true
 indexmap.workspace = true
 itertools.workspace = true
 language.workspace = true
-language_core.workspace = true
 linkify.workspace = true
 log.workspace = true
 lsp.workspace = true

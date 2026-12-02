@@ -11,10 +11,14 @@ use std::hash::Hasher;
 mod available_languages;
 mod buffer;
 mod char_classifier;
+mod code_label;
 mod comment_keywords;
 mod diagnostic;
 mod diagnostic_set;
 mod file;
+mod highlight_map;
+mod language_config;
+mod language_name;
 mod language_registry;
 mod lexer_tokens;
 
@@ -23,6 +27,7 @@ mod library;
 mod lsp_adapter_delegate;
 mod manifest;
 mod outline;
+mod server_status;
 mod task_context;
 mod test_code;
 mod text_diff;
@@ -62,6 +67,10 @@ pub use buffer::row_chunk;
 pub use char_classifier::CharClassifier;
 pub use char_classifier::CharKind;
 pub use char_classifier::CharScopeContext;
+pub use code_label::CodeLabel;
+pub use code_label::CodeLabelBuilder;
+pub use code_label::Symbol;
+pub use code_label::SymbolKind;
 pub use diagnostic::Diagnostic;
 pub use diagnostic::DiagnosticMessage;
 pub use diagnostic::DiagnosticSourceKind;
@@ -76,23 +85,21 @@ use gpui::App;
 use gpui::AsyncApp;
 use gpui::Entity;
 use gpui_shared_string::SharedString;
-use language_core::BlockCommentConfig;
-use language_core::BracketPair;
-use language_core::BracketPairConfig;
-use language_core::CodeLabel;
-use language_core::LanguageConfig;
-use language_core::LanguageConfigOverride;
-use language_core::LanguageId;
-use language_core::LanguageMatcher;
-use language_core::LanguageName;
-use language_core::ManifestName;
-use language_core::OrderedListConfig;
-use language_core::Override;
-use language_core::Symbol;
-use language_core::SymbolKind;
-use language_core::TaskListConfig;
-use language_core::highlight_map::HighlightId;
-use language_core::highlight_map::HighlightMap;
+pub use highlight_map::HighlightId;
+use highlight_map::HighlightMap;
+pub use language_config::BlockCommentConfig;
+pub use language_config::BracketPair;
+pub use language_config::BracketPairConfig;
+pub use language_config::DecreaseIndentConfig;
+pub use language_config::LanguageConfig;
+pub use language_config::LanguageConfigOverride;
+pub use language_config::LanguageMatcher;
+pub use language_config::OrderedListConfig;
+use language_config::Override;
+pub use language_config::TaskListConfig;
+pub use language_config::WrapCharactersConfig;
+pub use language_name::LanguageId;
+pub use language_name::LanguageName;
 pub use language_registry::LanguageRegistry;
 pub use library::LibraryProvider;
 pub use library::LibraryRoot;
@@ -104,6 +111,7 @@ use lsp_types::CodeActionKind;
 use lsp_types::InitializeParams;
 use lsp_types::Uri;
 pub use manifest::ManifestDelegate;
+pub use manifest::ManifestName;
 pub use manifest::ManifestProvider;
 pub use manifest::ManifestQuery;
 pub use outline::Outline;
@@ -115,6 +123,9 @@ use rope::Unclipped;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
+pub use server_status::BinaryStatus;
+pub use server_status::LanguageServerStatusUpdate;
+pub use server_status::ServerHealth;
 pub use task_context::ContextProvider;
 pub use task_context::FoundRunnable;
 pub use task_context::RunContext;
@@ -615,10 +626,6 @@ impl LanguageScope {
         self.language.config.name.clone()
     }
 
-    pub fn collapsed_placeholder(&self) -> &str {
-        self.language.config.collapsed_placeholder.as_ref()
-    }
-
     /// Returns line prefix that is inserted in e.g. line continuations or
     /// in `toggle comments` action.
     pub fn line_comment_prefixes(&self) -> &[Arc<str>] {
@@ -833,18 +840,18 @@ mod tests {
     use std::sync::Arc;
 
     use anyhow::Context as _;
-    use language_core::BracketPair;
-    use language_core::BracketPairConfig;
-    use language_core::LanguageConfig;
-    use language_core::LanguageConfigOverride;
-    use language_core::LanguageName;
-    use language_core::highlight_map::CaptureId;
     use lexer::Class;
 
+    use super::BracketPair;
+    use super::BracketPairConfig;
     use super::Language;
+    use super::LanguageConfig;
+    use super::LanguageConfigOverride;
+    use super::LanguageName;
     use super::ServerNotInstalled;
     use super::build_highlight_map;
     use super::highlight_id_for_name;
+    use super::highlight_map::CaptureId;
 
     #[test]
     fn build_highlight_map_resolves_captures_against_the_theme() {

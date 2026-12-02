@@ -14,10 +14,11 @@ use globset::GlobSetBuilder;
 use gpui::App;
 use gpui::Global;
 use gpui::Rgba;
-use language_core::LanguageName;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
+
+use crate::LanguageName;
 
 pub const INDENT_GUIDES: IndentGuideSettings =
     IndentGuideSettings { enabled: true, line_width: 1, active_line_width: 1 };

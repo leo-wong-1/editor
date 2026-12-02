@@ -6,11 +6,6 @@ use anyhow::Result;
 use futures::future::BoxFuture;
 use globset::GlobSet;
 use gpui_shared_string::SharedString;
-use language_core::LanguageConfig;
-use language_core::LanguageId;
-use language_core::LanguageMatcher;
-use language_core::LanguageName;
-use language_core::ManifestName;
 use rope::Point;
 use rope::Rope;
 use rustc_hash::FxHashMap;
@@ -18,6 +13,11 @@ use smallvec::SmallVec;
 use sum_tree::Bias;
 use unicase::UniCase;
 
+use crate::LanguageConfig;
+use crate::LanguageId;
+use crate::LanguageMatcher;
+use crate::LanguageName;
+use crate::ManifestName;
 use crate::task_context::ContextProvider;
 
 pub struct LoadedLanguage {
@@ -33,7 +33,6 @@ pub struct AvailableLanguage {
     pub(super) id: LanguageId,
     pub(super) name: LanguageName,
     pub(super) matcher: Arc<LanguageMatcher>,
-    pub(super) hidden: bool,
     pub(super) load: LanguageLoader,
     pub(super) loaded: bool,
     pub(super) manifest_name: Option<ManifestName>,
@@ -50,10 +49,6 @@ impl AvailableLanguage {
 
     pub fn matcher(&self) -> &LanguageMatcher {
         &self.matcher
-    }
-
-    pub const fn hidden(&self) -> bool {
-        self.hidden
     }
 }
 
@@ -73,29 +68,19 @@ impl AvailableLanguages {
         &mut self,
         name: LanguageName,
         matcher: Arc<LanguageMatcher>,
-        hidden: bool,
         manifest_name: Option<ManifestName>,
         load: LanguageLoader,
     ) -> bool {
         if let Some(existing_language) = self.0.iter_mut().find(|existing_language| existing_language.name == name) {
             existing_language.id = LanguageId::new();
             existing_language.matcher = matcher;
-            existing_language.hidden = hidden;
             existing_language.load = load;
             existing_language.manifest_name = manifest_name;
             let was_loaded = existing_language.loaded;
             existing_language.loaded = false;
             was_loaded
         } else {
-            self.add(AvailableLanguage {
-                id: LanguageId::new(),
-                name,
-                matcher,
-                hidden,
-                load,
-                loaded: false,
-                manifest_name,
-            });
+            self.add(AvailableLanguage { id: LanguageId::new(), name, matcher, load, loaded: false, manifest_name });
             false
         }
     }

@@ -411,6 +411,8 @@ pub use items::MAX_TAB_TITLE_LEN;
 use itertools::Either;
 use itertools::Itertools;
 use language::AutoindentMode;
+use language::BlockCommentConfig;
+use language::BracketPair;
 use language::Buffer;
 use language::BufferRow;
 use language::BufferSnapshot;
@@ -418,6 +420,7 @@ use language::Capability;
 use language::CharClassifier;
 use language::CharKind;
 use language::CharScopeContext;
+use language::CodeLabel;
 use language::CursorShape;
 use language::DiagnosticEntryRef;
 use language::DiffOptions;
@@ -425,6 +428,7 @@ use language::IndentKind;
 use language::IndentSize;
 use language::Language;
 use language::LanguageAwareStyling;
+use language::LanguageName;
 use language::LanguageRegistry;
 use language::LanguageScope;
 use language::Location;
@@ -436,10 +440,6 @@ use language::language_settings::RewrapBehavior;
 use language::language_settings::WordsCompletionMode;
 use language::point_to_lsp;
 use language::text_diff_with_options;
-use language_core::BlockCommentConfig;
-use language_core::BracketPair;
-use language_core::CodeLabel;
-use language_core::LanguageName;
 pub(crate) use linked_editing_ranges::LinkedEdits;
 use linked_editing_ranges::refresh_linked_ranges;
 use lsp::LanguageServerId;
@@ -3699,9 +3699,9 @@ pub fn styled_runs_for_code_label<'a>(
 
     let mut prev_end = label.filter_range.end;
     Either::Right(label.runs.iter().enumerate().flat_map(move |(ix, (range, highlight_id))| {
-        let style = if *highlight_id == language_core::highlight_map::HighlightId::TABSTOP_INSERT_ID {
+        let style = if *highlight_id == language::HighlightId::TABSTOP_INSERT_ID {
             HighlightStyle { color: Some(cursor_colors.cursor), ..Default::default() }
-        } else if *highlight_id == language_core::highlight_map::HighlightId::TABSTOP_REPLACE_ID {
+        } else if *highlight_id == language::HighlightId::TABSTOP_REPLACE_ID {
             HighlightStyle { background_color: Some(cursor_colors.selection), ..Default::default() }
         } else if let Some(style) = syntax_theme.get(*highlight_id).copied() {
             style

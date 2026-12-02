@@ -46,9 +46,9 @@ use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::Buffer;
+use language::CodeLabel;
+use language::LanguageName;
 use language::LanguageRegistry;
-use language_core::CodeLabel;
-use language_core::LanguageName;
 use lsp_types::CompletionItemKind;
 use lsp_types::CompletionItemTag;
 use markdown::Markdown;
@@ -1797,7 +1797,7 @@ impl CodeActionsMenu {
 #[cfg(test)]
 mod tests {
     use fuzzy::StringMatch;
-    use language_core::CodeLabel;
+    use language::CodeLabel;
     use project::Completion;
     use project::CompletionSource;
     use text::Anchor;
