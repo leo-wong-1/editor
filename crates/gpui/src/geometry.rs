@@ -403,7 +403,7 @@ where
     /// # Arguments
     ///
     /// * `other` - A reference to another `Size` to compare with `self`.
-    pub fn min(&self, other: &Self) -> Self {
+    pub(crate) fn min(&self, other: &Self) -> Self {
         Size {
             width: if self.width >= other.width { other.width.clone() } else { self.width.clone() },
             height: if self.height >= other.height { other.height.clone() } else { self.height.clone() },

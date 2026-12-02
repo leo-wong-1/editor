@@ -119,13 +119,18 @@ impl MetalAtlasTextures {
         if size.width > MAX_ATLAS_SIZE.width || size.height > MAX_ATLAS_SIZE.height {
             return None;
         }
-        {
+        if !is_dedicated(size) {
             let textures = match texture_kind {
                 AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
                 AtlasTextureKind::Polychrome => &mut self.polychrome_textures,
             };
 
-            if let Some(tile) = textures.iter_mut().rev().find_map(|texture| texture.allocate(size)) {
+            if let Some(tile) = textures
+                .iter_mut()
+                .rev()
+                .filter(|texture| !texture.dedicated)
+                .find_map(|texture| texture.allocate(size))
+            {
                 return Some(tile);
             }
         }
@@ -134,9 +139,11 @@ impl MetalAtlasTextures {
         texture.allocate(size)
     }
 
-    fn push_texture(&mut self, min_size: Size<DevicePixels>, kind: AtlasTextureKind) -> &mut MetalAtlasTexture {
+    /// Adds a page for small tiles to share, or a texture of exactly `tile_size` for a large one:
+    /// in a shared page, one small tile left over would keep the whole of it allocated.
+    fn push_texture(&mut self, tile_size: Size<DevicePixels>, kind: AtlasTextureKind) -> &mut MetalAtlasTexture {
         const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size { width: DevicePixels(1024), height: DevicePixels(1024) };
-        let size = min_size.min(&MAX_ATLAS_SIZE).max(&DEFAULT_ATLAS_SIZE);
+        let size = if is_dedicated(tile_size) { tile_size } else { DEFAULT_ATLAS_SIZE };
         let texture_descriptor = MTLTextureDescriptor::new();
         unsafe {
             texture_descriptor.setWidth(i32::from(size.width) as usize);
@@ -171,6 +178,7 @@ impl MetalAtlasTextures {
             allocator: BucketedAtlasAllocator::new(size_to_etagere(size)),
             metal_texture: AssertSend(metal_texture),
             live_atlas_keys: 0,
+            dedicated: is_dedicated(tile_size),
         };
 
         if let Some(ix) = index {
@@ -198,6 +206,8 @@ struct MetalAtlasTexture {
     allocator: BucketedAtlasAllocator,
     metal_texture: AssertSend<Retained<Texture>>,
     live_atlas_keys: u32,
+    /// Holds one large tile and takes no others.
+    dedicated: bool,
 }
 
 impl MetalAtlasTexture {
@@ -251,6 +261,12 @@ impl MetalAtlasTexture {
     }
 }
 
+/// Whether a tile is too large to share a page with others.
+fn is_dedicated(tile_size: Size<DevicePixels>) -> bool {
+    const MAX_SHARED_TILE_SIZE: DevicePixels = DevicePixels(512);
+    tile_size.width > MAX_SHARED_TILE_SIZE || tile_size.height > MAX_SHARED_TILE_SIZE
+}
+
 fn size_to_etagere(size: Size<DevicePixels>) -> etagere::Size {
     etagere::Size::new(size.width.into(), size.height.into())
 }
@@ -266,11 +282,13 @@ unsafe impl<T> Send for AssertSend<T> {}
 
 #[cfg(test)]
 mod tests {
+    use gpui::AtlasBackend as _;
     use gpui::AtlasTextureKind;
     use gpui::AtlasTextureList;
     use gpui::DevicePixels;
     use gpui::Size;
     use objc2_metal::MTLCreateSystemDefaultDevice;
+    use objc2_metal::MTLTexture as _;
 
     use super::MetalAtlasTextures;
 
@@ -293,5 +311,31 @@ mod tests {
         let small = Size { width: DevicePixels(8), height: DevicePixels(8) };
         assert!(textures.allocate(small, AtlasTextureKind::Polychrome).is_some());
         assert_eq!(textures.polychrome_textures.textures.len(), 1);
+    }
+
+    #[test]
+    fn large_tiles_get_a_texture_of_their_own() {
+        let mut textures = MetalAtlasTextures {
+            device: MTLCreateSystemDefaultDevice().expect("metal device"),
+            supports_shared_storage: false,
+            monochrome_textures: AtlasTextureList::default(),
+            polychrome_textures: AtlasTextureList::default(),
+        };
+
+        let small = Size { width: DevicePixels(512), height: DevicePixels(64) };
+        let large = Size { width: DevicePixels(600), height: DevicePixels(64) };
+        let small_tile = textures.allocate(small, AtlasTextureKind::Polychrome).unwrap();
+        let large_tile = textures.allocate(large, AtlasTextureKind::Polychrome).unwrap();
+        let other_small_tile = textures.allocate(small, AtlasTextureKind::Polychrome).unwrap();
+        assert_eq!(small_tile.texture_id, other_small_tile.texture_id);
+        assert_ne!(small_tile.texture_id, large_tile.texture_id);
+
+        let texture = textures.texture(large_tile.texture_id).unwrap();
+        assert_eq!((texture.metal_texture.width(), texture.metal_texture.height()), (600, 64));
+
+        // Freeing the large tile frees its texture, whatever else is in the atlas.
+        textures.remove(large_tile);
+        assert!(textures.texture(large_tile.texture_id).is_none());
+        assert!(textures.texture(small_tile.texture_id).is_some());
     }
 }

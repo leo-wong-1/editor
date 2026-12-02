@@ -96,6 +96,13 @@ impl RenderImage {
     pub(crate) fn frame_count(&self) -> usize {
         self.data.len()
     }
+
+    /// Whether this is an animation too large to keep every frame in the sprite atlas.
+    pub(crate) fn evicts_unpainted_frames(&self) -> bool {
+        const MAX_ANIMATION_BYTES: usize = 64 * 1024 * 1024;
+        self.data.len() > 1
+            && self.data.iter().map(|frame| frame.buffer().as_raw().len()).sum::<usize>() > MAX_ANIMATION_BYTES
+    }
 }
 
 impl fmt::Debug for RenderImage {

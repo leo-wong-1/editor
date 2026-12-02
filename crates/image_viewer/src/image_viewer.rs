@@ -207,7 +207,7 @@ impl ImageView {
         cx.on_release_in(window, |this, window, cx| {
             let image_data = Arc::clone(&this.image_item.read(cx).image);
             if let Some(image) = Arc::clone(&image_data).get_render_image(window, cx) {
-                cx.drop_image(image, None);
+                cx.drop_image(image, Some(window));
             }
             image_data.remove_asset(cx);
         })

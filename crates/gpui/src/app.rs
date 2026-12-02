@@ -283,6 +283,8 @@ pub struct App {
 
     // lint: expect(module_cycle)
     window_update_stack: Vec<WindowId>,
+    /// Images dropped while a window was out of `windows` for an update, for it to drop on return.
+    pending_image_drops: Vec<Arc<RenderImage>>,
     /// Origin of the shared clock that phase-locks synced repeating animations.
     pub(crate) synced_animation_epoch: Instant,
     pending_updates: usize,
@@ -317,6 +319,7 @@ impl App {
                 new_entity_observers: SubscriberSet::new(),
                 windows: SlotMap::with_key(),
                 window_update_stack: Vec::new(),
+                pending_image_drops: Vec::new(),
                 window_handles: FxHashMap::default(),
                 // lint: expect(module_cycle)
                 focus_handles: Arc::new(RwLock::new(FocusMap::default())),
@@ -1516,6 +1519,9 @@ impl App {
         if let Some(window) = current_window {
             // lint: expect(module_cycle)
             _ = window.drop_image(image);
+        } else if !self.window_update_stack.is_empty() {
+            // The windows being updated are not in `windows`.
+            self.pending_image_drops.push(image);
         }
     }
 
@@ -1540,8 +1546,15 @@ impl App {
             cx.window_update_stack.push(window.handle.id);
             update(Some((root_view, &mut window, cx)));
             // lint: expect(module_cycle)
-            fn trail(window_id: WindowId, window: Box<Window>, cx: &mut App) -> Option<()> {
+            fn trail(window_id: WindowId, mut window: Box<Window>, cx: &mut App) -> Option<()> {
                 cx.window_update_stack.pop();
+                for image in &cx.pending_image_drops {
+                    // lint: expect(module_cycle)
+                    _ = window.drop_image(Arc::clone(image));
+                }
+                if cx.window_update_stack.is_empty() {
+                    cx.pending_image_drops.clear();
+                }
 
                 // lint: expect(module_cycle)
                 if window.removed {
