@@ -17,6 +17,7 @@
 
 use std::any::Any;
 use std::any::TypeId;
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::fmt;
@@ -654,6 +655,18 @@ impl Interactivity {
                     let hitbox =
                         self.should_insert_hitbox(&style).then(|| window.insert_hitbox(bounds, self.hitbox_behavior));
 
+                    // Window prepaint checks whether the active tooltip is still hovered after
+                    // this, so it needs this frame's bounds, not those from when it was scheduled.
+                    if self.tooltip_builder.is_some()
+                        && let Some(hitbox) = hitbox.as_ref()
+                        && let Some(element_state) = element_state.as_mut()
+                    {
+                        element_state
+                            .tooltip_source_bounds
+                            .get_or_insert_with(Default::default)
+                            .set(hitbox.bounds.intersect(&hitbox.content_mask.bounds));
+                    }
+
                     let scroll_offset = self.clamp_scroll_position(bounds, &style, window, cx);
                     // Prepaint carries the opacity too, so cached views under this div
                     // can key their reuse on the opacity they will be painted with.
@@ -1219,14 +1232,17 @@ impl Interactivity {
                 let build_tooltip = Rc::new(move |window: &mut Window, cx: &mut App| {
                     Some(((tooltip_builder.build)(window, cx), tooltip_is_hoverable))
                 });
-                // Use bounds instead of testing hitbox since this is called during prepaint.
+                // Use bounds instead of testing hitbox since this is called during prepaint. They
+                // are updated every prepaint, so the check follows the element when it moves.
                 let check_is_hovered_during_prepaint = Rc::new({
                     let pending_mouse_down = Rc::clone(&pending_mouse_down);
-                    let source_bounds = hitbox.bounds;
+                    let source_bounds = element_state.tooltip_source_bounds.clone();
                     move |window: &Window| {
                         !window.last_input_was_keyboard()
                             && pending_mouse_down.borrow().is_none()
-                            && source_bounds.contains(&window.mouse_position())
+                            && source_bounds
+                                .as_ref()
+                                .is_some_and(|bounds| bounds.get().contains(&window.mouse_position()))
                     }
                 });
                 let check_is_hovered = Rc::new({
@@ -2486,6 +2502,9 @@ struct InteractiveElementState {
     scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
     active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
+    /// The hitbox bounds from the latest prepaint, so a pending or visible tooltip is checked
+    /// against where the element is now.
+    tooltip_source_bounds: Option<Rc<Cell<Bounds<Pixels>>>>,
 }
 
 /// Whether or not the element or a group that contains it is clicked by the mouse.
@@ -2604,7 +2623,13 @@ fn register_tooltip_mouse_handlers(
     window.on_mouse_event({
         let active_tooltip = Rc::clone(active_tooltip);
         move |_: &ScrollWheelEvent, _phase, window: &mut Window, _cx| {
-            if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
+            // Scrolling moves content under a still pointer, so a pending tooltip would be shown
+            // over whatever element ends up beneath it.
+            let is_waiting_for_show =
+                matches!(active_tooltip.borrow().as_ref(), Some(ActiveTooltip::WaitingForShow { .. }));
+            if is_waiting_for_show {
+                active_tooltip.borrow_mut().take();
+            } else if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
                 clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
             }
         }
@@ -2690,6 +2715,10 @@ fn handle_tooltip_mouse_move(
                         return;
                     };
                     cx.update(|window, cx| {
+                        if !check_is_hovered_during_prepaint(window) {
+                            active_tooltip.borrow_mut().take();
+                            return;
+                        }
                         show_tooltip(&active_tooltip, &build_tooltip, &check_is_hovered_during_prepaint, window, cx);
                     })
                     .ok();
