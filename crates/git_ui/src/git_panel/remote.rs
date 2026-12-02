@@ -421,7 +421,7 @@ impl GitPanel {
     }
 
     /// The remote Pull and Push use: the branch's own, else the repository's
-    /// only one.
+    /// only one, else `origin`.
     fn get_remote(
         &self,
         is_push: bool,
@@ -467,13 +467,17 @@ impl GitPanel {
     }
 }
 
-/// Pull and Push never ask which remote to use: several candidates (a branch
-/// without a configured remote in a repository with several) are an error.
+/// Pull and Push never ask which remote to use: among several candidates (a branch
+/// without a configured remote in a repository with several) it is `origin`, as
+/// git itself defaults to, and an error when there is no `origin`.
 fn only_remote(mut remotes: Vec<Remote>) -> anyhow::Result<Remote> {
     match remotes.len() {
         0 => anyhow::bail!("No remote: add one with `git remote add <name> <url>`"),
         1 => Ok(remotes.remove(0)),
-        _ => anyhow::bail!("Several remotes, none set for this branch: run `git push -u <remote> <branch>`"),
+        _ => remotes
+            .into_iter()
+            .find(|remote| remote.name == "origin")
+            .context("Several remotes, none set for this branch and no `origin`: run `git push -u <remote> <branch>`"),
     }
 }
 
@@ -488,6 +492,7 @@ mod tests {
         let remote = |name: &'static str| Remote { name: name.into() };
         only_remote(Vec::new()).unwrap_err();
         assert_eq!(only_remote(vec![remote("origin")]).unwrap().name, "origin");
-        only_remote(vec![remote("origin"), remote("fork")]).unwrap_err();
+        assert_eq!(only_remote(vec![remote("fork"), remote("origin")]).unwrap().name, "origin");
+        only_remote(vec![remote("upstream"), remote("fork")]).unwrap_err();
     }
 }

@@ -10,7 +10,9 @@
 - select multiple revision, merge the file change into one?
 
 # language
-- fallback highlight switch with https://github.com/ekesti/limn
+- support text objects and select?
+- e2e test semantic tokens? 
+- performance test highlighting? or needed?
 
 # framework
 - replace anyhow and thiserror with exception

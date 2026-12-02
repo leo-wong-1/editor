@@ -142,9 +142,11 @@ repository's `$PATH`; if none is found, the repository is not opened.
   tag has to be replaced from a terminal.
 
 - Pull and Push never ask which remote: they use the branch's configured one,
-  else the repository's only one. A branch without one in a repository with
-  several gets an error toast (set it once from a terminal, e.g.
-  `git push -u <remote> <branch>`). There is no remote picker.
+  else the repository's only one, else `origin` (git's own default, so
+  Publish works in a fork with an `upstream` remote). A branch without one in
+  a repository with several remotes and no `origin` gets an error toast (set
+  it once from a terminal, e.g. `git push -u <remote> <branch>`). There is no
+  remote picker.
 - A git error toast says why it failed, not only that it did: "git push
   failed: <reason>", where the reason is git's first `fatal:` / `error:` line,
   else the error's first line, cut at 90 characters (the toast is one line).
