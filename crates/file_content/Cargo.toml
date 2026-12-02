@@ -4,11 +4,12 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/file_content.rs"
 
 [dependencies]
-async_macos.workspace = true
 anyhow.workspace = true
+async_macos.workspace = true
 chardetng = "1.0"
 encoding_rs.workspace = true
 

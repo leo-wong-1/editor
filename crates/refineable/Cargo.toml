@@ -5,6 +5,7 @@ edition.workspace = true
 description = "A macro for creating 'refinement' types that can be used to partially initialize or mutate a complex struct"
 
 [lib]
+doctest = false
 path = "src/refineable.rs"
 
 [dependencies]

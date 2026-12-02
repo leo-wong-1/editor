@@ -4,26 +4,27 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/worktree.rs"
 
 [dependencies]
-gpui_util.workspace = true
-rope.workspace = true
-path.workspace = true
-async_macos.workspace = true
 anyhow.workspace = true
+app_paths.workspace = true
 async-channel.workspace = true
 async-lock.workspace = true
+async_macos.workspace = true
 file_content.workspace = true
 fs.workspace = true
 futures.workspace = true
 fuzzy.workspace = true
 git.workspace = true
 gpui.workspace = true
+gpui_util.workspace = true
 ignore.workspace = true
 language.workspace = true
 log.workspace = true
-app_paths.workspace = true
+path.workspace = true
+rope.workspace = true
 rustc-hash.workspace = true
 smallvec.workspace = true
 sum_tree.workspace = true

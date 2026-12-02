@@ -3,11 +3,15 @@ name = "gpui_macos"
 version = "0.1.0"
 edition.workspace = true
 
+[features]
+default = ["runtime_shaders"]
+runtime_shaders = []
+
 [lib]
+doctest = false
 path = "src/gpui_macos.rs"
 
 [dependencies]
-gpui_shared_string.workspace = true
 anyhow.workspace = true
 async-task.workspace = true
 block2 = "0.6"
@@ -16,6 +20,7 @@ dispatch2 = { workspace = true, features = ["block2", "objc2"] }
 etagere.workspace = true
 futures.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
 gpui_util.workspace = true
 image.workspace = true
 itertools.workspace = true
@@ -88,10 +93,6 @@ strum.workspace = true
 
 [build-dependencies]
 cbindgen = { version = "0.29", default-features = false }
-
-[features]
-default = ["runtime_shaders"]
-runtime_shaders = []
 
 [lints]
 workspace = true

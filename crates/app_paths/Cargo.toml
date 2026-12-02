@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/app_paths.rs"
 
 [dependencies]

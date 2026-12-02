@@ -4,18 +4,14 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/editor.rs"
 
 [dependencies]
-icons.workspace = true
-worktree.workspace = true
-language_core.workspace = true
-refineable.workspace = true
-gpui_shared_string.workspace = true
 actions.workspace = true
-async_macos.workspace = true
 aho-corasick.workspace = true
 anyhow.workspace = true
+async_macos.workspace = true
 base64.workspace = true
 buffer_diff.workspace = true
 clock.workspace = true
@@ -26,10 +22,13 @@ futures.workspace = true
 fuzzy.workspace = true
 git.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
 gpui_util.workspace = true
+icons.workspace = true
 indexmap.workspace = true
 itertools.workspace = true
 language.workspace = true
+language_core.workspace = true
 linkify.workspace = true
 log.workspace = true
 lsp.workspace = true
@@ -39,7 +38,9 @@ multi_buffer.workspace = true
 ordered-float.workspace = true
 parking_lot.workspace = true
 path.workspace = true
+percent-encoding.workspace = true
 project.workspace = true
+refineable.workspace = true
 regex.workspace = true
 rope.workspace = true
 rustc-hash.workspace = true
@@ -56,10 +57,10 @@ ui.workspace = true
 unicode-script = "0.5.7"
 unicode-segmentation.workspace = true
 url.workspace = true
-percent-encoding.workspace = true
 util.workspace = true
 uuid = { version = "1.1", features = ["v4", "v7"] }
 workspace.workspace = true
+worktree.workspace = true
 
 [lints]
 workspace = true

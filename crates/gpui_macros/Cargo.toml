@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Macros used by gpui"
 
 [lib]
+doctest = false
 path = "src/gpui_macros.rs"
 proc-macro = true
 

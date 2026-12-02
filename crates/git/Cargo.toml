@@ -4,20 +4,21 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/git.rs"
 
 [dependencies]
-gpui_util.workspace = true
-path.workspace = true
-gpui_shared_string.workspace = true
-async_macos.workspace = true
 anyhow.workspace = true
 async-channel.workspace = true
+async_macos.workspace = true
 derive_more.workspace = true
 file_content.workspace = true
 futures.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
+gpui_util.workspace = true
 log.workspace = true
+path.workspace = true
 regex.workspace = true
 rope.workspace = true
 rustc-hash.workspace = true

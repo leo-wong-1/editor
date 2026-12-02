@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Async processes, pipes, sockets and file IO on GCD dispatch sources"
 
 [lib]
+doctest = false
 path = "src/async_macos.rs"
 
 [dependencies]

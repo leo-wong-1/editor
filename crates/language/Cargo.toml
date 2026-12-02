@@ -4,15 +4,12 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/language.rs"
 
 [dependencies]
-gpui_util.workspace = true
-path.workspace = true
-rope.workspace = true
-gpui_shared_string.workspace = true
-async_macos.workspace = true
 anyhow.workspace = true
+async_macos.workspace = true
 async-trait.workspace = true
 clock.workspace = true
 file_content.workspace = true
@@ -21,13 +18,17 @@ futures.workspace = true
 fuzzy.workspace = true
 globset.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
+gpui_util.workspace = true
 imara-diff.workspace = true
 language_core.workspace = true
 log.workspace = true
 lsp.workspace = true
 lsp_types.workspace = true
 parking_lot.workspace = true
+path.workspace = true
 regex.workspace = true
+rope.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true

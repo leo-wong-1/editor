@@ -4,14 +4,12 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/theme.rs"
 
 [dependencies]
-gpui_shared_string.workspace = true
 gpui.workspace = true
-
-[features]
-default = []
+gpui_shared_string.workspace = true
 
 [lints]
 workspace = true

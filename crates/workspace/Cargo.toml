@@ -4,28 +4,28 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/workspace.rs"
 
 [dependencies]
-refineable.workspace = true
-icons.workspace = true
-path.workspace = true
-worktree.workspace = true
-gpui_shared_string.workspace = true
 actions.workspace = true
-async_macos.workspace = true
 anyhow.workspace = true
+app_paths.workspace = true
+async_macos.workspace = true
 fs.workspace = true
 futures.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
 gpui_util.workspace = true
+icons.workspace = true
 itertools.workspace = true
 language.workspace = true
 log.workspace = true
 markdown.workspace = true
 parking_lot.workspace = true
-app_paths.workspace = true
+path.workspace = true
 project.workspace = true
+refineable.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -36,6 +36,7 @@ time.workspace = true
 ui.workspace = true
 url.workspace = true
 util.workspace = true
+worktree.workspace = true
 
 [lints]
 workspace = true

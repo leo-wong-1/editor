@@ -4,16 +4,10 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/outline_panel.rs"
 
 [dependencies]
-rope.workspace = true
-path.workspace = true
-icons.workspace = true
-text.workspace = true
-gpui_shared_string.workspace = true
-sum_tree.workspace = true
-multi_buffer.workspace = true
 actions.workspace = true
 anyhow.workspace = true
 async-channel.workspace = true
@@ -22,13 +16,20 @@ file_icons.workspace = true
 fuzzy.workspace = true
 git.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
+icons.workspace = true
 indexmap.workspace = true
 language.workspace = true
 log.workspace = true
+multi_buffer.workspace = true
+path.workspace = true
 project.workspace = true
+rope.workspace = true
 rustc-hash.workspace = true
 search.workspace = true
 smallvec.workspace = true
+sum_tree.workspace = true
+text.workspace = true
 theme.workspace = true
 ui.workspace = true
 util.workspace = true

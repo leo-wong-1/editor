@@ -4,14 +4,10 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/git_ui_core.rs"
 
 [dependencies]
-rope.workspace = true
-multi_buffer.workspace = true
-gpui_util.workspace = true
-icons.workspace = true
-gpui_shared_string.workspace = true
 actions.workspace = true
 anyhow.workspace = true
 buffer_diff.workspace = true
@@ -22,11 +18,16 @@ fuzzy.workspace = true
 getrandom = "0.4"
 git.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
+gpui_util.workspace = true
+icons.workspace = true
 language.workspace = true
 log.workspace = true
+multi_buffer.workspace = true
 notifications.workspace = true
 picker.workspace = true
 project.workspace = true
+rope.workspace = true
 rustc-hash.workspace = true
 terminal.workspace = true
 theme.workspace = true

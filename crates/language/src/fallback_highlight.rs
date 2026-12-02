@@ -544,8 +544,6 @@ pub(crate) fn highlight_injection(
 #[cfg(test)]
 mod tests {
 
-    use std::time::Instant;
-
     use rope::Point;
     use text::Buffer as TextBuffer;
     use text::BufferId;
@@ -554,12 +552,9 @@ mod tests {
 
     use super::FallbackHighlighter;
     use super::Language;
-    use super::LazyLock;
     use super::LineRun;
-    use super::PATCHED_SYNTAX_SET;
     use super::Range;
     use super::SCOPE_CLASSES;
-    use super::SYNTAX_SET;
     use super::SmallVec;
     use super::highlight_injection;
     use super::split_comment_keywords;
@@ -749,24 +744,5 @@ mod tests {
             let fresh = FallbackHighlighter::for_buffer(None, Some("main.rs"), snapshot).unwrap();
             assert_eq!(highlighted(&highlighter, snapshot, theme), highlighted(&fresh, snapshot, theme));
         }
-    }
-
-    #[test]
-    #[ignore = "benchmark"]
-    #[expect(clippy::print_stderr, clippy::use_debug, reason = "benchmark output")]
-    fn bench_large_file() {
-        let source = "static int add(int a, int b) {\n    /* sum */ return a + b; // ok\n}\n";
-        let buffer = TextBuffer::new(BufferId::new(1).unwrap(), source.repeat(10_000));
-        let snapshot = buffer.snapshot();
-        let start = Instant::now();
-        LazyLock::force(&SYNTAX_SET);
-        eprintln!("load syntaxes: {:?}", start.elapsed());
-        let start = Instant::now();
-        LazyLock::force(&PATCHED_SYNTAX_SET);
-        eprintln!("load patched syntaxes: {:?}", start.elapsed());
-        let highlighter = FallbackHighlighter::for_buffer(None, Some("main.c"), snapshot).unwrap();
-        let start = Instant::now();
-        highlighter.highlight_runs(snapshot, 0..snapshot.len());
-        eprintln!("highlight {} lines: {:?}", snapshot.max_point().row, start.elapsed());
     }
 }

@@ -4,19 +4,20 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 name = "ui"
 path = "src/ui.rs"
 
 [dependencies]
-refineable.workspace = true
-gpui_shared_string.workspace = true
 actions.workspace = true
 gpui.workspace = true
 gpui_macros.workspace = true
+gpui_shared_string.workspace = true
 gpui_util.workspace = true
 icons.workspace = true
 itertools.workspace = true
 log.workspace = true
+refineable.workspace = true
 serde.workspace = true
 smallvec.workspace = true
 strum.workspace = true

@@ -3,6 +3,9 @@ name = "actions"
 version.workspace = true
 edition.workspace = true
 
+[lib]
+doctest = false
+
 [dependencies]
 gpui.workspace = true
 

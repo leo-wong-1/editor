@@ -4,29 +4,30 @@ version = "0.1.0"
 edition.workspace = true
 
 [lib]
+doctest = false
 path = "src/markdown_preview.rs"
 
 [dependencies]
-gpui_util.workspace = true
-icons.workspace = true
-multi_buffer.workspace = true
-gpui_shared_string.workspace = true
-refineable.workspace = true
 actions.workspace = true
 anyhow.workspace = true
 editor.workspace = true
 gpui.workspace = true
+gpui_shared_string.workspace = true
+gpui_util.workspace = true
+icons.workspace = true
 language.workspace = true
 markdown.workspace = true
 mermaid.workspace = true
+multi_buffer.workspace = true
 path.workspace = true
+percent-encoding.workspace = true
 project.workspace = true
+refineable.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 theme.workspace = true
 ui.workspace = true
-percent-encoding.workspace = true
 util.workspace = true
 workspace.workspace = true
 

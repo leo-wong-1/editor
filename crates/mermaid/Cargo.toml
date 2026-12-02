@@ -4,5 +4,8 @@ version = "0.0.0"
 edition.workspace = true
 description = "Pure Mermaid-to-SVG compiler: preprocessing, parsing, layout, and SVG emission."
 
+[lib]
+doctest = false
+
 [lints]
 workspace = true

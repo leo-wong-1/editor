@@ -5,22 +5,22 @@ edition.workspace = true
 description = "A collection of utility structs and functions used by ed and GPUI"
 
 [lib]
+doctest = false
 path = "src/util.rs"
 
 [dependencies]
-async_macos.workspace = true
 anyhow.workspace = true
+async_macos.workspace = true
 globset.workspace = true
 gpui_util.workspace = true
 itertools.workspace = true
+libc.workspace = true
+log.workspace = true
 path.workspace = true
 regex = { workspace = true, features = ["unicode-bool", "unicode-gencat"] }
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-
-libc.workspace = true
-log.workspace = true
 shlex.workspace = true
 
 [lints]

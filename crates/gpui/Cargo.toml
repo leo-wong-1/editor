@@ -5,6 +5,7 @@ edition.workspace = true
 repository = "https://github.com/zed-industries/zed"
 
 [lib]
+doctest = false
 path = "src/gpui.rs"
 
 [dependencies]
