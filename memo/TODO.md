@@ -13,6 +13,7 @@
 - support text objects and select?
 - e2e test semantic tokens? 
 - performance test highlighting? or needed?
+- merge lsp and lsp_types?
 
 # framework
 - replace anyhow and thiserror with exception
