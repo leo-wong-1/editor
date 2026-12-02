@@ -186,6 +186,11 @@ impl Workspace {
     /// dock is hidden, and closes the dock after the last one.
     pub(crate) fn cycle_dock(&mut self, dock_side: DockPosition, window: &mut Window, cx: &mut Context<Self>) {
         if !self.mode.has_docks() {
+            // Git History has its sidebar where the left dock is.
+            if self.mode == WorkspaceMode::GitHistory && dock_side == DockPosition::Left {
+                // lint: expect(module_cycle)
+                self.toggle_git_history_sidebar_focus(window, cx);
+            }
             return;
         }
         let dock = self.dock_at_position(dock_side).clone();

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
+use actions::menu;
 use file_icons::FileIcons;
 use git::Oid;
 use git::RepoPath;
@@ -25,7 +26,8 @@ use gpui::ElementId;
 use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::FluentBuilder as _;
-use gpui::Focusable as _;
+use gpui::FocusHandle;
+use gpui::Focusable;
 use gpui::Hsla;
 use gpui::InteractiveElement as _;
 use gpui::IntoElement;
@@ -91,8 +93,11 @@ use ui::h_flex;
 use ui::v_flex;
 use workspace::CopyPath;
 use workspace::CopyRelativePath;
+use workspace::CycleLeftDock;
 use workspace::RevealInProjectPanel;
 
+use crate::file_list::CollapseSelectedEntry;
+use crate::file_list::ExpandSelectedEntry;
 use crate::file_list::INDENT_GUIDE_LEFT_OFFSET;
 use crate::file_list::LIST_ITEM_HEIGHT;
 use crate::file_list::TREE_INDENT;
@@ -104,11 +109,15 @@ pub(crate) const REVEAL_FILE_IN_PROJECT: &str = "Reveal File in Project";
 const COPIED_STATE_DURATION: Duration = Duration::from_secs(2);
 
 pub(crate) enum CommitDetailsEvent {
-    /// A changed file was clicked.
+    /// A changed file was clicked: it opens in the visible tab's mode, and
+    /// focus stays in the sidebar.
     OpenFile(RepoPath),
-    /// "Open Diff" on a changed file's context menu: the commit diff at that file.
+    /// The keyboard selection moved to a changed file.
+    SelectFile(RepoPath),
+    /// "Open Diff" on a changed file's context menu, or `menu::Confirm`: the
+    /// commit diff at that file.
     OpenDiff(RepoPath),
-    /// "Open File Diff" on a changed file's context menu.
+    /// "Open File Diff" on a changed file's context menu, or `menu::SecondaryConfirm`.
     OpenFileDiff(RepoPath),
     /// "Open Revision" on a changed file's context menu.
     OpenRevision(RepoPath),
@@ -137,9 +146,11 @@ pub(crate) struct CommitDetailsPanel {
     files_scroll_handle: UniformListScrollHandle,
     view_mode: ChangedFilesViewMode,
     expanded_dirs: FxHashMap<RepoPath, bool>,
-    /// The file whose revision is open in the active tab.
-    revealed_path: Option<RepoPath>,
-    scroll_to_revealed: bool,
+    focus_handle: FocusHandle,
+    /// The selected row: a changed file (also the one whose revision is open
+    /// in the active tab) or a folder.
+    selected_path: Option<RepoPath>,
+    scroll_to_selected: bool,
     metadata_collapsed: bool,
     message_collapsed: bool,
     context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
@@ -150,8 +161,10 @@ pub(crate) struct CommitDetailsPanel {
 impl EventEmitter<CommitDetailsEvent> for CommitDetailsPanel {}
 
 impl CommitDetailsPanel {
-    pub(crate) fn new(languages: Option<Arc<LanguageRegistry>>) -> Self {
+    pub(crate) fn new(languages: Option<Arc<LanguageRegistry>>, cx: &App) -> Self {
         Self {
+            // A tab stop, so the workspace can land on it from the sidebar container.
+            focus_handle: cx.focus_handle().tab_stop(true),
             repository: WeakEntity::new_invalid(),
             languages,
             sha: None,
@@ -166,8 +179,8 @@ impl CommitDetailsPanel {
             files_scroll_handle: UniformListScrollHandle::new(),
             view_mode: ChangedFilesViewMode::default(),
             expanded_dirs: FxHashMap::default(),
-            revealed_path: None,
-            scroll_to_revealed: false,
+            selected_path: None,
+            scroll_to_selected: false,
             metadata_collapsed: false,
             message_collapsed: false,
             context_menu: None,
@@ -203,7 +216,7 @@ impl CommitDetailsPanel {
         self.diff_stats = (0, 0);
         self.message = None;
         self.expanded_dirs.clear();
-        self.revealed_path = None;
+        self.selected_path = None;
         self.files_scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
         self._diff_task = None;
         self._message_task = None;
@@ -268,9 +281,133 @@ impl CommitDetailsPanel {
         for dir in ancestor_dirs(repo_path) {
             self.expanded_dirs.insert(dir, true);
         }
-        self.revealed_path = Some(repo_path.clone());
-        self.scroll_to_revealed = true;
+        self.select_path(repo_path.clone(), cx);
+    }
+
+    fn select_path(&mut self, path: RepoPath, cx: &mut Context<Self>) {
+        self.selected_path = Some(path);
+        self.scroll_to_selected = true;
         cx.notify();
+    }
+
+    fn rows(&self) -> Vec<ChangedFileTreeEntry> {
+        changed_file_rows(self.files.clone().unwrap_or_default(), self.view_mode, &self.expanded_dirs)
+    }
+
+    fn selected_row(&self, rows: &[ChangedFileTreeEntry]) -> Option<usize> {
+        row_index(rows, self.selected_path.as_ref()?)
+    }
+
+    /// Selects row `ix`, telling the tab when it is a file.
+    fn select_row(&mut self, rows: &[ChangedFileTreeEntry], ix: usize, cx: &mut Context<Self>) {
+        let Some(row) = rows.get(ix) else {
+            return;
+        };
+        if let ChangedFileTreeEntry::File(file) = row {
+            cx.emit(CommitDetailsEvent::SelectFile(file.entry.repo_path.clone()));
+        }
+        self.select_path(row.path().clone(), cx);
+    }
+
+    fn step_selection(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let rows = self.rows();
+        if let Some(ix) = step_row(self.selected_row(&rows), rows.len(), forward) {
+            self.select_row(&rows, ix, cx);
+        }
+    }
+
+    fn select_next(&mut self, _: &menu::SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        self.step_selection(true, cx);
+    }
+
+    fn select_previous(&mut self, _: &menu::SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
+        self.step_selection(false, cx);
+    }
+
+    fn select_first(&mut self, _: &menu::SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
+        self.select_row(&self.rows(), 0, cx);
+    }
+
+    fn select_last(&mut self, _: &menu::SelectLast, _: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.rows();
+        self.select_row(&rows, rows.len().saturating_sub(1), cx);
+    }
+
+    /// "Open Diff" for the selected file, or toggles the selected folder (as the git panel does).
+    fn confirm(&mut self, _: &menu::Confirm, _: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.rows();
+        match self.selected_row(&rows).and_then(|ix| rows.get(ix)) {
+            Some(ChangedFileTreeEntry::Directory(dir)) => self.set_dir_expanded(dir.path.clone(), !dir.expanded, cx),
+            Some(ChangedFileTreeEntry::File(file)) => {
+                cx.emit(CommitDetailsEvent::OpenDiff(file.entry.repo_path.clone()));
+            }
+            None => {}
+        }
+    }
+
+    /// "Open File Diff" for the selected file.
+    fn secondary_confirm(&mut self, _: &menu::SecondaryConfirm, _: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.rows();
+        if let Some(ChangedFileTreeEntry::File(file)) = self.selected_row(&rows).and_then(|ix| rows.get(ix)) {
+            cx.emit(CommitDetailsEvent::OpenFileDiff(file.entry.repo_path.clone()));
+        }
+    }
+
+    fn set_dir_expanded(&mut self, path: RepoPath, expanded: bool, cx: &mut Context<Self>) {
+        self.expanded_dirs.insert(path, expanded);
+        cx.notify();
+    }
+
+    /// Expands the selected folder, or moves on to the next row (as the git panel does).
+    fn expand_selected(&mut self, _: &ExpandSelectedEntry, _: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.rows();
+        match self.selected_row(&rows).and_then(|ix| rows.get(ix)) {
+            Some(ChangedFileTreeEntry::Directory(dir)) if !dir.expanded => {
+                self.set_dir_expanded(dir.path.clone(), true, cx);
+            }
+            _ => self.step_selection(true, cx),
+        }
+    }
+
+    /// Collapses the selected folder, or the folder holding the selected row
+    /// (selecting it). Outside any folder it moves to the previous row.
+    fn collapse_selected(&mut self, _: &CollapseSelectedEntry, _: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.rows();
+        let selected = self.selected_row(&rows);
+        let dir = selected.and_then(|ix| match &rows[ix] {
+            ChangedFileTreeEntry::Directory(dir) if dir.expanded => Some(dir),
+            ChangedFileTreeEntry::Directory(_) | ChangedFileTreeEntry::File(_) => {
+                let ix = parent_dir_index(&rows, ix)?;
+                rows[ix].directory()
+            }
+        });
+        let Some(dir) = dir else {
+            self.step_selection(false, cx);
+            return;
+        };
+        self.set_dir_expanded(dir.path.clone(), false, cx);
+        self.select_path(dir.path.clone(), cx);
+    }
+
+    fn copy_path(&mut self, _: &CopyPath, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(path), Some(repository)) = (self.selected_path.as_ref(), self.repository.upgrade()) else {
+            return;
+        };
+        let abs_path = repository.read(cx).repo_path_to_abs_path(path);
+        cx.write_to_clipboard(ClipboardItem::new_string(abs_path.to_string_lossy().into_owned()));
+    }
+
+    fn copy_relative_path(&mut self, _: &CopyRelativePath, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.selected_path.as_ref() {
+            cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_owned()));
+        }
+    }
+
+    fn reveal_selected_in_project(&mut self, _: &RevealInProjectPanel, _: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.rows();
+        if let Some(ChangedFileTreeEntry::File(file)) = self.selected_row(&rows).and_then(|ix| rows.get(ix)) {
+            cx.emit(CommitDetailsEvent::RevealFileInProject(file.entry.repo_path.clone()));
+        }
     }
 
     /// Highlights `query` matches in the commit message.
@@ -295,6 +432,8 @@ impl CommitDetailsPanel {
         let panel = cx.weak_entity();
         let abs_path =
             self.repository.upgrade().map(|repository| repository.read(cx).repo_path_to_abs_path(&repo_path));
+        self.selected_path = Some(repo_path.clone());
+        let focus_handle = self.focus_handle.clone();
         let context_menu = ContextMenu::build(window, cx, move |menu, _, _| {
             let emit = |event: fn(RepoPath) -> CommitDetailsEvent| {
                 let panel = panel.clone();
@@ -304,8 +443,10 @@ impl CommitDetailsPanel {
                 }
             };
             let relative_path = repo_path.display().to_owned();
-            menu.entry("Open Diff", None, emit(CommitDetailsEvent::OpenDiff))
-                .entry("Open File Diff", None, emit(CommitDetailsEvent::OpenFileDiff))
+            menu.context(focus_handle)
+                // The keys the git panel's file menu shows for the same entries.
+                .entry("Open Diff", Some(Box::new(menu::Confirm)), emit(CommitDetailsEvent::OpenDiff))
+                .entry("Open File Diff", Some(Box::new(menu::SecondaryConfirm)), emit(CommitDetailsEvent::OpenFileDiff))
                 .entry("Open Revision", None, emit(CommitDetailsEvent::OpenRevision))
                 .separator()
                 .when_some(abs_path, |menu, abs_path| {
@@ -324,10 +465,18 @@ impl CommitDetailsPanel {
                 )
         });
         window.focus(&context_menu.focus_handle(cx), cx);
-        let subscription = cx.subscribe(&context_menu, |this: &mut CommitDetailsPanel, _, _: &DismissEvent, cx| {
-            this.context_menu.take();
-            cx.notify();
-        });
+        let subscription = cx.subscribe_in(
+            &context_menu,
+            window,
+            |this: &mut CommitDetailsPanel, menu, _: &DismissEvent, window, cx| {
+                // Back to the list, unless the chosen entry moved focus elsewhere.
+                if menu.focus_handle(cx).contains_focused(window, cx) {
+                    window.focus(&this.focus_handle, cx);
+                }
+                this.context_menu.take();
+                cx.notify();
+            },
+        );
         self.context_menu = Some((context_menu, position, subscription));
         cx.notify();
     }
@@ -522,30 +671,19 @@ impl CommitDetailsPanel {
     }
 
     fn render_changed_files(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut files = self.files.clone().unwrap_or_default();
-        let changed_files_count = files.len();
+        let changed_files_count = self.files.as_ref().map_or(0, Vec::len);
         let (lines_added, lines_removed) = self.diff_stats;
         let is_tree_view = self.view_mode.is_tree();
-        if !is_tree_view {
-            files.sort_by_key(|file| file.commit_status);
-        }
-        let flat_entries = Rc::new(files);
-        let tree_entries: Rc<Vec<ChangedFileTreeEntry>> = if is_tree_view {
-            Rc::new(build_changed_file_tree_entries(flat_entries.as_ref().clone(), &self.expanded_dirs))
-        } else {
-            Rc::default()
-        };
-        // Keep a pending reveal until the changed files have loaded.
+        let rows = Rc::new(self.rows());
+        // Keep a pending scroll until the changed files have loaded.
         if self.files.is_some()
-            && mem::take(&mut self.scroll_to_revealed)
-            && let Some(ix) = self
-                .revealed_path
-                .as_ref()
-                .and_then(|path| revealed_entry_index(is_tree_view, &flat_entries, &tree_entries, path))
+            && mem::take(&mut self.scroll_to_selected)
+            && let Some(ix) = self.selected_row(&rows)
         {
             self.files_scroll_handle.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
-        let revealed_path = self.revealed_path.clone();
+        let selected_path = self.selected_path.clone();
+        let focused = self.focus_handle.is_focused(window);
 
         let view_toggle = IconButton::new("toggle-changed-files-view", IconName::ListTree)
             .icon_size(IconSize::Small)
@@ -591,40 +729,31 @@ impl CommitDetailsPanel {
                     .flex_1()
                     .min_h_0()
                     .child({
-                        let entry_count = if is_tree_view { tree_entries.len() } else { flat_entries.len() };
                         let panel = cx.weak_entity();
-                        let indent_tree_entries = Rc::clone(&tree_entries);
+                        let indent_rows = Rc::clone(&rows);
 
-                        uniform_list("changed-files-list", entry_count, move |range, _window, cx| {
-                            let is_revealed =
-                                |entry: &ChangedFileEntry| revealed_path.as_ref() == Some(&entry.repo_path);
+                        uniform_list("changed-files-list", rows.len(), move |range, _window, cx| {
                             range
                                 .map(|ix| {
-                                    if is_tree_view {
-                                        match &tree_entries[ix] {
-                                            ChangedFileTreeEntry::Directory(entry) => {
-                                                entry.render(ix, panel.clone(), cx)
-                                            }
-                                            ChangedFileTreeEntry::File(entry) => entry.entry.render(
+                                    let row = &rows[ix];
+                                    let selection =
+                                        RowSelection { selected: selected_path.as_ref() == Some(row.path()), focused };
+                                    match row {
+                                        ChangedFileTreeEntry::Directory(entry) => {
+                                            entry.render(ix, selection, panel.clone(), cx)
+                                        }
+                                        ChangedFileTreeEntry::File(file) => {
+                                            let directory_label = (!is_tree_view && !file.entry.dir_path.is_empty())
+                                                .then(|| file.entry.dir_path.clone());
+                                            file.entry.render(
                                                 ix,
-                                                entry.depth,
-                                                None,
-                                                is_revealed(&entry.entry),
+                                                file.depth,
+                                                directory_label,
+                                                selection,
                                                 panel.clone(),
                                                 cx,
-                                            ),
+                                            )
                                         }
-                                    } else {
-                                        let directory_label = (!flat_entries[ix].dir_path.is_empty())
-                                            .then(|| flat_entries[ix].dir_path.clone());
-                                        flat_entries[ix].render(
-                                            ix,
-                                            0,
-                                            directory_label,
-                                            is_revealed(&flat_entries[ix]),
-                                            panel.clone(),
-                                            cx,
-                                        )
                                     }
                                 })
                                 .collect()
@@ -635,11 +764,7 @@ impl CommitDetailsPanel {
                                     .with_left_offset(INDENT_GUIDE_LEFT_OFFSET)
                                     .with_compute_indents_fn(cx.entity(), move |_, range, _window, _cx| {
                                         range
-                                            .map(|ix| match indent_tree_entries.get(ix) {
-                                                Some(ChangedFileTreeEntry::Directory(entry)) => entry.depth,
-                                                Some(ChangedFileTreeEntry::File(entry)) => entry.depth,
-                                                None => 0,
-                                            })
+                                            .map(|ix| indent_rows.get(ix).map_or(0, ChangedFileTreeEntry::depth))
                                             .collect()
                                     }),
                             )
@@ -659,6 +784,9 @@ impl Render for CommitDetailsPanel {
         };
 
         v_flex()
+            .key_context("CommitDetails")
+            .track_focus(&self.focus_handle)
+            .action_table(&cx.entity(), &COMMIT_DETAILS_ACTIONS)
             .size_full()
             .child(self.render_header(sha, window, cx))
             .child(Divider::horizontal())
@@ -671,6 +799,32 @@ impl Render for CommitDetailsPanel {
             .into_any_element()
     }
 }
+
+impl Focusable for CommitDetailsPanel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+static COMMIT_DETAILS_ACTIONS: std::sync::LazyLock<gpui::ActionTable<CommitDetailsPanel>> =
+    std::sync::LazyLock::new(|| {
+        let mut t = gpui::ActionTable::<CommitDetailsPanel>::default();
+        t.add(CommitDetailsPanel::select_next);
+        t.add(CommitDetailsPanel::select_previous);
+        t.add(CommitDetailsPanel::select_first);
+        t.add(CommitDetailsPanel::select_last);
+        t.add(CommitDetailsPanel::confirm);
+        t.add(CommitDetailsPanel::secondary_confirm);
+        t.add(CommitDetailsPanel::expand_selected);
+        t.add(CommitDetailsPanel::collapse_selected);
+        t.add(CommitDetailsPanel::copy_path);
+        t.add(CommitDetailsPanel::copy_relative_path);
+        t.add(CommitDetailsPanel::reveal_selected_in_project);
+        t.add(|this, _: &ToggleChangedFilesView, _, cx| this.toggle_view_mode(cx));
+        // Back to the history tab: in Git History mode this toggles sidebar focus.
+        t.add(|_, _: &menu::Cancel, window, cx| window.dispatch_action(Box::new(CycleLeftDock), cx));
+        t
+    });
 
 struct CopiedState {
     copied_at: Option<Instant>,
@@ -868,7 +1022,7 @@ impl ChangedFileEntry {
         ix: usize,
         depth: usize,
         directory_label: Option<SharedString>,
-        is_revealed: bool,
+        selection: RowSelection,
         panel: WeakEntity<CommitDetailsPanel>,
         _: &App,
     ) -> AnyElement {
@@ -884,12 +1038,18 @@ impl ChangedFileEntry {
             Label::new(directory_label).single_line().color(Color::Muted).truncate_start().into_any_element()
         }));
 
-        changed_file_row(("changed-file", ix), depth, is_revealed, content)
+        changed_file_row(("changed-file", ix), depth, selection, content)
             .on_click({
                 let panel = panel.clone();
                 let repo_path = repo_path.clone();
                 move |_, _, cx| {
-                    panel.update(cx, |_, cx| cx.emit(CommitDetailsEvent::OpenFile(repo_path.clone()))).ok();
+                    panel
+                        .update(cx, |panel, cx| {
+                            panel.selected_path = Some(repo_path.clone());
+                            cx.emit(CommitDetailsEvent::OpenFile(repo_path.clone()));
+                            cx.notify();
+                        })
+                        .ok();
                 }
             })
             .on_mouse_down(MouseButton::Right, move |event, window, cx| {
@@ -908,6 +1068,36 @@ impl ChangedFileEntry {
 enum ChangedFileTreeEntry {
     Directory(ChangedFileDirectoryEntry),
     File(ChangedFileTreeStatusEntry),
+}
+
+impl ChangedFileTreeEntry {
+    const fn path(&self) -> &RepoPath {
+        match self {
+            Self::Directory(dir) => &dir.path,
+            Self::File(file) => &file.entry.repo_path,
+        }
+    }
+
+    const fn depth(&self) -> usize {
+        match self {
+            Self::Directory(dir) => dir.depth,
+            Self::File(file) => file.depth,
+        }
+    }
+
+    const fn directory(&self) -> Option<&ChangedFileDirectoryEntry> {
+        match self {
+            Self::Directory(dir) => Some(dir),
+            Self::File(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RowSelection {
+    selected: bool,
+    /// Whether the sidebar has focus, which outlines the selected row.
+    focused: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -945,7 +1135,13 @@ struct ChangedFileDirectoryEntry {
 }
 
 impl ChangedFileDirectoryEntry {
-    fn render(&self, ix: usize, panel: WeakEntity<CommitDetailsPanel>, cx: &App) -> AnyElement {
+    fn render(
+        &self,
+        ix: usize,
+        selection: RowSelection,
+        panel: WeakEntity<CommitDetailsPanel>,
+        cx: &App,
+    ) -> AnyElement {
         let path = self.path.clone();
         let expanded = self.expanded;
         let folder_icon = FileIcons::get_folder_icon(expanded, path.as_std_path(), cx).map_or_else(
@@ -960,7 +1156,7 @@ impl ChangedFileDirectoryEntry {
             folder_icon.into_any_element(),
             Label::new(self.name.clone()).single_line().color(Color::Muted).truncate().into_any_element(),
         ];
-        changed_file_row(("changed-file-dir", ix), self.depth, false, content)
+        changed_file_row(("changed-file-dir", ix), self.depth, selection, content)
             .tooltip({
                 let name = self.name.clone();
                 move |_, cx| Tooltip::with_meta("Toggle Folder", None, name.clone(), cx)
@@ -968,8 +1164,8 @@ impl ChangedFileDirectoryEntry {
             .on_click(move |_, _, cx| {
                 panel
                     .update(cx, |panel, cx| {
-                        panel.expanded_dirs.insert(path.clone(), !expanded);
-                        cx.notify();
+                        panel.selected_path = Some(path.clone());
+                        panel.set_dir_expanded(path.clone(), !expanded, cx);
                     })
                     .ok();
             })
@@ -977,12 +1173,12 @@ impl ChangedFileDirectoryEntry {
     }
 }
 
-/// A changed files row laid out like the git panel's (height, padding, tree
-/// indent, icon gap), so the two lists read the same.
+/// A changed files row laid out like the git panel's (height, padding, border,
+/// tree indent, icon gap, focused outline), so the two lists read the same.
 fn changed_file_row(
     id: impl Into<ElementId>,
     depth: usize,
-    selected: bool,
+    selection: RowSelection,
     content: impl IntoIterator<Item = AnyElement>,
 ) -> Stateful<Div> {
     let colors = theme::theme().colors();
@@ -993,10 +1189,12 @@ fn changed_file_row(
         .min_w_0()
         .pl_2p5()
         .pr_1()
-        .border_l_1()
+        .border_1()
+        .border_r_2()
         .cursor_pointer()
         .child(h_flex().min_w_0().flex_1().gap_1().pl(changed_file_row_indent(depth)).children(content))
-        .when(selected, |this| this.bg(colors.ghost_element_selected))
+        .when(selection.selected, |this| this.bg(colors.ghost_element_selected))
+        .when(selection.selected && selection.focused, |this| this.border_color(colors.panel_focused_border))
         .hover(|style| style.bg(colors.ghost_element_hover))
         .active(|style| style.bg(colors.ghost_element_active))
 }
@@ -1025,20 +1223,40 @@ fn ancestor_dirs(path: &RepoPath) -> Vec<RepoPath> {
     dirs
 }
 
-/// Row of `path` in the changed files list for the current view mode.
-fn revealed_entry_index(
-    is_tree_view: bool,
-    flat_entries: &[ChangedFileEntry],
-    tree_entries: &[ChangedFileTreeEntry],
-    path: &RepoPath,
-) -> Option<usize> {
-    if is_tree_view {
-        tree_entries
-            .iter()
-            .position(|entry| matches!(entry, ChangedFileTreeEntry::File(file) if &file.entry.repo_path == path))
-    } else {
-        flat_entries.iter().position(|entry| &entry.repo_path == path)
+/// Rows of the changed files list in display order: folders and files as a
+/// tree, or the files alone grouped by status.
+fn changed_file_rows(
+    mut files: Vec<ChangedFileEntry>,
+    view_mode: ChangedFilesViewMode,
+    expanded_dirs: &FxHashMap<RepoPath, bool>,
+) -> Vec<ChangedFileTreeEntry> {
+    if view_mode.is_tree() {
+        return build_changed_file_tree_entries(files, expanded_dirs);
     }
+    files.sort_by_key(|file| file.commit_status);
+    files.into_iter().map(|entry| ChangedFileTreeEntry::File(ChangedFileTreeStatusEntry { entry, depth: 0 })).collect()
+}
+
+/// Row of the file or folder at `path`.
+fn row_index(rows: &[ChangedFileTreeEntry], path: &RepoPath) -> Option<usize> {
+    rows.iter().position(|row| row.path() == path)
+}
+
+/// The row one step from `current`, stopping at the ends. With nothing
+/// selected it is the first row.
+fn step_row(current: Option<usize>, len: usize, forward: bool) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    Some(match current {
+        None => 0,
+        Some(ix) if forward => (ix + 1).min(last),
+        Some(ix) => ix.saturating_sub(1),
+    })
+}
+
+/// Row of the folder holding row `ix`.
+fn parent_dir_index(rows: &[ChangedFileTreeEntry], ix: usize) -> Option<usize> {
+    let depth = rows.get(ix)?.depth();
+    rows[..ix].iter().rposition(|row| row.directory().is_some() && row.depth() < depth)
 }
 
 fn build_changed_file_tree_entries(
@@ -1149,14 +1367,17 @@ mod tests {
     use super::build_changed_file_tree_entries;
     use super::case_insensitive_prefix_len;
     use super::changed_file_row_indent;
+    use super::changed_file_rows;
     use super::commit_message_style;
     use super::compute_diff_stats;
     use super::file_diff_stats;
     use super::format_timestamp;
     use super::is_head_ref;
+    use super::parent_dir_index;
     use super::px;
-    use super::revealed_entry_index;
+    use super::row_index;
     use super::search_match_ranges;
+    use super::step_row;
 
     fn commit_file(path: &str, old_text: Option<&str>, new_text: Option<&str>) -> CommitFile {
         CommitFile {
@@ -1193,15 +1414,46 @@ mod tests {
     }
 
     #[test]
-    fn revealed_entry_index_works() {
+    fn changed_file_rows_and_row_index() {
         let files = vec![entry("b.rs"), entry("src/a.rs")];
         let path = RepoPath::new("src/a.rs").unwrap();
-        assert_eq!(revealed_entry_index(false, &files, &[], &path), Some(1));
+        let dir = RepoPath::new("src").unwrap();
+        let expanded = FxHashMap::default();
 
-        let tree = build_changed_file_tree_entries(files.clone(), &FxHashMap::default());
+        let flat = changed_file_rows(files.clone(), ChangedFilesViewMode::Flat, &expanded);
+        assert_eq!(describe(&flat), ["file b.rs", "file a.rs"]);
+        assert_eq!(row_index(&flat, &path), Some(1));
+        assert_eq!(row_index(&flat, &dir), None);
+
+        let tree = changed_file_rows(files, ChangedFilesViewMode::Tree, &expanded);
         assert_eq!(describe(&tree), ["dir src", "  file a.rs", "file b.rs"]);
-        assert_eq!(revealed_entry_index(true, &files, &tree, &path), Some(1));
-        assert_eq!(revealed_entry_index(true, &files, &tree, &RepoPath::new("missing.rs").unwrap()), None);
+        assert_eq!(row_index(&tree, &path), Some(1));
+        assert_eq!(row_index(&tree, &dir), Some(0));
+        assert_eq!(row_index(&tree, &RepoPath::new("missing.rs").unwrap()), None);
+    }
+
+    #[test]
+    fn step_row_works() {
+        assert_eq!(step_row(None, 0, true), None);
+        assert_eq!(step_row(None, 3, true), Some(0));
+        assert_eq!(step_row(None, 3, false), Some(0));
+        assert_eq!(step_row(Some(1), 3, true), Some(2));
+        assert_eq!(step_row(Some(2), 3, true), Some(2));
+        assert_eq!(step_row(Some(1), 3, false), Some(0));
+        assert_eq!(step_row(Some(0), 3, false), Some(0));
+    }
+
+    #[test]
+    fn parent_dir_index_works() {
+        let files = vec![entry("a/b/x.rs"), entry("a/y.rs"), entry("z.rs")];
+        let rows = changed_file_rows(files, ChangedFilesViewMode::Tree, &FxHashMap::default());
+        assert_eq!(describe(&rows), ["dir a", "  dir b", "    file x.rs", "  file y.rs", "file z.rs"]);
+        assert_eq!(parent_dir_index(&rows, 0), None);
+        assert_eq!(parent_dir_index(&rows, 1), Some(0));
+        assert_eq!(parent_dir_index(&rows, 2), Some(1));
+        assert_eq!(parent_dir_index(&rows, 3), Some(0));
+        assert_eq!(parent_dir_index(&rows, 4), None);
+        assert_eq!(parent_dir_index(&rows, 9), None);
     }
 
     #[test]

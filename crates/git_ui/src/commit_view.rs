@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::any::TypeId;
+use std::mem;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -164,6 +165,8 @@ pub(crate) struct CommitView {
     /// takes it over. If the file fails to load the tab never opens and the
     /// view stays alive (rare, so not worth tracking).
     keep_alive: Option<Entity<CommitView>>,
+    /// A click in the sidebar opened a revision tab: focus returns to the sidebar once the tab has it.
+    refocus_sidebar: bool,
 }
 
 /// Keeps a commit view alive while one of its revision tabs is open, since the
@@ -281,7 +284,8 @@ fn project_file_not_found_message(repo_path: &RepoPath) -> String {
 /// The changed file a commit view shows once its diff loads.
 #[derive(Debug, PartialEq)]
 enum InitialFile {
-    Scroll(RepoPath),
+    /// Scroll the diff to the file, leaving focus in the sidebar when set.
+    Scroll(RepoPath, bool),
     Revision(RepoPath),
     FileDiff(RepoPath),
 }
@@ -289,7 +293,7 @@ enum InitialFile {
 impl InitialFile {
     const fn path(&self) -> &RepoPath {
         match self {
-            InitialFile::Scroll(repo_path) | InitialFile::Revision(repo_path) | InitialFile::FileDiff(repo_path) => {
+            InitialFile::Scroll(repo_path, _) | InitialFile::Revision(repo_path) | InitialFile::FileDiff(repo_path) => {
                 repo_path
             }
         }
@@ -353,7 +357,7 @@ impl Addon for CommitDiffAddon {
         menu.when_some(repo_path, |menu, repo_path| {
             let commit_view = self.commit_view.clone();
             menu.entry("Open File Diff", None, move |window, cx| {
-                commit_view.update(cx, |view, cx| view.open_file_diff(&repo_path, window, cx)).log_err();
+                commit_view.update(cx, |view, cx| view.open_file_diff(&repo_path, false, window, cx)).log_err();
             })
         })
     }
@@ -408,23 +412,25 @@ impl CommitView {
         cx: &mut App,
     ) {
         match reveal_file {
-            Some(repo_path) => Self::open_at_file(commit_sha, repo, workspace, repo_path, None, window, cx),
+            Some(repo_path) => Self::open_at_file(commit_sha, repo, workspace, repo_path, false, None, window, cx),
             None => Self::open(commit_sha, repo, workspace, None, None, window, cx),
         }
     }
 
     /// Opens the commit view and scrolls to `repo_path` as soon as its diff is
-    /// built. `commit_diff` is the commit's already loaded diff, if any.
+    /// built, then focuses the diff, or the sidebar for `focus_sidebar`.
+    /// `commit_diff` is the commit's already loaded diff, if any.
     pub(crate) fn open_at_file(
         commit_sha: String,
         repo: WeakEntity<Repository>,
         workspace: WeakEntity<Workspace>,
         repo_path: RepoPath,
+        focus_sidebar: bool,
         commit_diff: Option<Arc<CommitDiff>>,
         window: &Window,
         cx: &mut App,
     ) {
-        let initial_file = Some(InitialFile::Scroll(repo_path));
+        let initial_file = Some(InitialFile::Scroll(repo_path, focus_sidebar));
         CommitView::open_with_options(
             commit_sha,
             repo,
@@ -635,7 +641,7 @@ impl CommitView {
         });
 
         let details = cx.new(|cx| {
-            let mut details = CommitDetailsPanel::new(Some(Arc::clone(&language_registry)));
+            let mut details = CommitDetailsPanel::new(Some(Arc::clone(&language_registry)), cx);
             if let Ok(sha) = commit.sha.parse::<Oid>() {
                 details.set_commit(&repository, sha, Vec::new(), gpui::Hsla::default(), cx);
                 details.set_diff(Arc::clone(&commit_diff), cx);
@@ -644,26 +650,34 @@ impl CommitView {
         });
         cx.subscribe_in(&details, window, |this: &mut Self, _, event, window, cx| match event {
             CommitDetailsEvent::OpenFile(repo_path) => {
+                let focus_sidebar = true;
                 this.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
                 if this.is_file_diff_active(cx) {
-                    this.open_file_diff(repo_path, window, cx);
+                    this.open_file_diff(repo_path, focus_sidebar, window, cx);
                 } else if this.is_sidebar_beside_other_tab(cx) {
-                    this.open_file_revision(repo_path, window, cx);
+                    this.open_file_revision(repo_path, focus_sidebar, window, cx);
                 } else {
-                    this.scroll_to_file(repo_path, window, cx);
+                    this.scroll_to_file(repo_path, focus_sidebar, window, cx);
+                }
+            }
+            // Arrowing through the files moves the diff along, as the git panel
+            // does. A revision or file diff tab stays until a file is opened.
+            CommitDetailsEvent::SelectFile(repo_path) => {
+                if !this.is_file_diff_active(cx) && !this.is_sidebar_beside_other_tab(cx) {
+                    this.scroll_to_file(repo_path, true, window, cx);
                 }
             }
             CommitDetailsEvent::OpenRevision(repo_path) => {
                 this.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
-                this.open_file_revision(repo_path, window, cx);
+                this.open_file_revision(repo_path, false, window, cx);
             }
             CommitDetailsEvent::OpenFileDiff(repo_path) => {
                 this.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
-                this.open_file_diff(repo_path, window, cx);
+                this.open_file_diff(repo_path, false, window, cx);
             }
             CommitDetailsEvent::OpenDiff(repo_path) => {
                 this.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
-                this.scroll_to_file(repo_path, window, cx);
+                this.scroll_to_file(repo_path, false, window, cx);
             }
             CommitDetailsEvent::RevealFileInProject(repo_path) => {
                 open_file_in_project(&this.workspace, &this.repository, repo_path, window, cx);
@@ -799,6 +813,7 @@ impl CommitView {
             _load_diff_task: load_diff_task,
             _revision_subscriptions: Vec::new(),
             keep_alive: None,
+            refocus_sidebar: false,
         }
     }
 
@@ -933,10 +948,21 @@ impl CommitView {
             editor.register_addon(CommitViewOwner(owner));
         });
         self.details.update(cx, |details, cx| details.reveal_file(&repo_path, cx));
+        self.refocus_sidebar_if_pending(window, cx);
         let focus_handle = editor.read(cx).focus_handle(cx);
-        self._revision_subscriptions.push(cx.on_focus_in(&focus_handle, window, move |this, _, cx| {
+        self._revision_subscriptions.push(cx.on_focus_in(&focus_handle, window, move |this, window, cx| {
             this.details.update(cx, |details, cx| details.reveal_file(&repo_path, cx));
+            this.refocus_sidebar_if_pending(window, cx);
         }));
+    }
+
+    /// Hands focus back to the sidebar after a click there opened a revision
+    /// tab, which takes focus as it opens.
+    fn refocus_sidebar_if_pending(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if mem::take(&mut self.refocus_sidebar) {
+            let focus_handle = self.details.focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&focus_handle, cx));
+        }
     }
 
     /// The buffer of `editor` when it shows one of this commit's file revisions.
@@ -979,19 +1005,19 @@ impl CommitView {
         true
     }
 
-    fn show_initial_file(&self, initial_file: &InitialFile, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_initial_file(&mut self, initial_file: &InitialFile, window: &mut Window, cx: &mut Context<Self>) {
         match initial_file {
-            InitialFile::Scroll(repo_path) => {
+            InitialFile::Scroll(repo_path, focus_sidebar) => {
                 self.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
-                self.scroll_to_file(repo_path, window, cx);
+                self.scroll_to_file(repo_path, *focus_sidebar, window, cx);
             }
             InitialFile::Revision(repo_path) => {
                 self.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
-                self.open_file_revision(repo_path, window, cx);
+                self.open_file_revision(repo_path, false, window, cx);
             }
             InitialFile::FileDiff(repo_path) => {
                 self.details.update(cx, |details, cx| details.reveal_file(repo_path, cx));
-                self.open_file_diff(repo_path, window, cx);
+                self.open_file_diff(repo_path, false, window, cx);
             }
         }
     }
@@ -1011,7 +1037,8 @@ impl CommitView {
     /// Opens `repo_path` at this commit as a solo diff against its parent,
     /// showing the whole file, in the pane holding this commit view. Reuses
     /// the file's buffer and diff, so it waits until that file is built.
-    fn open_file_diff(&self, repo_path: &RepoPath, window: &Window, cx: &mut Context<Self>) {
+    /// Focus goes to the file diff, or stays in the sidebar for `focus_sidebar`.
+    fn open_file_diff(&self, repo_path: &RepoPath, focus_sidebar: bool, window: &Window, cx: &mut Context<Self>) {
         let multibuffer = self.multibuffer.read(cx);
         let Some(buffer) = multibuffer
             .all_buffers_iter()
@@ -1038,6 +1065,7 @@ impl CommitView {
             _commit_view: cx.entity().into(),
         };
         let commit_view = cx.weak_entity();
+        let sidebar_focus = focus_sidebar.then(|| self.details.focus_handle(cx));
         let pane = workspace
             .read(cx)
             .pane_for_item_id(cx.entity_id())
@@ -1059,15 +1087,16 @@ impl CommitView {
                 window,
                 cx,
             );
-            window.focus(&view.focus_handle(cx), cx);
+            window.focus(&sidebar_focus.unwrap_or_else(|| view.focus_handle(cx)), cx);
             commit_view.update(cx, |view, _| view.keep_alive = None).ok();
         });
     }
 
     /// Moves the diff's cursor to `repo_path` and scrolls its header to the
     /// top. The scroll is anchored inside the file, so files inserted above
-    /// it while the diff is still loading don't push it out of view.
-    fn scroll_to_file(&self, repo_path: &RepoPath, window: &mut Window, cx: &mut Context<Self>) {
+    /// it while the diff is still loading don't push it out of view. Focus goes
+    /// to the diff, or stays in the sidebar for `focus_sidebar`.
+    fn scroll_to_file(&self, repo_path: &RepoPath, focus_sidebar: bool, window: &mut Window, cx: &mut Context<Self>) {
         let path_key = PathKey::with_sort_prefix(FILE_NAMESPACE_SORT_PREFIX, Arc::clone(repo_path.as_ref()));
         let Some(position) = self.multibuffer.read(cx).location_for_path(&path_key, cx) else {
             return;
@@ -1080,7 +1109,11 @@ impl CommitView {
             });
             editor.scroll_to_path(&path_key, window, cx);
         });
-        let focus_handle = self.editor.read(cx).rhs_editor().read(cx).focus_handle(cx);
+        let focus_handle = if focus_sidebar {
+            self.details.focus_handle(cx)
+        } else {
+            self.editor.read(cx).rhs_editor().read(cx).focus_handle(cx)
+        };
         // Bring this tab forward, since the click may come from the sidebar of
         // another tab (e.g. a revision) in front of it. Deferred, because
         // activating the tab reads this view.
@@ -1112,10 +1145,19 @@ impl CommitView {
 
     /// Opens `repo_path`'s revision tab at its first hunk, the same as
     /// "Open File" on its diff excerpt, keeping the diff's cursor in sync.
-    fn open_file_revision(&self, repo_path: &RepoPath, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens `repo_path`'s revision tab, which takes focus unless
+    /// `focus_sidebar` hands it back once the tab is there.
+    fn open_file_revision(
+        &mut self,
+        repo_path: &RepoPath,
+        focus_sidebar: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.select_file(repo_path, window, cx) {
             return;
         }
+        self.refocus_sidebar = focus_sidebar;
         self.editor.update(cx, |editor, cx| {
             editor.rhs_editor().update(cx, |editor, cx| editor.open_excerpt_at_newest_cursor(window, cx));
         });
@@ -1731,7 +1773,7 @@ mod tests {
     #[test]
     fn initial_file_path() {
         let path = RepoPath::new("src/lib.rs").unwrap();
-        assert_eq!(InitialFile::Scroll(path.clone()).path(), &path);
+        assert_eq!(InitialFile::Scroll(path.clone(), true).path(), &path);
         assert_eq!(InitialFile::Revision(path.clone()).path(), &path);
         assert_eq!(InitialFile::FileDiff(path.clone()).path(), &path);
     }

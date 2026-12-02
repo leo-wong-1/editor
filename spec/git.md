@@ -298,6 +298,31 @@ blobs with no language server, so they are not mixed into editor panes.
 - Its changed files rows match the git panel's (row height, padding, tree
   indent and guides, icon gap, default-size labels), sharing the git panel's
   constants, so the list reads the same in Editor and Git History mode.
+- The sidebar takes keyboard focus like the project panel and the git panel's
+  changes list (key context `CommitDetails`), with one selected row (file or
+  folder), outlined while focused:
+  - `cmd-b` (`workspace::CycleLeftDock`, the left dock's key, since the
+    sidebar sits where the left dock is) moves focus between the history tab
+    and the sidebar; `escape` / `tab` in the sidebar go back to the tab. The
+    workspace only owns the sidebar's container, so it lands on the first tab
+    stop inside it (the side card's own focus handle).
+  - `up` / `down` / `cmd-up` / `cmd-down` move the selection; in a commit
+    view the diff follows (as the git panel moves the uncommitted diff), in
+    the graph or beside a revision / file diff tab nothing opens. `left` /
+    `right` collapse / expand as in the git panel. `enter` (`menu::Confirm`)
+    is "Open Diff" (toggles a folder) and `cmd-enter`
+    (`menu::SecondaryConfirm`) is "Open File Diff", the git panel's keys for
+    the same entries; both focus the opened tab, and the context menu shows
+    them.
+  - A click selects and opens but keeps focus in the sidebar, as in the git
+    panel, so the menu's shortcuts (Copy Path, Copy Relative Path, Reveal
+    File in Project) act on the clicked file. From the graph the focus moves
+    to the opened commit view's sidebar. Closing the context menu returns
+    focus to the list.
+  - Trade-off: a revision tab takes focus as it opens and the sidebar takes
+    it back after (a flag on the commit view), rather than threading "don't
+    focus" through the editor's open path. If that open never happens, the
+    next focus of a revision tab is handed to the sidebar once.
 - In a file history graph (Open File History), the sidebar reveals
   that file in each selected commit's changed files (folders expanded, row
   highlighted, scrolled into view once the files load). Opening a commit from

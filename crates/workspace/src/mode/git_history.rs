@@ -80,6 +80,7 @@ impl Workspace {
                         .child(self.render_sidebar_header(cx))
                         .child(
                             div()
+                                .track_focus(&self.git_history_sidebar_focus)
                                 .flex_1()
                                 .min_h_0()
                                 .w_full()
@@ -122,6 +123,29 @@ impl Workspace {
         }
         let item = self.active_git_history_pane.read(cx).active_item()?;
         item.side_card(cx)
+    }
+
+    /// Moves focus from the history tab to the sidebar, or back (the left
+    /// dock's key, `CycleLeftDock`, in Git History mode). The side card owns
+    /// the focus handle, so focus lands on the first tab stop in the sidebar.
+    pub(crate) fn toggle_git_history_sidebar_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let sidebar = &self.git_history_sidebar_focus;
+        if sidebar.contains_focused(window, cx) {
+            let pane = self.active_git_history_pane.read(cx);
+            let tab = pane.active_item().map_or_else(|| pane.focus_handle(cx), |item| item.item_focus_handle(cx));
+            window.focus(&tab, cx);
+            return;
+        }
+        if self.git_history_side_card(cx).is_none() {
+            return;
+        }
+        let previous = window.focused(cx);
+        window.focus(sidebar, cx);
+        window.focus_next(cx);
+        let landed_inside = window.focused(cx).is_some_and(|handle| sidebar.contains(&handle, window));
+        if !landed_inside && let Some(previous) = previous {
+            window.focus(&previous, cx);
+        }
     }
 
     /// The active history pane, where the graph and commit views open.

@@ -85,6 +85,8 @@ use workspace::dock::PanelEvent;
 use workspace::dock::SIDEBAR_MIN_WIDTH;
 use workspace::notifications::NotifyTaskExt as _;
 
+use crate::file_list::CollapseSelectedEntry;
+use crate::file_list::ExpandSelectedEntry;
 use crate::file_list::GitStatusEntry;
 // lint: expect(module_cycle) the graph shows the panel's remote button
 use crate::git_graph;
@@ -131,10 +133,6 @@ actions!(
         pub LastEntry,
         /// Toggles showing entries in tree vs flat view.
         ToggleTreeView,
-        /// Expands the selected entry to show its children.
-        pub ExpandSelectedEntry,
-        /// Collapses the selected entry to hide its children.
-        pub CollapseSelectedEntry,
     ]
 );
 

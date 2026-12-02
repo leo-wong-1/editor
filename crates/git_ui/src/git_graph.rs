@@ -1447,7 +1447,7 @@ impl GitGraph {
             false,
             if matches!(log_source, LogSource::Path(_)) { TABLE_COLUMN_COUNT } else { TABLE_COLUMN_COUNT + 1 },
         );
-        let commit_details = cx.new(|_| CommitDetailsPanel::new(Some(languages)));
+        let commit_details = cx.new(|cx| CommitDetailsPanel::new(Some(languages), cx));
         cx.subscribe_in(&commit_details, window, Self::handle_commit_details_event).detach();
 
         let mut this = GitGraph {
@@ -1813,11 +1813,14 @@ impl GitGraph {
                 else {
                     return;
                 };
+                // A click keeps focus in the sidebar, which is the commit view's from then on.
+                let focus_sidebar = matches!(event, CommitDetailsEvent::OpenFile(_));
                 CommitView::open_at_file(
                     sha.to_string(),
                     repository.downgrade(),
                     self.workspace.clone(),
                     repo_path.clone(),
+                    focus_sidebar,
                     self.commit_details.read(cx).diff(),
                     window,
                     cx,
@@ -1863,6 +1866,8 @@ impl GitGraph {
                     self.deploy_ref_context_menu(*position, selected_idx, name.clone(), window, cx);
                 }
             }
+            // The graph shows no file: only opening one leaves it.
+            CommitDetailsEvent::SelectFile(_) => {}
         }
     }
 

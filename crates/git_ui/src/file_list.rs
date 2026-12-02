@@ -6,6 +6,7 @@ use git::status::FileStatus;
 use git::status::StageStatus;
 use gpui::Pixels;
 use gpui::Rems;
+use gpui::actions;
 use gpui::px;
 use gpui::rems;
 
@@ -15,6 +16,17 @@ pub(crate) const TREE_INDENT: f32 = 16.0;
 pub(crate) const INDENT_GUIDE_LEFT_OFFSET: Pixels = px(19.);
 /// Changed-file row height, shared with the Git History changed files list.
 pub(crate) const LIST_ITEM_HEIGHT: Rems = rems(1.75);
+
+// Shared by the git panel's changes list and the Git History changed files list.
+actions!(
+    git_panel,
+    [
+        /// Expands the selected entry to show its children.
+        pub ExpandSelectedEntry,
+        /// Collapses the selected entry to hide its children.
+        pub CollapseSelectedEntry,
+    ]
+);
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub(crate) struct GitStatusEntry {

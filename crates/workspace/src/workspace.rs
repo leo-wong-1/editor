@@ -795,6 +795,8 @@ pub struct Workspace {
     git_history_center: PaneGroup,
     active_git_history_pane: Entity<Pane>,
     git_history_sidebar_width: Pixels,
+    /// The history sidebar's container: its side card holds the real focus.
+    git_history_sidebar_focus: FocusHandle,
     editor_view: Entity<ModeView>,
     git_history_view: Entity<ModeView>,
     /// Hosts terminal mode's terminals; its panes are never part of `center`
@@ -1034,6 +1036,7 @@ impl Workspace {
             git_history_center: PaneGroup::new(git_history_pane.clone()),
             active_git_history_pane: git_history_pane,
             git_history_sidebar_width: GIT_HISTORY_SIDEBAR_WIDTH,
+            git_history_sidebar_focus: cx.focus_handle(),
             editor_view,
             git_history_view,
             terminal_center: PaneGroup::new(terminal_pane.clone()),

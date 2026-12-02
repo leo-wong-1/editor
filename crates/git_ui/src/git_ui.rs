@@ -108,7 +108,7 @@ mod commit_tooltip;
 pub mod commit_view;
 mod conflict_view;
 mod diff_multibuffer;
-mod file_list;
+pub mod file_list;
 pub mod git_graph;
 pub mod git_panel;
 mod git_panel_view_options;

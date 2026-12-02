@@ -482,8 +482,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("down", git_ui::git_panel::NextEntry);
     k.bind("cmd-up", git_ui::git_panel::FirstEntry);
     k.bind("cmd-down", git_ui::git_panel::LastEntry);
-    k.bind("left", git_ui::git_panel::CollapseSelectedEntry);
-    k.bind("right", git_ui::git_panel::ExpandSelectedEntry);
+    k.bind("left", git_ui::file_list::CollapseSelectedEntry);
+    k.bind("right", git_ui::file_list::ExpandSelectedEntry);
     k.bind("cmd-alt-y", git::ToggleStaged);
     k.bind("space", git::ToggleStaged);
     k.bind("shift-space", git::StageRange);
@@ -650,6 +650,15 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.group(Some("WorktreePicker || (WorktreePicker > Picker > Editor)"));
     k.bind("cmd-shift-backspace", git_ui_core::worktree_picker::DeleteWorktree);
     k.bind("cmd-alt-shift-backspace", git_ui_core::worktree_picker::ForceDeleteWorktree);
+
+    k.group(Some("CommitDetails"));
+    k.bind("left", git_ui::file_list::CollapseSelectedEntry);
+    k.bind("right", git_ui::file_list::ExpandSelectedEntry);
+    k.bind("tab", actions::menu::Cancel);
+    k.bind("shift-tab", actions::menu::Cancel);
+    k.bind("cmd-alt-c", workspace::CopyPath);
+    k.bind("alt-cmd-shift-c", workspace::CopyRelativePath);
+    k.bind("cmd-shift-e", workspace::pane::RevealInProjectPanel::default());
 
     k.group(Some("GitGraph"));
     k.bind("tab", git_ui::git_graph::FocusNextTabStop);
