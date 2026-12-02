@@ -622,6 +622,9 @@ impl Editor {
         if invalidate_cache.should_invalidate() && !matches!(reason, InlayHintRefreshReason::RefreshRequested { .. }) {
             if invalidate_hints_for_buffers.is_empty() {
                 inlay_hints.clear();
+                // The displayed hints are stale too: the first applied fetch replaces them.
+                invalidate_hints_for_buffers
+                    .extend(multi_buffer.read(cx).all_buffers().into_iter().map(|buffer| buffer.read(cx).buffer_id()));
             } else {
                 inlay_hints.clear_for_buffers(
                     &invalidate_hints_for_buffers,
