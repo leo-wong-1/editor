@@ -1,0 +1,8 @@
+comment "/*" comment
+comment " a " comment
+comment "/*" comment
+comment " b " comment
+comment "*/" comment
+comment " c " comment
+comment "*/" comment
+variable "x"

@@ -1,0 +1,7 @@
+operator "^"
+string.escape "\\d"
+operator "+"
+- "[" open
+string "b-c"
+- "]" close
+operator "$"

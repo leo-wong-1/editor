@@ -1,0 +1,5 @@
+variable "x"
+punctuation.delimiter "."
+keyword.control "await"
+punctuation.delimiter "."
+property "type"

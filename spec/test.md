@@ -27,6 +27,17 @@
 
 ## Packages
 
+- `test/lexer_test` is where a bundled grammar is tested; `crates/lexer`'s
+  unit tests cover only the engine, with grammars written in the test. Each
+  grammar has its own test file (`tests/<grammar name>.rs`), which is where
+  assertions specific to it go. It checks each
+  source file in `assets/<grammar name>/`: lexed by that grammar and
+  compared with the token dump next to it (`<source>.tokens`: one line per
+  token with its capture, text, class, bracket side and definition flag, then
+  the embedded parts). A case is a small source file named for what it shows;
+  to add or change one, edit the source, run
+  `LEXER_TEST_UPDATE=1 cargo test -p lexer_test` and review the dump's diff.
+  Every bundled grammar must have a test file and at least one case.
 - `test/task_test` runs each language's runnable scanner (what
   `ContextProvider::find_runnables` calls, e.g. `languages::go::go_runnables`)
   over real fixture files in `assets/` (the folder stands in for the worktree

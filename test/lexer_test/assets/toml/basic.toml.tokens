@@ -1,0 +1,33 @@
+comment "# c" comment
+punctuation.bracket "[" open
+title "a"
+punctuation.delimiter "."
+title "b-c"
+punctuation.bracket "]" close
+property "x-y"
+operator "="
+punctuation.bracket "{" open
+property "k"
+operator "="
+string "\'" string
+string "v" string
+string "\'" string
+punctuation.delimiter ","
+property "n"
+operator "="
+number "-"
+number "1"
+punctuation.bracket "}" close
+punctuation.bracket "[["
+title "bin"
+punctuation.bracket "]]"
+property "d"
+operator "="
+number "07"
+number ":"
+number "32"
+property "s"
+operator "="
+string "\"\"\"" string
+string "a\n" string
+string "\"\"\"" string

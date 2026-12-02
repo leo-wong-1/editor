@@ -1,0 +1,44 @@
+punctuation.bracket "<"
+tag "p"
+attribute "class"
+punctuation.delimiter "="
+string "\"" string
+string "a" string
+string "\"" string
+punctuation.bracket ">"
+- "x " text
+string.special "&"
+string.special "amp"
+string.special ";"
+- " y" text
+punctuation.bracket "</"
+tag "p"
+punctuation.bracket ">"
+punctuation.bracket "<"
+tag "style"
+punctuation.bracket ">"
+tag "b"
+- "{" open
+property "color"
+punctuation.delimiter ":"
+punctuation.delimiter ";"
+- "}" close
+punctuation.bracket "</"
+tag "style"
+punctuation.bracket ">"
+punctuation.bracket "<"
+tag "script"
+punctuation.bracket ">"
+keyword.declaration "let"
+variable "a" def
+operator "="
+number "1"
+punctuation.delimiter ";"
+punctuation.bracket "</"
+tag "script"
+punctuation.bracket ">"
+comment "<!--" comment
+comment " c " comment
+comment "-->" comment
+embed css 33..50
+embed javascript 66..76

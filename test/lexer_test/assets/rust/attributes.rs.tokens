@@ -1,0 +1,26 @@
+punctuation.special "#"
+punctuation.bracket "[" open
+attribute "derive"
+punctuation.bracket "(" open
+type "Debug"
+punctuation.delimiter ","
+type "PartialEq"
+punctuation.bracket ")" close
+punctuation.bracket "]" close
+punctuation.special "#!"
+punctuation.bracket "[" open
+attribute "cfg"
+punctuation.bracket "(" open
+attribute "feature"
+operator "="
+string "\"" string
+string "a" string
+string "\"" string
+punctuation.bracket ")" close
+punctuation.bracket "]" close
+keyword "fn"
+function.definition "f" def
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+punctuation.bracket "}" close

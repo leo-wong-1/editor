@@ -1,0 +1,9 @@
+keyword "macro_rules!"
+function.special.definition "square" def
+punctuation.bracket "{" open
+punctuation.bracket "}" close
+keyword "trait"
+type.interface "Area" def
+operator ":"
+keyword "dyn"
+type.interface "Any"

@@ -1,0 +1,1 @@
+type A = { readonly a: string | Kind }; const type = string; x as unknown

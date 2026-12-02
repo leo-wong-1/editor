@@ -1,0 +1,18 @@
+keyword "func"
+function "area" def
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+keyword "var"
+variable "total" def
+type.builtin "int"
+punctuation.delimiter ";"
+variable "total"
+operator "="
+number "1"
+punctuation.bracket "}" close
+keyword "type"
+type.definition "Shape" def
+keyword "struct"
+punctuation.bracket "{" open
+punctuation.bracket "}" close

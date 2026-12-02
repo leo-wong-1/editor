@@ -1,0 +1,4 @@
+keyword "FROM"
+keyword "AS"
+keyword "RUN"
+operator "&&"

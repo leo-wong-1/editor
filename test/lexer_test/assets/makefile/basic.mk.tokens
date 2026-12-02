@@ -1,0 +1,8 @@
+variable "CC"
+operator ":="
+function "all"
+operator ":"
+punctuation.special "$"
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+variable.special "$@"

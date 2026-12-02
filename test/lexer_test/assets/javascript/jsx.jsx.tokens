@@ -1,0 +1,19 @@
+keyword.declaration "const"
+variable "a" def
+operator "="
+punctuation.bracket "<"
+tag "p"
+attribute "className"
+operator "="
+string "\"" string
+string "x" string
+string "\"" string
+punctuation.bracket ">" text
+- "hi " text
+punctuation.bracket "{" open
+variable "b"
+punctuation.bracket "}" close
+punctuation.bracket "</"
+tag "p"
+punctuation.bracket ">"
+punctuation.delimiter ";"

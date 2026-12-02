@@ -1,0 +1,1 @@
+const a = <p className="x">hi {b}</p>;

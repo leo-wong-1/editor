@@ -1,0 +1,8 @@
+keyword "local"
+- "a" def
+operator "="
+function "f"
+punctuation.bracket "(" open
+number "1"
+punctuation.bracket ")" close
+comment "-- c" comment

@@ -1,0 +1,19 @@
+keyword.control "if"
+variable "a"
+punctuation.delimiter "."
+property "b"
+punctuation.bracket "{" open
+function "run"
+punctuation.bracket "(" open
+number "1"
+operator ".."
+variable "n"
+punctuation.bracket ")" close
+punctuation.bracket "}" close
+keyword.control "else"
+punctuation.bracket "{" open
+function.special "vec!"
+punctuation.bracket "[" open
+boolean "true"
+punctuation.bracket "]" close
+punctuation.bracket "}" close

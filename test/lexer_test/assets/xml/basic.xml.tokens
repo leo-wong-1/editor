@@ -1,0 +1,17 @@
+punctuation.bracket "<?"
+tag "xml"
+attribute "version"
+punctuation.delimiter "="
+string "\"" string
+string "1" string
+string "\"" string
+punctuation.bracket "?>"
+punctuation.bracket "<"
+tag "a:b"
+punctuation.bracket ">"
+punctuation.bracket "<![CDATA[" string
+string "x" string
+punctuation.bracket "]]>" string
+punctuation.bracket "</"
+tag "a:b"
+punctuation.bracket ">"

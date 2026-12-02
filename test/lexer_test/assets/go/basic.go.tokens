@@ -1,0 +1,39 @@
+preproc "//go:build x" comment
+keyword "package"
+namespace "main"
+comment "// c" comment
+keyword "func"
+punctuation.bracket "(" open
+variable "c"
+variable "T"
+punctuation.bracket ")" close
+function.call "Area"
+punctuation.bracket "(" open
+variable "n"
+type.builtin "int"
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+variable "x"
+operator ":="
+function.builtin "len"
+punctuation.bracket "(" open
+variable "s"
+punctuation.bracket ")" close
+punctuation.delimiter ";"
+variable "fmt"
+punctuation.delimiter "."
+function.method.call "Println"
+punctuation.bracket "(" open
+variable "c"
+punctuation.delimiter "."
+property "r"
+punctuation.delimiter ","
+string "\'" string
+string "a" string
+string "\'" string
+punctuation.delimiter ","
+string "`" string
+string "r\\n" string
+string "`" string
+punctuation.bracket ")" close
+punctuation.bracket "}" close

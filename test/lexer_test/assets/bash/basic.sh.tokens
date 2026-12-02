@@ -1,0 +1,19 @@
+function "f"
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+keyword "local"
+variable "a"
+operator "="
+string "\"" string
+variable.special "$"
+variable.special "1"
+string " " string
+punctuation.special "${"
+variable "b"
+punctuation.bracket "}" close
+string "\"" string
+punctuation.delimiter ";"
+punctuation.bracket "}" close
+comment "# c" comment
+string "<<E\nx\nE" string

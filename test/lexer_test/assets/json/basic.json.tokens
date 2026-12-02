@@ -1,0 +1,19 @@
+punctuation.bracket "{" open
+property.json_key "\"a\\\"b\"" string
+punctuation.delimiter ":"
+punctuation.bracket "[" open
+number "-"
+number "1.5e-3"
+punctuation.delimiter ","
+string "\"" string
+string "x" string
+string.escape "\\n" string
+string "\"" string
+punctuation.delimiter ","
+boolean "true"
+punctuation.delimiter ","
+constant.builtin "null"
+punctuation.bracket "]" close
+punctuation.delimiter ","
+comment "// c" comment
+punctuation.bracket "}" close

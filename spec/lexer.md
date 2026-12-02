@@ -10,7 +10,8 @@ calls back with tokens.
   `.env`), C, C++, CSS, Diff, Dockerfile, Go, HCL (Terraform), HTML, INI,
   Java, JavaScript (also JSX and TSX), JSON (also JSONC), Kotlin, Lua,
   Makefile, Markdown, Python, Regex, Ruby, Rust, SQL, Swift, TOML, TypeScript,
-  XML, YAML, Zig. Adding a language is adding a file there and to `SOURCES`.
+  XML, YAML, Zig. Adding a language is adding a file there and to `SOURCES`,
+  and a case to `test/lexer_test` (`test.md`).
 - Every highlighted buffer is highlighted by one of them (`languages.md`);
   there is no other highlighter. Languages not in the list (C#, PHP, Perl,
   Haskell, Scala, Dart, Elixir, ...) are not highlighted, nor are Go Mod, Go

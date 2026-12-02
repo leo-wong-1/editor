@@ -1,0 +1,8 @@
+variable "a"
+operator "="
+string "\"" string
+string "x" string
+string.escape "\\t" string
+variable "len"
+operator "="
+constant.builtin "nil"

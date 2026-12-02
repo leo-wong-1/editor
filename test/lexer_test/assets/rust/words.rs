@@ -1,0 +1,1 @@
+pub fn area<'a>(&self, x: u8) -> Vec<T> { self.len(); LIMIT }

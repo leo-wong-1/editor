@@ -1,0 +1,8 @@
+keyword "SELECT"
+keyword "FROM"
+keyword "WHERE"
+operator "="
+string "\'" string
+string "d" string
+string "\'" string
+comment "-- e" comment

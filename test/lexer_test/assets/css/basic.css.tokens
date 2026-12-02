@@ -1,0 +1,21 @@
+keyword "@"
+keyword "media"
+punctuation.bracket "(" open
+property "min-width"
+punctuation.delimiter ":"
+number "1px"
+punctuation.bracket ")" close
+- "{" open
+tag "a"
+punctuation.delimiter "."
+selector.class "b"
+punctuation.delimiter ":"
+selector.pseudo "hover"
+- "{" open
+property "color"
+punctuation.delimiter ":"
+constant "#"
+constant "fff"
+punctuation.delimiter ";"
+- "}" close
+- "}" close

@@ -1,0 +1,11 @@
+string "\"" string
+string "a" string
+string.escape "\\n" string
+string "{" string
+string "\"" string
+string "b\"" string
+string "x" string
+string "\"" string
+string "r\"\\\"" string
+string "\'c\'" string
+string "\'\\\'\'" string

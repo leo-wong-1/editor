@@ -1,0 +1,4 @@
+comment.doc "/**" comment
+comment.doc " d " comment
+comment.doc "*/" comment
+comment "/**/" comment

@@ -1,0 +1,7 @@
+comment "; c" comment
+punctuation.bracket "["
+title "core"
+punctuation.bracket "]"
+property "name "
+operator "="
+number "1"

@@ -1,0 +1,20 @@
+keyword.declaration "type"
+type "A" def
+operator "="
+punctuation.bracket "{" open
+keyword "readonly"
+variable "a"
+punctuation.delimiter ":"
+type.builtin "string"
+operator "|"
+type "Kind"
+punctuation.bracket "}" close
+punctuation.delimiter ";"
+keyword.declaration "const"
+variable "type" def
+operator "="
+variable "string"
+punctuation.delimiter ";"
+variable "x"
+keyword "as"
+type.builtin "unknown"

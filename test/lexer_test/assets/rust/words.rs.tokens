@@ -1,0 +1,28 @@
+keyword "pub"
+keyword "fn"
+function.definition "area" def
+operator "<"
+lifetime "\'a"
+operator ">"
+punctuation.bracket "(" open
+operator "&"
+variable.special "self"
+punctuation.delimiter ","
+variable "x"
+operator ":"
+type.builtin "u8"
+punctuation.bracket ")" close
+operator "->"
+type "Vec"
+operator "<"
+type "T"
+operator ">"
+punctuation.bracket "{" open
+variable.special "self"
+punctuation.delimiter "."
+function.method "len"
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+punctuation.delimiter ";"
+constant "LIMIT"
+punctuation.bracket "}" close

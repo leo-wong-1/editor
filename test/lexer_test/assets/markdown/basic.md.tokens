@@ -1,0 +1,27 @@
+title "# Title" text
+- "\n\n" text
+punctuation.list_marker "- "
+emphasis "*em*" text
+- " " text
+emphasis.strong "**strong**" text
+- " " text
+text.literal "`code`"
+- " " text
+punctuation "["
+link_text "text" text
+punctuation "]("
+link_uri "uri"
+punctuation ")"
+- "\n" text
+punctuation.list_marker "1"
+- ". x\n" text
+punctuation.embedded "```rust"
+keyword "fn"
+function.definition "f" def
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+punctuation.bracket "}" close
+punctuation.embedded "```"
+- "\n" text
+embed rust 59..69

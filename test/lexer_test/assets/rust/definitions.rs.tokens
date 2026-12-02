@@ -1,0 +1,27 @@
+keyword "pub"
+keyword "fn"
+function.definition "area" def
+punctuation.bracket "(" open
+variable "side"
+operator ":"
+type.builtin "u8"
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+keyword "let"
+keyword "mut"
+variable "total" def
+operator "="
+variable "side"
+punctuation.delimiter ";"
+keyword "static"
+keyword "mut"
+constant "MAX" def
+operator ":"
+type.builtin "u8"
+operator "="
+variable "total"
+punctuation.delimiter ";"
+punctuation.bracket "}" close
+keyword "struct"
+type "Shape" def
+punctuation.delimiter ";"

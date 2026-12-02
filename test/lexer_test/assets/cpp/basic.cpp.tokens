@@ -1,0 +1,8 @@
+keyword "class"
+type "A" def
+operator ":"
+keyword "public"
+type "B"
+punctuation.bracket "{" open
+punctuation.bracket "}" close
+punctuation.delimiter ";"

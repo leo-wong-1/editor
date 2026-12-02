@@ -1,0 +1,1 @@
+def a(b) @c = :d; "#{e}" end

@@ -1,0 +1,1 @@
+pub fn area(side: u8) { let mut total = side; static mut MAX: u8 = total; } struct Shape;

@@ -1,0 +1,11 @@
+keyword "resource"
+string "\"" string
+string "a" string
+string "\"" string
+punctuation.bracket "{" open
+property "b"
+operator "="
+variable.special "var"
+punctuation.delimiter "."
+property "c"
+punctuation.bracket "}" close

@@ -1,0 +1,12 @@
+property "a"
+punctuation.delimiter ":"
+string "b"
+string "c"
+comment "# d" comment
+punctuation.delimiter "- "
+property "e"
+punctuation.delimiter ":"
+string "|\n    f" string
+property "g"
+punctuation.delimiter ":"
+boolean "true"

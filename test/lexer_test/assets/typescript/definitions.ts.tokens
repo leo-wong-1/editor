@@ -1,0 +1,13 @@
+keyword.declaration "function"
+function "area" def
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+keyword.declaration "const"
+variable "total" def
+operator "="
+number "1"
+punctuation.delimiter ";"
+keyword.control "return"
+variable "total"
+punctuation.bracket "}" close

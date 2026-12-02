@@ -1,0 +1,38 @@
+variable "x"
+operator "="
+string "Rb\'" string
+string "a" string
+string.escape "\\n" string
+string "\'" string
+operator "+"
+string "f\"" string
+string.escape "{{" string
+punctuation.bracket "{" open
+variable "d"
+punctuation.bracket "[" open
+string "\'" string
+string "k" string
+string "\'" string
+punctuation.bracket "]" close
+punctuation.delimiter ":"
+operator ">"
+number "3"
+punctuation.bracket "}" close
+string.escape "}}" string
+string " " string
+string.escape "\\t" string
+string "\"" string
+variable "match"
+operator "="
+string "\'\'\'" string
+string "a\n" string
+string "\'\'\'" string
+keyword "match"
+variable "x"
+punctuation.delimiter ":"
+keyword "case"
+number "0"
+punctuation.delimiter ":"
+variable "type"
+operator "="
+variable "str"

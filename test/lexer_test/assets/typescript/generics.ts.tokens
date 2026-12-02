@@ -1,0 +1,14 @@
+keyword.declaration "const"
+variable "a" def
+operator "="
+operator "<"
+type "T"
+operator ">"
+punctuation.bracket "(" open
+variable "x"
+punctuation.delimiter ":"
+type "T"
+punctuation.bracket ")" close
+operator "=>"
+variable "x"
+punctuation.delimiter ";"

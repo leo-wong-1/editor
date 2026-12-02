@@ -1,0 +1,1 @@
+function area() { const total = 1; return total }

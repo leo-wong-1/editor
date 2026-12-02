@@ -1,0 +1,11 @@
+keyword.definition "class"
+type.class.definition "Shape" def
+punctuation.delimiter ":"
+keyword.definition "def"
+function.definition "area" def
+punctuation.bracket "(" open
+variable.special "self"
+punctuation.bracket ")" close
+punctuation.delimiter ":"
+keyword "return"
+variable "side"

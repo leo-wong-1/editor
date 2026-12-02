@@ -1,0 +1,16 @@
+keyword "def"
+function "a" def
+punctuation.bracket "(" open
+punctuation.bracket ")" close
+variable.special "@"
+variable.special "c"
+operator "="
+constant ":"
+constant "d"
+punctuation.delimiter ";"
+string "\"" string
+punctuation.special "#"
+punctuation.bracket "{" open
+punctuation.bracket "}" close
+string "\"" string
+keyword "end"

@@ -1,0 +1,18 @@
+keyword "#"
+keyword "include"
+string "<" string
+string "a.h" string
+string ">" string
+type "int"
+function "f"
+punctuation.bracket "(" open
+type "void"
+punctuation.bracket ")" close
+punctuation.bracket "{" open
+keyword "return"
+string "\'" string
+string "x" string
+string "\'" string
+punctuation.delimiter ";"
+punctuation.bracket "}" close
+comment "// c" comment

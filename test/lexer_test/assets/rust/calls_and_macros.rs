@@ -1,0 +1,1 @@
+if a.b { run(1..n) } else { vec![true] }

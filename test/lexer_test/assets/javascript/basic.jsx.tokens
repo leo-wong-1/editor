@@ -1,0 +1,46 @@
+comment "#!/bin/node" comment
+keyword.declaration "const"
+variable "re" def
+operator "="
+string.regex "/a\\/[/]/g" string
+punctuation.delimiter ","
+variable "x"
+operator "="
+variable "a"
+operator "/"
+variable "b"
+punctuation.delimiter ";"
+comment "// c" comment
+keyword.declaration "class"
+type.class "A" def
+keyword "extends"
+type.class "B"
+punctuation.bracket "{" open
+keyword "static"
+variable "#n"
+operator "="
+number "0n"
+punctuation.bracket "}" close
+string "`" string
+string "a" string
+punctuation.special "$"
+punctuation.bracket "{" open
+punctuation.bracket "{" open
+variable "k"
+punctuation.delimiter ":"
+variable "$v"
+punctuation.bracket "}" close
+punctuation.delimiter "."
+property "k"
+punctuation.bracket "}" close
+string.escape "\\n" string
+string "`" string
+operator "+"
+variable "obj"
+punctuation.delimiter "?."
+property "type"
+punctuation.delimiter "."
+function.method "of"
+punctuation.bracket "(" open
+number "1"
+punctuation.bracket ")" close
