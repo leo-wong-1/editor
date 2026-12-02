@@ -91,7 +91,8 @@ repository's `$PATH`; if none is found, the repository is not opened.
   folder section shows whenever there is more than one row.
 - A folder outside any repository can be picked: the header then shows only
   its name (no worktree / branch, no Git History button in the mode switch) and the
-  git panel offers to initialize a repository.
+  git panel only says there is no repository (no `git init` from the app: it
+  is done from a terminal).
 - Two folders in one repository are separate rows; the check follows the one
   picked. With a nested repository active the header reads
   `folder/path/to/repo`.
@@ -130,6 +131,27 @@ repository's `$PATH`; if none is found, the repository is not opened.
   - Trade-off: staged changes come back unstaged, and local merge commits are
     linearised.
 
+- The remote button's dropdown has four entries, in both places: Fetch, Pull,
+  then, under a separator, Push and Push with Tags. Fetch always fetches every
+  remote. There is no Fetch From, Push To or Force Push (no `git::FetchFrom`,
+  `git::PushTo`, `git::ForcePush`): rare enough to be done from a terminal.
+- Push never sends tags; "Push with Tags" (`git::PushWithTags`) pushes the branch and every local tag the remote lacks
+  (`git push --tags`; `--follow-tags` would skip the lightweight tags Create
+  Tag makes). Trade-off: a tag moved after it was pushed is rejected by the
+  remote (the branch still goes through, git's error is shown); the remote's
+  tag has to be replaced from a terminal.
+
+- Pull and Push never ask which remote: they use the branch's configured one,
+  else the repository's only one. A branch without one in a repository with
+  several gets an error toast (set it once from a terminal, e.g.
+  `git push -u <remote> <branch>`). There is no remote picker.
+- A git error toast says why it failed, not only that it did: "git push
+  failed: <reason>", where the reason is git's first `fatal:` / `error:` line,
+  else the error's first line, cut at 90 characters (the toast is one line).
+  "View Log" is offered only when the error holds more than the toast shows;
+  otherwise the toast has a dismiss button. Reason: a failure is often a
+  normal, lasting state (several remotes and none set), not a glitch.
+
 - The panel shows only changes: no tab bar, no "Changes" title and no History
   tab. Commit history lives in Git History mode only.
 - The commit message editor is a floating card like the editor panes:
@@ -151,8 +173,7 @@ repository's `$PATH`; if none is found, the repository is not opened.
   folder icons in tree view, per-file and total diff stats, and no commit
   title length warning. Clicking an entry opens the project diff;
   secondary-click opens the single-file diff. The commit editor starts
-  expanded. `git init` falls back to `main` when git has no
-  `init.defaultBranch`. Untracked files are not folded in the project diff.
+  expanded. Untracked files are not folded in the project diff.
 - Tree/flat view is session-wide state shared by every git panel and project
   diff, not persisted; each launch starts in tree view. The panel header has
   only a tree/flat toggle (same as the commit history's changed files). The
@@ -349,12 +370,29 @@ view) offers:
 
 - A toolbar row sits above the graph (the commit sidebar only describes the
   selected commit, so controls that change what the graph shows live here):
-  the branch filter on the left (it scopes the graph under it), the search
-  field and then the Refresh icon button on the right. It uses the pane
+  the branch filter on the left (it scopes the graph under it), then the
+  remote button; the search field on the right. It uses the pane
   toolbar metrics (`ui-layout.md`) and, like pane toolbars, has no bottom
-  line: the column headers' line under it is the only rule. A file history has no branch filter and no
-  Refresh button (`cmd-r` still works; pull or refresh from the Git panel or
-  Git History), so its toolbar row holds just the search field.
+  line: the column headers' line under it is the only rule. A file history has
+  neither the branch filter nor the remote button, so its toolbar row holds
+  just the search field.
+- The remote button does what the git panel's does (Fetch / Push / Pull /
+  Publish by how the branch stands against its upstream, the same dropdown,
+  actions and toasts), so history never needs a trip to Editor mode to sync.
+  Here it is a bordered pill like the branch filter next to it, same height
+  and text size, holding the action and the dropdown chevron with no divider;
+  the panel's compact filled split button would read as a different toolbar.
+  Each half highlights on its own on hover (filling its half of the pill), which
+  tells the two targets apart where the branch filter highlights as one. The
+  dropdown is aligned to the pill's right edge. It
+  acts on the active repository, so it is shown only on that repository's
+  graph, and like the panel's it is hidden mid-rebase. Its actions are
+  dispatched from the graph (focusing the panel would leave Git History
+  mode). There is no Refresh button (`cmd-r` still refreshes). The graph
+  repaints the button when a remote operation starts or ends (the panel's
+  `RemoteOperationChanged` event) or the active repository changes, not on
+  every panel repaint; a history tab restored before the panels load
+  subscribes on the workspace's `PanelAdded`.
 - Branch filter (repository graph only, not file history): "All Branches" by
   default; it opens the branch picker in select mode (local and remote
   branches, "Select a branch…") and limits the graph to that branch's history
@@ -366,6 +404,12 @@ view) offers:
   filter is session-only, is dropped when its branch disappears, and is
   cleared when opening the graph at a specific commit (e.g. "Show in Git
   History"), since that commit may not be on the branch.
+- Right-clicking a commit: "Copy SHA" copies the short SHA (the full one is
+  in the commit details sidebar), "Create Tag…" and, for each tag on the
+  commit, "Delete Tag". Right-clicking a tag chip offers "Delete Tag" too.
+  Delete Tag removes the local tag only, without a prompt (a toast confirms;
+  the tag can be created again), so a tag is moved by deleting it and
+  creating it on another commit.
 - Reloads (refs, HEAD, tags or stash changed, filter changed, Refresh) keep
   the selected commit by sha, not by row, since new commits shift the rows;
   the details sidebar stays up meanwhile. When it is gone (e.g. not on the
@@ -377,15 +421,15 @@ view) offers:
   newest one, an "N new commits" pill floats over the top of the list; it
   selects the newest commit and goes away when clicked or when a new commit
   is selected.
+- The repository's first scan does not reload the graph or drop cached
+  commits (it would slow the first load); every head, branch or stash change
+  after it does, including a fetch that is the first thing done after opening.
 - Refresh (`git_graph::Refresh`, `cmd-r` in the graph) is for changes the
   file watcher misses, e.g. a repository on a network or VM-shared mount
-  changed from another machine, and for what the remotes got since the last
-  fetch. It rescans the worktrees (like `workspace::ReloadProjectFiles`) and
-  runs `git fetch --all` side by side, then drops the cached commits and
-  reloads them once. The button spins meanwhile. A failed fetch (offline, no
-  access) shows the git error toast and the local reload still happens; a
-  successful one is silent. Trade-off: the reload waits for the fetch, so
-  Refresh is as slow as the network.
+  changed from another machine. It rescans the worktrees (like
+  `workspace::ReloadProjectFiles`), then drops the cached commits and reloads
+  them. It is local only: fetching is the remote button's job, so on such a
+  mount a fetch may need a Refresh after it to show.
 - The search field is always visible (history is for reading, so search is
   never a mode to enter): the find-in-file pill's shape, width, text and
   controls (`editor.md`), docked at the right of the toolbar row with a quiet

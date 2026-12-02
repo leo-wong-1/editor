@@ -21,13 +21,11 @@ use editor::actions::SelectAll;
 use git::Oid;
 use git::RepoPath;
 use git::repository::Branch;
-use git::repository::FetchOptions;
 use git::repository::InitialGraphCommitData;
 use git::repository::LogOrder;
 use git::repository::LogSource;
 use git::repository::SearchCommitArgs;
 use git::repository::commit_hash_search_query;
-use git_ui_core::notifications::show_error_toast;
 use gpui::Anchor;
 use gpui::AnyElement;
 use gpui::AnyView;
@@ -90,6 +88,8 @@ use project::git_store::GraphDataResponse;
 use project::git_store::Repository;
 use project::git_store::RepositoryEvent;
 use project::git_store::RepositoryId;
+use project::git_store::initial_head_scan_done;
+use project::git_store::initial_stash_scan_done;
 use rustc_hash::FxBuildHasher;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
@@ -97,6 +97,8 @@ use smallvec::smallvec;
 use theme::AccentColors;
 use ui::Button;
 use ui::ButtonCommon as _;
+use ui::ButtonLike;
+use ui::ButtonSize;
 use ui::ButtonStyle;
 use ui::Chip;
 use ui::Clickable as _;
@@ -104,6 +106,7 @@ use ui::Color;
 use ui::ColumnWidthConfig;
 use ui::CommonAnimationExt as _;
 use ui::ContextMenu;
+use ui::Disableable as _;
 use ui::DynamicSpacing;
 use ui::HeaderResizeInfo;
 use ui::HighlightedLabel;
@@ -147,6 +150,7 @@ use workspace::item::ItemHandle;
 use workspace::item::TabTooltipContent;
 use workspace::mode::GitHistory;
 
+use crate::PrimaryRemoteAction;
 use crate::branch_picker;
 use crate::commit_context_menu::CommitContextMenuData;
 use crate::commit_context_menu::CopyCommitSha;
@@ -163,6 +167,13 @@ use crate::commit_details_panel::search_match_ranges;
 use crate::commit_view::CommitView;
 use crate::commit_view::OpenAtCommit;
 use crate::commit_view::open_file_in_project;
+use crate::delete_tag;
+use crate::git_action_tooltip;
+use crate::git_panel::GitPanel;
+use crate::git_panel::RemoteOperationChanged;
+use crate::primary_remote_action;
+use crate::remote_action_menu;
+use crate::remote_operation_tooltip;
 
 const COMMIT_CIRCLE_RADIUS: Pixels = px(4.5);
 const COMMIT_CIRCLE_STROKE_WIDTH: Pixels = px(1.5);
@@ -987,6 +998,11 @@ fn branch_filter_label(ref_name: &str) -> &str {
     ref_name.strip_prefix("refs/heads/").or_else(|| ref_name.strip_prefix("refs/remotes/")).unwrap_or(ref_name)
 }
 
+/// A tag in git's `%D` decoration format (`tag: v1.0`).
+fn is_tag_decoration(decoration: &str) -> bool {
+    decoration.strip_prefix("tag: ").is_some_and(|tag_name| !tag_name.is_empty())
+}
+
 /// Whether a graph of `log_source` is the repository-wide one, a permanent
 /// first tab in the history pane.
 const fn is_repository_graph(log_source: &LogSource) -> bool {
@@ -1076,13 +1092,27 @@ struct GitGraphContextMenu {
 #[derive(Clone)]
 struct RefMenuEntry {
     ref_name: Option<SharedString>,
+    is_tag: bool,
+    repository: Option<WeakEntity<Repository>>,
+    workspace: WeakEntity<Workspace>,
 }
 
 impl RefMenuEntry {
     fn add_entries(self, mut menu: ContextMenu) -> ContextMenu {
-        if let Some(ref_name) = self.ref_name {
-            menu = menu.entry("Copy Ref Name", None, move |_window, cx| {
+        let Some(ref_name) = self.ref_name else {
+            return menu;
+        };
+        menu = menu.entry("Copy Ref Name", None, {
+            let ref_name = ref_name.clone();
+            move |_window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(ref_name.to_string()));
+            }
+        });
+        if self.is_tag {
+            menu = menu.entry("Delete Tag", None, move |window, cx| {
+                if let Some(repository) = self.repository.as_ref().and_then(WeakEntity::upgrade) {
+                    delete_tag(ref_name.clone(), repository, self.workspace.clone(), window, cx);
+                }
             });
         }
         menu
@@ -1117,7 +1147,8 @@ struct GitGraph {
     previous_newest_sha: Option<Oid>,
     /// Commits a reload added above the previous newest one, shown as a pill.
     new_commit_count: usize,
-    refreshing: Option<Task<()>>,
+    refresh_task: Option<Task<()>>,
+    git_panel_subscription: Option<Subscription>,
 }
 
 static GIT_GRAPH_RENAME_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitGraph>> = std::sync::LazyLock::new(|| {
@@ -1171,31 +1202,16 @@ impl GitGraph {
         self.previous_newest_sha = None;
     }
 
-    /// Rescans the project and fetches every remote, then reloads the commits
-    /// from git: for changes the file watcher missed (as on a virtiofs mount
-    /// inside a VM) and for what the remotes got since the last fetch. A failed
-    /// fetch only shows a toast, so Refresh still works offline.
+    /// Rescans the project, then reloads the commits from git: for changes the
+    /// file watcher missed (as on a virtiofs mount inside a VM).
     fn refresh(&mut self, _: &Refresh, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
-        // Both start now and run side by side; the reload waits for both.
         let rescan = workspace.read(cx).project().read(cx).worktree_store().read(cx).rescan_worktrees(cx);
-        let fetch = self
-            .get_repository(cx)
-            .map(|repository| repository.update(cx, |repository, cx| repository.fetch(FetchOptions::All, cx)));
-        self.refreshing = Some(cx.spawn(async move |this, cx| {
+        self.refresh_task = Some(cx.spawn(async move |this, cx| {
             rescan.await.log_err();
-            let fetch_error = match fetch {
-                Some(fetch) => fetch.await.map_err(anyhow::Error::from).flatten().err(),
-                None => None,
-            };
             this.update(cx, |this, cx| {
-                this.refreshing = None;
-                if let Some(error) = fetch_error {
-                    log::error!("Error while fetching {error:?}");
-                    show_error_toast(workspace, "fetch", error, cx);
-                }
                 if let Some(repository) = this.get_repository(cx) {
                     let data_source = this.data_source();
                     let log_order = this.log_order;
@@ -1205,7 +1221,6 @@ impl GitGraph {
             })
             .ok();
         }));
-        cx.notify();
     }
 
     /// Counts the commits a reload added above the previous newest commit,
@@ -1374,6 +1389,9 @@ impl GitGraph {
                 && let Some(repository) = this.get_repository(cx)
             {
                 this.on_repository_event(repository, repo_event, cx);
+            } else if matches!(event, GitStoreEvent::ActiveRepositoryChanged(_)) {
+                // The remote button is only shown for the active repository.
+                cx.notify();
             }
         })
         .detach();
@@ -1459,11 +1477,41 @@ impl GitGraph {
             branch_filter: None,
             previous_newest_sha: None,
             new_commit_count: 0,
-            refreshing: None,
+            refresh_task: None,
+            git_panel_subscription: None,
         };
+
+        // The remote button shows the git panel's state. The workspace is
+        // being updated while the graph is created, so the panel is looked up
+        // afterwards; a graph restored before the panels load gets it from
+        // `PanelAdded`.
+        if is_repository_graph(&this.log_source) {
+            if let Some(workspace) = this.workspace.upgrade() {
+                cx.subscribe(&workspace, |this, _, event, cx| {
+                    if let workspace::Event::PanelAdded(panel) = event
+                        && let Ok(panel) = panel.clone().downcast::<GitPanel>()
+                    {
+                        this.subscribe_to_git_panel(&panel, cx);
+                    }
+                })
+                .detach();
+            }
+            cx.defer_in(window, |this, _, cx| {
+                let panel = this.workspace.upgrade().and_then(|workspace| workspace.read(cx).panel::<GitPanel>(cx));
+                if let Some(panel) = panel {
+                    this.subscribe_to_git_panel(&panel, cx);
+                }
+            });
+        }
 
         this.fetch_initial_graph_data(cx);
         this
+    }
+
+    /// Repaints the remote button when a remote operation starts or ends.
+    fn subscribe_to_git_panel(&mut self, panel: &Entity<GitPanel>, cx: &mut Context<Self>) {
+        self.git_panel_subscription = Some(cx.subscribe(panel, |_, _, _: &RemoteOperationChanged, cx| cx.notify()));
+        cx.notify();
     }
 
     fn on_repository_event(&mut self, repository: Entity<Repository>, event: &RepositoryEvent, cx: &mut Context<Self>) {
@@ -1527,18 +1575,15 @@ impl GitGraph {
                 self.reload(cx);
             }
             RepositoryEvent::HeadChanged | RepositoryEvent::BranchListChanged => {
-                // Only invalidate if we scanned atleast once,
-                // meaning we are not inside the initial repo loading state
-                // NOTE: this fixes an loading performance regression
-                if repository.read(cx).scan_id > 1 {
+                // Not during the initial scan: reloading then slows the first load.
+                if initial_head_scan_done(repository.read(cx).scan_id) {
                     self.branch_filter =
                         kept_branch_filter(self.branch_filter.take(), &repository.read(cx).branch_list);
                     self.reload(cx);
                 }
             }
             RepositoryEvent::StashEntriesChanged if self.data_source() == LogSource::All => {
-                // Stash entries initial's scan id is 2, so we don't want to invalidate the graph before that
-                if repository.read(cx).scan_id > 2 {
+                if initial_stash_scan_done(repository.read(cx).scan_id) {
                     self.reload(cx);
                 }
             }
@@ -2121,7 +2166,7 @@ impl GitGraph {
         let Some(commit) = self.graph_data.commits.get(entry_index) else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(commit.data.sha.to_string()));
+        cx.write_to_clipboard(ClipboardItem::new_string(commit.data.sha.display_short()));
     }
 
     fn copy_selected_commit_sha(&mut self, _: &CopyCommitSha, _: &mut Window, cx: &mut Context<Self>) {
@@ -2175,7 +2220,7 @@ impl GitGraph {
             return;
         }
 
-        let ref_entry = Self::ref_menu_entry(&name);
+        let ref_entry = self.ref_menu_entry(&name, cx);
         let context_menu = ContextMenu::build(window, cx, move |menu, _, _| {
             menu.header(format!("Ref {name}")).map(|menu| ref_entry.add_entries(menu))
         });
@@ -2198,7 +2243,8 @@ impl GitGraph {
             return;
         }
 
-        let ref_entries = hidden_refs.into_iter().map(|name| (Self::ref_menu_entry(&name), name)).collect::<Vec<_>>();
+        let ref_entries =
+            hidden_refs.into_iter().map(|name| (self.ref_menu_entry(&name, cx), name)).collect::<Vec<_>>();
 
         let context_menu = ContextMenu::build(window, cx, move |mut menu, _window, _| {
             menu = menu.header("Refs");
@@ -2214,8 +2260,13 @@ impl GitGraph {
     /// Resolves the data needed to populate a single ref's context-menu entries.
     /// Kept separate so the same entries can be rendered both as a standalone
     /// menu and as a submenu.
-    fn ref_menu_entry(name: &SharedString) -> RefMenuEntry {
-        RefMenuEntry { ref_name: Self::ref_name_from_decoration(name) }
+    fn ref_menu_entry(&self, name: &SharedString, cx: &App) -> RefMenuEntry {
+        RefMenuEntry {
+            ref_name: Self::ref_name_from_decoration(name),
+            is_tag: is_tag_decoration(name),
+            repository: self.get_repository(cx).map(|repository| repository.downgrade()),
+            workspace: self.workspace.clone(),
+        }
     }
 
     fn deploy_entry_context_menu(
@@ -2392,42 +2443,17 @@ impl GitGraph {
             })
     }
 
-    /// The row above the graph: the branch filter on the left (repository graph
-    /// only), the search field and refresh on the right. A file history has
-    /// neither the filter nor refresh.
-    fn render_toolbar(&self, is_loading: bool, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let icon_button_size = IconSize::Medium.square(window, cx);
-        let focus_handle = self.focus_handle.clone();
-        let is_file_history = matches!(self.log_source, LogSource::Path(_));
-
+    /// The row above the graph: the branch filter and the remote button on
+    /// the left (repository graph only), the search field on the right.
+    fn render_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
         let row = h_flex()
             .h_8()
             .gap_2()
-            .when(is_repository_graph(&self.log_source), |this| this.child(self.render_branch_filter(cx)))
+            .when(is_repository_graph(&self.log_source), |this| {
+                this.child(self.render_branch_filter(cx)).children(self.render_remote_button(cx))
+            })
             .child(div().flex_1())
-            .child(self.render_search_bar(cx))
-            .when(!is_file_history, |this| {
-                this.child(if is_loading {
-                    h_flex()
-                        .id("git-graph-refreshing")
-                        .size(icon_button_size)
-                        .justify_center()
-                        .child(
-                            Icon::new(IconName::ArrowCircle)
-                                .size(IconSize::Medium)
-                                .color(Color::Muted)
-                                .with_rotate_animation(2),
-                        )
-                        .tooltip(Tooltip::text("Loading Commits"))
-                        .into_any_element()
-                } else {
-                    IconButton::new("git-graph-refresh", IconName::ArrowCircle)
-                        .shape(ui::IconButtonShape::Square)
-                        .tooltip(move |_, cx| Tooltip::for_action_in("Refresh", &Refresh, &focus_handle, cx))
-                        .on_click(cx.listener(|this, _, window, cx| this.refresh(&Refresh, window, cx)))
-                        .into_any_element()
-                })
-            });
+            .child(self.render_search_bar(cx));
 
         // Same metrics as the pane toolbar (`workspace::Toolbar`), so this row
         // matches the diff toolbars.
@@ -2437,6 +2463,98 @@ impl GitGraph {
             .px(DynamicSpacing::Base08.rems())
             .bg(theme::theme().colors().toolbar_background)
             .child(row)
+    }
+
+    /// The git panel's remote button (Fetch / Pull / Push by how the branch
+    /// stands against its upstream, with the dropdown) as a pill like the
+    /// branch filter. Shown while this graph's repository is the active one,
+    /// the one those actions act on.
+    fn render_remote_button(&self, cx: &App) -> Option<AnyElement> {
+        let panel = self.workspace.upgrade()?.read(cx).panel::<GitPanel>(cx)?.read(cx);
+        if panel.active_repository.as_ref()?.read(cx).id != self.repo_id {
+            return None;
+        }
+        let (branch, busy) = panel.remote_button_state(cx)?;
+        let PrimaryRemoteAction { label, icon, ahead, behind, action, tooltip, command } =
+            primary_remote_action(&branch, true)?;
+
+        let content_color = if busy.is_some() { Color::Disabled } else { Color::Default };
+        let icon_color = if busy.is_some() { Color::Disabled } else { Color::Muted };
+        let count = |icon, count: u32| {
+            h_flex()
+                .child(Icon::new(icon).size(IconSize::Small).color(icon_color))
+                .child(Label::new(count.to_string()).color(content_color))
+        };
+        // Two buttons in one pill: each half lights up on its own, so it reads
+        // as "run it" and "more" where the branch filter is one target.
+        let focus_handle = self.focus_handle.clone();
+        Some(
+            // Not `h_flex`: the halves stretch to the pill's height.
+            div()
+                .flex()
+                .flex_none()
+                .h_8()
+                .border_1()
+                .border_color(theme::theme().colors().border_variant)
+                .rounded_full()
+                .child(
+                    ButtonLike::new("git-graph-remote-action")
+                        .pill_left()
+                        .style(ButtonStyle::Subtle)
+                        .size(ButtonSize::None)
+                        .height(relative(1.))
+                        .disabled(busy.is_some())
+                        .child(
+                            h_flex()
+                                .pl_2()
+                                .pr_1()
+                                .gap_1()
+                                .map(|this| match icon {
+                                    Some(_) if busy.is_some() => this.child(
+                                        Icon::new(IconName::LoadCircle)
+                                            .size(IconSize::Medium)
+                                            .color(icon_color)
+                                            .with_rotate_animation(2),
+                                    ),
+                                    Some(icon) => this.child(Icon::new(icon).size(IconSize::Medium).color(icon_color)),
+                                    None => this
+                                        .when(behind > 0, |this| this.child(count(IconName::ArrowDown, behind)))
+                                        .when(ahead > 0, |this| this.child(count(IconName::ArrowUp, ahead))),
+                                })
+                                .child(Label::new(label).color(content_color)),
+                        )
+                        .on_click({
+                            let action = action.boxed_clone();
+                            move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx)
+                        })
+                        .tooltip({
+                            let focus_handle = focus_handle.clone();
+                            move |_window, cx| match busy {
+                                Some(operation) => Tooltip::simple(remote_operation_tooltip(operation), cx),
+                                None => git_action_tooltip(tooltip, &*action, command, Some(focus_handle.clone()), cx),
+                            }
+                        }),
+                )
+                .child(
+                    PopoverMenu::new("git-graph-remote-menu")
+                        .menu(move |window, cx| Some(remote_action_menu(Some(focus_handle.clone()), window, cx)))
+                        .anchor(Anchor::TopRight)
+                        .trigger_with_tooltip(
+                            ButtonLike::new("git-graph-remote-menu-trigger")
+                                .pill_right()
+                                .style(ButtonStyle::Subtle)
+                                .size(ButtonSize::None)
+                                .height(relative(1.))
+                                .child(
+                                    h_flex().pl_1().pr_2().child(
+                                        Icon::new(IconName::ChevronDown).size(IconSize::Small).color(Color::Muted),
+                                    ),
+                                ),
+                            Tooltip::text("Fetch, Pull, Push"),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The branch the repository graph is limited to, picked from the branch
@@ -3379,16 +3497,13 @@ impl Render for GitGraph {
             .bg(theme::theme().colors().editor_background)
             .action_table(&cx.entity(), &GIT_GRAPH_ACTIONS)
             .child(
-                v_flex()
-                    .size_full()
-                    .child(self.render_toolbar(is_loading || self.refreshing.is_some(), window, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .child(content)
-                            .when(self.new_commit_count > 0, |this| this.child(self.render_new_commits_pill(cx))),
-                    ),
+                v_flex().size_full().child(self.render_toolbar(cx)).child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .child(content)
+                        .when(self.new_commit_count > 0, |this| this.child(self.render_new_commits_pill(cx))),
+                ),
             )
             .children(self.context_menu.as_ref().map(|context_menu| {
                 deferred(
@@ -3505,6 +3620,7 @@ mod tests {
     use super::graph_data_source;
     use super::history_reveal_path;
     use super::is_repository_graph;
+    use super::is_tag_decoration;
     use super::kept_branch_filter;
     use super::loaded_index;
     use super::new_commits_label;
@@ -3560,6 +3676,14 @@ mod tests {
         assert_eq!(graph_data_source(&LogSource::All, Some(&main)), LogSource::Branch(main.clone()));
         assert_eq!(graph_data_source(&path, Some(&main)), path);
         assert_eq!(graph_data_source(&path, None), path);
+    }
+
+    #[test]
+    fn is_tag_decoration_works() {
+        assert!(is_tag_decoration("tag: v1.0"));
+        assert!(!is_tag_decoration("tag: "));
+        assert!(!is_tag_decoration("HEAD -> main"));
+        assert!(!is_tag_decoration("origin/tag"));
     }
 
     #[test]

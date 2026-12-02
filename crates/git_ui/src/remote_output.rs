@@ -3,9 +3,8 @@ use git::repository::Remote;
 use git::repository::RemoteCommandOutput;
 use gpui_shared_string::SharedString;
 
-#[derive(Clone)]
 pub(crate) enum RemoteAction {
-    Fetch(Option<Remote>),
+    Fetch,
     Pull(Remote),
     Push(SharedString, Remote),
     Rebase(RebaseAction),
@@ -14,7 +13,7 @@ pub(crate) enum RemoteAction {
 impl RemoteAction {
     pub(crate) const fn name(&self) -> &'static str {
         match self {
-            RemoteAction::Fetch(_) => "fetch",
+            RemoteAction::Fetch => "fetch",
             RemoteAction::Pull(_) => "pull",
             RemoteAction::Push(_, _) => "push",
             RemoteAction::Rebase(action) => action.name(),
@@ -42,15 +41,14 @@ fn autostash_conflicted(output: &RemoteCommandOutput) -> bool {
 
 pub(crate) fn format_output(action: &RemoteAction, output: RemoteCommandOutput) -> SuccessMessage {
     match action {
-        RemoteAction::Fetch(remote) => {
+        RemoteAction::Fetch => {
             if output.stderr.is_empty() {
                 SuccessMessage { message: "Fetch: Already up to date".into(), style: SuccessStyle::Toast }
             } else {
-                let message = match remote {
-                    Some(remote) => format!("Synchronized with {}", remote.name),
-                    None => "Synchronized with remotes".into(),
-                };
-                SuccessMessage { message, style: SuccessStyle::ToastWithLog { output } }
+                SuccessMessage {
+                    message: "Synchronized with remotes".into(),
+                    style: SuccessStyle::ToastWithLog { output },
+                }
             }
         }
         RemoteAction::Pull(remote_ref) => {

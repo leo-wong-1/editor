@@ -75,7 +75,6 @@ use git::repository::GitCommitTemplate;
 use git::repository::GitRepository;
 use git::repository::LogOrder;
 use git::repository::LogSource;
-use git::repository::PushOptions;
 use git::repository::RebaseAction;
 use git::repository::Remote;
 use git::repository::RemoteCommandOutput;
@@ -83,6 +82,7 @@ use git::repository::ResetMode;
 use git::repository::Worktree as GitWorktree;
 use git::repository::delete_branch_flag;
 use git::repository::is_binary_content;
+use git::repository::push_flags;
 use git::stash::GitStash;
 use git::status;
 use git::status::DiffStat;
@@ -1230,11 +1230,6 @@ impl GitStore {
             .max_by_key(|(repo, _)| Arc::clone(&repo.read(cx).work_directory_abs_path))
     }
 
-    pub(crate) fn git_init(&self, path: Arc<Path>, fallback_branch_name: String, cx: &App) -> Task<Result<()>> {
-        let fs = Arc::clone(&self.state.fs);
-        cx.background_executor().spawn(async move { fs.git_init(&path, fallback_branch_name).await })
-    }
-
     pub fn git_clone(&self, repo: String, path: impl Into<Arc<Path>>, cx: &App) -> Task<Result<()>> {
         let path = path.into();
         let fs = Arc::clone(&self.state.fs);
@@ -1639,11 +1634,10 @@ impl Repository {
     }
 
     fn handle_subscribe_self(&mut self, event: &RepositoryEvent, _: &mut Context<Self>) {
-        // scan id greater than 2 means the initial snapshot was calculated,
-        // otherwise we don't need to refresh the graph state
+        // The initial scan's events find nothing stale in the graph cache.
         match event {
             RepositoryEvent::HeadChanged | RepositoryEvent::BranchListChanged => {
-                if self.scan_id > 2 {
+                if initial_head_scan_done(self.scan_id) {
                     self.initial_graph_data.clear();
                 }
             }
@@ -1651,7 +1645,7 @@ impl Repository {
             RepositoryEvent::TagsChanged => {
                 self.initial_graph_data.clear();
             }
-            RepositoryEvent::StashEntriesChanged if self.scan_id > 2 => {
+            RepositoryEvent::StashEntriesChanged if initial_stash_scan_done(self.scan_id) => {
                 self.initial_graph_data.retain(|(log_source, _), _| *log_source != LogSource::All);
             }
             // lint: expect(wildcard_match) only some variants matter here
@@ -2379,38 +2373,38 @@ impl Repository {
         branch: SharedString,
         remote_branch: SharedString,
         remote: SharedString,
-        options: Option<PushOptions>,
+        set_upstream: bool,
+        tags: bool,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
-        let args = options.map_or("", |option| match option {
-            PushOptions::SetUpstream => " --set-upstream",
-            PushOptions::Force => " --force-with-lease",
-        });
+        let mut status = "git push".to_owned();
+        for flag in push_flags(set_upstream, tags) {
+            util::write_str!(status, " {flag}");
+        }
+        util::write_str!(status, " {remote} {branch}:{remote_branch}");
 
         let this = cx.weak_entity();
-        self.send_job(
-            Some(format!("git push {args} {remote} {branch}:{remote_branch}").into()),
-            move |git_repo, mut cx| async move {
-                {
-                    let RepositoryState { backend, environment, .. } = git_repo;
-                    let result = backend
-                        .push(
-                            branch.to_string(),
-                            remote_branch.to_string(),
-                            remote.to_string(),
-                            options,
-                            Arc::clone(&environment),
-                            cx.clone(),
-                        )
-                        .await;
-                    // TODO would be nice to not have to do this manually
-                    if result.is_ok() {
-                        Self::refresh_branch_list(&this, backend, &mut cx).await?;
-                    }
-                    result
+        self.send_job(Some(status.into()), move |git_repo, mut cx| async move {
+            {
+                let RepositoryState { backend, environment, .. } = git_repo;
+                let result = backend
+                    .push(
+                        branch.to_string(),
+                        remote_branch.to_string(),
+                        remote.to_string(),
+                        set_upstream,
+                        tags,
+                        Arc::clone(&environment),
+                        cx.clone(),
+                    )
+                    .await;
+                // TODO would be nice to not have to do this manually
+                if result.is_ok() {
+                    Self::refresh_branch_list(&this, backend, &mut cx).await?;
                 }
-            },
-        )
+                result
+            }
+        })
     }
 
     pub fn pull(
@@ -2506,22 +2500,16 @@ impl Repository {
         })
     }
 
-    pub fn get_remotes(
-        &mut self,
-        branch_name: Option<String>,
-        is_push: bool,
-    ) -> oneshot::Receiver<Result<Vec<Remote>>> {
+    /// The remote `branch_name` pushes to or pulls from, or every remote when
+    /// none is configured for it.
+    pub fn get_remotes(&mut self, branch_name: String, is_push: bool) -> oneshot::Receiver<Result<Vec<Remote>>> {
         self.send_job(None, move |repo, _cx| async move {
             {
                 let RepositoryState { backend, .. } = repo;
-                let remote = if let Some(branch_name) = branch_name {
-                    if is_push {
-                        backend.get_push_remote(branch_name).await?
-                    } else {
-                        backend.get_branch_remote(branch_name).await?
-                    }
+                let remote = if is_push {
+                    backend.get_push_remote(branch_name).await?
                 } else {
-                    None
+                    backend.get_branch_remote(branch_name).await?
                 };
 
                 match remote {
@@ -2635,6 +2623,22 @@ impl Repository {
 
     pub fn create_tag(&mut self, tag_name: String, commit: String) -> oneshot::Receiver<Result<()>> {
         self.create_ref(format!("refs/tags/{tag_name}"), commit)
+    }
+
+    /// Deletes a local tag; the remote's copy, if any, stays.
+    pub fn delete_tag(&mut self, tag_name: String) -> oneshot::Receiver<Result<()>> {
+        let this = self.this.clone();
+        self.send_job(Some(format!("git tag -d {tag_name}").into()), move |repo, mut cx| async move {
+            {
+                let RepositoryState { backend, .. } = repo;
+                backend.delete_ref(format!("refs/tags/{tag_name}")).await?;
+            }
+
+            this.update(&mut cx, |_, cx| {
+                cx.emit(RepositoryEvent::TagsChanged);
+            })?;
+            Ok(())
+        })
     }
 
     fn edit_ref(&mut self, ref_name: String, commit: Option<String>) -> oneshot::Receiver<Result<()>> {
@@ -3249,6 +3253,19 @@ async fn append_pattern_to_ignore_file(fs: Arc<Fs>, file_path: PathBuf, pattern:
     fs.save(&file_path, &rope::Rope::from(new_content.as_str()), text::LineEnding::Unix).await
 }
 
+/// Whether a `HeadChanged` / `BranchListChanged` seen at `scan_id` comes after
+/// the initial scan, whose first half emits them at scan id 1. A fetch or push
+/// right after it emits them at scan id 2 without another scan.
+pub const fn initial_head_scan_done(scan_id: u64) -> bool {
+    scan_id > 1
+}
+
+/// Whether a `StashEntriesChanged` seen at `scan_id` comes after the initial
+/// scan, whose second half emits it at scan id 2.
+pub const fn initial_stash_scan_done(scan_id: u64) -> bool {
+    scan_id > 2
+}
+
 /// This snapshot computes the repository state on the foreground thread while
 /// running the git commands on the background thread. We update branch, head,
 /// remotes, and worktrees first so the UI can react sooner, then compute file
@@ -3423,6 +3440,26 @@ fn innermost_containing<Id, P: AsRef<Path>>(path: &Path, candidates: impl Iterat
         .filter(|(_, candidate)| path.starts_with(candidate.as_ref()))
         .max_by_key(|(_, candidate)| candidate.as_ref().as_os_str().len())
         .map(|(id, _)| id)
+}
+
+#[cfg(test)]
+mod initial_scan_tests {
+    use super::initial_head_scan_done;
+    use super::initial_stash_scan_done;
+
+    #[test]
+    fn initial_head_scan_done_works() {
+        assert!(!initial_head_scan_done(0));
+        assert!(!initial_head_scan_done(1));
+        // A fetch right after the initial scan (scan id 2) must count.
+        assert!(initial_head_scan_done(2));
+    }
+
+    #[test]
+    fn initial_stash_scan_done_works() {
+        assert!(!initial_stash_scan_done(2));
+        assert!(initial_stash_scan_done(3));
+    }
 }
 
 #[cfg(test)]

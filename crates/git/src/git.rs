@@ -108,10 +108,8 @@ actions!(
         pub Uncommit,
         /// Pushes commits to the remote repository.
         pub Push,
-        /// Pushes commits to a specific remote branch.
-        pub PushTo,
-        /// Force pushes commits to the remote repository.
-        pub ForcePush,
+        /// Pushes commits and every local tag to the remote repository.
+        pub PushWithTags,
         /// Pulls with rebase, carrying uncommitted changes across via autostash.
         pub Pull,
         /// Continues a rebase that stopped on conflicts.
@@ -120,8 +118,6 @@ actions!(
         pub RebaseAbort,
         /// Fetches changes from the remote repository.
         pub Fetch,
-        /// Fetches changes from a specific remote.
-        pub FetchFrom,
         /// Creates a new commit with staged changes.
         pub Commit,
         /// Runs the next commit with `git commit --no-verify`.
@@ -137,8 +133,6 @@ actions!(
         pub ToggleFillCommitEditor,
         /// Toggles whether the commit message editor is shown in the git panel.
         pub ToggleCommitEditor,
-        /// Initializes a new git repository.
-        pub Init,
         /// Opens all modified files in the editor.
         pub OpenModifiedFiles,
         /// Opens the current file in a solo diff view.

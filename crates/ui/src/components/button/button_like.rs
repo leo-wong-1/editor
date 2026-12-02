@@ -561,6 +561,18 @@ impl ButtonLike {
         self.rounding(None)
     }
 
+    /// The left half of a pill split in two buttons.
+    pub fn pill_left(mut self) -> Self {
+        self.base = self.base.rounded_l_full();
+        self.rounding(None)
+    }
+
+    /// The right half of a pill split in two buttons.
+    pub fn pill_right(mut self) -> Self {
+        self.base = self.base.rounded_r_full();
+        self.rounding(None)
+    }
+
     pub(crate) fn rounding(mut self, rounding: impl Into<Option<ButtonLikeRounding>>) -> Self {
         self.rounding = rounding.into();
         self
@@ -799,5 +811,16 @@ mod tests {
         let mut pill = button.rounded_full();
         assert!(pill.rounding.is_none());
         assert_eq!(pill.base.style().corner_radii, div().rounded_full().style().corner_radii);
+    }
+
+    #[test]
+    fn pill_halves_round_their_own_side_only() {
+        let mut left = ButtonLike::new("left").pill_left();
+        assert!(left.rounding.is_none());
+        assert_eq!(left.base.style().corner_radii, div().rounded_l_full().style().corner_radii);
+
+        let mut right = ButtonLike::new("right").pill_right();
+        assert!(right.rounding.is_none());
+        assert_eq!(right.base.style().corner_radii, div().rounded_r_full().style().corner_radii);
     }
 }

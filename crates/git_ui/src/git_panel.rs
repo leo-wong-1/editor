@@ -86,6 +86,7 @@ use workspace::dock::SIDEBAR_MIN_WIDTH;
 use workspace::notifications::NotifyTaskExt as _;
 
 use crate::file_list::GitStatusEntry;
+// lint: expect(module_cycle) the graph shows the panel's remote button
 use crate::git_graph;
 use crate::git_panel_view_options::GitPanelViewOptions;
 // lint: expect(module_cycle)
@@ -106,8 +107,6 @@ use staging::BulkStaging;
 const GIT_PANEL_KEY: &str = "GitPanel";
 const UPDATE_DEBOUNCE: Duration = Duration::from_millis(50);
 const DEFAULT_WIDTH: Pixels = px(360.0);
-/// Initial branch for `git init` when git has no `init.defaultBranch`.
-const FALLBACK_BRANCH_NAME: &str = "main";
 
 actions!(
     git_panel,
@@ -157,6 +156,9 @@ pub(crate) enum RemoteOperationKind {
     Push,
 }
 
+/// A remote operation started or ended (`pending_remote_operation` changed).
+pub(crate) struct RemoteOperationChanged;
+
 pub(crate) fn register(workspace_actions: &mut WorkspaceActions) {
     workspace_actions.register_action(|workspace, _: &ToggleFocus, window, cx| {
         workspace.toggle_panel_focus::<GitPanel>(window, cx);
@@ -180,11 +182,6 @@ pub(crate) fn register(workspace_actions: &mut WorkspaceActions) {
     workspace_actions.register_action(|workspace, _: &ToggleCommitEditor, window, cx| {
         if let Some(panel) = workspace.panel::<GitPanel>(cx) {
             panel.update(cx, |panel, cx| panel.toggle_commit_editor(&ToggleCommitEditor, window, cx));
-        }
-    });
-    workspace_actions.register_action(|workspace, _: &git::Init, window, cx| {
-        if let Some(panel) = workspace.panel::<GitPanel>(cx) {
-            panel.update(cx, |panel, cx| panel.git_init(window, cx));
         }
     });
 }
@@ -786,6 +783,7 @@ impl GitPanel {
             let repository_id = repository.read(cx).id;
             self.workspace
                 .update(cx, |workspace, cx| {
+                    // lint: expect(module_cycle)
                     git_graph::open_or_reuse_graph(
                         workspace,
                         repository_id,
@@ -807,6 +805,7 @@ impl GitPanel {
             .update(cx, |workspace, cx| {
                 for entry in entries {
                     if !entry.status.is_created() {
+                        // lint: expect(module_cycle)
                         git_graph::open_or_reuse_graph(
                             workspace,
                             repository_id,
@@ -1233,6 +1232,7 @@ impl Focusable for GitPanel {
 }
 
 impl EventEmitter<PanelEvent> for GitPanel {}
+impl EventEmitter<RemoteOperationChanged> for GitPanel {}
 
 pub(crate) struct GitPanelAddon {
     pub(crate) workspace: WeakEntity<Workspace>,

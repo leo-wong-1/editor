@@ -42,7 +42,6 @@ use gpui_util::ResultExt as _;
 use path::rel_path::RelPath;
 use rope::Rope;
 use rustc_hash::FxHashMap;
-use serde::Deserialize;
 use smallvec::SmallVec;
 use text::LineEnding;
 use util::paths;
@@ -610,16 +609,6 @@ pub enum FetchOptions {
     Remote(Remote),
 }
 
-impl FetchOptions {
-    pub fn name(&self) -> SharedString {
-        match self {
-            Self::All => "Fetch all remotes".into(),
-            Self::Unshallow => "Fetch missing history".into(),
-            Self::Remote(remote) => remote.name.clone(),
-        }
-    }
-}
-
 impl fmt::Display for FetchOptions {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
@@ -863,7 +852,8 @@ pub trait GitRepository: Send + Sync {
         branch_name: String,
         remote_branch_name: String,
         upstream_name: String,
-        options: Option<PushOptions>,
+        set_upstream: bool,
+        tags: bool,
         env: Arc<FxHashMap<String, String>>,
         // This method takes an AsyncApp to ensure it's invoked on the main thread,
         // otherwise git-credentials-manager won't work.
@@ -956,10 +946,10 @@ pub enum DiffType {
     MergeBase { base_ref: SharedString },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub enum PushOptions {
-    SetUpstream,
-    Force,
+/// The flags of a `git push`. `tags` also pushes every local tag the remote
+/// lacks (`--tags`, as `--follow-tags` skips lightweight tags).
+pub fn push_flags(set_upstream: bool, tags: bool) -> impl Iterator<Item = &'static str> {
+    set_upstream.then_some("--set-upstream").into_iter().chain(tags.then_some("--tags"))
 }
 
 impl fmt::Debug for dyn GitRepository {
@@ -2264,7 +2254,8 @@ impl GitRepository for RealGitRepository {
         branch_name: String,
         remote_branch_name: String,
         remote_name: String,
-        options: Option<PushOptions>,
+        set_upstream: bool,
+        tags: bool,
         env: Arc<FxHashMap<String, String>>,
         _cx: AsyncApp,
     ) -> BoxFuture<'_, Result<RemoteCommandOutput>> {
@@ -2275,10 +2266,7 @@ impl GitRepository for RealGitRepository {
             let mut command = git.build_command(&["push"]);
             command
                 .envs(env.iter())
-                .args(options.map(|option| match option {
-                    PushOptions::SetUpstream => "--set-upstream",
-                    PushOptions::Force => "--force-with-lease",
-                }))
+                .args(push_flags(set_upstream, tags))
                 .arg(remote_name)
                 .arg(format!("{branch_name}:{remote_branch_name}"))
                 .stdin(Stdio::null())
@@ -3056,6 +3044,7 @@ mod tests {
     use super::PULL_ARGS;
     use super::RebaseAction;
     use super::access_from_failed_rev_parse;
+    use super::push_flags;
 
     fn command_args(args: &[&str]) -> Vec<String> {
         let git = GitBinary::new(PathBuf::from("git"), PathBuf::from("/repo"));
@@ -3128,6 +3117,15 @@ mod tests {
         assert_eq!(RebaseAction::Abort.flag(), "--abort");
         assert_eq!(RebaseAction::Continue.name(), "rebase continue");
         assert_eq!(RebaseAction::Abort.name(), "rebase abort");
+    }
+
+    #[test]
+    fn push_flags_works() {
+        let flags = |set_upstream, tags| push_flags(set_upstream, tags).collect::<Vec<_>>();
+        assert!(flags(false, false).is_empty());
+        assert_eq!(flags(false, true), ["--tags"]);
+        assert_eq!(flags(true, false), ["--set-upstream"]);
+        assert_eq!(flags(true, true), ["--set-upstream", "--tags"]);
     }
 
     #[test]

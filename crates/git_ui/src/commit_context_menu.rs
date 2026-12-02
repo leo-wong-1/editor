@@ -19,11 +19,12 @@ use workspace::Workspace;
 
 use crate::commit_view::CommitView;
 use crate::create_tag_at_commit;
+use crate::delete_tag;
 
 actions!(
     git_graph,
     [
-        /// Copies the SHA of the selected commit to the clipboard.
+        /// Copies the short SHA of the selected commit to the clipboard.
         pub(crate) CopyCommitSha,
         /// Copies a tag from the selected commit to the clipboard.
         pub(crate) CopyCommitTag,
@@ -69,8 +70,9 @@ pub(crate) fn commit_context_menu(
                     CommitView::open(sha.to_string(), repository, workspace.clone(), None, None, window, cx);
                 }
             })
+            // The short SHA: the full one is in the commit details.
             .entry("Copy SHA", Some(CopyCommitSha.boxed_clone()), move |_window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(sha.to_string()));
+                cx.write_to_clipboard(ClipboardItem::new_string(sha.display_short()));
             })
             .when_some(ref_name.clone(), |menu, ref_name| {
                 menu.entry("Copy Ref Name", None, move |_window, cx| {
@@ -119,6 +121,29 @@ pub(crate) fn commit_context_menu(
                             create_tag_at_commit(sha, false, repository, workspace, window, cx);
                         })
                         .log_err();
+                }
+            })
+            .map(|menu| {
+                let delete_tag_label = "Delete Tag";
+                let delete = move |tag_name: SharedString| {
+                    let repository = repository.clone();
+                    let workspace = workspace.clone();
+                    move |window: &mut Window, cx: &mut App| {
+                        if let Some(repository) = repository.as_ref().and_then(WeakEntity::upgrade) {
+                            delete_tag(tag_name.clone(), repository, workspace.clone(), window, cx);
+                        }
+                    }
+                };
+                match commit.tag_names.as_slice() {
+                    [] => menu,
+                    [tag_name] => menu.entry(format!("{delete_tag_label}: {tag_name}"), None, delete(tag_name.clone())),
+                    _ => menu.submenu(delete_tag_label, move |menu, _window, _cx| {
+                        let mut menu = menu.fixed_width(COMMIT_TAG_LIST_WIDTH_IN_REMS.into());
+                        for tag_name in commit.tag_names.clone() {
+                            menu = menu.entry(tag_name.clone(), None, delete(tag_name));
+                        }
+                        menu
+                    }),
                 }
             })
     })

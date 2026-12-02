@@ -111,6 +111,7 @@ use super::GitPanelViewMode;
 use super::GitTreeDirEntry;
 use super::GitTreeStatusEntry;
 use super::MAX_PANEL_EDITOR_LINES;
+use super::RemoteOperationKind;
 use super::SelectionTargetKind;
 use super::ToggleTreeView;
 use super::git_commit_editor_style;
@@ -565,6 +566,17 @@ impl GitPanel {
         )
     }
 
+    /// The branch the remote button acts on and the operation in progress.
+    /// `None` when remote operations don't apply: no repository, a detached
+    /// HEAD, or a rebase stopped on conflicts.
+    pub(crate) fn remote_button_state(
+        &self,
+        cx: &App,
+    ) -> Option<(git::repository::Branch, Option<RemoteOperationKind>)> {
+        let branch = self.active_repository.as_ref()?.read(cx).branch.clone()?;
+        self.can_push_and_pull(cx).then_some((branch, self.pending_remote_operation))
+    }
+
     pub(crate) fn render_remote_button(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let branch = self.active_repository.as_ref()?.read(cx).branch.clone();
         if !self.can_push_and_pull(cx) {
@@ -981,26 +993,11 @@ impl GitPanel {
     fn render_uninitialized_ui(&self, cx: &Context<Self>) -> AnyElement {
         let project = self.project.read(cx);
         let worktree_count = project.visible_worktrees(cx).count();
-        // `git init` can't run inside a worktree whose root is a single file.
-        let has_directory_worktree = project.visible_worktrees(cx).any(|worktree| !worktree.read(cx).is_single_file());
         if worktree_count > 0 && self.active_repository.is_none() {
             v_flex()
                 .gap_1()
                 .items_center()
                 .child(Label::new("No Git Repositories").color(Color::Muted))
-                .when(has_directory_worktree, |this| {
-                    this.child(
-                        Button::new("initialize_repository", "Initialize Repository")
-                            .label_size(LabelSize::Small)
-                            .style(ButtonStyle::Outlined)
-                            .tooltip(Tooltip::for_action_title_in("git init", &git::Init, &self.focus_handle))
-                            .on_click(move |_, _, cx| {
-                                cx.defer(move |cx| {
-                                    cx.dispatch_action(&git::Init);
-                                });
-                            }),
-                    )
-                })
                 .into_any_element()
         } else if worktree_count == 0 {
             let focus_handle = self.focus_handle.clone();

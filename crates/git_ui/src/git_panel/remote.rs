@@ -1,9 +1,7 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context as _;
 use git::repository::FetchOptions;
-use git::repository::PushOptions;
 use git::repository::RebaseAction;
 use git::repository::Remote;
 use git::repository::RemoteCommandOutput;
@@ -20,18 +18,15 @@ use gpui::Window;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 use icons::IconName;
-use itertools::Itertools as _;
 use notifications::status_toast::StatusToast;
 use ui::Color;
 use ui::Icon;
 use ui::IconSize;
-use util::paths;
 use workspace::Workspace;
 
-use super::FALLBACK_BRANCH_NAME;
 use super::GitPanel;
+use super::RemoteOperationChanged;
 use super::RemoteOperationKind;
-use crate::picker_prompt;
 use crate::remote_output;
 use crate::remote_output::RemoteAction;
 use crate::remote_output::SuccessMessage;
@@ -168,35 +163,8 @@ fn clone_and_open(
 }
 
 impl GitPanel {
-    fn get_fetch_options(&self, window: &Window, cx: &Context<Self>) -> Task<Option<FetchOptions>> {
-        let repo = self.active_repository.clone();
-        let workspace = self.workspace.clone();
-
-        cx.spawn_in(window, async move |_, cx| {
-            let repo = repo?;
-            let remotes = repo.update(cx, |repo, _| repo.get_remotes(None, false)).await.ok()?.log_err()?;
-
-            let mut remotes: Vec<_> = remotes.into_iter().map(FetchOptions::Remote).collect();
-            if remotes.len() > 1 {
-                remotes.push(FetchOptions::All);
-            }
-            let selection = cx
-                .update(|window, cx| {
-                    picker_prompt::prompt(
-                        "Pick which remote to fetch",
-                        remotes.iter().map(|r| r.name()).collect(),
-                        workspace,
-                        window,
-                        cx,
-                    )
-                })
-                .ok()?
-                .await?;
-            remotes.get(selection).cloned()
-        })
-    }
-
-    pub(crate) fn fetch(&mut self, is_fetch_all: bool, window: &Window, cx: &mut Context<Self>) {
+    /// Fetches every remote.
+    pub(crate) fn fetch(&mut self, window: &Window, cx: &mut Context<Self>) {
         if !self.can_push_and_pull(cx) {
             return;
         }
@@ -209,36 +177,19 @@ impl GitPanel {
         }
 
         let this = cx.weak_entity();
-
-        let fetch_options =
-            if is_fetch_all { Task::ready(Some(FetchOptions::All)) } else { self.get_fetch_options(window, cx) };
-
         window
             .spawn(cx, async move |cx| {
                 let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
                     this.clear_remote_operation(cx);
                 });
 
-                let Some(fetch_options) = fetch_options.await else {
-                    return Ok(());
-                };
-                let fetch = repo.update(cx, |repo, cx| repo.fetch(fetch_options.clone(), cx));
-
-                let remote_message = fetch.await?;
-                this.update(cx, |this, cx| {
-                    let action = match fetch_options {
-                        FetchOptions::All | FetchOptions::Unshallow => RemoteAction::Fetch(None),
-                        FetchOptions::Remote(remote) => RemoteAction::Fetch(Some(remote)),
-                    };
-                    match remote_message {
-                        Ok(remote_message) => this.show_remote_output(action, remote_message, cx),
-                        Err(e) => {
-                            log::error!("Error while fetching {e:?}");
-                            this.show_error_toast(action.name(), e, cx);
-                        }
+                let remote_message = repo.update(cx, |repo, cx| repo.fetch(FetchOptions::All, cx)).await?;
+                this.update(cx, |this, cx| match remote_message {
+                    Ok(remote_message) => this.show_remote_output(RemoteAction::Fetch, remote_message, cx),
+                    Err(e) => {
+                        log::error!("Error while fetching {e:?}");
+                        this.show_error_toast(RemoteAction::Fetch.name(), e, cx);
                     }
-
-                    anyhow::Ok(())
                 })
                 .ok();
                 anyhow::Ok(())
@@ -250,74 +201,6 @@ impl GitPanel {
         let workspace = self.workspace.clone();
 
         clone_and_open(repo.into(), workspace, window, cx, Arc::new(|_workspace: &mut Workspace, _window, _cx| {}));
-    }
-
-    pub(crate) fn git_init(&self, window: &Window, cx: &Context<Self>) {
-        let worktrees = self
-            .project
-            .read(cx)
-            .visible_worktrees(cx)
-            .filter(|worktree| !worktree.read(cx).is_single_file())
-            .collect::<Vec<_>>();
-
-        let worktree = if let [worktree] = worktrees.as_slice() {
-            Task::ready(Some(worktree.clone()))
-        } else if worktrees.is_empty() {
-            let result = window.prompt(
-                PromptLevel::Warning,
-                "Unable to initialize a git repository",
-                Some("Open a directory first"),
-                &["OK"],
-            );
-            cx.background_executor()
-                .spawn(async move {
-                    result.await.ok();
-                })
-                .detach();
-            return;
-        } else {
-            let worktree_directories = worktrees
-                .iter()
-                .map(|worktree| worktree.read(cx).abs_path())
-                .map(|worktree_abs_path| {
-                    if let Ok(path) = worktree_abs_path.strip_prefix(paths::home_dir()) {
-                        Path::new("~").join(path).to_string_lossy().to_string().into()
-                    } else {
-                        worktree_abs_path.to_string_lossy().into_owned().into()
-                    }
-                })
-                .collect_vec();
-            let prompt = picker_prompt::prompt(
-                "Where would you like to initialize this git repository?",
-                worktree_directories,
-                self.workspace.clone(),
-                window,
-                cx,
-            );
-
-            cx.spawn(async move |_, _| prompt.await.map(|ix| worktrees[ix].clone()))
-        };
-
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(worktree) = worktree.await else {
-                return;
-            };
-
-            let Ok(result) = this.update(cx, |this, cx| {
-                this.project.read(cx).git_init(worktree.read(cx).abs_path(), FALLBACK_BRANCH_NAME.into(), cx)
-            }) else {
-                return;
-            };
-
-            let result = result.await;
-
-            this.update_in(cx, |this, _, cx| match result {
-                Ok(()) => {}
-                Err(e) => this.show_error_toast("init", e, cx),
-            })
-            .ok();
-        })
-        .detach();
     }
 
     pub(crate) fn pull(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -334,17 +217,14 @@ impl GitPanel {
             return;
         }
 
-        let remote = self.get_remote(false, false, window, cx);
+        let remote = self.get_remote(false, cx);
         cx.spawn_in(window, async move |this, cx| {
             let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
                 this.clear_remote_operation(cx);
             });
 
             let remote = match remote.await {
-                Ok(Some(remote)) => remote,
-                Ok(None) => {
-                    return Ok(());
-                }
+                Ok(remote) => remote,
                 Err(e) => {
                     log::error!("Failed to get current remote: {e}");
                     this.update(cx, |this, cx| this.show_error_toast("pull", e, cx)).ok();
@@ -380,7 +260,7 @@ impl GitPanel {
         .detach_and_log_err(cx);
     }
 
-    pub(crate) fn push(&mut self, force_push: bool, select_remote: bool, window: &Window, cx: &mut Context<Self>) {
+    pub(crate) fn push(&mut self, tags: bool, window: &Window, cx: &mut Context<Self>) {
         if !self.can_push_and_pull(cx) {
             return;
         }
@@ -394,15 +274,8 @@ impl GitPanel {
             return;
         }
 
-        let options = if force_push {
-            Some(PushOptions::Force)
-        } else {
-            match branch.upstream {
-                Some(Upstream { tracking: UpstreamTracking::Gone, .. }) | None => Some(PushOptions::SetUpstream),
-                _ => None,
-            }
-        };
-        let remote = self.get_remote(select_remote, true, window, cx);
+        let set_upstream = matches!(branch.upstream, Some(Upstream { tracking: UpstreamTracking::Gone, .. }) | None);
+        let remote = self.get_remote(true, cx);
 
         cx.spawn_in(window, async move |this, cx| {
             let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
@@ -410,20 +283,7 @@ impl GitPanel {
             });
 
             let remote = match remote.await {
-                Ok(Some(remote)) => remote,
-                Ok(None) => {
-                    this.update(cx, |this, cx| {
-                        this.show_error_toast(
-                            "push",
-                            anyhow::anyhow!(
-                                "No remote available to push to. Add a remote to be able to publish changes."
-                            ),
-                            cx,
-                        );
-                    })
-                    .ok();
-                    return Ok(());
-                }
+                Ok(remote) => remote,
                 Err(e) => {
                     log::error!("Failed to get current remote: {e}");
                     this.update(cx, |this, cx| this.show_error_toast("push", e, cx)).ok();
@@ -443,7 +303,8 @@ impl GitPanel {
                         .to_owned()
                         .into(),
                     remote.name.clone(),
-                    options,
+                    set_upstream,
+                    tags,
                     cx,
                 )
             });
@@ -548,55 +409,31 @@ impl GitPanel {
         }
 
         self.pending_remote_operation = Some(kind);
+        cx.emit(RemoteOperationChanged);
         cx.notify();
         true
     }
 
     fn clear_remote_operation(&mut self, cx: &mut Context<Self>) {
         self.pending_remote_operation.take();
+        cx.emit(RemoteOperationChanged);
         cx.notify();
     }
 
+    /// The remote Pull and Push use: the branch's own, else the repository's
+    /// only one.
     fn get_remote(
         &self,
-        always_select: bool,
         is_push: bool,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> impl Future<Output = anyhow::Result<Option<Remote>>> + use<> {
-        let repo = self.active_repository.clone();
-        let workspace = self.workspace.clone();
-        let mut cx = window.to_async(cx);
-
-        async move {
-            let repo = repo.context("No active repository")?;
-            let current_remotes: Vec<Remote> = repo
-                .update(&mut cx, |repo, _| {
-                    let current_branch = if always_select {
-                        None
-                    } else {
-                        let current_branch = repo.branch.as_ref().context("No active branch")?;
-                        Some(current_branch.name().to_owned())
-                    };
-                    anyhow::Ok(repo.get_remotes(current_branch, is_push))
-                })?
-                .await??;
-
-            let current_remotes: Vec<_> = current_remotes.into_iter().map(|remotes| remotes.name).collect();
-            let selection = cx
-                .update(|window, cx| {
-                    picker_prompt::prompt(
-                        "Pick which remote to push to",
-                        current_remotes.clone(),
-                        workspace,
-                        window,
-                        cx,
-                    )
-                })?
-                .await;
-
-            Ok(selection.map(|selection| Remote { name: current_remotes[selection].clone() }))
-        }
+        cx: &mut Context<Self>,
+    ) -> impl Future<Output = anyhow::Result<Remote>> + use<> {
+        let remotes = self.active_repository.as_ref().context("No active repository").and_then(|repo| {
+            repo.update(cx, |repo, _| {
+                let branch = repo.branch.as_ref().context("No active branch")?;
+                anyhow::Ok(repo.get_remotes(branch.name().to_owned(), is_push))
+            })
+        });
+        async move { only_remote(remotes?.await??) }
     }
 
     fn show_remote_output(&self, action: RemoteAction, info: RemoteCommandOutput, cx: &mut Context<Self>) {
@@ -627,5 +464,30 @@ impl GitPanel {
             });
             workspace.toggle_status_toast(status_toast, cx);
         });
+    }
+}
+
+/// Pull and Push never ask which remote to use: several candidates (a branch
+/// without a configured remote in a repository with several) are an error.
+fn only_remote(mut remotes: Vec<Remote>) -> anyhow::Result<Remote> {
+    match remotes.len() {
+        0 => anyhow::bail!("No remote: add one with `git remote add <name> <url>`"),
+        1 => Ok(remotes.remove(0)),
+        _ => anyhow::bail!("Several remotes, none set for this branch: run `git push -u <remote> <branch>`"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use git::repository::Remote;
+
+    use super::only_remote;
+
+    #[test]
+    fn only_remote_works() {
+        let remote = |name: &'static str| Remote { name: name.into() };
+        only_remote(Vec::new()).unwrap_err();
+        assert_eq!(only_remote(vec![remote("origin")]).unwrap().name, "origin");
+        only_remote(vec![remote("origin"), remote("fork")]).unwrap_err();
     }
 }

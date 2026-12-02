@@ -636,31 +636,6 @@ impl Fs {
         )?))
     }
 
-    pub async fn git_init(&self, abs_work_directory_path: &Path, fallback_branch_name: String) -> Result<()> {
-        let result = new_command("git")
-            .current_dir(abs_work_directory_path)
-            .args(["config", "--global", "--get", "init.defaultBranch"])
-            .output()
-            .await;
-
-        // In case the `git config` command fails, which would be the case if
-        // the user doesn't have an `init.defaultBranch` value set, we'll just
-        // default to the provided `fallback_branch_name`.
-        let branch_name = match result {
-            Ok(output) if !output.stdout.is_empty() => String::from_utf8(output.stdout)?,
-            _ => fallback_branch_name,
-        };
-
-        new_command("git")
-            .current_dir(abs_work_directory_path)
-            .args(["init", "-b"])
-            .arg(branch_name.trim())
-            .output()
-            .await?;
-
-        Ok(())
-    }
-
     pub async fn git_clone(&self, abs_work_directory: &Path, repo_url: &str) -> Result<()> {
         let job_id = self.next_job_id.fetch_add(1, Ordering::SeqCst);
         let job_info =
