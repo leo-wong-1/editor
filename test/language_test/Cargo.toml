@@ -1,0 +1,25 @@
+[package]
+name = "language_test"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "language_test"
+path = "src/main.rs"
+
+[dependencies]
+editor.workspace = true
+fs.workspace = true
+gpui.workspace = true
+gpui_macos = { workspace = true, features = ["runtime_shaders"] }
+gpui_shared_string.workspace = true
+language.workspace = true
+languages.workspace = true
+project.workspace = true
+theme.workspace = true
+ui.workspace = true
+workspace.workspace = true
+
+[lints]
+workspace = true

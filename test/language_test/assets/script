@@ -1,0 +1,3 @@
+#!/usr/bin/env ruby
+# No extension: the syntax comes from the first line.
+puts "hello #{ARGV.first || 'world'}"

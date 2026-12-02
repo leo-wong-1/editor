@@ -1,0 +1,22 @@
+@import url("base.css");
+
+/* TODO: keyword in a comment */
+:root {
+  --accent: #3b82f6;
+  --gap: calc(1rem + 2px);
+}
+
+@media (min-width: 640px) and (prefers-color-scheme: dark) {
+  body > main.content a:hover::after,
+  #sidebar [data-open="true"] {
+    color: var(--accent, rgb(0 0 0 / 50%));
+    margin: 0 auto !important;
+    transition: opacity 0.2s ease-in-out;
+    font-family: "Inter", sans-serif;
+  }
+}
+
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

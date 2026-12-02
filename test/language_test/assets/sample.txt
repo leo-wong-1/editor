@@ -1,0 +1,2 @@
+Plain text is not highlighted.
+fn main() { let x = "not code"; } // TODO

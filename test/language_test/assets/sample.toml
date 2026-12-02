@@ -1,0 +1,21 @@
+# TODO: keyword in a comment
+title = "sample"
+count = 42
+ratio = -1.5e-3
+enabled = true
+released = 1979-05-27T07:32:00Z
+
+[package]
+name = 'literal string'
+authors = ["a", "b"]
+
+[dependencies]
+serde = { version = "1", features = [
+  "derive", # trailing comment
+] }
+
+[[bin]]
+name = "tool"
+description = """
+multi-line
+string"""

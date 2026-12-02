@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE project>
+<!-- TODO: keyword in a comment -->
+<project xmlns:x="http://example.com/x" name="sample" default='build'>
+  <property name="src" value="src &amp; more"/>
+  <x:target name="build" depends="clean">
+    <echo>Building ${src}</echo>
+    <![CDATA[ raw <text> & more ]]>
+  </x:target>
+  <empty/>
+</project>

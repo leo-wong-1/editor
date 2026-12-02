@@ -43,6 +43,15 @@
   process's main thread, libtest runs tests on spawned threads, and quitting
   the app ends the process before the harness reports. A GUI check is a binary
   like this, or goes through `edctl` against the running app.
+- `test/language_test` is a GUI tool like `theme_test`, for checking syntax
+  highlighting by eye: `cargo run -p language_test` lists the sample files in
+  `assets/` and opens the selected one in a real editor;
+  `cargo run -p language_test -- <sample> <file.png>` saves a screenshot of one
+  sample and exits. Samples are opened through a real project, so the language
+  comes from the registry and the file name as in the app, and the header says
+  whether tree-sitter or the fallback highlights it. No language server runs
+  (no semantic tokens) and no keymap is loaded. Add a file to `assets/` to
+  cover another language; run it before and after a highlighting change.
 - Name packages `<topic>_test`. Members are picked up by `test/*`.
 
 ## Running

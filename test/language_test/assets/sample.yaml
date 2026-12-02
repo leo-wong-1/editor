@@ -1,0 +1,19 @@
+# TODO: keyword in a comment
+---
+name: sample
+version: 1.2
+enabled: true
+nothing: null
+anchors:
+  base: &base
+    retries: 3
+    timeout: 1.5e3
+  derived:
+    <<: *base
+    hosts: [a.example.com, "b.example.com"]
+steps:
+  - run: |
+      echo "block scalar"
+      exit 0
+  - name: 'single quoted'
+    when: !!str 2024-01-01

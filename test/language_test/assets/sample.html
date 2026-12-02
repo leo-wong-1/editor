@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sample &amp; test</title>
+    <!-- TODO: keyword in a comment -->
+    <style>
+      body { margin: 0; color: #333; }
+    </style>
+    <script type="module">
+      const items = document.querySelectorAll("li");
+      for (const item of items) item.addEventListener("click", () => alert(`hi ${item.id}`));
+    </script>
+  </head>
+  <body class="page" data-theme='dark'>
+    <h1 id="title">Hello</h1>
+    <ul>
+      <li id="a" hidden>One</li>
+      <li><a href="https://example.com?q=1&amp;r=2">Two</a></li>
+    </ul>
+    <input type="text" disabled value="x" />
+  </body>
+</html>
