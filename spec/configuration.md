@@ -181,6 +181,19 @@ migrator, or Vim/Helix mode.
   There are no override or disabled bindings: a deeper context wins, and at the
   same depth the later binding wins, so each key is bound once per context. Invalid actions, contexts, or keystrokes
   panic at startup and fail the keymap unit tests.
+- The built-in keymap follows IntelliJ IDEA's macOS keymap for every action
+  that has an IntelliJ equivalent (navigation `cmd-b`/`cmd-alt-b`/`alt-f7`,
+  `shift-f6` rename, `cmd-d` duplicate, `cmd-backspace` delete line,
+  `alt-up`/`alt-down` syntax selection, `ctrl-g` next occurrence, `cmd-alt-l`
+  format, `f2` next problem, `cmd--`/`cmd-=` folding, `cmd-l` go to line,
+  `alt-enter` code actions, `cmd-shift-a` command palette, `cmd-shift-o` go to
+  file, `cmd-shift-f`/`cmd-shift-r` find/replace in files, `alt-c`/`alt-w`/`alt-x`
+  search toggles, …). Actions without an equivalent keep their own keys,
+  moved where they collided. Trade-offs: no double-shift (only single
+  keystrokes), so Search Everywhere is the finder on `cmd-p`/`cmd-shift-o`;
+  folding shadows the font-size keys inside editors; personal bindings below
+  win over IntelliJ's (`cmd-t`, `cmd-n`, `f1`, so quick documentation is
+  `ctrl-j`).
 - The built-in keymap retains contexts and binding order. Only the US/ABC QWERTY
   layout is supported: macOS has no per-layout key-equivalent remapping, so
   shortcuts always bind to the literal key. The keymap, menu bar, and dock menu

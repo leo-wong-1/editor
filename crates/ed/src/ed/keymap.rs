@@ -1,4 +1,5 @@
-//! The complete macOS keymap. Edit these bindings and rebuild to change shortcuts.
+//! The complete macOS keymap, following IntelliJ IDEA's macOS keymap wherever an action has an
+//! equivalent. Edit these bindings and rebuild to change shortcuts.
 use std::rc::Rc;
 
 use gpui::Action;
@@ -56,10 +57,12 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("escape", actions::menu::Cancel);
     k.bind("alt-shift-enter", actions::menu::Restart);
     k.bind("cmd-shift-w", workspace::CloseWindow);
-    k.bind("shift-escape", workspace::ToggleZoom);
+    k.bind("cmd-shift-f12", workspace::ToggleZoom);
     k.bind("cmd-o", workspace::Open::default());
     k.bind("cmd-[", workspace::GoBack);
     k.bind("cmd-]", workspace::GoForward);
+    k.bind("cmd-alt-left", workspace::GoBack);
+    k.bind("cmd-alt-right", workspace::GoForward);
     k.bind("cmd-=", actions::IncreaseBufferFontSize);
     k.bind("cmd-+", actions::IncreaseBufferFontSize);
     k.bind("cmd--", actions::DecreaseBufferFontSize);
@@ -83,7 +86,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("delete", editor::actions::Delete);
     k.bind("tab", editor::actions::Tab);
     k.bind("shift-tab", editor::actions::Backtab);
-    k.bind("cmd-backspace", editor::actions::DeleteToBeginningOfLine::default());
+    k.bind("cmd-backspace", editor::actions::DeleteLine);
     k.bind("cmd-delete", editor::actions::DeleteToEndOfLine);
     k.bind(
         "alt-backspace",
@@ -132,19 +135,17 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("shift-down", editor::actions::SelectDown);
     k.bind("ctrl-shift-n", editor::actions::SelectDown);
     k.bind("shift-left", editor::actions::SelectLeft);
-    k.bind("ctrl-shift-b", editor::actions::SelectLeft);
     k.bind("shift-right", editor::actions::SelectRight);
     k.bind("ctrl-shift-f", editor::actions::SelectRight);
     k.bind("alt-shift-left", editor::actions::SelectToPreviousWordStart);
     k.bind("alt-shift-right", editor::actions::SelectToNextWordEnd);
     k.bind("ctrl-shift-up", editor::actions::SelectToStartOfParagraph);
     k.bind("ctrl-shift-down", editor::actions::SelectToEndOfParagraph);
-    k.bind("cmd-shift-up", editor::actions::SelectToBeginning);
-    k.bind("cmd-shift-down", editor::actions::SelectToEnd);
+    k.bind("cmd-shift-home", editor::actions::SelectToBeginning);
+    k.bind("cmd-shift-end", editor::actions::SelectToEnd);
     k.bind("cmd-a", editor::actions::SelectAll);
-    k.bind("cmd-l", editor::actions::SelectLine);
-    k.bind("cmd-shift-i", editor::actions::Format);
-    k.bind("alt-shift-o", editor::actions::OrganizeImports);
+    k.bind("cmd-alt-l", editor::actions::Format);
+    k.bind("ctrl-alt-o", editor::actions::OrganizeImports);
     k.bind(
         "cmd-shift-left",
         editor::actions::SelectToBeginningOfLine { stop_at_soft_wraps: true, stop_at_indent: true },
@@ -161,21 +162,20 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-\"", editor::actions::ExpandAllDiffHunks);
 
     k.group(Some("Editor && mode == full"));
-    k.bind("shift-enter", editor::actions::Newline);
+    k.bind("shift-enter", editor::actions::NewlineBelow);
     k.bind("enter", editor::actions::Newline);
     k.bind("cmd-enter", editor::actions::NewlineBelow);
-    k.bind("cmd-shift-enter", editor::actions::NewlineAbove);
+    k.bind("cmd-alt-enter", editor::actions::NewlineAbove);
     k.bind("cmd-f", actions::buffer_search::Deploy::default());
+    k.bind("cmd-r", actions::buffer_search::Deploy::replace());
     k.bind("cmd-e", actions::buffer_search::UseSelectionForFind);
     k.bind("cmd-alt-e", editor::actions::SelectEnclosingSymbol);
-    k.bind("alt-enter", editor::actions::OpenSelectionsInMultibuffer);
+    k.bind("alt-enter", editor::actions::ToggleCodeActions::default());
     k.bind("alt-cmd-f", text_finder::Toggle);
 
     k.group(Some("Editor && multibuffer"));
     k.bind("cmd-up", editor::actions::MoveToStartOfExcerpt);
     k.bind("cmd-down", editor::actions::MoveToStartOfNextExcerpt);
-    k.bind("cmd-shift-up", editor::actions::SelectToStartOfExcerpt);
-    k.bind("cmd-shift-down", editor::actions::SelectToStartOfNextExcerpt);
     k.bind("shift-enter", editor::actions::ExpandExcerpts::default());
 
     k.group(Some("Editor && mode == auto_height"));
@@ -201,6 +201,14 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-f", actions::search::FocusSearch);
     k.bind("alt-cmd-f", text_finder::Toggle);
 
+    k.group(Some("BufferSearchBar || ProjectSearchBar"));
+    k.bind("alt-c", actions::search::ToggleCaseSensitive);
+    k.bind("alt-w", search::ToggleWholeWord);
+    k.bind("alt-x", search::ToggleRegex);
+
+    k.group(Some("BufferSearchBar"));
+    k.bind("cmd-r", search::ToggleReplace);
+
     k.group(Some("BufferSearchBar > Editor"));
     k.bind("tab", search::FocusNextField);
     k.bind("shift-tab", search::FocusPreviousField);
@@ -220,8 +228,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-r", search::project_search::Refresh);
     k.bind("cmd-shift-enter", search::project_search::ToggleAllSearchResults);
     k.bind("cmd-shift-f", actions::search::FocusSearch);
-    k.bind("cmd-shift-h", search::ToggleReplace);
-    k.bind("alt-cmd-g", search::ToggleRegex);
+    k.bind("cmd-shift-r", search::ToggleReplace);
     k.bind("alt-cmd-x", search::ToggleRegex);
     k.bind("alt-cmd-f", search::project_search::OpenTextFinder);
 
@@ -236,20 +243,22 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("enter", search::ReplaceNext);
     k.bind("cmd-enter", search::ReplaceAll);
 
+    k.group(Some("ProjectSearchView > Editor"));
+    k.bind("cmd-r", search::project_search::Refresh);
+
     k.group(Some("ProjectSearchView"));
     k.bind("escape", search::project_search::ToggleFocus);
     k.bind("cmd-shift-j", search::project_search::ToggleFilters);
     k.bind("cmd-r", search::project_search::Refresh);
     k.bind("cmd-shift-enter", search::project_search::ToggleAllSearchResults);
-    k.bind("cmd-shift-h", search::ToggleReplace);
-    k.bind("alt-cmd-g", search::ToggleRegex);
+    k.bind("cmd-shift-r", search::ToggleReplace);
     k.bind("alt-cmd-x", search::ToggleRegex);
     k.bind("alt-cmd-f", search::project_search::OpenTextFinder);
 
     k.group(Some("Pane"));
-    k.bind("alt-cmd-left", workspace::pane::ActivatePreviousItem::default());
+    k.bind("ctrl-left", workspace::pane::ActivatePreviousItem::default());
     k.bind("cmd-{", workspace::pane::ActivatePreviousItem::default());
-    k.bind("alt-cmd-right", workspace::pane::ActivateNextItem::default());
+    k.bind("ctrl-right", workspace::pane::ActivateNextItem::default());
     k.bind("cmd-}", workspace::pane::ActivateNextItem::default());
     k.bind("ctrl-shift-pageup", workspace::pane::SwapItemLeft);
     k.bind("ctrl-shift-pagedown", workspace::pane::SwapItemRight);
@@ -258,7 +267,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-f", search::project_search::ToggleFocus);
     k.bind("cmd-g", actions::search::SelectNextMatch);
     k.bind("cmd-shift-g", actions::search::SelectPreviousMatch);
-    k.bind("cmd-shift-h", search::ToggleReplace);
+    k.bind("cmd-shift-r", search::ToggleReplace);
     k.bind("alt-enter", search::SelectAllMatches);
     k.bind("alt-cmd-c", actions::search::ToggleCaseSensitive);
     k.bind("alt-cmd-w", search::ToggleWholeWord);
@@ -269,28 +278,29 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-alt-up", editor::actions::AddSelectionAbove { skip_soft_wrap: true });
     k.bind("cmd-ctrl-n", editor::actions::AddSelectionBelow { skip_soft_wrap: false });
     k.bind("cmd-alt-down", editor::actions::AddSelectionBelow { skip_soft_wrap: true });
-    k.bind("cmd-shift-k", editor::actions::DeleteLine);
-    k.bind("alt-up", editor::actions::MoveLineUp);
-    k.bind("alt-down", editor::actions::MoveLineDown);
-    k.bind("alt-shift-up", editor::actions::DuplicateLineUp);
-    k.bind("alt-shift-down", editor::actions::DuplicateLineDown);
+    k.bind("alt-up", editor::actions::SelectLargerSyntaxNode);
+    k.bind("alt-down", editor::actions::SelectSmallerSyntaxNode);
+    k.bind("alt-shift-up", editor::actions::MoveLineUp);
+    k.bind("alt-shift-down", editor::actions::MoveLineDown);
+    k.bind("cmd-shift-up", editor::actions::MoveLineUp);
+    k.bind("cmd-shift-down", editor::actions::MoveLineDown);
     k.bind("cmd-ctrl-left", editor::actions::SelectSmallerSyntaxNode);
     k.bind("cmd-ctrl-right", editor::actions::SelectLargerSyntaxNode);
     k.bind("cmd-ctrl-up", editor::actions::SelectPreviousSyntaxNode);
     k.bind("ctrl-shift-right", editor::actions::SelectLargerSyntaxNode);
     k.bind("ctrl-shift-left", editor::actions::SelectSmallerSyntaxNode);
     k.bind("cmd-ctrl-down", editor::actions::SelectNextSyntaxNode);
-    k.bind("cmd-d", editor::actions::SelectNext { replace_newest: false });
-    k.bind("cmd-shift-l", editor::actions::SelectAllMatches);
-    k.bind("cmd-f2", editor::actions::SelectAllMatches);
-    k.bind("ctrl-cmd-d", editor::actions::SelectPrevious { replace_newest: false });
+    k.bind("cmd-d", editor::actions::DuplicateSelection);
+    k.bind("ctrl-g", editor::actions::SelectNext { replace_newest: false });
+    k.bind("ctrl-shift-g", editor::actions::UndoSelection);
+    k.bind("ctrl-cmd-g", editor::actions::SelectAllMatches);
     k.bind(
         "cmd-/",
-        editor::actions::ToggleComments { advance_downwards: false, comment_empty_lines: true, ..Default::default() },
+        editor::actions::ToggleComments { advance_downwards: true, comment_empty_lines: true, ..Default::default() },
     );
-    k.bind("shift-alt-a", editor::actions::ToggleBlockComments);
+    k.bind("cmd-alt-/", editor::actions::ToggleBlockComments);
     k.bind(
-        "f8",
+        "f2",
         editor::actions::GoToDiagnostic {
             severity: project::project_settings::GoToDiagnosticSeverityFilter::Range {
                 min: project::project_settings::GoToDiagnosticSeverity::Hint,
@@ -299,7 +309,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
         },
     );
     k.bind(
-        "shift-f8",
+        "shift-f2",
         editor::actions::GoToPreviousDiagnostic {
             severity: project::project_settings::GoToDiagnosticSeverityFilter::Range {
                 min: project::project_settings::GoToDiagnosticSeverity::Hint,
@@ -307,25 +317,30 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
             },
         },
     );
-    k.bind("f2", editor::actions::Rename);
-    k.bind("f12", editor::actions::GoToDefinition::default());
-    k.bind("cmd-f12", editor::actions::GoToTypeDefinition::default());
-    k.bind("shift-f12", editor::actions::GoToImplementation::default());
-    k.bind("alt-shift-f12", editor::actions::FindAllReferences::default());
+    k.bind("shift-f6", editor::actions::Rename);
+    k.bind("cmd-b", editor::actions::GoToDefinition::default());
+    k.bind("cmd-alt-b", editor::actions::GoToImplementation::default());
+    k.bind("ctrl-shift-b", editor::actions::GoToTypeDefinition::default());
+    k.bind("alt-f7", editor::actions::FindAllReferences::default());
+    k.bind("cmd-alt-f7", editor::actions::FindAllReferences::default());
     k.bind("cmd-|", editor::actions::MoveToEnclosingBracket);
     k.bind("ctrl-m", editor::actions::MoveToEnclosingBracket);
-    k.bind("alt-cmd-[", editor::actions::Fold);
-    k.bind("alt-cmd-]", editor::actions::UnfoldLines);
+    k.bind("cmd--", editor::actions::Fold);
+    k.bind("cmd-=", editor::actions::UnfoldLines);
+    k.bind("cmd-alt--", editor::actions::FoldRecursive);
+    k.bind("cmd-alt-=", editor::actions::UnfoldRecursive);
+    k.bind("cmd-shift--", editor::actions::FoldAll);
+    k.bind("cmd-shift-=", editor::actions::UnfoldAll);
+    k.bind("cmd-.", editor::actions::ToggleFold);
     k.bind("ctrl-space", editor::actions::ShowCompletions);
     k.bind("ctrl-shift-space", editor::actions::ShowWordCompletions);
-    k.bind("cmd-.", editor::actions::ToggleCodeActions::default());
     k.bind("cmd-\\", workspace::pane::SplitRight::default());
 
     k.group(Some("Editor"));
     k.bind("cmd-shift-v", workspace::preview::OpenPreview);
 
     k.group(Some("Editor && mode == full"));
-    k.bind("ctrl-g", editor::actions::ToggleGoToLine);
+    k.bind("cmd-l", editor::actions::ToggleGoToLine);
     k.bind("cmd-shift-backspace", editor::actions::GoToPreviousChange);
     k.bind("cmd-shift-alt-backspace", editor::actions::GoToNextChange);
 
@@ -357,10 +372,17 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-n", workspace::NewWindow);
     k.bind("cmd-1", workspace::mode::Editor);
     k.bind("cmd-2", workspace::mode::GitHistory);
+    k.bind("cmd-9", workspace::mode::GitHistory);
     k.bind("cmd-3", workspace::mode::Terminal);
-    k.bind("cmd-b", workspace::CycleLeftDock);
-    k.bind("cmd-r", workspace::CycleRightDock);
     k.bind("cmd-j", terminal_view::terminal_panel::ToggleShell);
+    k.bind("alt-f12", terminal_view::terminal_panel::ToggleShell);
+    k.bind("cmd-0", git_ui::git_panel::ToggleFocus);
+    k.bind("cmd-k", git_ui::git_panel::ToggleFocus);
+    k.bind("cmd-shift-k", git::Push);
+    k.bind("cmd-6", diagnostics::Deploy);
+    k.bind("cmd-7", outline_panel::ToggleFocus);
+    k.bind("cmd-f12", outline_panel::ToggleFocus);
+    k.bind("shift-escape", workspace::CloseActiveDock);
     k.bind("ctrl-alt-0", workspace::ResetActiveDockSize);
     k.bind("ctrl-alt--", workspace::DecreaseActiveDockSize { px: 0 });
     k.bind("ctrl-alt-=", workspace::IncreaseActiveDockSize { px: 0 });
@@ -368,22 +390,25 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("ctrl-alt-_", workspace::DecreaseOpenDocksSize { px: 0 });
     k.bind("ctrl-alt-+", workspace::IncreaseOpenDocksSize { px: 0 });
     k.bind("cmd-shift-f", workspace::pane::DeploySearch::default());
-    k.bind("cmd-shift-h", workspace::pane::DeploySearch { replace_enabled: true, ..Default::default() });
+    k.bind("cmd-shift-r", workspace::pane::DeploySearch { replace_enabled: true, ..Default::default() });
     k.bind("cmd-shift-t", workspace::pane::ReopenClosedItem);
     k.bind("cmd-p", workspace::ToggleFinder);
-    k.bind("cmd-shift-p", actions::command_palette::Toggle);
-    k.bind("cmd-shift-m", diagnostics::Deploy);
+    k.bind("cmd-shift-o", workspace::ToggleFinder);
+    k.bind("cmd-shift-a", actions::command_palette::Toggle);
     k.bind("cmd-w", workspace::pane::CloseActiveItem { close_pinned: false, ..Default::default() });
     k.bind("ctrl-alt-w", workspace::CloseActiveDock);
+
+    k.group(Some("Workspace && has_docks"));
+    k.bind("cmd-1", project_panel::ToggleFocus);
 
     k.group(Some("Workspace && !Terminal"));
     k.bind("cmd-t", workspace::NewFile);
 
     k.group(Some("Editor"));
-    k.bind("cmd-u", editor::actions::UndoSelection);
     k.bind("cmd-shift-u", editor::actions::ToggleCase);
     k.bind("f1", editor::actions::OpenDocs);
-    k.bind("ctrl-j", editor::actions::JoinLines);
+    k.bind("ctrl-j", editor::actions::Hover);
+    k.bind("ctrl-shift-j", editor::actions::JoinLines);
     k.bind("ctrl-alt-backspace", editor::actions::DeleteToPreviousSubwordStart::default());
     k.bind("ctrl-alt-h", editor::actions::DeleteToPreviousSubwordStart::default());
     k.bind("ctrl-alt-delete", editor::actions::DeleteToNextSubwordEnd::default());
@@ -423,9 +448,9 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("pagedown", editor::actions::ContextMenuLast);
 
     k.group(Some("Editor && mode == full"));
-    k.bind("cmd-shift-e", workspace::pane::RevealInProjectPanel::default());
-    k.bind("cmd-f8", editor::actions::GoToHunk);
-    k.bind("cmd-shift-f8", editor::actions::GoToPreviousHunk);
+    k.bind("alt-f1", workspace::pane::RevealInProjectPanel::default());
+    k.bind("ctrl-alt-shift-down", editor::actions::GoToHunk);
+    k.bind("ctrl-alt-shift-up", editor::actions::GoToPreviousHunk);
 
     k.group(Some("ProjectSearchBar && !in_replace"));
     k.bind("cmd-enter", search::project_search::SearchInNew);
@@ -434,7 +459,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("escape", actions::menu::Cancel);
     k.bind("left", outline_panel::CollapseSelectedEntry);
     k.bind("right", outline_panel::ExpandSelectedEntry);
-    k.bind("cmd-alt-c", workspace::CopyPath);
+    k.bind("cmd-shift-c", workspace::CopyPath);
     k.bind("alt-cmd-shift-c", workspace::CopyRelativePath);
     k.bind("alt-cmd-r", outline_panel::RevealInFileManager);
     k.bind("space", outline_panel::OpenSelectedEntry);
@@ -446,25 +471,25 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-left", project_panel::CollapseAllEntries);
     k.bind("right", project_panel::ExpandSelectedEntry);
     k.bind("cmd-right", project_panel::ExpandAllEntries);
-    k.bind("cmd-d", project_panel::Duplicate);
+    k.bind("f5", project_panel::Duplicate);
     k.bind("alt-cmd-n", project_panel::NewDirectory);
     k.bind("cmd-x", project_panel::Cut);
     k.bind("cmd-c", project_panel::Copy);
     k.bind("cmd-v", project_panel::Paste);
-    k.bind("cmd-alt-c", workspace::CopyPath);
+    k.bind("cmd-shift-c", workspace::CopyPath);
     k.bind("alt-cmd-shift-c", workspace::CopyRelativePath);
     k.bind("cmd-z", project_panel::Undo);
     k.bind("cmd-shift-z", project_panel::Redo);
     k.bind("enter", project_panel::Rename);
-    k.bind("f2", project_panel::Rename);
+    k.bind("shift-f6", project_panel::Rename);
     k.bind("backspace", project_panel::Delete { skip_prompt: false });
     k.bind("delete", project_panel::Delete { skip_prompt: false });
     k.bind("cmd-backspace", project_panel::Delete { skip_prompt: true });
     k.bind("cmd-delete", project_panel::Delete { skip_prompt: true });
     k.bind("alt-cmd-r", project_panel::RevealInFileManager);
     k.bind("ctrl-shift-enter", workspace::OpenWithSystem);
-    k.bind("alt-d", project_panel::CompareMarkedFiles);
-    k.bind("cmd-alt-shift-f", project_panel::NewSearchInDirectory);
+    k.bind("cmd-d", project_panel::CompareMarkedFiles);
+    k.bind("cmd-shift-f", project_panel::NewSearchInDirectory);
     k.bind("shift-f10", project_panel::OpenContextMenu);
     k.bind("shift-down", actions::menu::SelectNext);
     k.bind("shift-up", actions::menu::SelectPrevious);
@@ -472,6 +497,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
 
     k.group(Some("ProjectPanel && not_editing"));
     k.bind("space", project_panel::Open);
+    k.bind("enter", project_panel::Open);
+    k.bind("cmd-down", project_panel::Open);
 
     k.group(Some("GitPanel && ChangesList && !GitBranchSelector"));
     k.bind("shift-up", actions::menu::SelectPrevious);
@@ -489,7 +516,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("shift-space", git::StageRange);
     k.bind("cmd-y", git::StageFile);
     k.bind("cmd-shift-y", git::UnstageFile);
-    k.bind("cmd-alt-c", workspace::CopyPath);
+    k.bind("cmd-shift-c", workspace::CopyPath);
     k.bind("alt-cmd-shift-c", workspace::CopyRelativePath);
     k.bind("alt-down", git_ui::git_panel::FocusEditor);
     k.bind("tab", git_ui::git_panel::FocusEditor);
@@ -625,6 +652,10 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-down", markdown_preview::ScrollToBottom);
     k.bind("cmd-shift-v", markdown_preview::CloseAndReturnToEditor);
     k.bind("cmd-f", actions::buffer_search::Deploy::default());
+    k.bind("cmd-0", actions::ResetBufferFontSize);
+
+    k.group(Some("SvgPreview"));
+    k.bind("cmd-0", actions::ResetBufferFontSize);
 
     k.group(Some("InvalidBuffer"));
     k.bind("ctrl-shift-enter", workspace::OpenWithSystem);
@@ -769,12 +800,52 @@ mod tests {
     }
 
     #[test]
-    fn nav_history_has_one_binding_per_direction() {
+    fn nav_history_binds_brackets_and_intellij_arrows() {
         let keymap = keymap();
-        for (action, expected) in [("workspace::GoBack", "cmd-["), ("workspace::GoForward", "cmd-]")] {
+        for (action, expected) in
+            [("workspace::GoBack", ["cmd-[", "alt-cmd-left"]), ("workspace::GoForward", ["cmd-]", "alt-cmd-right"])]
+        {
             let bound: Vec<_> =
                 keymap.iter().filter(|binding| binding.action().name() == action).map(keystrokes).collect();
-            assert_eq!(bound, [expected], "{action}");
+            assert_eq!(bound, expected, "{action}");
+        }
+    }
+
+    #[test]
+    fn intellij_bindings() {
+        let keymap = keymap();
+        for (context_name, keys, action) in [
+            ("Editor", "cmd-b", "editor::GoToDefinition"),
+            ("Editor", "alt-cmd-b", "editor::GoToImplementation"),
+            ("Editor", "alt-f7", "editor::FindAllReferences"),
+            ("Editor", "shift-f6", "editor::Rename"),
+            ("Editor", "cmd-d", "editor::DuplicateSelection"),
+            ("Editor", "cmd-backspace", "editor::DeleteLine"),
+            ("Editor", "alt-up", "editor::SelectLargerSyntaxNode"),
+            ("Editor", "alt-shift-up", "editor::MoveLineUp"),
+            ("Editor", "ctrl-g", "editor::SelectNext"),
+            ("Editor", "alt-cmd-l", "editor::Format"),
+            ("Editor", "f2", "editor::GoToDiagnostic"),
+            ("Editor", "cmd--", "editor::Fold"),
+            ("Editor", "ctrl-j", "editor::Hover"),
+            ("Editor && mode == full", "cmd-l", "go_to_line::ToggleGoToLine"),
+            ("Editor && mode == full", "alt-enter", "editor::ToggleCodeActions"),
+            ("Editor && mode == full", "cmd-r", "buffer_search::Deploy"),
+            ("Workspace", "cmd-shift-a", "command_palette::Toggle"),
+            ("Workspace", "cmd-shift-o", "finder::ToggleFinder"),
+            ("Workspace", "cmd-1", "mode::Editor"),
+            ("Workspace && has_docks", "cmd-1", "project_panel::ToggleFocus"),
+            ("Workspace", "cmd-0", "git_panel::ToggleFocus"),
+            ("Workspace", "alt-f12", "terminal_panel::ToggleShell"),
+            ("Workspace", "cmd-shift-r", "pane::DeploySearch"),
+            ("ProjectPanel && not_editing", "enter", "project_panel::Open"),
+        ] {
+            let bound: Vec<_> = keymap
+                .iter()
+                .filter(|binding| context(binding).as_deref() == Some(context_name) && keystrokes(binding) == keys)
+                .map(|binding| binding.action().name())
+                .collect();
+            assert_eq!(bound, [action], "{context_name} {keys}");
         }
     }
 

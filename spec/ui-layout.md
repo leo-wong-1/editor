@@ -65,9 +65,11 @@ See `theme.md`.
   worktree and branch pickers as `worktree / branch` (shown only for a project
   in a git repository), then an icon-only, segmented mode switch, then Go
   Back / Go Forward. The switch offers Editor (`cmd-1`, `mode::Editor`), Git
-  History (`cmd-2`, `mode::GitHistory`, git only) and Terminal (`cmd-3`,
+  History (`cmd-2` or `cmd-9`, `mode::GitHistory`, git only) and Terminal (`cmd-3`,
   `mode::Terminal`), in that order, and is
-  shown whenever more than one mode is available; the keys work in any mode. The pickers moved here from
+  shown whenever more than one mode is available; the keys work in any mode,
+  except that `cmd-1` in Editor mode focuses the project panel (IntelliJ), via
+  the workspace's `has_docks` key context. The pickers moved here from
   the status bar so everything that names the project sits together; their
   menus open downward. The switch groups its icon buttons on a faint, borderless
   track (2px inset) so the modes read as one control as more are added; the
@@ -307,25 +309,26 @@ See `theme.md`.
 - Actions act only in the mode they belong to; in other modes they are ignored
   rather than switching modes, so switching is always explicit (`cmd-1`,
   `cmd-2`, `cmd-3`). Docks belong to Editor mode: toggling, opening, closing, focusing
-  or resizing docks and panels (`cmd-b`, `cmd-r`, `cmd-j`, …)
+  or resizing docks and panels (`cmd-1`, `cmd-0`, `cmd-j`, …)
   does nothing in Git History.
-- One key per dock, no per-panel shortcuts (the panel `ToggleFocus` actions
-  stay in the command palette and View menu):
-  - `cmd-b` / `cmd-r` (`workspace::CycleLeftDock` / `CycleRightDock`) rotate
-    the dock: hidden → first enabled panel → next enabled panel → … → hidden
+- Panels use IntelliJ's tool-window keys: `cmd-1` project panel, `cmd-0` /
+  `cmd-k` git panel, `cmd-7` / `cmd-f12` outline panel (`ToggleFocus` each),
+  `cmd-6` diagnostics, and `shift-escape` closes the active dock.
+  - `workspace::CycleLeftDock` / `CycleRightDock` (unbound; command palette
+    and View menu) rotate the dock: hidden → first enabled panel → next enabled panel → … → hidden
     (left: project → git → hidden; right: outline → hidden). The rotation
     follows what is visible, not focus: a hidden dock always starts at its
     first panel, and a press on an open dock advances even when focus is in
     the editor. The shown panel takes focus; closing returns focus to the
     center only if the dock had it. A dock hidden behind another zoomed view
     counts as hidden.
-  - `cmd-j` (`terminal_panel::ToggleShell`) is about shell terminals, not
+  - `cmd-j` / `alt-f12` (`terminal_panel::ToggleShell`) is about shell terminals, not
     task output (tasks run as terminal tabs in the same panel). With a shell
     in front of a visible panel it hides the panel; otherwise (hidden, or task
     output in front) it shows and focuses a shell: the active tab if it is
     one, else the first shell in the active terminal pane, then in the other
     panes, else a new shell.
-- Zoom (`workspace::ToggleZoom`, `shift-escape`; `` cmd-` `` is left to macOS
+- Zoom (`workspace::ToggleZoom`, `cmd-shift-f12`; `` cmd-` `` is left to macOS
   window cycling) expands the
   focused pane. In the terminal dock that is the focused terminal pane alone,
   not every split, as zooming an editor pane hides the other panes.
@@ -410,7 +413,8 @@ See `theme.md`.
   box at authored size, scaled down so the box fits the pane when needed. A floating
   search-style pill switches between light and dark backgrounds and zooms from 25% to
   1600% relative to the fit in the current pane. The global zoom keys (`cmd-=`, `cmd--`,
-  `cmd-0`, buffer font size actions) zoom the focused preview instead.
+  `cmd-0`, buffer font size actions) zoom the focused preview instead; the
+  previews bind `cmd-0` themselves, since the workspace gives it to the git panel.
   The background switch shows its swatch and label on a transparent surface.
   Hovering or pressing it fills a smaller pill with an even inset from the outer border.
   Oversized previews scroll under the pill. Source edits retain both choices.

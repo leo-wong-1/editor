@@ -45,7 +45,7 @@ gpui::action!(editor, SelectToBeginningOfLine);
 
 /// Deletes from the cursor to the beginning of the current line.
 #[derive(PartialEq, Eq, Clone, Default)]
-pub struct DeleteToBeginningOfLine {
+pub(crate) struct DeleteToBeginningOfLine {
     pub(crate) stop_at_indent: bool,
 }
 gpui::action!(editor, DeleteToBeginningOfLine);
@@ -441,9 +441,9 @@ actions!(
         /// Duplicates the current line below.
         pub DuplicateLineDown,
         /// Duplicates the current line above.
-        pub DuplicateLineUp,
+        pub(crate) DuplicateLineUp,
         /// Duplicates the current selection.
-        pub(crate) DuplicateSelection,
+        pub DuplicateSelection,
         /// Expands all diff hunks in the editor.
         pub ExpandAllDiffHunks,
         /// Collapses all diff hunks in the editor.
@@ -462,13 +462,13 @@ actions!(
         /// Folds all function bodies in the editor.
         pub(crate) FoldFunctionBodies,
         /// Folds the current code block and all its children.
-        pub(crate) FoldRecursive,
+        pub FoldRecursive,
         /// Folds the selected ranges.
         pub(crate) FoldSelectedRanges,
         /// Toggles focus back to the last active buffer.
         pub(crate) ToggleFocus,
         /// Toggles folding at the current position.
-        pub(crate) ToggleFold,
+        pub ToggleFold,
         /// Toggles recursive folding at the current position.
         pub(crate) ToggleFoldRecursive,
         /// Toggles all folds in a buffer or all excerpts in multibuffer.
@@ -511,7 +511,7 @@ actions!(
         /// Scrolls up by half a page.
         pub(crate) HalfPageUp,
         /// Shows hover information for the symbol at cursor.
-        pub(crate) Hover,
+        pub Hover,
         /// Increases indentation of selected lines.
         pub(crate) Indent,
         /// Inserts a UUID v4 at cursor position.
@@ -596,7 +596,7 @@ actions!(
         /// Opens the file whose name is selected in the editor.
         pub(crate) OpenSelectedFilename,
         /// Opens all selections in a multibuffer.
-        pub OpenSelectionsInMultibuffer,
+        pub(crate) OpenSelectionsInMultibuffer,
         /// Opens the URL at cursor position.
         pub(crate) OpenUrl,
         /// Organizes import statements.
@@ -638,9 +638,9 @@ actions!(
         /// Selects all matches of the current selection.
         pub SelectAllMatches,
         /// Selects to the start of the current excerpt.
-        pub SelectToStartOfExcerpt,
+        pub(crate) SelectToStartOfExcerpt,
         /// Selects to the start of the next excerpt.
-        pub SelectToStartOfNextExcerpt,
+        pub(crate) SelectToStartOfNextExcerpt,
         /// Selects to the end of the current excerpt.
         pub(crate) SelectToEndOfExcerpt,
         /// Selects to the end of the previous excerpt.
@@ -662,7 +662,7 @@ actions!(
         /// Extends selection left.
         pub SelectLeft,
         /// Selects the current line.
-        pub SelectLine,
+        pub(crate) SelectLine,
         /// Extends selection down by one page.
         pub SelectPageDown,
         /// Extends selection up by one page.
@@ -740,7 +740,7 @@ actions!(
         /// Unfolds lines at cursor.
         pub UnfoldLines,
         /// Unfolds recursively at cursor.
-        pub(crate) UnfoldRecursive,
+        pub UnfoldRecursive,
         /// Removes duplicate lines (case-insensitive).
         pub(crate) UniqueLinesCaseInsensitive,
         /// Removes duplicate lines (case-sensitive).

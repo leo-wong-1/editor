@@ -1935,6 +1935,10 @@ impl Workspace {
     fn key_context(&self, cx: &App) -> KeyContext {
         let mut context = KeyContext::new_with_defaults();
         context.add("Workspace");
+        // Lets the keymap give a key a dock meaning in Editor mode and another elsewhere.
+        if self.mode().has_docks() {
+            context.add("has_docks");
+        }
         if self.left_dock.read(cx).is_open()
             && let Some(active_panel) = self.left_dock.read(cx).active_panel()
         {
