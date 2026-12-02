@@ -1635,16 +1635,18 @@ impl LspStore {
 
             let id = lsp_request.id();
             let _cleanup = status.is_some().then(|| {
+                // Its own token, so it can't overwrite or end a numeric progress of the server's.
+                let token = ProgressToken::String(SharedString::from(format!("ed-request-{id}")));
                 cx.update(|cx| {
                     this.update(cx, |this, cx| {
                         this.on_lsp_work_start(
                             language_server.server_id(),
-                            ProgressToken::Number(id),
+                            token.clone(),
                             LanguageServerProgress {
                                 is_disk_based_diagnostics_progress: false,
                                 is_cancellable: false,
-                                title: None,
-                                message: status.clone(),
+                                title: status.clone(),
+                                message: None,
                                 percentage: None,
                                 last_update_at: cx.background_executor().now(),
                             },
@@ -1657,7 +1659,7 @@ impl LspStore {
                 defer(|| {
                     cx.update(|cx| {
                         this.update(cx, |this, cx| {
-                            this.on_lsp_work_end(language_server.server_id(), ProgressToken::Number(id), cx);
+                            this.on_lsp_work_end(language_server.server_id(), token, cx);
                         })
                     })
                     .log_err();
