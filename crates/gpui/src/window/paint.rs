@@ -636,13 +636,6 @@ impl Window {
 
         let params = RenderImageParams { image_id: data.id, frame_index };
 
-        if data.evicts_unpainted_frames() {
-            let frames = self.animation_frames_in_atlas.entry(data.id).or_default();
-            for frame_index in take_unpainted_frames(frames, frame_index, self.frame_number) {
-                self.sprite_atlas.remove(&RenderImageParams { image_id: data.id, frame_index }.into());
-            }
-        }
-
         let tile = self
             .sprite_atlas
             .get_or_insert_with(params.into(), &mut || {
@@ -711,7 +704,6 @@ impl Window {
 
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
-        self.animation_frames_in_atlas.remove(&data.id);
         for frame_index in 0..data.frame_count() {
             let params = RenderImageParams { image_id: data.id, frame_index };
 
@@ -720,29 +712,6 @@ impl Window {
 
         Ok(())
     }
-}
-
-/// Records that an animation's `frame_index` was painted in window frame `now`, and takes out the
-/// frames last painted before the previous window frame: nothing on screen or in flight to the GPU
-/// uses their tiles any more.
-fn take_unpainted_frames(
-    frames: &mut SmallVec<[(usize, u64); 2]>,
-    frame_index: usize,
-    now: u64,
-) -> SmallVec<[usize; 2]> {
-    match frames.iter_mut().find(|(painted_index, _)| *painted_index == frame_index) {
-        Some((_, painted_in)) => *painted_in = now,
-        None => frames.push((frame_index, now)),
-    }
-    let mut unpainted = SmallVec::new();
-    frames.retain(|(painted_index, painted_in)| {
-        let keep = *painted_in + 1 >= now;
-        if !keep {
-            unpainted.push(*painted_index);
-        }
-        keep
-    });
-    unpainted
 }
 
 /// A rectangle to be rendered in the window at the given position and size.
@@ -860,26 +829,6 @@ fn cover_bounds(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<ScaledPixel
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn take_unpainted_frames_keeps_this_and_the_previous_window_frame() {
-        let mut frames = SmallVec::new();
-        assert!(take_unpainted_frames(&mut frames, 0, 10).is_empty());
-        // Repainting the same frame, and advancing by one, evict nothing.
-        assert!(take_unpainted_frames(&mut frames, 0, 11).is_empty());
-        assert!(take_unpainted_frames(&mut frames, 1, 12).is_empty());
-        // Frame 0 was last painted in window frame 11, two before 13.
-        assert_eq!(take_unpainted_frames(&mut frames, 2, 13).as_slice(), &[0]);
-        // Two elements showing different frames in one window frame keep both.
-        assert!(take_unpainted_frames(&mut frames, 1, 13).is_empty());
-        assert!(take_unpainted_frames(&mut frames, 2, 14).is_empty());
-        assert!(take_unpainted_frames(&mut frames, 1, 14).is_empty());
-        // A long pause evicts everything but the frame being painted.
-        let mut evicted = take_unpainted_frames(&mut frames, 5, 40);
-        evicted.sort_unstable();
-        assert_eq!(evicted.as_slice(), &[1, 2]);
-        assert_eq!(frames.as_slice(), &[(5, 40)]);
-    }
 
     #[test]
     fn cover_bounds_keeps_empty_regions_empty() {

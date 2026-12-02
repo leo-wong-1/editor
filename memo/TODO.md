@@ -8,3 +8,10 @@
 
 # git history
 - select multiple revision, merge the file change into one?
+
+# language
+- fallback highlight switch with https://github.com/ekesti/limn
+
+# framework
+- replace anyhow and thiserror with exception
+- replace gpui_shared_string with static string pool?

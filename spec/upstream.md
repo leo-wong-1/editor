@@ -110,11 +110,13 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   fixes in #67316 (`NativeView`: an `NSView` composited into the scene; only
   the `scroll_to_item` fix from it is ported).
 - Sprite atlas: #67659 (atlas memory leaks) is taken in part: dedicated
-  textures for large tiles, eviction of unpainted frames of large animations
-  and `drop_image` reaching the window being updated (`platform.md`). Not
-  taken: the per-window LRU over inactive image tiles, `Weak<RenderImage>`
-  reaping, deferred deallocation of packed tiles across in-flight frames and
-  the image viewer's asset refcounting. From later atlas changes, take leak
+  textures for large tiles and `drop_image` reaching the window being updated
+  (`platform.md`). Not taken: eviction of unpainted frames of large
+  animations (it saves one GPU copy of frames already decoded in memory, and
+  needs replay tracking and deferred deallocation to be safe), the per-window
+  LRU over inactive image tiles, `Weak<RenderImage>` reaping, deferred
+  deallocation of packed tiles across in-flight frames and the image viewer's
+  asset refcounting. From later atlas changes, take leak
   fixes only.
 - `BoundsTree`: only the two insertion fixes from #67446 are taken (enlargement
   cost, splitting full nodes), in the fork's own tree. The paged SoA layout,

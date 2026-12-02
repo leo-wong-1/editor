@@ -294,9 +294,8 @@ from the installed app only resolve the panic location itself.
 - A sprite over 512 px in either dimension gets a texture of exactly its
   size, freed with it; smaller ones share 1024 px pages. A shared page stays
   allocated while any tile in it is live, so large tiles are kept out of them.
-- An animated image whose frames total over 64 MiB keeps only the frames
-  painted in the current or previous window frame in the atlas and uploads
-  the others again when they come round. Smaller animations keep every frame.
+- An animated image keeps every painted frame in the atlas until it is
+  dropped, whatever its size.
 - `App::drop_image` without a window also reaches the windows being updated
   at the time: the drop is applied when each returns from its update.
 - The keyboard layout is read once per run: key translation uses the layout in

@@ -64,7 +64,6 @@ use crate::FrameStats;
 use crate::Global;
 // lint: expect(module_cycle)
 use crate::GlobalElementId;
-use crate::ImageId;
 use crate::InputHandler;
 // lint: expect(module_cycle)
 use crate::IntoElement as _;
@@ -718,9 +717,6 @@ pub struct Window {
     pub(crate) refreshing: bool,
     /// The number of the frame being drawn, or of the last one drawn.
     pub(crate) frame_number: u64,
-    /// The frames of each large animated image in the sprite atlas, with the window frame that
-    /// last painted them.
-    animation_frames_in_atlas: FxHashMap<ImageId, SmallVec<[(usize, u64); 2]>>,
     pub(crate) activation_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     /// Incremented every time focus moves. Used to invalidate a
@@ -1167,7 +1163,6 @@ impl Window {
             last_input_modality: InputModality::Mouse,
             refreshing: false,
             frame_number: 0,
-            animation_frames_in_atlas: FxHashMap::default(),
             activation_observers: SingleSubscriberSet::new(),
             focus: None,
             focus_generation: 0,

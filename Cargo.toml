@@ -77,7 +77,6 @@ watch = { path = "crates/watch" }
 workspace = { path = "crates/workspace" }
 worktree = { path = "crates/worktree" }
 
-# External crates
 aho-corasick = "1.1"
 anyhow = "1"
 async-channel = { version = "2.5", default-features = false }
