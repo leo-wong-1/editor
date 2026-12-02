@@ -26,6 +26,7 @@ mod biome;
 mod css;
 mod diff;
 mod env;
+mod fish;
 mod git_commit;
 pub mod go;
 mod html;
@@ -51,6 +52,7 @@ pub fn init(languages: Arc<LanguageRegistry>, fs: Arc<Fs>, cx: &mut App) {
         css::languages(Arc::clone(&biome)),
         diff::languages(),
         env::languages(),
+        fish::languages(),
         git_commit::languages(),
         go::languages(),
         html::languages(),

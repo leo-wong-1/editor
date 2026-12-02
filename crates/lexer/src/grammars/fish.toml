@@ -1,0 +1,61 @@
+name = "fish"
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { scan = "sh_comment", capture = "comment", class = "comment" },
+    { scan = "escape" },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = "$", capture = "punctuation.special" },
+    { word = "word" },
+    { scan = "number", capture = "number" },
+    { lit = [";", "&&", "||", "|", "&"], capture = "punctuation.delimiter" },
+    { lit = [">>", ">", "<", "!=", "=", "!"], capture = "operator" },
+]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+rules = [
+    { lit = ['\"', '\$', '\\'], capture = "string.escape" },
+    { lit = "$(", capture = "punctuation.special", push = "substitution" },
+    { lit = "$", capture = "punctuation.special", push = "string_variable" },
+    { lit = '"', capture = "string", pop = true },
+]
+
+# The name after `$` in a string.
+[mode.string_variable]
+rules = [{ word = "variable", pop = true }, { lit = [" ", '"', "\n", "$", "/", ".", "-", ":", "'", "\\"], keep = true, pop = true }]
+
+# Only `\'` and `\\` are escapes in single quotes.
+[mode.string_single]
+class = "string"
+capture = "string"
+rules = [{ lit = ["\\'", '\\'], capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+# `$( … )` in a string, to the matching `)`.
+[mode.substitution]
+balanced = true
+include = "main"
+rules = [{ lit = "(", capture = "punctuation.bracket" }]
+
+[words.variable]
+default = "variable"
+
+[words.word]
+chars = "-."
+after = { "$" = "variable" }
+before = { "=" = "variable" }
+defines = "function"
+
+[words.word.after_word]
+function = "function"
+set = "variable"
+for = "variable"
+
+[words.word.table]
+keyword = "function set source alias abbr builtin command exec eval emit"
+"keyword.control" = "if else switch case for in while begin end and or not return exit break continue"
+boolean = "true false"

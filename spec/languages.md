@@ -172,6 +172,15 @@
   server so a burst is one check. Manual saves keep the immediate `didSave`
   path. Not covered: a dirty buffer whose file changed on disk (it doesn't
   reload), and `Cargo.toml`, which rust-analyzer reloads itself.
+- Fish (`.fish`, a `fish` shebang) is a registered language with no language
+  server or tasks: `# ` comments, bracket and quote autoclose, and indent after
+  a block opener (`function`, `if`, `else`, `switch`, `case`, `for`, `while`,
+  `begin`) back out at `end`, `else` and `case`. `case` lines sit at the
+  `switch`'s level, not one in as `fish_indent` puts them: a line pattern
+  cannot tell the first `case` from the next, the same trade-off as Shell
+  Script's `case`.
+- CSV is not a registered language: `.csv` opens as Plain Text and gets the
+  `csv` grammar's column colours by file name (`lexer.md`).
 - C and C++ are not registered languages (no clangd, comments, brackets or
   per-language settings): their files open as Plain Text and are highlighted
   by the lexer grammar their file name selects (below).

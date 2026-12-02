@@ -1,0 +1,93 @@
+# Each column gets the next of seven colours, so a value can be matched to its
+# header by eye. A column is a mode; `,` moves to the next one and the line's
+# end returns to `main`, the first column. A quoted field has its column's
+# colour and may hold commas, line breaks and `""`.
+name = "csv"
+
+[mode.main]
+rules = [
+    { lit = '"', push = "quoted0" },
+    { lit = ",", capture = "punctuation.delimiter", push = "column1" },
+]
+
+[mode.column1]
+capture = "keyword"
+line = true
+rules = [
+    { lit = '"', capture = "keyword", push = "quoted1" },
+    { lit = ",", capture = "punctuation.delimiter", set = "column2" },
+]
+
+[mode.column2]
+capture = "string"
+line = true
+rules = [
+    { lit = '"', capture = "string", push = "quoted2" },
+    { lit = ",", capture = "punctuation.delimiter", set = "column3" },
+]
+
+[mode.column3]
+capture = "number"
+line = true
+rules = [
+    { lit = '"', capture = "number", push = "quoted3" },
+    { lit = ",", capture = "punctuation.delimiter", set = "column4" },
+]
+
+[mode.column4]
+capture = "constructor"
+line = true
+rules = [
+    { lit = '"', capture = "constructor", push = "quoted4" },
+    { lit = ",", capture = "punctuation.delimiter", set = "column5" },
+]
+
+[mode.column5]
+capture = "type"
+line = true
+rules = [
+    { lit = '"', capture = "type", push = "quoted5" },
+    { lit = ",", capture = "punctuation.delimiter", set = "column6" },
+]
+
+[mode.column6]
+capture = "attribute"
+line = true
+rules = [
+    { lit = '"', capture = "attribute", push = "quoted6" },
+    { lit = ",", capture = "punctuation.delimiter", set = "column0" },
+]
+
+[mode.column0]
+line = true
+rules = [
+    { lit = '"', push = "quoted0" },
+    { lit = ",", capture = "punctuation.delimiter", set = "column1" },
+]
+
+[mode.quoted0]
+rules = [{ lit = '""' }, { lit = '"', pop = true }]
+
+[mode.quoted1]
+capture = "keyword"
+rules = [{ lit = '""', capture = "keyword" }, { lit = '"', capture = "keyword", pop = true }]
+
+[mode.quoted2]
+capture = "string"
+rules = [{ lit = '""', capture = "string" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.quoted3]
+capture = "number"
+rules = [{ lit = '""', capture = "number" }, { lit = '"', capture = "number", pop = true }]
+
+[mode.quoted4]
+capture = "constructor"
+rules = [{ lit = '""', capture = "constructor" }, { lit = '"', capture = "constructor", pop = true }]
+
+[mode.quoted5]
+capture = "type"
+rules = [{ lit = '""', capture = "type" }, { lit = '"', capture = "type", pop = true }]
+
+[mode.quoted6]
+capture = "attribute"
+rules = [{ lit = '""', capture = "attribute" }, { lit = '"', capture = "attribute", pop = true }]

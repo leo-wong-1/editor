@@ -1,0 +1,47 @@
+comment "#!/usr/bin/env fish" comment
+comment "# c" comment
+keyword "function"
+function "greet" def
+keyword "set"
+string "\"" string
+string "hi " string
+punctuation.special "$"
+variable "name"
+string " " string
+punctuation.special "$("
+punctuation.bracket ")" close
+string " " string
+string.escape "\\$" string
+string "x" string
+string "\"" string
+keyword.control "if"
+punctuation.special "$"
+variable "argv"
+punctuation.bracket "[" open
+number "1"
+punctuation.bracket "]" close
+punctuation.delimiter ";"
+keyword.control "and"
+keyword.control "not"
+boolean "true"
+string "\'" string
+string "it" string
+string.escape "\\\'" string
+string "s" string
+string "\'" string
+punctuation.special "$"
+variable "msg"
+punctuation.delimiter "|"
+operator ">>"
+keyword.control "else"
+keyword.control "for"
+variable "x"
+keyword.control "in"
+punctuation.special "$"
+variable "x"
+keyword.control "end"
+keyword.control "end"
+keyword.control "end"
+keyword "set"
+variable "count"
+number "2"

@@ -7,7 +7,7 @@ calls back with tokens.
 ## Status
 
 - Bundled grammars (`crates/lexer/src/grammars/<name>.toml`): Bash (also
-  `.env`), C, C++, CSS, Diff, Dockerfile, Go, HCL (Terraform), HTML, INI,
+  `.env`), C, C++, CSS, CSV, Diff, Dockerfile, Fish, Go, HCL (Terraform), HTML, INI,
   Java, JavaScript (also JSX and TSX), JSON (also JSONC), Kotlin, Lua,
   Makefile, Markdown, Python, Regex, Ruby, Rust, SQL, Swift, TOML, TypeScript,
   XML, YAML, Zig. Adding a language is adding a file there and to `SOURCES`,
@@ -96,6 +96,23 @@ calls back with tokens.
   MiB in a release build, depending on the grammar).
 
 ## Known limits (against a real parser)
+
+CSV:
+
+- Columns are coloured in a cycle of seven (plain, then the `keyword`,
+  `string`, `number`, `constructor`, `type` and `attribute` colours), so the
+  eighth column looks like the first. The colours mean nothing else: a number
+  is not coloured as a number. This is all grammar (a mode per column), no
+  engine support.
+- Only `,` separates; `.tsv` and `;`-separated files are not highlighted.
+- A quoted field may span lines; an unclosed quote colours the rest of the file.
+
+Fish:
+
+- `set` and `for` name a variable only when the name comes right after
+  (`set name`, not `set -l name`).
+- The `)` of `$(…)` in a string has no opening bracket token.
+- Options (`-l`, `--argument`) and command names have no capture.
 
 Rust:
 
