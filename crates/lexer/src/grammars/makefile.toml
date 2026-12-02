@@ -1,0 +1,45 @@
+name = "makefile"
+aliases = ["make", "mk", "mak", "GNUmakefile"]
+brackets = ["()", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = "#", capture = "comment", class = "comment", line = true },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = ["$@", "$<", "$^", "$?", "$*", "$$"], capture = "variable.special" },
+    { lit = "$", capture = "punctuation.special" },
+    { word = "target", line_start = true },
+    { word = "word" },
+    { lit = [":=", "?=", "+=", "::=", "=", ":", "@", "%"], capture = "operator" },
+]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+line = true
+rules = [{ lit = "'", capture = "string", pop = true }]
+
+# The first word of a line: a directive, a variable being assigned or a target.
+[words.target]
+chars = "-./%"
+start_chars = "."
+before = { ":=" = "variable", "?=" = "variable", "+=" = "variable", "=" = "variable", ":" = "function" }
+
+[words.target.table]
+keyword = "ifeq ifneq ifdef ifndef else endif include define endef export unexport override vpath"
+
+[words.word]
+chars = "-."
+
+[words.word.table]
+"function" = """
+wildcard patsubst subst filter filter-out sort word words firstword lastword dir notdir suffix basename \
+addsuffix addprefix join foreach if or and call eval origin shell error warning info strip findstring"""

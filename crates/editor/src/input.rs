@@ -17,7 +17,6 @@ use super::Autoscroll;
 use super::Backspace;
 use super::BlockCommentConfig;
 use super::Bounds;
-use super::BracketMatch;
 use super::Buffer;
 use super::CharScopeContext;
 use super::CharacterDimensions;
@@ -492,8 +491,7 @@ impl Editor {
                         existing_indent = logical_indent_for_newline(start_point, &buffer, existing_indent);
                         let (delimiter, newline_config) = if let Some(language) = &language_scope {
                             let needs_extra_newline =
-                                NewlineConfig::insert_extra_newline_brackets(&buffer, start..end, language)
-                                    || NewlineConfig::insert_extra_newline_tree_sitter(&buffer, start..end);
+                                NewlineConfig::insert_extra_newline_brackets(&buffer, start..end, language);
 
                             let mut newline_config = NewlineConfig::Newline {
                                 additional_indent: IndentSize::spaces(0),
@@ -1432,7 +1430,7 @@ impl Editor {
             .into_iter()
             .filter_map(|selection| {
                 let child = if selection.is_empty()
-                    && let Some((_, ancestor_range)) = buffer.syntax_ancestor(selection.start..selection.end)
+                    && let Some(ancestor_range) = buffer.enclosing_range(selection.start..selection.end)
                 {
                     ancestor_range
                 } else {
@@ -1440,7 +1438,7 @@ impl Editor {
                 };
 
                 let mut parent = child.clone();
-                while let Some((_, ancestor_range)) = buffer.syntax_ancestor(parent.clone()) {
+                while let Some(ancestor_range) = buffer.enclosing_range(parent.clone()) {
                     parent = ancestor_range;
                     if parent.start < child.start || parent.end > child.end {
                         break;
@@ -1939,42 +1937,6 @@ impl NewlineConfig {
                 && buffer.contains_str_at(range.end, pair_end)
                 && buffer.contains_str_at(range.start.saturating_sub_usize(pair_start.len()), pair_start)
         })
-    }
-
-    fn insert_extra_newline_tree_sitter(buffer: &MultiBufferSnapshot, range: Range<MultiBufferOffset>) -> bool {
-        let (buffer, range) = match buffer.range_to_buffer_ranges(range).as_slice() {
-            [(buffer_snapshot, range, _)] => (*buffer_snapshot, range.clone()),
-            _ => return false,
-        };
-        let pair = {
-            let mut result: Option<BracketMatch> = None;
-
-            for pair in buffer
-                .all_bracket_ranges(range.start.0..range.end.0)
-                .filter(move |pair| pair.open_range.start <= range.start.0 && pair.close_range.end >= range.end.0)
-            {
-                let len = pair.close_range.end - pair.open_range.start;
-
-                if let Some(existing) = &result {
-                    let existing_len = existing.close_range.end - existing.open_range.start;
-                    if len > existing_len {
-                        continue;
-                    }
-                }
-
-                result = Some(pair);
-            }
-
-            result
-        };
-        let Some(pair) = pair else {
-            return false;
-        };
-        pair.newline_only
-            && buffer
-                .chars_for_range(pair.open_range.end..range.start.0)
-                .chain(buffer.chars_for_range(range.end.0..pair.close_range.start))
-                .all(|c| c.is_whitespace() && c != '\n')
     }
 }
 

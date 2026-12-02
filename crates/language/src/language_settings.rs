@@ -85,7 +85,7 @@ pub struct LanguageSettings {
     pub code_actions_on_format: FxHashMap<String, bool>,
     pub remove_trailing_whitespace_on_save: bool,
     pub ensure_final_newline_on_save: bool,
-    /// Whether outlines and breadcrumbs use LSP document symbols instead of tree-sitter.
+    /// Whether outlines and breadcrumbs use LSP document symbols; without them only Markdown has an outline.
     pub lsp_document_symbols: bool,
     /// Where the `editor::Rewrap` action is allowed.
     pub allow_rewrap: RewrapBehavior,

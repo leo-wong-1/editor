@@ -1545,7 +1545,7 @@ pub(crate) async fn build_buffer(
         let buffer = TextBuffer::new_normalized(cx.entity_id().as_non_zero_u64().into(), line_ending, text);
         let mut buffer = Buffer::build(buffer, Some(blob), Capability::ReadWrite, cx);
         buffer.set_language_registry(Arc::clone(language_registry));
-        buffer.set_language_async(language, cx);
+        buffer.set_language(language, cx);
         buffer
     });
     Ok(buffer)

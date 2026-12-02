@@ -1686,12 +1686,9 @@ impl EventEmitter<Event> for MultiBuffer {}
 
 impl MultiBufferSnapshot {
     pub fn text(&self) -> String {
-        self.chunks(
-            MultiBufferOffset::ZERO..self.len(),
-            LanguageAwareStyling { tree_sitter: false, diagnostics: false },
-        )
-        .map(|chunk| chunk.text)
-        .collect()
+        self.chunks(MultiBufferOffset::ZERO..self.len(), LanguageAwareStyling { syntax: false, diagnostics: false })
+            .map(|chunk| chunk.text)
+            .collect()
     }
 
     pub fn reversed_chars_at<T: ToOffset>(&self, position: T) -> impl Iterator<Item = char> + '_ {
@@ -1717,7 +1714,7 @@ impl MultiBufferSnapshot {
     }
 
     pub fn text_for_range<T: ToOffset>(&self, range: Range<T>) -> impl Iterator<Item = &str> + '_ {
-        self.chunks(range, LanguageAwareStyling { tree_sitter: false, diagnostics: false }).map(|chunk| chunk.text)
+        self.chunks(range, LanguageAwareStyling { syntax: false, diagnostics: false }).map(|chunk| chunk.text)
     }
 
     pub fn is_line_blank(&self, row: MultiBufferRow) -> bool {
@@ -2843,7 +2840,7 @@ impl MultiBufferSnapshot {
     /// to multibuffer offsets and returned.
     ///
     /// Returns `None` if the input range spans multiple excerpts.
-    pub fn map_excerpt_ranges<'a, T>(
+    fn map_excerpt_ranges<'a, T>(
         &'a self,
         position: Range<MultiBufferOffset>,
         f: impl FnOnce(&'a BufferSnapshot, ExcerptRange<BufferOffset>, Range<BufferOffset>) -> Vec<(Range<BufferOffset>, T)>,

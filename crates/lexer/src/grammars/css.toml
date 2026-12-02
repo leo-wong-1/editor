@@ -1,0 +1,132 @@
+name = "css"
+aliases = ["scss", "less"]
+brackets = ["{}", "()", "[]"]
+bracket_capture = "punctuation.bracket"
+
+# Selectors and at-rules. A block of declarations follows `{`.
+[mode.main]
+rules = [
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = "//", capture = "comment", class = "comment", line = true },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    # These hold declarations; the block of any other at-rule holds rules.
+    { lit = ["@font-face", "@page", "@property", "@counter-style", "@position-try"], capture = "keyword" },
+    { lit = "@", capture = "keyword", push = "at_rule" },
+    { lit = "{", push = "block" },
+    { lit = "[", push = "attribute" },
+    { word = "selector" },
+    { scan = "number", capture = "number" },
+    { lit = ["::", ":", ".", "#"], capture = "punctuation.delimiter" },
+    { lit = [",", ";"], capture = "punctuation.delimiter" },
+    { lit = [">", "+", "~", "*", "&", "="], capture = "operator" },
+]
+
+# From `@` to the `;` that ends the rule or the `{` of its block of rules.
+[mode.at_rule]
+rules = [
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = ";", capture = "punctuation.delimiter", pop = true },
+    { lit = "{", set = "rules" },
+    { word = "at" },
+    { scan = "number", capture = "number" },
+    { lit = [":", ","], capture = "punctuation.delimiter" },
+    { lit = [">=", "<=", ">", "<", "="], capture = "operator" },
+]
+
+[mode.rules]
+include = "main"
+rules = [{ lit = "}", pop = true }]
+
+# Declarations, and nested rules.
+[mode.block]
+rules = [
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = "//", capture = "comment", class = "comment", line = true },
+    { lit = "}", pop = true },
+    { lit = "{", push = "block" },
+    { lit = "@", capture = "keyword", push = "at_rule" },
+    { lit = ":", capture = "punctuation.delimiter", push = "value" },
+    { word = "property" },
+    { lit = ["::", ".", "#", ",", ";"], capture = "punctuation.delimiter" },
+    { lit = [">", "+", "~", "*", "&"], capture = "operator" },
+]
+
+# From the `:` of a declaration to its `;`. A `{` instead means it was a nested selector.
+[mode.value]
+rules = [
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = ";", capture = "punctuation.delimiter", pop = true },
+    { lit = "}", keep = true, pop = true },
+    { lit = "{", set = "block" },
+    { lit = "!important", capture = "keyword" },
+    { lit = "#", capture = "constant" },
+    { scan = "number", capture = "number" },
+    { word = "value" },
+    { lit = ",", capture = "punctuation.delimiter" },
+    { lit = ["+", "-", "*", "/", "%"], capture = "operator" },
+]
+
+[mode.attribute]
+rules = [
+    { lit = "]", pop = true },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { word = "attribute" },
+    { lit = ["~=", "|=", "^=", "$=", "*=", "="], capture = "operator" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "*/", capture = "comment", pop = true }]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+[words.selector]
+chars = "-"
+start_chars = "-"
+default = "tag"
+before = { "(" = "function" }
+after = { "." = "selector.class", "#" = "selector.id", ":" = "selector.pseudo", "::" = "selector.pseudo", "@" = "keyword" }
+method = "selector.pseudo"
+
+[words.at]
+chars = "-"
+start_chars = "-"
+after = { "@" = "keyword" }
+before = { ":" = "property", "(" = "function" }
+
+[words.at.table]
+"keyword.operator" = "and not only or"
+
+[words.property]
+chars = "-"
+start_chars = "-"
+default = "tag"
+before = { ":" = "property" }
+after = { "." = "selector.class", "#" = "selector.id", "::" = "selector.pseudo", "@" = "keyword" }
+
+[words.value]
+chars = "-"
+start_chars = "-"
+before = { "(" = "function" }
+after = { "#" = "constant" }
+
+[words.attribute]
+chars = "-"
+default = "attribute"

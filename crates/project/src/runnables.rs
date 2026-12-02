@@ -1,4 +1,4 @@
-//! Tasks for tree-sitter runnables (the gutter run icon), built by the buffer's language.
+//! Tasks for the runnables a language finds in its buffers (the gutter run icon).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,19 +15,18 @@ use language::RunContext;
 use rustc_hash::FxHashMap;
 use task::RunnableTag;
 use task::SpawnInTerminal;
-use text::Anchor;
 
 use crate::Project;
 
 impl Project {
-    /// The tasks `language` offers for a runnable at `position` in `buffer`, in tag order.
+    /// The tasks `language` offers for a runnable it found in `buffer`, in tag order.
     pub fn language_runnables(
         &self,
         buffer: &Entity<Buffer>,
-        position: Anchor,
         language: &Arc<Language>,
         tags: &[RunnableTag],
         captures: &FxHashMap<String, String>,
+        symbol: Option<String>,
         cx: &App,
     ) -> Task<Vec<SpawnInTerminal>> {
         let Some(provider) = language.context_provider() else {
@@ -38,10 +37,6 @@ impl Project {
             return Task::ready(Vec::new());
         };
         let worktree_root = self.worktree_root_dir(file.worktree_id(cx), cx);
-        let symbol = buffer.snapshot().symbols_containing(position, None).pop().map(|symbol| {
-            let range = symbol.name_ranges.last().cloned().unwrap_or(0..symbol.text.len());
-            symbol.text[range].to_owned()
-        });
         let context = RunContext {
             tag: SharedString::default(),
             captures: captures.clone(),

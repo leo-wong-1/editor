@@ -252,7 +252,7 @@ fn open_words_buffer(project: &Entity<Project>, worktree_id: WorktreeId, cx: &mu
 
 fn check_mode(buffer: &Buffer) -> Option<CheckMode> {
     let language = buffer.language()?;
-    if language.grammar().is_some_and(|grammar| grammar.spell_check_config.is_some()) {
+    if language.has_grammar() {
         return Some(CheckMode::Syntax);
     }
     match language.name().as_ref() {
@@ -280,12 +280,13 @@ fn misspelled_ranges(
 
     let regions = match mode {
         CheckMode::Syntax => {
-            let (spell, nospell) = snapshot.spell_check_ranges(range.clone());
-            let spell = spell
+            let spell = snapshot
+                .spell_check_ranges(range.clone())
+                .unwrap_or_default()
                 .into_iter()
                 .map(|region| region.start.max(range.start)..region.end.min(range.end))
                 .filter(|region| !region.is_empty());
-            subtract(merge(spell), merge(nospell.into_iter()))
+            merge(spell)
         }
         CheckMode::WholeText { git_commit } => {
             let scissors_row = git_commit
@@ -332,29 +333,6 @@ fn merge(ranges: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
         }
     }
     merged
-}
-
-/// Removes `holes` from `ranges`; both sorted and disjoint.
-fn subtract(ranges: Vec<Range<usize>>, holes: Vec<Range<usize>>) -> Vec<Range<usize>> {
-    let mut result = Vec::new();
-    let mut holes = holes.iter().peekable();
-    for range in ranges {
-        let mut start = range.start;
-        while holes.next_if(|hole| hole.end <= start).is_some() {}
-        for hole in holes.clone() {
-            if hole.start >= range.end {
-                break;
-            }
-            if hole.start > start {
-                result.push(start..hole.start);
-            }
-            start = start.max(hole.end);
-        }
-        if start < range.end {
-            result.push(start..range.end);
-        }
-    }
-    result
 }
 
 /// Offers dictionary suggestions and "add to `spellcheck.txt`" for the

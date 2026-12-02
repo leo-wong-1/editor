@@ -75,10 +75,10 @@ impl LanguageTest {
         cx.notify();
     }
 
-    /// Resolves once the open sample is not being parsed.
-    fn parsed(&self, cx: &App) -> Option<impl Future<Output = ()> + use<>> {
-        let buffer = self.editor.as_ref()?.read(cx).buffer().read(cx).as_singleton()?;
-        Some(buffer.read(cx).parsing_idle())
+    /// Whether the open sample's language is loaded.
+    fn has_language(&self, cx: &App) -> bool {
+        let buffer = self.editor.as_ref().and_then(|editor| editor.read(cx).buffer().read(cx).as_singleton());
+        buffer.is_some_and(|buffer| buffer.read(cx).language().is_some())
     }
 
     /// The language of the open sample and what highlights it.
@@ -89,7 +89,7 @@ impl LanguageTest {
         };
         let buffer = buffer.read(cx);
         let language = buffer.language().map(|language| language.name());
-        samples::status(language.as_ref().map(AsRef::as_ref), buffer.fallback_syntax_name()).into()
+        samples::status(language.as_ref().map(AsRef::as_ref), buffer.syntax_name()).into()
     }
 }
 
@@ -124,7 +124,7 @@ impl Render for LanguageTest {
                     .flex_col()
                     .flex_1()
                     .h_full()
-                    .child(div().px(px(10.)).py(px(4.)).text_color(c.text_muted).child(self.status(cx)))
+                    .child(div().id("status").px(px(10.)).py(px(4.)).text_color(c.text_muted).child(self.status(cx)))
                     .child(div().flex_1().bg(c.editor_background).children(self.editor.clone())),
             )
     }
@@ -177,14 +177,14 @@ fn main() {
             return;
         };
         cx.spawn(async move |cx| {
-            // Let the sample load. Its first draw starts the parse, so draw, wait for the
-            // parse, and capture the next draw.
+            // Let the sample load. A language takes a moment to load, and until then the file
+            // name picks the grammar. A sample without a language waits it out.
             cx.background_executor().timer(Duration::from_millis(500)).await;
-            // Through the untyped handle: drawing renders the root view, which a typed update
-            // would still hold.
-            cx.update_window(window.into(), |_, window, cx| window.draw_if_dirty(cx)).ok();
-            if let Ok(Some(parsed)) = window.update(cx, |this, _, cx| this.parsed(cx)) {
-                parsed.await;
+            for _ in 0..30 {
+                if window.update(cx, |this, _, cx| this.has_language(cx)).unwrap_or(true) {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(100)).await;
             }
             cx.background_executor().timer(Duration::from_millis(100)).await;
             let image = cx.update_window(window.into(), |_, window, cx| {

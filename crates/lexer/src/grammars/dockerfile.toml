@@ -1,0 +1,40 @@
+name = "dockerfile"
+aliases = ["docker", "Containerfile"]
+brackets = ["[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = "#", line_start = true, capture = "comment", class = "comment", line = true },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = "$", capture = "punctuation.special" },
+    { word = "instruction", line_start = true },
+    { word = "word" },
+    { scan = "number", capture = "number" },
+    { lit = ["&&", "||", "=", "\\"], capture = "operator" },
+]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+line = true
+rules = [{ lit = "'", capture = "string", pop = true }]
+
+[words.instruction.table]
+keyword = """
+ADD ARG CMD COPY ENTRYPOINT ENV EXPOSE FROM HEALTHCHECK LABEL MAINTAINER ONBUILD RUN SHELL STOPSIGNAL USER VOLUME \
+WORKDIR"""
+
+[words.word]
+chars = "-."
+after = { "$" = "variable" }
+
+[words.word.table]
+keyword = "AS"

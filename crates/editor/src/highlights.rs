@@ -73,7 +73,7 @@ impl Editor {
         let word_ranges = cx.background_spawn(async move {
             // this might look odd to put on the background thread, but
             // `surrounding_word` can be quite expensive as it calls into
-            // tree-sitter language scopes
+            // the buffer's lexer tokens
             let (start_word_range, _) = snapshot.surrounding_word(cursor_buffer_position, None);
             let (end_word_range, _) = snapshot.surrounding_word(tail_buffer_position, None);
             (start_word_range, end_word_range)

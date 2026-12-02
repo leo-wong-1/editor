@@ -14,7 +14,7 @@ use serde::de;
 use crate::LanguageName;
 
 /// Top-level configuration for a language, typically loaded from a `config.toml`
-/// shipped alongside the grammar.
+/// shipped with the editor.
 #[derive(Clone, Debug, Deserialize)]
 pub struct LanguageConfig {
     /// Human-readable name of the language.
@@ -92,9 +92,9 @@ pub struct LanguageConfig {
     /// languages, but should not appear to the user as a distinct language.
     #[serde(default)]
     pub hidden: bool,
-    /// If configured, this language contains JSX style tags, and should support auto-closing of those tags.
+    /// Whether typing the `>` of an opening tag inserts its closing tag.
     #[serde(default)]
-    pub jsx_tag_auto_close: Option<JsxTagAutoCloseConfig>,
+    pub jsx_tag_auto_close: bool,
     /// A list of characters that ed should treat as word characters for completion queries.
     #[serde(default)]
     pub completion_query_characters: FxHashSet<char>,
@@ -139,7 +139,7 @@ impl Default for LanguageConfig {
             collapsed_placeholder: String::new(),
             wrap_characters: None,
             hidden: false,
-            jsx_tag_auto_close: None,
+            jsx_tag_auto_close: false,
             completion_query_characters: FxHashSet::default(),
             linked_edit_characters: FxHashSet::default(),
         }
@@ -150,8 +150,6 @@ impl Default for LanguageConfig {
 pub struct DecreaseIndentConfig {
     #[serde(default, deserialize_with = "deserialize_regex")]
     pub pattern: Option<Regex>,
-    #[serde(default)]
-    pub valid_after: Vec<String>,
 }
 
 /// Configuration for continuing ordered lists with auto-incrementing numbers.
@@ -207,33 +205,6 @@ impl PartialEq for LanguageMatcher {
             && self.first_line_pattern.as_ref().map(Regex::as_str)
                 == other.first_line_pattern.as_ref().map(Regex::as_str)
     }
-}
-
-/// The configuration for JSX tag auto-closing.
-#[derive(Clone, Deserialize, Debug)]
-pub struct JsxTagAutoCloseConfig {
-    /// The name of the node for a opening tag.
-    pub open_tag_node_name: String,
-    /// The name of the node for an closing tag.
-    pub close_tag_node_name: String,
-    /// The name of the node for a complete element with children for open and close tags.
-    pub jsx_element_node_name: String,
-    /// The name of the node found within both opening and closing
-    /// tags that describes the tag name.
-    pub tag_name_node_name: String,
-    /// Alternate Node names for tag names.
-    /// Specifically needed as TSX represents the name in `<Foo.Bar>`
-    /// as `member_expression` rather than `identifier` as usual.
-    #[serde(default)]
-    pub tag_name_node_name_alternates: Vec<String>,
-    /// Some grammars are smart enough to detect a closing tag
-    /// that is not valid i.e. doesn't match it's corresponding
-    /// opening tag or does not have a corresponding opening tag
-    /// This should be set to the name of the node for invalid
-    /// closing tags if the grammar contains such a node, otherwise
-    /// detecting already closed tags will not work properly.
-    #[serde(default)]
-    pub erroneous_close_tag_node_name: Option<String>,
 }
 
 /// The configuration for block comments for this language.
@@ -321,7 +292,7 @@ impl<T> Override<T> {
 pub struct BracketPairConfig {
     /// A list of character pairs that should be treated as brackets in the context of a given language.
     pub pairs: Vec<BracketPair>,
-    /// A list of tree-sitter scopes for which a given bracket should not be active.
+    /// A list of scopes (`string`, `comment`) for which a given bracket should not be active.
     /// N-th entry in `[Self::disabled_scopes_by_bracket_ix]` contains a list of disabled scopes for an n-th entry in `[Self::pairs]`.
     pub disabled_scopes_by_bracket_ix: Vec<Vec<String>>,
 }

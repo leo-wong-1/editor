@@ -857,7 +857,7 @@ impl FoldSnapshot {
     pub fn chars_at(&self, start: FoldPoint) -> impl '_ + Iterator<Item = char> {
         self.chunks(
             start.to_offset(self)..self.len(),
-            LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+            LanguageAwareStyling { syntax: false, diagnostics: false },
             Highlights::default(),
         )
         .flat_map(|chunk| chunk.text.chars())
@@ -866,7 +866,7 @@ impl FoldSnapshot {
     pub(crate) fn chunks_at(&self, start: FoldPoint) -> FoldChunks<'_> {
         self.chunks(
             start.to_offset(self)..self.len(),
-            LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+            LanguageAwareStyling { syntax: false, diagnostics: false },
             Highlights::default(),
         )
     }

@@ -1,9 +1,6 @@
-//! Each language's `runnables.scm` over a real fixture, through the task builder its
+//! Each language's runnable scanner over a real fixture, through the task builder its
 //! `ContextProvider::runnables` uses.
 
-use std::collections::BTreeMap;
-
-use language::RunContext;
 use languages::bash::bash_tasks;
 use languages::go::go_tasks;
 use languages::json::composer_script_task;
@@ -31,7 +28,7 @@ fn package_json(file: &str) -> PackageJsonData {
 
 #[test]
 fn markdown_shell_blocks_run_their_code_from_the_file_folder() {
-    let contexts = runnable_contexts("markdown", tree_sitter_md::LANGUAGE.into(), "markdown/README.md");
+    let contexts = runnable_contexts("markdown/README.md");
     let tasks = contexts
         .iter()
         .filter_map(|(row, cx)| {
@@ -54,7 +51,7 @@ fn markdown_shell_blocks_run_their_code_from_the_file_folder() {
 
 #[test]
 fn python_offers_pytest_targets_and_module_main_from_the_worktree_root() {
-    let contexts = runnable_contexts("python", tree_sitter_python::LANGUAGE.into(), "python/test_calc.py");
+    let contexts = runnable_contexts("python/test_calc.py");
     let mut tasks = contexts.iter().filter_map(|(row, cx)| Some(line(*row, &python_tasks(cx)?))).collect::<Vec<_>>();
     tasks.sort();
     assert_eq!(
@@ -70,7 +67,7 @@ fn python_offers_pytest_targets_and_module_main_from_the_worktree_root() {
 
 #[test]
 fn package_json_scripts_run_with_its_package_manager() {
-    let contexts = runnable_contexts("json", tree_sitter_json::LANGUAGE.into(), "json/package.json");
+    let contexts = runnable_contexts("json/package.json");
     let tags = contexts.iter().map(|(row, cx)| (*row, cx.tag.as_ref())).collect::<Vec<_>>();
     assert_eq!(tags, [(3, "package-script"), (3, "composer-script")]);
     let (row, cx) = &contexts[0];
@@ -81,7 +78,7 @@ fn package_json_scripts_run_with_its_package_manager() {
 
 #[test]
 fn composer_scripts_run_against_the_manifest_folder() {
-    let contexts = runnable_contexts("json", tree_sitter_json::LANGUAGE.into(), "json/php/composer.json");
+    let contexts = runnable_contexts("json/php/composer.json");
     let (row, cx) = contexts.iter().find(|(_, cx)| cx.tag.as_ref() == "composer-script").unwrap();
     let task = composer_script_task(cx, cx.capture("script").unwrap().to_owned());
     assert_eq!(line(*row, &task), "2: composer -d $ASSETS/json/php lint (.)");
@@ -89,16 +86,8 @@ fn composer_scripts_run_against_the_manifest_folder() {
 
 #[test]
 fn go_offers_package_test_subtest_and_benchmark_runs() {
-    let contexts = runnable_contexts("go", tree_sitter_go::LANGUAGE.into(), "go/calc/calc_test.go");
-    // The innermost outline symbol the editor passes for each row.
-    let symbols = BTreeMap::from([(4, "TestAdd"), (5, "TestAdd"), (8, "BenchmarkAdd")]);
-    let mut tasks = contexts
-        .into_iter()
-        .filter_map(|(row, cx)| {
-            let symbol = symbols.get(&row).map(|symbol| (*symbol).to_owned());
-            Some(line(row, &go_tasks(&RunContext { symbol, ..cx })?))
-        })
-        .collect::<Vec<_>>();
+    let contexts = runnable_contexts("go/calc/calc_test.go");
+    let mut tasks = contexts.iter().filter_map(|(row, cx)| Some(line(*row, &go_tasks(cx)?))).collect::<Vec<_>>();
     tasks.sort();
     assert_eq!(
         tasks,
@@ -113,7 +102,7 @@ fn go_offers_package_test_subtest_and_benchmark_runs() {
 
 #[test]
 fn bash_scripts_run_from_the_worktree_root() {
-    let contexts = runnable_contexts("bash", tree_sitter_bash::LANGUAGE.into(), "bash/build.sh");
+    let contexts = runnable_contexts("bash/build.sh");
     let tasks = contexts
         .iter()
         .flat_map(|(row, cx)| bash_tasks(cx).into_iter().map(|task| line(*row, &task)))
@@ -123,16 +112,11 @@ fn bash_scripts_run_from_the_worktree_root() {
 
 #[test]
 fn js_tests_run_with_the_runner_in_package_json() {
-    let contexts =
-        runnable_contexts("typescript", tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), "ts/calc.test.ts");
+    let contexts = runnable_contexts("ts/calc.test.ts");
     let data = package_json("ts/package.json");
     let tasks = contexts
-        .into_iter()
-        .flat_map(|(row, cx)| {
-            // The outline symbol the editor passes for a `test(...)` call.
-            let cx = RunContext { symbol: Some("adds".to_owned()), ..cx };
-            js_test_tasks(&cx, &data, "npm").into_iter().map(move |task| line(row, &task))
-        })
+        .iter()
+        .flat_map(|(row, cx)| js_test_tasks(cx, &data, "npm").into_iter().map(move |task| line(*row, &task)))
         .collect::<Vec<_>>();
     assert_eq!(
         tasks,

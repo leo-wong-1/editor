@@ -1,0 +1,36 @@
+# JSON, with the comments of JSONC.
+name = "json"
+aliases = ["jsonc"]
+brackets = ["[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = "//", capture = "comment", class = "comment", line = true },
+    { lit = "/*", capture = "comment", push = "comment" },
+    # A string right before `:` is a key.
+    { scan = "double_quoted", peek = ":", capture = "property.json_key", class = "string" },
+    { lit = '"', capture = "string", push = "string" },
+    { word = "literal" },
+    { lit = "-", peek = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], capture = "number" },
+    { scan = "number", capture = "number" },
+    { lit = [",", ":"], capture = "punctuation.delimiter" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "*/", capture = "comment", pop = true }]
+
+[mode.string]
+class = "string"
+capture = "string"
+line = true
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = '"', capture = "string", pop = true },
+]
+
+[words.literal.table]
+boolean = "true false"
+"constant.builtin" = "null"

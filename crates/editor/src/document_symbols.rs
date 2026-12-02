@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use futures::FutureExt as _;
+use gpui::AppContext as _;
 use gpui::Context;
 use gpui::HighlightStyle;
 use gpui::Task;
@@ -23,8 +24,8 @@ use crate::LSP_REQUEST_DEBOUNCE_TIMEOUT;
 use crate::display_map::DisplaySnapshot;
 
 impl Editor {
-    /// Returns all document outline items for a buffer, using LSP or
-    /// tree-sitter based on the `document_symbols` setting.
+    /// Returns all document outline items for a buffer, from LSP or, with the
+    /// `document_symbols` setting off, the buffer's Markdown headings.
     /// External consumers (outline panel) should use this.
     pub fn buffer_outline_items(
         &self,
@@ -47,18 +48,10 @@ impl Editor {
                     .unwrap_or_default()
             })
         } else {
-            // Outlines come from the syntax tree, which a deferred buffer may still
-            // be building; one-shot callers (symbol navigation) don't retry.
-            let parsed = buffer.update(cx, |buffer, cx| {
-                buffer.ensure_parsed(cx);
-                buffer.parsing_idle()
-            });
+            // Without a language server only Markdown has an outline: its headings.
             let syntax = theme::theme().syntax();
-            cx.spawn(async move |_, cx| {
-                parsed.await;
-                let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
-                cx.background_executor().spawn(async move { buffer_snapshot.outline(Some(syntax)).items }).await
-            })
+            let buffer_snapshot = buffer.read(cx).snapshot();
+            cx.background_spawn(async move { buffer_snapshot.outline(Some(syntax)).items })
         }
     }
 
@@ -151,7 +144,7 @@ fn lsp_symbols_enabled(buffer: &Buffer) -> bool {
 }
 
 /// Finds where the symbol name appears in the buffer and returns combined
-/// (tree-sitter + semantic token) highlights for those positions.
+/// (lexer + semantic token) highlights for those positions.
 ///
 /// First tries to find the name verbatim near the selection range so that
 /// complex names (`impl Trait for Type`) get full highlighting. Falls back
@@ -188,10 +181,7 @@ fn highlights_from_buffer(
         } else {
             let mut offset = 0;
             buffer_snapshot
-                .chunks(
-                    item.source_range_for_text.clone(),
-                    LanguageAwareStyling { tree_sitter: true, diagnostics: false },
-                )
+                .chunks(item.source_range_for_text.clone(), LanguageAwareStyling { syntax: true, diagnostics: false })
                 .filter_map(|chunk| {
                     let start = offset;
                     offset += chunk.text.len();

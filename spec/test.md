@@ -27,15 +27,13 @@
 
 ## Packages
 
-- `test/syntax_test` runs `language::walk_syntax` (behind `edctl syntax-tree`)
-  and `language::in_test_item` (test-code detection for find references)
-  over real tree-sitter grammar parses of files in `assets/`.
-- `test/task_test` runs each language's bundled `runnables.scm` over real
-  fixture files in `assets/` (the folder stands in for the worktree root) and
-  feeds the matches to the task builders behind `ContextProvider::runnables`
-  (public in each language module, e.g. `languages::go::go_tasks`). It runs no app or project, so the
-  outline symbol and the async `package.json` lookups are supplied by the
-  test; the click-to-terminal path is checked with `edctl`. Rust runnables
+- `test/task_test` runs each language's runnable scanner (what
+  `ContextProvider::find_runnables` calls, e.g. `languages::go::go_runnables`)
+  over real fixture files in `assets/` (the folder stands in for the worktree
+  root) and feeds what it finds to the task builders behind
+  `ContextProvider::runnables` (public in each language module, e.g.
+  `languages::go::go_tasks`). It runs no app or project, so the async
+  `package.json` lookups are supplied by the test; the click-to-terminal path is checked with `edctl`. Rust runnables
   come from rust-analyzer and are not covered.
 - `test/theme_test` is a GUI tool, not a test target: everything is in `src/`
   (`main.rs` plus modules with unit tests), and `cargo run -p theme_test`
@@ -48,8 +46,9 @@
   `assets/` and opens the selected one in a real editor;
   `cargo run -p language_test -- <sample> <file.png>` saves a screenshot of one
   sample and exits. Samples are opened through a real project, so the language
-  comes from the registry and the file name as in the app, and the header says
-  whether tree-sitter or the fallback highlights it. No language server runs
+  comes from the registry and the file name as in the app, and the header
+  names the language and the lexer grammar that highlights it. A screenshot
+  waits up to 3 s for the sample's language to load. No language server runs
   (no semantic tokens) and no keymap is loaded. Add a file to `assets/` to
   cover another language; run it before and after a highlighting change.
 - Name packages `<topic>_test`. Members are picked up by `test/*`.

@@ -77,9 +77,5 @@ fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef {
-        grammar: Some(tree_sitter_html::LANGUAGE.into()),
-        adapters: vec![Arc::new(HtmlLspAdapter)],
-        ..LanguageDef::new("html", settings())
-    }]
+    vec![LanguageDef { adapters: vec![Arc::new(HtmlLspAdapter)], ..LanguageDef::new("html", settings()) }]
 }

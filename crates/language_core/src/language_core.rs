@@ -1,27 +1,8 @@
-// language_core: tree-sitter grammar infrastructure, LSP adapter traits,
-// language configuration, and highlight mapping.
+// language_core: language configuration, LSP adapter traits and highlight mapping.
 
-mod grammar;
-pub mod highlight_cache;
 pub mod highlight_map;
 mod language_config;
 
-pub use grammar::BracketsConfig;
-pub use grammar::BracketsPatternConfig;
-pub use grammar::Grammar;
-pub use grammar::GrammarId;
-pub use grammar::HighlightsConfig;
-pub use grammar::IndentConfig;
-pub use grammar::InjectionConfig;
-pub use grammar::InjectionPatternConfig;
-pub use grammar::OutlineConfig;
-pub use grammar::OverrideConfig;
-pub use grammar::OverrideEntry;
-pub use grammar::RunnableCapture;
-pub use grammar::RunnableConfig;
-pub use grammar::SpellCheckConfig;
-pub use grammar::TextObject;
-pub use grammar::TextObjectConfig;
 pub use highlight_map::CaptureId;
 pub use highlight_map::HighlightId;
 pub use highlight_map::HighlightMap;
@@ -29,7 +10,6 @@ pub use language_config::BlockCommentConfig;
 pub use language_config::BracketPair;
 pub use language_config::BracketPairConfig;
 pub use language_config::DecreaseIndentConfig;
-pub use language_config::JsxTagAutoCloseConfig;
 pub use language_config::LanguageConfig;
 pub use language_config::LanguageConfigOverride;
 pub use language_config::LanguageMatcher;
@@ -42,7 +22,6 @@ mod code_label;
 mod language_name;
 mod lsp_adapter;
 mod manifest;
-mod queries;
 
 pub use code_label::CodeLabel;
 pub use code_label::CodeLabelBuilder;
@@ -54,7 +33,3 @@ pub use lsp_adapter::BinaryStatus;
 pub use lsp_adapter::LanguageServerStatusUpdate;
 pub use lsp_adapter::ServerHealth;
 pub use manifest::ManifestName;
-pub use queries::LanguageQueries;
-pub use queries::QueryFile;
-pub use queries::QueryFileContents;
-pub use queries::QueryFiles;

@@ -210,7 +210,7 @@ pub(crate) fn deploy_context_menu(
         let can_edit = !editor.read_only(cx);
         let format_selections = can_edit && editor.can_format_selections(cx);
 
-        let is_rust = buffer.language_at(anchor).is_some_and(|language| rust_analyzer_ext::is_rust_language(language));
+        let is_rust = buffer.language_at(anchor).is_some_and(|language| rust_analyzer_ext::is_rust_language(&language));
 
         let can_preview = window.is_action_available(&OpenPreview, cx);
 

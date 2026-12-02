@@ -20,11 +20,9 @@ use language::Language;
 use language::LanguageScope;
 use language::Outline;
 use language::OutlineItem;
-use language::TreeSitterOptions;
 use language::language_settings::AllLanguageSettings;
 use language::language_settings::INDENT_GUIDES;
 use language::language_settings::LanguageSettings;
-use language_core::TextObject;
 use rope::Point;
 use smallvec::SmallVec;
 use sum_tree::Bias;
@@ -202,27 +200,6 @@ impl MultiBufferSnapshot {
         Some(results.into_iter().map(|(range, ())| range).tuples())
     }
 
-    /// Returns enclosing bracket ranges containing the given range or returns None if the range is
-    /// not contained in a single excerpt.
-    pub fn text_object_ranges<T: ToOffset>(
-        &self,
-        range: Range<T>,
-        options: TreeSitterOptions,
-    ) -> impl Iterator<Item = (Range<MultiBufferOffset>, TextObject)> + '_ {
-        let range = range.start.to_offset(self)..range.end.to_offset(self);
-        self.map_excerpt_ranges(range, |buffer, excerpt_range, input_buffer_range| {
-            buffer
-                .text_object_ranges(input_buffer_range, options)
-                .filter(|(range, _)| {
-                    excerpt_range.context.start.0 <= range.start && range.end <= excerpt_range.context.end.0
-                })
-                .map(|(range, text_object)| (BufferOffset(range.start)..BufferOffset(range.end), text_object))
-                .collect()
-        })
-        .into_iter()
-        .flatten()
-    }
-
     pub fn bracket_ranges<T: ToOffset>(
         &self,
         range: Range<T>,
@@ -244,25 +221,6 @@ impl MultiBufferSnapshot {
                 .collect()
         })?;
         Some(results.into_iter().map(|(range, ())| range).tuples())
-    }
-
-    pub fn runnable_ranges(
-        &self,
-        range: Range<Anchor>,
-    ) -> impl Iterator<Item = (Range<Anchor>, language::RunnableRange)> + '_ {
-        let range = range.start.to_offset(self)..range.end.to_offset(self);
-        self.lift_buffer_metadata(range, move |buffer, range| {
-            Some(
-                language::runnable_ranges(buffer, range.clone())
-                    .filter(move |runnable| {
-                        runnable.run_range.start >= range.start && runnable.run_range.end < range.end
-                    })
-                    .map(|runnable| (runnable.run_range.clone(), runnable)),
-            )
-        })
-        .map(|(run_range, runnable, _)| {
-            (self.anchor_after(run_range.start)..self.anchor_before(run_range.end), runnable)
-        })
     }
 
     fn line_indents(
@@ -560,7 +518,7 @@ impl MultiBufferSnapshot {
         result.into_iter()
     }
 
-    pub fn language_at<T: ToOffset>(&self, offset: T) -> Option<&Arc<Language>> {
+    pub fn language_at<T: ToOffset>(&self, offset: T) -> Option<Arc<Language>> {
         let (buffer, offset) = self.point_to_buffer_offset(offset)?;
         buffer.language_at(offset)
     }
@@ -661,24 +619,20 @@ impl MultiBufferSnapshot {
         })
     }
 
-    pub fn syntax_ancestor<T: ToOffset>(
-        &self,
-        range: Range<T>,
-    ) -> Option<(tree_sitter::Node<'_>, Range<MultiBufferOffset>)> {
+    /// The smallest syntactic range that holds `range` and is larger than it
+    /// (see [`BufferSnapshot::enclosing_range`]), if it is within one excerpt.
+    pub fn enclosing_range<T: ToOffset>(&self, range: Range<T>) -> Option<Range<MultiBufferOffset>> {
         let range = range.start.to_offset(self)..range.end.to_offset(self);
         let results = self.map_excerpt_ranges(range, |buffer, excerpt_range, input_buffer_range| {
-            let Some(node) = buffer.syntax_ancestor(input_buffer_range) else {
-                return vec![];
-            };
-            let node_range = node.byte_range();
-            if excerpt_range.context.start.0 <= node_range.start && node_range.end <= excerpt_range.context.end.0 {
-                vec![(BufferOffset(node_range.start)..BufferOffset(node_range.end), node)]
-            } else {
-                vec![]
-            }
+            let enclosing = buffer.enclosing_range(input_buffer_range).filter(|enclosing| {
+                excerpt_range.context.start.0 <= enclosing.start && enclosing.end <= excerpt_range.context.end.0
+            });
+            enclosing
+                .map(|enclosing| (BufferOffset(enclosing.start)..BufferOffset(enclosing.end), ()))
+                .into_iter()
+                .collect()
         })?;
-        let (output_range, node) = results.into_iter().next()?;
-        Some((node, output_range))
+        Some(results.into_iter().next()?.0)
     }
 
     pub fn outline(&self, theme: Option<&SyntaxTheme>) -> Option<Outline<Anchor>> {

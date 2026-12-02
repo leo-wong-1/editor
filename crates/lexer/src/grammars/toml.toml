@@ -1,0 +1,72 @@
+name = "toml"
+brackets = ["[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = "#", capture = "comment", class = "comment", line = true },
+    { lit = "[[", line_start = true, capture = "punctuation.bracket", push = "header" },
+    { lit = "[", line_start = true, capture = "punctuation.bracket", push = "header" },
+    { lit = '"""', capture = "string", push = "multiline_string" },
+    { lit = "'''", capture = "string", push = "multiline_literal" },
+    { lit = '"', capture = "string", push = "string" },
+    { lit = "'", capture = "string", push = "literal" },
+    { scan = "number", capture = "number" },
+    # Signs, and the separators of a date and time.
+    { lit = ["-", "+", ":"], peek = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], capture = "number" },
+    { word = "key" },
+    { lit = [".", ","], capture = "punctuation.delimiter" },
+    { lit = "=", capture = "operator" },
+]
+
+# `[table]` and `[[array of tables]]`.
+[mode.header]
+line = true
+rules = [
+    { lit = "]]", capture = "punctuation.bracket", pop = true },
+    { lit = "]", capture = "punctuation.bracket", pop = true },
+    { lit = '"', capture = "string", push = "string" },
+    { lit = "'", capture = "string", push = "literal" },
+    { word = "header" },
+    { lit = ".", capture = "punctuation.delimiter" },
+]
+
+[mode.string]
+class = "string"
+capture = "string"
+line = true
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = '"', capture = "string", pop = true },
+]
+
+[mode.literal]
+class = "string"
+capture = "string"
+line = true
+rules = [{ lit = "'", capture = "string", pop = true }]
+
+[mode.multiline_string]
+class = "string"
+capture = "string"
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = '"""', capture = "string", pop = true },
+]
+
+[mode.multiline_literal]
+class = "string"
+capture = "string"
+rules = [{ lit = "'''", capture = "string", pop = true }]
+
+[words.key]
+chars = "-"
+before = { "=" = "property", "." = "property" }
+
+[words.key.table]
+boolean = "true false"
+number = "inf nan"
+
+[words.header]
+chars = "-"
+default = "title"

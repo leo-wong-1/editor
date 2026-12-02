@@ -83,7 +83,7 @@
   an editor styled with another theme drops its minimap rows and scrollbar
   markers and re-resolves semantic tokens, LSP document symbols, the matching
   bracket and spell-check highlights; mermaid diagrams re-render. Accepted
-  gaps, which keep the old colours until their next update: tree-sitter
+  gaps, which keep the old colours until their next update: Markdown
   outlines and search excerpts in the outline panel, the commit details ref
   colour, and an open diagnostic hover.
 - `WindowAppearance` is `Light` or `Dark` only. macOS vibrant and

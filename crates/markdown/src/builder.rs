@@ -21,6 +21,7 @@ use super::Arc;
 use super::Bounds;
 use super::Cell;
 use super::Checkbox;
+use super::HighlightRuns;
 use super::Hsla;
 use super::Language;
 use super::Length;
@@ -34,7 +35,6 @@ use super::RenderedLineElement;
 use super::RenderedLink;
 use super::RenderedMarkdown;
 use super::RenderedText;
-use super::ResolvedHighlights;
 use super::SharedString;
 use super::SmallVec;
 use super::SourceMapping;
@@ -416,7 +416,7 @@ impl MarkdownElementBuilder {
         &mut self,
         text: &str,
         source_range: Range<usize>,
-        highlights: Option<&ResolvedHighlights>,
+        highlights: Option<&HighlightRuns>,
     ) {
         push_source_mappings(&mut self.pending_line.source_mappings, self.pending_line.text.len(), text, &source_range);
         self.pending_line.text.push_str(text);
@@ -429,7 +429,7 @@ impl MarkdownElementBuilder {
             && let Some(resolved) = highlights
         {
             let mut offset = 0;
-            for (run_range, highlight_id) in resolved.runs.iter() {
+            for (run_range, highlight_id) in resolved {
                 if run_range.start > offset {
                     self.pending_line.runs.push(text_style.to_run(run_range.start - offset));
                 }

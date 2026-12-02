@@ -7,6 +7,7 @@ use gpui::App;
 use gpui::AsyncApp;
 use gpui::Task;
 use language::ContextProvider;
+use language::FoundRunnable;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
 use language::RunContext;
@@ -25,9 +26,19 @@ use crate::npx;
 struct BashContextProvider;
 
 impl ContextProvider for BashContextProvider {
+    fn find_runnables(&self, source: &str) -> Vec<FoundRunnable> {
+        bash_runnables(source)
+    }
+
     fn runnables(&self, cx: RunContext, _: &App) -> Task<Vec<SpawnInTerminal>> {
         Task::ready(bash_tasks(&cx))
     }
+}
+
+/// The script as a whole, at its first line with text.
+pub fn bash_runnables(source: &str) -> Vec<FoundRunnable> {
+    let start = source.find(|char: char| !char.is_whitespace());
+    start.map(|offset| FoundRunnable::new(offset, "bash-script")).into_iter().collect()
 }
 
 /// `bash-script`: runs the script file itself, so its shebang picks the interpreter.
@@ -82,7 +93,6 @@ fn settings() -> LanguageSettings {
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
     vec![LanguageDef {
-        grammar: Some(tree_sitter_bash::LANGUAGE.into()),
         adapters: vec![Arc::new(BashLspAdapter)],
         context: Some(Arc::new(BashContextProvider)),
         ..LanguageDef::new("bash", settings())
@@ -112,5 +122,13 @@ mod tests {
         assert_eq!(tasks[0].cwd, Some(PathBuf::from("/w")));
 
         assert!(bash_tasks(&RunContext { tag: "other".into(), ..cx }).is_empty());
+    }
+
+    #[test]
+    fn bash_runnables_tag_the_first_line_with_text() {
+        let found = super::bash_runnables("\n\n#!/bin/sh\necho hi\n");
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].offset, found[0].tags[0].0.as_ref()), (2, "bash-script"));
+        assert!(super::bash_runnables(" \n").is_empty());
     }
 }

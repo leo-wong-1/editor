@@ -47,9 +47,9 @@ impl ActiveBufferLanguage {
                 buffer.language().filter(|language| **language != *PLAIN_TEXT).map(|language| language.name());
             // Files with no registered language (e.g. TOML) still show
             // the name of the syntax they are highlighted with.
-            if let Some(name) = language.or_else(|| {
-                buffer.fallback_syntax_name().map(LanguageName::new).or_else(|| Some(buffer.language()?.name()))
-            }) {
+            if let Some(name) = language
+                .or_else(|| buffer.syntax_name().map(LanguageName::new).or_else(|| Some(buffer.language()?.name())))
+            {
                 active_language = Some(name.0);
             }
         }

@@ -29,9 +29,5 @@ fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef {
-        grammar: Some(tree_sitter_bash::LANGUAGE.into()),
-        file_types: &[".env.*"],
-        ..LanguageDef::new("env", settings())
-    }]
+    vec![LanguageDef { file_types: &[".env.*"], ..LanguageDef::new("env", settings()) }]
 }

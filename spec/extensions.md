@@ -14,7 +14,8 @@ macOS.
 - There are no icon themes: no `icon_theme` setting, selector, or menu item.
   File/folder/chevron icons are one hardcoded set (`file_icons` crate,
   `assets/icons/file_icons/`); to change icons, replace the asset files.
-- Tree-sitter grammars are native only; Wasm grammars cannot be loaded.
+- There are no loadable grammars: syntax comes from the bundled lexer
+  grammars (`lexer.md`).
 - The standalone VS Code theme importer is removed; this fork does not provide
   a theme conversion tool.
 - Extension crates, host proxies, builders, adapters, settings, and remote

@@ -9,18 +9,11 @@ path = "src/language_core.rs"
 
 [dependencies]
 anyhow.workspace = true
-bitflags.workspace = true
 gpui_shared_string.workspace = true
-log.workspace = true
-lru.workspace = true
-parking_lot.workspace = true
 regex = { workspace = true, default-features = true }
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["derive"] }
-smallvec.workspace = true
-strum.workspace = true
-toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
-tree-sitter.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

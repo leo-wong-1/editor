@@ -1,0 +1,30 @@
+# XML: HTML without scripts and styles, with processing instructions and CDATA.
+name = "xml"
+aliases = ["xsd", "xsl", "xslt", "svg", "plist", "csproj", "xaml"]
+base = "html"
+
+[mode.main]
+class = "text"
+rules = [
+    { lit = "<!--", capture = "comment", push = "comment" },
+    { lit = "<![CDATA[", capture = "punctuation.bracket", push = "cdata" },
+    { lit = "<?", capture = "punctuation.bracket", push = "instruction" },
+    { lit = "<!", capture = "tag.doctype", push = "doctype" },
+    { lit = ["</", "<"], capture = "punctuation.bracket", push = "tag" },
+    { lit = "&", capture = "string.special", push = "entity" },
+]
+
+[mode.cdata]
+class = "string"
+capture = "string"
+rules = [{ lit = "]]>", capture = "punctuation.bracket", pop = true }]
+
+[mode.instruction]
+include = "attributes"
+rules = [{ lit = "?>", capture = "punctuation.bracket", pop = true }]
+
+[words.name]
+chars = "-:."
+start_chars = ":"
+default = "attribute"
+after = { "<" = "tag", "</" = "tag", "<?" = "tag" }

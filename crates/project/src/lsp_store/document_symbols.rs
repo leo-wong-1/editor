@@ -75,7 +75,7 @@ impl LspStore {
     ///
     /// The returned items contain text and ranges but no syntax highlights.
     /// Callers (e.g. the editor) are responsible for applying highlights
-    /// via the buffer's tree-sitter data and the active theme.
+    /// via the buffer's lexer tokens and the active theme.
     pub fn fetch_document_symbols(
         &mut self,
         buffer: &Entity<Buffer>,

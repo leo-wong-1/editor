@@ -17,10 +17,8 @@ use language::BufferRow;
 use lsp::LanguageServerName;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferRow;
-use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToPoint as _;
 use project::Project;
-use rope::Point;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
@@ -39,7 +37,6 @@ use workspace::tasks::ScheduledTaskResult;
 use crate::CodeActionSource;
 use crate::Editor;
 use crate::EditorStyle;
-use crate::RangeToAnchorExt as _;
 use crate::ToggleCodeActions;
 use crate::UPDATE_DEBOUNCE;
 use crate::display_map::DisplayPoint;
@@ -52,8 +49,8 @@ pub(super) struct RunnableData {
     runnables: FxHashMap<BufferId, (Global, BTreeMap<BufferRow, RunnableTasks>)>,
     task_statuses: FxHashMap<(BufferId, BufferRow), RunnableTaskStatus>,
     invalidate_buffer_data: FxHashSet<BufferId>,
-    /// Singleton editors only: the buffer version and rows the cached runnables cover.
-    queried_rows: Option<(Global, Range<BufferRow>)>,
+    /// Singleton editors only: the buffer version the cached runnables are for.
+    queried_version: Option<Global>,
     runnables_update_task: Task<()>,
 }
 
@@ -63,7 +60,7 @@ impl RunnableData {
             runnables: FxHashMap::default(),
             task_statuses: FxHashMap::default(),
             invalidate_buffer_data: FxHashSet::default(),
-            queried_rows: None,
+            queried_version: None,
             runnables_update_task: Task::ready(()),
         }
     }
@@ -92,24 +89,40 @@ impl RunnableData {
         self.runnables.get(&buffer_id).is_some_and(|(cached_version, _)| !version.changed_since(cached_version))
     }
 
-    /// Whether the last query ran at `version` and covered `rows`.
-    fn covers(&self, version: &Global, rows: &Range<BufferRow>) -> bool {
-        self.queried_rows.as_ref().is_some_and(|(queried_version, queried)| {
-            !version.changed_since(queried_version) && queried.start <= rows.start && rows.end <= queried.end
-        })
+    /// Whether the last query ran at `version`.
+    fn covers(&self, version: &Global) -> bool {
+        self.queried_version.as_ref().is_some_and(|queried| !version.changed_since(queried))
     }
 }
 
-/// Whether `language`'s runnables come from its language server rather than its syntax query.
+/// Whether `language`'s runnables come from its language server rather than a scan of the text.
 fn has_lsp_runnables(language: &Arc<language::Language>) -> bool {
     language.context_provider().is_some_and(|provider| provider.lsp_task_source().is_some())
 }
 
-/// The rows a syntax query for `visible` rows covers: one screen above and below,
-/// so scrolling re-queries about once per screen.
-fn query_rows(visible: &Range<BufferRow>, max_row: BufferRow) -> Range<BufferRow> {
-    let margin = visible.end.saturating_sub(visible.start);
-    visible.start.saturating_sub(margin)..visible.end.saturating_add(margin).min(max_row).saturating_add(1)
+/// The runnables `language` finds in `snapshot`, by buffer row.
+fn scan_runnables(
+    language: &Arc<language::Language>,
+    snapshot: &text::BufferSnapshot,
+) -> Vec<(BufferRow, text::Anchor, u32, RunnableSource)> {
+    let Some(provider) = language.context_provider() else {
+        return Vec::new();
+    };
+    provider
+        .find_runnables(&snapshot.text())
+        .into_iter()
+        .filter(|found| !found.tags.is_empty())
+        .map(|found| {
+            let point = snapshot.offset_to_point(found.offset);
+            let source = RunnableSource::Syntax {
+                language: Arc::clone(language),
+                tags: found.tags,
+                captures: found.captures,
+                symbol: found.symbol,
+            };
+            (point.row, snapshot.anchor_before(found.offset), point.column, source)
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,15 +147,20 @@ impl From<ScheduledTaskResult> for RunnableTaskStatus {
 enum RunnableSource {
     /// Tasks the language server already built.
     Lsp(Vec<SpawnInTerminal>),
-    /// A tree-sitter runnable; its language builds the tasks when the icon is clicked.
-    Syntax { language: Arc<language::Language>, tags: SmallVec<[RunnableTag; 1]>, captures: FxHashMap<String, String> },
+    /// A runnable its language found in the text; the language builds the tasks when the icon is clicked.
+    Syntax {
+        language: Arc<language::Language>,
+        tags: SmallVec<[RunnableTag; 1]>,
+        captures: FxHashMap<String, String>,
+        symbol: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct RunnableTasks {
     source: RunnableSource,
     offset: Anchor,
-    /// Column of the runnable on its row, where the tasks are built for.
+    /// Column of the runnable on its row.
     pub(crate) column: u32,
 }
 
@@ -171,11 +189,8 @@ impl Editor {
             }
             let buffer_id = buffer_read.buffer_id();
             let version = buffer_read.version();
-            if invalidate_buffer_data != Some(buffer_id) {
-                let visible_rows = self.visible_buffer_rows(cx);
-                if self.runnables.covers(&version, &visible_rows) {
-                    return;
-                }
+            if invalidate_buffer_data != Some(buffer_id) && self.runnables.covers(&version) {
+                return;
             }
         }
         if let Some(buffer_id) = invalidate_buffer_data {
@@ -200,46 +215,40 @@ impl Editor {
                 lsp_tasks.await
             };
             // Each language has one source of runnables: its language server when it
-            // provides them (covering the whole buffer), else the syntax query, which
-            // only runs over the rows around the viewport.
-            let Some((multi_buffer_snapshot, multi_buffer_query_range, queried_rows)) = editor
+            // provides them, else a scan of the buffer's text.
+            let Some((queried_version, to_scan)) = editor
                 .update(cx, |editor, cx| {
-                    let display_snapshot = editor.display_snapshot(cx);
-                    let visible_range = editor.multi_buffer_visible_range(&display_snapshot, cx);
-                    let multi_buffer_snapshot = display_snapshot.buffer().clone();
-                    let Some(buffer_snapshot) = multi_buffer_snapshot.as_singleton() else {
-                        let query_range = visible_range.to_anchors(&multi_buffer_snapshot);
-                        return (multi_buffer_snapshot, Some(query_range), None);
-                    };
-                    let version = buffer_snapshot.version().clone();
-                    if buffer_snapshot.language().is_some_and(has_lsp_runnables) {
-                        return (multi_buffer_snapshot, None, Some((version, 0..BufferRow::MAX)));
-                    }
-                    let rows = query_rows(
-                        &(visible_range.start.row..visible_range.end.row),
-                        multi_buffer_snapshot.max_point().row,
-                    );
-                    let query_range = (Point::new(rows.start, 0)
-                        ..multi_buffer_snapshot.clip_point(Point::new(rows.end, 0), Bias::Left))
-                        .to_anchors(&multi_buffer_snapshot);
-                    (multi_buffer_snapshot, Some(query_range), Some((version, rows)))
+                    let queried_version =
+                        editor.buffer().read(cx).as_singleton().map(|buffer| buffer.read(cx).version());
+                    let to_scan = editor
+                        .visible_buffers(cx)
+                        .into_iter()
+                        .filter_map(|buffer| {
+                            let buffer = buffer.read(cx);
+                            let language = buffer.language().filter(|language| !has_lsp_runnables(language))?;
+                            language.context_provider()?;
+                            buffer.file()?;
+                            (!editor.runnables.has_cached(buffer.buffer_id(), &buffer.version())
+                                || editor.runnables.invalidate_buffer_data.contains(&buffer.buffer_id()))
+                            .then(|| (Arc::clone(language), buffer.text_snapshot()))
+                        })
+                        .collect::<Vec<_>>();
+                    (queried_version, to_scan)
                 })
                 .ok()
             else {
                 return;
             };
-            let new_rows = match multi_buffer_query_range {
-                Some(query_range) => {
-                    cx.background_spawn(async move {
-                        multi_buffer_snapshot
-                            .runnable_ranges(query_range)
-                            .filter(|(_, runnable)| !has_lsp_runnables(&runnable.runnable.language))
-                            .collect()
-                    })
-                    .await
-                }
-                None => Vec::new(),
-            };
+            let scanned = cx
+                .background_spawn(async move {
+                    to_scan
+                        .into_iter()
+                        .map(|(language, snapshot)| {
+                            (snapshot.buffer_id(), snapshot.version().clone(), scan_runnables(&language, &snapshot))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
 
             let Ok(multi_buffer_snapshot) = editor.update(cx, |editor, cx| editor.buffer().read(cx).snapshot(cx))
             else {
@@ -263,13 +272,24 @@ impl Editor {
                 return;
             };
 
-            let rows = Self::runnable_rows(&multi_buffer_snapshot, new_rows);
+            let rows = scanned
+                .iter()
+                .flat_map(|(buffer_id, _, found)| found.iter().map(move |found| (*buffer_id, found)))
+                .filter_map(|(buffer_id, (row, anchor, column, source))| {
+                    let offset = multi_buffer_snapshot.anchor_in_excerpt(*anchor)?;
+                    Some(((buffer_id, *row), RunnableTasks { source: source.clone(), offset, column: *column }))
+                })
+                .collect::<Vec<_>>();
             editor
                 .update(cx, |editor, cx| {
                     for buffer_id in std::mem::take(&mut editor.runnables.invalidate_buffer_data) {
                         editor.clear_runnables(Some(buffer_id));
                     }
-                    editor.runnables.queried_rows = queried_rows;
+                    // A scanned buffer's rows are replaced whole, so runnables that are gone go too.
+                    for (buffer_id, version, _) in scanned {
+                        editor.runnables.runnables.insert(buffer_id, (version, BTreeMap::new()));
+                    }
+                    editor.runnables.queried_version = queried_version;
 
                     // Each language has one source, so syntax and LSP rows never collide.
                     for ((buffer_id, row), new_tasks) in rows.into_iter().chain(lsp_tasks_by_rows) {
@@ -291,13 +311,6 @@ impl Editor {
         }
     }
 
-    /// The buffer rows on screen, for a singleton editor.
-    fn visible_buffer_rows(&self, cx: &mut Context<Self>) -> Range<BufferRow> {
-        let display_snapshot = self.display_snapshot(cx);
-        let visible_range = self.multi_buffer_visible_range(&display_snapshot, cx);
-        visible_range.start.row..visible_range.end.row
-    }
-
     pub(crate) fn clear_runnables(&mut self, for_buffer: Option<BufferId>) {
         if let Some(buffer_id) = for_buffer {
             self.runnables.runnables.remove(&buffer_id);
@@ -307,7 +320,7 @@ impl Editor {
             self.runnables.task_statuses.clear();
         }
         self.runnables.invalidate_buffer_data.clear();
-        self.runnables.queried_rows = None;
+        self.runnables.queried_version = None;
         self.runnables.runnables_update_task = Task::ready(());
     }
 
@@ -434,29 +447,6 @@ impl Editor {
         }
     }
 
-    fn runnable_rows(
-        snapshot: &MultiBufferSnapshot,
-        runnable_ranges: Vec<(Range<Anchor>, language::RunnableRange)>,
-    ) -> Vec<((BufferId, BufferRow), RunnableTasks)> {
-        runnable_ranges
-            .into_iter()
-            .filter(|(_, runnable)| !runnable.runnable.tags.is_empty())
-            .filter_map(|(run_range, runnable)| {
-                let point = run_range.start.to_point(snapshot);
-                let (_, range) = snapshot.buffer_line_for_row(MultiBufferRow(point.row))?;
-                let language::Runnable { tags, language, buffer } = runnable.runnable;
-                Some((
-                    (buffer, range.start.row),
-                    RunnableTasks {
-                        source: RunnableSource::Syntax { language, tags, captures: runnable.extra_captures },
-                        offset: run_range.start,
-                        column: point.column,
-                    },
-                ))
-            })
-            .collect()
-    }
-
     pub(super) fn active_run_indicators(
         &self,
         range: Range<DisplayRow>,
@@ -504,19 +494,17 @@ impl Editor {
             .collect()
     }
 
-    /// The tasks a runnable offers, built by its language for a tree-sitter one.
+    /// The tasks a runnable offers, built by its language for one it found itself.
     pub(super) fn runnable_tasks(
         project: &Entity<Project>,
         buffer: &Entity<Buffer>,
-        buffer_row: u32,
         tasks: &RunnableTasks,
         cx: &App,
     ) -> Task<Vec<SpawnInTerminal>> {
         match &tasks.source {
             RunnableSource::Lsp(tasks) => Task::ready(tasks.clone()),
-            RunnableSource::Syntax { language, tags, captures } => {
-                let position = buffer.read(cx).anchor_at(Point::new(buffer_row, tasks.column), Bias::Right);
-                project.read(cx).language_runnables(buffer, position, language, tags, captures, cx)
+            RunnableSource::Syntax { language, tags, captures, symbol } => {
+                project.read(cx).language_runnables(buffer, language, tags, captures, symbol.clone(), cx)
             }
         }
     }
@@ -526,28 +514,46 @@ impl Editor {
 mod tests {
     use super::*;
 
-    #[test]
-    fn query_rows_adds_a_screen_each_side() {
-        assert_eq!(query_rows(&(100..140), 1000), 60..181);
-        // Clamped to the buffer.
-        assert_eq!(query_rows(&(10..50), 60), 0..61);
-        // Nothing laid out yet: only the top row.
-        assert_eq!(query_rows(&(0..0), 1000), 0..1);
+    struct RunWords;
+
+    impl language::ContextProvider for RunWords {
+        fn find_runnables(&self, source: &str) -> Vec<language::FoundRunnable> {
+            source
+                .match_indices("run")
+                .map(|(offset, _)| language::FoundRunnable::new(offset, "word").symbol("s"))
+                .collect()
+        }
     }
 
     #[test]
-    fn covers_needs_same_version_and_rows_inside() {
+    fn scan_runnables_places_what_the_language_finds() {
+        let language = |provider| {
+            Arc::new(language::Language::new(language_core::LanguageConfig::default()).with_context_provider(provider))
+        };
+        let buffer = text::Buffer::new(BufferId::new(1).unwrap(), "a\n  run\nrun");
+        let snapshot = buffer.snapshot();
+        let found = scan_runnables(&language(Some(Arc::new(RunWords))), snapshot);
+        let places = found.iter().map(|(row, _, column, _)| (*row, *column)).collect::<Vec<_>>();
+        assert_eq!(places, [(1, 2), (2, 0)]);
+        assert_eq!(text::ToOffset::to_offset(&found[0].1, snapshot), 4);
+        let RunnableSource::Syntax { tags, symbol, .. } = &found[0].3 else {
+            panic!("a scanned runnable builds its tasks later");
+        };
+        assert_eq!(tags[0].0.as_ref(), "word");
+        assert_eq!(symbol.as_deref(), Some("s"));
+        assert!(scan_runnables(&language(None), snapshot).is_empty());
+    }
+
+    #[test]
+    fn covers_needs_same_version() {
         let mut data = RunnableData::new();
         let mut version = Global::default();
-        assert!(!data.covers(&version, &(0..10)));
+        assert!(!data.covers(&version));
 
-        data.queried_rows = Some((version.clone(), 60..181));
-        assert!(data.covers(&version, &(100..140)));
-        assert!(data.covers(&version, &(60..181)));
-        assert!(!data.covers(&version, &(50..90)));
-        assert!(!data.covers(&version, &(150..190)));
+        data.queried_version = Some(version.clone());
+        assert!(data.covers(&version));
 
         version.observe(clock::Lamport { value: 1 });
-        assert!(!data.covers(&version, &(100..140)));
+        assert!(!data.covers(&version));
     }
 }

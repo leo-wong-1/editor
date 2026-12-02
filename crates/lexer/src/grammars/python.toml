@@ -1,0 +1,135 @@
+name = "python"
+aliases = ["py", "python3"]
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+# A string is one of eight modes: f-string or not, triple-quoted or not, `"` or `'`.
+[mode.main]
+rules = [
+    { lit = "#", capture = "comment", class = "comment", line = true },
+    { prefix = ["f", "rf", "fr"], lit = '"""', capture = "string", push = "fstring3_double" },
+    { prefix = ["f", "rf", "fr"], lit = "'''", capture = "string", push = "fstring3_single" },
+    { prefix = ["", "r", "u", "b", "br", "rb"], lit = '"""', capture = "string", push = "string3_double" },
+    { prefix = ["", "r", "u", "b", "br", "rb"], lit = "'''", capture = "string", push = "string3_single" },
+    { prefix = ["f", "rf", "fr"], lit = '"', capture = "string", push = "fstring_double" },
+    { prefix = ["f", "rf", "fr"], lit = "'", capture = "string", push = "fstring_single" },
+    { prefix = ["", "r", "u", "b", "br", "rb"], lit = '"', capture = "string", push = "string_double" },
+    { prefix = ["", "r", "u", "b", "br", "rb"], lit = "'", capture = "string", push = "string_single" },
+    { lit = "@", line_start = true, capture = "function.decorator" },
+    { word = "ident" },
+    { scan = "number", capture = "number" },
+    { lit = "...", capture = "constant.builtin" },
+    { lit = ["->", ":="], capture = "operator" },
+    { lit = [".", ",", ":", ";"], capture = "punctuation.delimiter" },
+    { lit = [
+        "-=", "-", "!=", "**=", "**", "*=", "*", "//=", "//", "/=", "/", "&=", "&", "%=", "%", "^=", "^", "+=", "+",
+        "<<=", "<<", "<=", "<>", "<", "==", "=", ">>=", ">>", ">=", ">", "|=", "|", "~", "@=", "@",
+    ], capture = "operator" },
+]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+[mode.string3_double]
+class = "string"
+capture = "string"
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"""', capture = "string", pop = true }]
+
+[mode.string3_single]
+class = "string"
+capture = "string"
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = "'''", capture = "string", pop = true }]
+
+[mode.fstring_double]
+class = "string"
+capture = "string"
+line = true
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = ["{{", "}}"], capture = "string.escape" },
+    { lit = "{", capture = "punctuation.bracket", push = "interpolation" },
+    { lit = '"', capture = "string", pop = true },
+]
+
+[mode.fstring_single]
+class = "string"
+capture = "string"
+line = true
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = ["{{", "}}"], capture = "string.escape" },
+    { lit = "{", capture = "punctuation.bracket", push = "interpolation" },
+    { lit = "'", capture = "string", pop = true },
+]
+
+[mode.fstring3_double]
+class = "string"
+capture = "string"
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = ["{{", "}}"], capture = "string.escape" },
+    { lit = "{", capture = "punctuation.bracket", push = "interpolation" },
+    { lit = '"""', capture = "string", pop = true },
+]
+
+[mode.fstring3_single]
+class = "string"
+capture = "string"
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = ["{{", "}}"], capture = "string.escape" },
+    { lit = "{", capture = "punctuation.bracket", push = "interpolation" },
+    { lit = "'''", capture = "string", pop = true },
+]
+
+# From the `{` in an f-string to its `}`.
+[mode.interpolation]
+balanced = true
+include = "main"
+rules = []
+
+[words.ident]
+defines = "def class"
+default = "variable"
+upper = "constant"
+capitalized = "type.class"
+method = "function.method.call"
+after = { "." = "property", "@" = "function.decorator" }
+before = { "(" = "function.call" }
+after_word = { def = "function.definition", class = "type.class.definition" }
+
+[[words.ident.context]]
+after = [":", "->", "|", "[", ","]
+capture = "type.builtin"
+words = "bool bytearray bytes complex dict float frozenset int list memoryview object range set slice str tuple"
+
+[words.ident.table]
+keyword = """
+as assert await break continue del elif else except finally for from global if import nonlocal pass raise \
+return try while with yield"""
+"keyword.definition" = "async class def lambda"
+"keyword.operator" = "and in is not or"
+boolean = "True False"
+"constant.builtin" = "None"
+"variable.special" = "self cls"
+
+[words.ident.soft_table]
+keyword = "match case type"
+
+[words.ident.before_table]
+"type.builtin" = """
+bool bytearray bytes complex dict float frozenset int list memoryview object range set slice str tuple"""
+"function.builtin" = """
+abs aiter all anext any ascii bin breakpoint callable chr classmethod compile delattr dir divmod enumerate \
+eval exec filter format getattr globals hasattr hash help hex id input isinstance issubclass iter len locals \
+map max min next oct open ord pow print property repr reversed round setattr sorted staticmethod sum super \
+type vars zip __import__"""

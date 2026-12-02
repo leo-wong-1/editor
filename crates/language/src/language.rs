@@ -1,8 +1,7 @@
 //! The `language` crate provides a large chunk of ed's language-related
 //! features (the other big contributors being project and lsp crates that revolve around LSP features).
 //! Namely, this crate:
-//! - Provides [`Language`], [`Grammar`] and [`LanguageRegistry`] types that
-//!   use Tree-sitter to provide syntax highlighting to the editor; note though that `language` doesn't perform the highlighting by itself. It only maps ranges in a buffer to colors. Treesitter is also used for buffer outlines (lists of symbols in a buffer)
+//! - Provides [`Language`] and [`LanguageRegistry`], and reads a buffer's syntax (highlights, strings and comments, brackets) from the in-tree lexer.
 //! - Exposes [`LanguageConfig`] that describes how constructs (like brackets or line comments) should be handled by the editor for a source file of a particular language.
 //!
 //! Notably we do *not* assign a single language to a single file; in real world a single file can consist of multiple programming languages - HTML is a good example of that - and `language` crate tends to reflect that status quo in its API.
@@ -15,18 +14,15 @@ mod char_classifier;
 mod comment_keywords;
 mod diagnostic;
 mod diagnostic_set;
-mod fallback_highlight;
 mod file;
 mod language_registry;
+mod lexer_tokens;
 
 pub mod language_settings;
 mod library;
 mod lsp_adapter_delegate;
 mod manifest;
 mod outline;
-mod runnable;
-mod syntax_map;
-mod syntax_walk;
 mod task_context;
 mod test_code;
 mod text_diff;
@@ -34,14 +30,12 @@ mod worktree_id;
 
 use std::fmt::Debug;
 use std::hash::Hash;
-use std::iter;
 use std::mem;
 use std::ops::Range;
 use std::str;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
-use anyhow::Context as _;
 use anyhow::Result;
 use async_trait::async_trait;
 pub use available_languages::AvailableLanguage;
@@ -63,7 +57,6 @@ pub use buffer::EditedBufferSnapshot;
 pub use buffer::IndentKind;
 pub use buffer::IndentSize;
 pub use buffer::LanguageAwareStyling;
-pub use buffer::ParseStatus;
 pub use buffer::WordsQuery;
 pub use buffer::row_chunk;
 pub use char_classifier::CharClassifier;
@@ -76,7 +69,6 @@ pub use diagnostic::RelatedInformation;
 pub use diagnostic::RelatedLocation;
 pub use diagnostic_set::DiagnosticEntry;
 pub use diagnostic_set::DiagnosticEntryRef;
-pub(crate) use fallback_highlight::FallbackHighlighter;
 pub use file::DiskState;
 pub use file::File;
 pub use file::LocalFile;
@@ -88,28 +80,20 @@ use language_core::BlockCommentConfig;
 use language_core::BracketPair;
 use language_core::BracketPairConfig;
 use language_core::CodeLabel;
-use language_core::Grammar;
 use language_core::LanguageConfig;
 use language_core::LanguageConfigOverride;
 use language_core::LanguageId;
 use language_core::LanguageMatcher;
 use language_core::LanguageName;
-use language_core::LanguageQueries;
 use language_core::ManifestName;
 use language_core::OrderedListConfig;
 use language_core::Override;
 use language_core::Symbol;
 use language_core::SymbolKind;
 use language_core::TaskListConfig;
-use language_core::highlight_cache::MAX_TEXT_HIGHLIGHT_ENTRY_BYTES;
-use language_core::highlight_cache::ResolvedHighlights;
-use language_core::highlight_cache::TextHighlightKey;
-use language_core::highlight_map::CaptureId;
-use language_core::highlight_map::HighlightCaptureRef;
 use language_core::highlight_map::HighlightId;
 use language_core::highlight_map::HighlightMap;
 pub use language_registry::LanguageRegistry;
-pub use language_registry::QueryFiles;
 pub use library::LibraryProvider;
 pub use library::LibraryRoot;
 use lsp::LanguageServerBinary;
@@ -125,32 +109,15 @@ pub use manifest::ManifestQuery;
 pub use outline::Outline;
 pub use outline::OutlineItem;
 pub use outline::highlight_ranges_from_text;
-use parking_lot::Mutex;
 use regex::Regex;
 use rope::PointUtf16;
-use rope::Rope;
 use rope::Unclipped;
-pub use runnable::Runnable;
-pub use runnable::RunnableRange;
-pub use runnable::runnable_ranges;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use serde_json::Value;
-use syntax_map::QueryCursorHandle;
-pub use syntax_map::SyntaxLayer;
-use syntax_map::TextProvider;
-pub use syntax_map::ToTreeSitterPoint;
-pub use syntax_map::TreeSitterOptions;
-use syntax_map::flatten_capture_regions;
-pub use syntax_walk::touches_rows;
-pub use syntax_walk::walk_syntax;
-use task::RunnableTag;
 pub use task_context::ContextProvider;
-pub use task_context::ResolvedRunnable;
+pub use task_context::FoundRunnable;
 pub use task_context::RunContext;
-pub use task_context::RunnableMatchCapture;
-pub use task_context::RunnableResolver;
-pub use test_code::in_test_item;
 pub use test_code::is_test_path;
 use text::Anchor;
 pub use text_diff::DiffOptions;
@@ -159,99 +126,36 @@ pub use text_diff::text_diff;
 pub use text_diff::text_diff_with_options;
 pub use text_diff::unified_diff_with_offsets;
 pub use text_diff::word_diff_ranges;
-pub use tree_sitter::Node;
-pub use tree_sitter::Parser;
-use tree_sitter::QueryCursor;
-use tree_sitter::StreamingIterator as _;
-pub use tree_sitter::Tree;
 pub use worktree_id::WorktreeId;
 
 pub use crate::diagnostic_set::DiagnosticSet;
 pub use crate::language_settings::IndentGuideSettings;
 
-static QUERY_CURSORS: Mutex<Vec<QueryCursor>> = Mutex::new(vec![]);
-static PARSERS: Mutex<Vec<Parser>> = Mutex::new(vec![]);
-
-fn with_parser<F, R>(func: F) -> R
-where
-    F: FnOnce(&mut Parser) -> R,
-{
-    let mut parser = PARSERS.lock().pop().unwrap_or_default();
-    // Tree-sitter auto-resets the parser at the end of a successful parse,
-    // but the cancellation paths (progress callback returning `Break`,
-    // cancelled balancing) leave outstanding state on the parser. The next
-    // call to `parse_with_options` would then *resume* that cancelled parse
-    // instead of starting fresh.
-    parser.reset();
-    parser.set_included_ranges(&[]).expect("empty included ranges are valid");
-    let result = func(&mut parser);
-    PARSERS.lock().push(parser);
-    result
-}
-
-fn with_query_cursor<F, R>(func: F) -> R
-where
-    F: FnOnce(&mut QueryCursor) -> R,
-{
-    let mut cursor = QueryCursorHandle::new();
-    func(&mut cursor)
-}
-
 /// A shared grammar for plain text, exposed for reuse by downstream crates.
 pub static PLAIN_TEXT: LazyLock<Arc<Language>> = LazyLock::new(|| {
-    Arc::new(Language::new(
-        LanguageConfig {
-            name: "Plain Text".into(),
-            autoclose_before: ")]}".into(),
-            matcher: (LanguageMatcher {
-                path_suffixes: vec![SharedString::new_static("txt")],
-                first_line_pattern: None,
-            })
+    Arc::new(Language::new(LanguageConfig {
+        name: "Plain Text".into(),
+        autoclose_before: ")]}".into(),
+        matcher: (LanguageMatcher { path_suffixes: vec![SharedString::new_static("txt")], first_line_pattern: None })
             .into(),
-            brackets: BracketPairConfig {
-                pairs: vec![
-                    BracketPair {
-                        start: "(".to_owned(),
-                        end: ")".to_owned(),
-                        close: true,
-                        surround: true,
-                        newline: false,
-                    },
-                    BracketPair {
-                        start: "[".to_owned(),
-                        end: "]".to_owned(),
-                        close: true,
-                        surround: true,
-                        newline: false,
-                    },
-                    BracketPair {
-                        start: "{".to_owned(),
-                        end: "}".to_owned(),
-                        close: true,
-                        surround: true,
-                        newline: false,
-                    },
-                    BracketPair {
-                        start: "\"".to_owned(),
-                        end: "\"".to_owned(),
-                        close: true,
-                        surround: true,
-                        newline: false,
-                    },
-                    BracketPair {
-                        start: "'".to_owned(),
-                        end: "'".to_owned(),
-                        close: true,
-                        surround: true,
-                        newline: false,
-                    },
-                ],
-                disabled_scopes_by_bracket_ix: Vec::default(),
-            },
-            ..Default::default()
+        brackets: BracketPairConfig {
+            pairs: vec![
+                BracketPair { start: "(".to_owned(), end: ")".to_owned(), close: true, surround: true, newline: false },
+                BracketPair { start: "[".to_owned(), end: "]".to_owned(), close: true, surround: true, newline: false },
+                BracketPair { start: "{".to_owned(), end: "}".to_owned(), close: true, surround: true, newline: false },
+                BracketPair {
+                    start: "\"".to_owned(),
+                    end: "\"".to_owned(),
+                    close: true,
+                    surround: true,
+                    newline: false,
+                },
+                BracketPair { start: "'".to_owned(), end: "'".to_owned(), close: true, surround: true, newline: false },
+            ],
+            disabled_scopes_by_bracket_ix: Vec::default(),
         },
-        None,
-    ))
+        ..Default::default()
+    }))
 });
 
 pub const fn lsp_to_symbol_kind(kind: lsp_types::SymbolKind) -> SymbolKind {
@@ -577,37 +481,38 @@ pub trait LspAdapter: 'static + Send + Sync {
 #[derive(Clone, Debug)]
 pub struct LanguageScope {
     language: Arc<Language>,
-    override_id: Option<u32>,
+    /// The scope the location is in that the language can configure: `string`, `comment` or `element`.
+    override_name: Option<&'static str>,
 }
 
 pub struct Language {
     pub(crate) id: LanguageId,
     pub(crate) config: LanguageConfig,
-    pub(crate) grammar: Option<Arc<Grammar>>,
     pub(crate) context_provider: Option<Arc<dyn ContextProvider>>,
     pub(crate) manifest_name: Option<ManifestName>,
 }
 
 impl Language {
-    pub fn new(config: LanguageConfig, ts_language: Option<tree_sitter::Language>) -> Self {
-        Self::new_with_id(LanguageId::new(), config, ts_language)
+    pub fn new(config: LanguageConfig) -> Self {
+        Self::new_with_id(LanguageId::new(), config)
     }
 
     pub const fn id(&self) -> LanguageId {
         self.id
     }
 
-    fn new_with_id(id: LanguageId, config: LanguageConfig, ts_language: Option<tree_sitter::Language>) -> Self {
-        Self {
-            id,
-            config,
-            grammar: ts_language.map(|ts_language| Arc::new(Grammar::new(ts_language))),
-            context_provider: None,
-            manifest_name: None,
+    /// Each bracket's `not_in` scopes become the list of brackets its scope's override disables.
+    fn new_with_id(id: LanguageId, mut config: LanguageConfig) -> Self {
+        let disabled_scopes = mem::take(&mut config.brackets.disabled_scopes_by_bracket_ix);
+        for (ix, scopes) in disabled_scopes.into_iter().enumerate() {
+            for scope in scopes {
+                config.overrides.entry(scope).or_default().disabled_bracket_ixs.push(ix as u16);
+            }
         }
+        Self { id, config, context_provider: None, manifest_name: None }
     }
 
-    fn with_context_provider(mut self, provider: Option<Arc<dyn ContextProvider>>) -> Self {
+    pub fn with_context_provider(mut self, provider: Option<Arc<dyn ContextProvider>>) -> Self {
         self.context_provider = provider;
         self
     }
@@ -615,76 +520,6 @@ impl Language {
     fn with_manifest(mut self, name: Option<ManifestName>) -> Self {
         self.manifest_name = name;
         self
-    }
-
-    pub fn with_queries(mut self, queries: LanguageQueries) -> Result<Self> {
-        if let Some(grammar) = self.grammar.take() {
-            let grammar = Arc::into_inner(grammar).context("cannot mutate grammar")?;
-            let grammar = grammar.with_queries(queries, &mut self.config)?;
-            self.grammar = Some(Arc::new(resolve_highlight_map(grammar)));
-        }
-        Ok(self)
-    }
-
-    pub fn with_highlights_query(self, source: &str) -> Result<Self> {
-        self.with_grammar_query(|grammar| grammar.with_highlights_query(source).map(resolve_highlight_map))
-    }
-
-    pub fn with_runnable_query(self, source: &str) -> Result<Self> {
-        self.with_grammar_query(|grammar| grammar.with_runnable_query(source))
-    }
-
-    pub fn with_outline_query(self, source: &str) -> Result<Self> {
-        self.with_grammar_query_and_name(|grammar, name| grammar.with_outline_query(source, name))
-    }
-
-    pub fn with_text_object_query(self, source: &str) -> Result<Self> {
-        self.with_grammar_query_and_name(|grammar, name| grammar.with_text_object_query(source, name))
-    }
-
-    pub fn with_brackets_query(self, source: &str) -> Result<Self> {
-        self.with_grammar_query_and_name(|grammar, name| grammar.with_brackets_query(source, name))
-    }
-
-    pub fn with_indents_query(self, source: &str) -> Result<Self> {
-        self.with_grammar_query_and_name(|grammar, name| grammar.with_indents_query(source, name))
-    }
-
-    pub fn with_injection_query(self, source: &str) -> Result<Self> {
-        self.with_grammar_query_and_name(|grammar, name| grammar.with_injection_query(source, name))
-    }
-
-    pub fn with_override_query(mut self, source: &str) -> Result<Self> {
-        if let Some(grammar_arc) = self.grammar.take() {
-            let grammar = Arc::into_inner(grammar_arc).context("cannot mutate grammar")?;
-            let grammar = grammar.with_override_query(
-                source,
-                &self.config.name,
-                &self.config.overrides,
-                &mut self.config.brackets,
-            )?;
-            self.grammar = Some(Arc::new(grammar));
-        }
-        Ok(self)
-    }
-
-    fn with_grammar_query(mut self, build: impl FnOnce(Grammar) -> Result<Grammar>) -> Result<Self> {
-        if let Some(grammar_arc) = self.grammar.take() {
-            let grammar = Arc::into_inner(grammar_arc).context("cannot mutate grammar")?;
-            self.grammar = Some(Arc::new(build(grammar)?));
-        }
-        Ok(self)
-    }
-
-    fn with_grammar_query_and_name(
-        mut self,
-        build: impl FnOnce(Grammar, &LanguageName) -> Result<Grammar>,
-    ) -> Result<Self> {
-        if let Some(grammar_arc) = self.grammar.take() {
-            let grammar = Arc::into_inner(grammar_arc).context("cannot mutate grammar")?;
-            self.grammar = Some(Arc::new(build(grammar, &self.config.name)?));
-        }
-        Ok(self)
     }
 
     pub fn name(&self) -> LanguageName {
@@ -702,92 +537,21 @@ impl Language {
         self.context_provider.clone()
     }
 
-    pub fn highlight_text<Source: HighlightSource + ?Sized>(
-        self: &Arc<Self>,
-        text: &Source,
-        range: Range<usize>,
-    ) -> impl Iterator<Item = (Range<usize>, HighlightId)> + 'static + use<Source> {
-        self.highlight_text_resolved(text, 0..text.source_len()).runs_in_range(range)
+    /// Whether a lexer grammar reads this language.
+    pub fn has_grammar(&self) -> bool {
+        lexer::grammar(self.config.name.as_ref()).is_some()
     }
 
-    pub fn highlight_text_resolved(
-        self: &Arc<Self>,
-        text: &(impl HighlightSource + ?Sized),
-        range: Range<usize>,
-    ) -> ResolvedHighlights {
-        let Some(grammar) = &self.grammar else {
-            return ResolvedHighlights::default();
-        };
-        let Some(highlights_config) = &grammar.highlights_config else {
-            return ResolvedHighlights::default();
-        };
-        let text_len = text.source_len();
-        let highlights = if text_len > MAX_TEXT_HIGHLIGHT_ENTRY_BYTES {
-            self.compute_resolved_highlights(grammar, &highlights_config.query, text)
-        } else {
-            let key = TextHighlightKey::new(text.source_chunks(), text_len);
-            if let Some(highlights) = highlights_config.text_highlight_cache.get(&key, text.source_chunks()) {
-                highlights
-            } else {
-                let mut cached_text = String::with_capacity(text_len);
-                cached_text.extend(text.source_chunks());
-                highlights_config.text_highlight_cache.insert(
-                    key,
-                    cached_text,
-                    self.compute_resolved_highlights(grammar, &highlights_config.query, text),
-                )
-            }
-        };
-        if range.start == 0 && range.end >= text_len {
-            return highlights;
-        }
-        ResolvedHighlights { runs: highlights.runs_in_range(range).collect() }
-    }
-
-    fn compute_resolved_highlights(
+    /// The highlights of `text` as this language's lexer grammar reads it on
+    /// its own, within `range` and relative to its start.
+    pub fn highlight_text(
         &self,
-        grammar: &Arc<Grammar>,
-        query: &tree_sitter::Query,
-        text: &(impl HighlightSource + ?Sized),
-    ) -> ResolvedHighlights {
-        let highlight_map = grammar.highlight_map();
-        let text_len = text.source_len();
-        let tree = match text.parse(grammar) {
-            Ok(tree) => tree,
-            Err(error) => {
-                log::warn!("highlighting {} text of {text_len} bytes: {error:#}", self.name());
-                return ResolvedHighlights::default();
-            }
-        };
-        let regions = with_query_cursor(|cursor| {
-            cursor.set_byte_range(0..text_len);
-            let mut captures = cursor.captures(query, tree.root_node(), text.text_provider());
-            let capture_refs = iter::from_fn(move || {
-                let (query_match, capture_index) = captures.next()?;
-                let capture = query_match.captures()[*capture_index];
-                Some((
-                    capture.node.byte_range(),
-                    HighlightCaptureRef { grammar_index: 0, capture_id: CaptureId(capture.index) },
-                ))
-            });
-            flatten_capture_regions(0..text_len, capture_refs)
-        });
-        let mut runs = Vec::<(Range<usize>, HighlightId)>::new();
-        for region in regions {
-            let highlight_id = region.stack.iter().rev().find_map(|capture| highlight_map.get(capture.capture_id));
-            let Some(highlight_id) = highlight_id else {
-                continue;
-            };
-            match runs.last_mut() {
-                Some((last_range, last_highlight_id))
-                    if *last_highlight_id == highlight_id && last_range.end == region.range.start =>
-                {
-                    last_range.end = region.range.end;
-                }
-                _ => runs.push((region.range, highlight_id)),
-            }
-        }
-        ResolvedHighlights { runs: runs.into() }
+        text: &str,
+        range: Range<usize>,
+    ) -> impl Iterator<Item = (Range<usize>, HighlightId)> + use<> {
+        let grammar = lexer::grammar(self.config.name.as_ref());
+        let runs = grammar.map(|grammar| lexer_tokens::Tokens::new(grammar, text).highlight_runs(range.clone()));
+        runs.unwrap_or_default().into_iter().map(move |(run, id)| (run.start - range.start..run.end - range.start, id))
     }
 
     pub fn path_suffixes(&self) -> &[SharedString] {
@@ -798,16 +562,26 @@ impl Language {
         c.is_whitespace() || self.config.autoclose_before.contains(c)
     }
 
-    pub const fn grammar(&self) -> Option<&Arc<Grammar>> {
-        self.grammar.as_ref()
-    }
-
     pub fn default_scope(self: &Arc<Self>) -> LanguageScope {
-        LanguageScope { language: Arc::clone(self), override_id: None }
+        LanguageScope { language: Arc::clone(self), override_name: None }
     }
 
     pub fn lsp_id(&self) -> String {
         self.config.name.lsp_id()
+    }
+
+    /// The scope at an offset the lexer found in or at an end of the given
+    /// tokens (the class, and whether the offset is strictly inside): that of
+    /// the first one that applies there. A comment and markup text apply at
+    /// their ends too, a string only inside.
+    fn class_scope(self: &Arc<Self>, classes: impl IntoIterator<Item = (lexer::Class, bool)>) -> LanguageScope {
+        let override_name = classes.into_iter().find_map(|(class, inside)| match class {
+            lexer::Class::Code => None,
+            lexer::Class::String => inside.then_some("string"),
+            lexer::Class::Comment => Some("comment"),
+            lexer::Class::Text => self.config.overrides.contains_key("element").then_some("element"),
+        });
+        LanguageScope { language: Arc::clone(self), override_name }
     }
 
     pub fn snippet_scope_id(&self) -> String {
@@ -819,19 +593,17 @@ impl Language {
     }
 }
 
+/// The highlight the theme gives a capture name.
+pub fn highlight_id_for_name(name: &str) -> Option<HighlightId> {
+    theme::theme().syntax().highlight_id(name).map(HighlightId::new)
+}
+
 /// Maps captures to the theme's highlight ids, which are the same in both appearances.
 fn build_highlight_map(capture_names: &[&str]) -> HighlightMap {
     let theme = theme::theme().syntax();
     HighlightMap::from_ids(
         capture_names.iter().map(|capture_name| theme.highlight_id(capture_name).map(HighlightId::new)),
     )
-}
-
-fn resolve_highlight_map(mut grammar: Grammar) -> Grammar {
-    if let Some(highlights_config) = &grammar.highlights_config {
-        grammar.highlight_map = build_highlight_map(highlights_config.query.capture_names());
-    }
-    grammar
 }
 
 impl LanguageScope {
@@ -947,18 +719,12 @@ impl LanguageScope {
         c.is_whitespace() || self.language.config.autoclose_before.contains(c)
     }
 
-    pub fn override_name(&self) -> Option<&str> {
-        let id = self.override_id?;
-        let grammar = self.language.grammar.as_ref()?;
-        let override_config = grammar.override_config.as_ref()?;
-        override_config.values.get(&id).map(|e| e.name.as_str())
+    pub const fn override_name(&self) -> Option<&str> {
+        self.override_name
     }
 
     fn config_override(&self) -> Option<&LanguageConfigOverride> {
-        let id = self.override_id?;
-        let grammar = self.language.grammar.as_ref()?;
-        let override_config = grammar.override_config.as_ref()?;
-        override_config.values.get(&id).map(|e| &e.value)
+        self.language.config.overrides.get(self.override_name?)
     }
 }
 
@@ -982,69 +748,6 @@ impl Debug for Language {
     }
 }
 
-pub trait HighlightSource {
-    fn source_len(&self) -> usize;
-    fn source_chunks(&self) -> impl Iterator<Item = &str>;
-    fn parse(&self, grammar: &Grammar) -> Result<Tree>;
-    fn text_provider(&self) -> impl tree_sitter::TextProvider<&[u8]> + '_;
-}
-
-impl HighlightSource for str {
-    fn source_len(&self) -> usize {
-        self.len()
-    }
-
-    fn source_chunks(&self) -> impl Iterator<Item = &str> {
-        iter::once(self)
-    }
-
-    fn parse(&self, grammar: &Grammar) -> Result<Tree> {
-        with_parser(|parser| {
-            parser.set_language(&grammar.ts_language)?;
-            parser.parse(self, None).context("tree-sitter returned no tree")
-        })
-    }
-
-    fn text_provider(&self) -> impl tree_sitter::TextProvider<&[u8]> + '_ {
-        self.as_bytes()
-    }
-}
-
-impl HighlightSource for Rope {
-    fn source_len(&self) -> usize {
-        self.len()
-    }
-
-    fn source_chunks(&self) -> impl Iterator<Item = &str> {
-        self.chunks()
-    }
-
-    fn parse(&self, grammar: &Grammar) -> Result<Tree> {
-        parse_text(grammar, self, None)
-    }
-
-    fn text_provider(&self) -> impl tree_sitter::TextProvider<&[u8]> + '_ {
-        TextProvider(self)
-    }
-}
-
-pub(crate) fn parse_text(grammar: &Grammar, text: &Rope, old_tree: Option<Tree>) -> Result<Tree> {
-    with_parser(|parser| {
-        parser.set_language(&grammar.ts_language)?;
-        let mut chunks = text.chunks_in_range(0..text.len());
-        parser
-            .parse_with_options(
-                &mut move |offset, _| {
-                    chunks.seek(offset);
-                    chunks.peek_bytes().unwrap_or_default()
-                },
-                old_tree.as_ref(),
-                None,
-            )
-            .context("tree-sitter returned no tree")
-    })
-}
-
 pub trait CodeLabelExt {
     fn fallback_for_completion(item: &lsp_types::CompletionItem, language: Option<&Language>) -> CodeLabel;
 }
@@ -1052,27 +755,23 @@ pub trait CodeLabelExt {
 impl CodeLabelExt for CodeLabel {
     fn fallback_for_completion(item: &lsp_types::CompletionItem, language: Option<&Language>) -> CodeLabel {
         let highlight_id = item.kind.and_then(|kind| {
-            let grammar = language?.grammar()?;
+            language?;
             use lsp_types::CompletionItemKind as Kind;
             match kind {
-                Kind::CLASS => grammar.highlight_id_for_name("type"),
-                Kind::CONSTANT => grammar.highlight_id_for_name("constant"),
-                Kind::CONSTRUCTOR => grammar.highlight_id_for_name("constructor"),
-                Kind::ENUM => grammar.highlight_id_for_name("enum").or_else(|| grammar.highlight_id_for_name("type")),
-                Kind::ENUM_MEMBER => {
-                    grammar.highlight_id_for_name("variant").or_else(|| grammar.highlight_id_for_name("property"))
-                }
-                Kind::FIELD => grammar.highlight_id_for_name("property"),
-                Kind::FUNCTION => grammar.highlight_id_for_name("function"),
-                Kind::INTERFACE => grammar.highlight_id_for_name("type"),
-                Kind::METHOD => grammar
-                    .highlight_id_for_name("function.method")
-                    .or_else(|| grammar.highlight_id_for_name("function")),
-                Kind::OPERATOR => grammar.highlight_id_for_name("operator"),
-                Kind::PROPERTY => grammar.highlight_id_for_name("property"),
-                Kind::STRUCT => grammar.highlight_id_for_name("type"),
-                Kind::VARIABLE => grammar.highlight_id_for_name("variable"),
-                Kind::KEYWORD => grammar.highlight_id_for_name("keyword"),
+                Kind::CLASS => highlight_id_for_name("type"),
+                Kind::CONSTANT => highlight_id_for_name("constant"),
+                Kind::CONSTRUCTOR => highlight_id_for_name("constructor"),
+                Kind::ENUM => highlight_id_for_name("enum").or_else(|| highlight_id_for_name("type")),
+                Kind::ENUM_MEMBER => highlight_id_for_name("variant").or_else(|| highlight_id_for_name("property")),
+                Kind::FIELD => highlight_id_for_name("property"),
+                Kind::FUNCTION => highlight_id_for_name("function"),
+                Kind::INTERFACE => highlight_id_for_name("type"),
+                Kind::METHOD => highlight_id_for_name("function.method").or_else(|| highlight_id_for_name("function")),
+                Kind::OPERATOR => highlight_id_for_name("operator"),
+                Kind::PROPERTY => highlight_id_for_name("property"),
+                Kind::STRUCT => highlight_id_for_name("type"),
+                Kind::VARIABLE => highlight_id_for_name("variable"),
+                Kind::KEYWORD => highlight_id_for_name("keyword"),
                 _ => None,
             }
         });
@@ -1131,11 +830,21 @@ pub fn range_from_lsp(range: lsp_types::Range) -> Range<Unclipped<PointUtf16>> {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::Context as _;
-    use language_core::highlight_map::CaptureId;
+    use std::sync::Arc;
 
+    use anyhow::Context as _;
+    use language_core::BracketPair;
+    use language_core::BracketPairConfig;
+    use language_core::LanguageConfig;
+    use language_core::LanguageConfigOverride;
+    use language_core::LanguageName;
+    use language_core::highlight_map::CaptureId;
+    use lexer::Class;
+
+    use super::Language;
     use super::ServerNotInstalled;
     use super::build_highlight_map;
+    use super::highlight_id_for_name;
 
     #[test]
     fn build_highlight_map_resolves_captures_against_the_theme() {
@@ -1147,6 +856,60 @@ mod tests {
         assert_eq!(name(1), Some("string.escape"));
         assert_eq!(name(2), None);
         assert_eq!(name(3), None);
+    }
+
+    fn language(name: &str, quote_not_in: &[&str], overrides: &[&str]) -> Arc<Language> {
+        let quote = BracketPair { start: "\"".into(), end: "\"".into(), close: true, surround: true, newline: false };
+        Arc::new(Language::new(LanguageConfig {
+            name: LanguageName::new(name),
+            brackets: BracketPairConfig {
+                pairs: vec![quote],
+                disabled_scopes_by_bracket_ix: vec![quote_not_in.iter().map(|scope| (*scope).to_owned()).collect()],
+            },
+            overrides: overrides.iter().map(|name| ((*name).to_owned(), LanguageConfigOverride::default())).collect(),
+            ..LanguageConfig::default()
+        }))
+    }
+
+    #[test]
+    fn class_scope_selects_the_override_that_disables_brackets() {
+        let rust = language("Rust", &["string"], &[]);
+        assert_eq!(rust.config().overrides["string"].disabled_bracket_ixs, [0]);
+        let scope = |classes: &[(Class, bool)]| rust.class_scope(classes.iter().copied());
+        let closes_quote = |classes: &[(Class, bool)]| scope(classes).brackets().any(|(_, enabled)| enabled);
+
+        assert_eq!(scope(&[]).override_name(), None);
+        assert_eq!(scope(&[(Class::Code, true)]).override_name(), None);
+        // A string scope is exclusive of its ends, a comment scope inclusive.
+        assert_eq!(scope(&[(Class::String, true)]).override_name(), Some("string"));
+        assert_eq!(scope(&[(Class::String, false)]).override_name(), None);
+        assert_eq!(scope(&[(Class::Comment, false)]).override_name(), Some("comment"));
+        assert_eq!(scope(&[(Class::String, false), (Class::Comment, false)]).override_name(), Some("comment"));
+        assert!(closes_quote(&[]));
+        assert!(!closes_quote(&[(Class::String, true)]));
+        assert!(closes_quote(&[(Class::Comment, true)]));
+
+        // Markup text is a scope only for a language that configures `element`.
+        assert_eq!(scope(&[(Class::Text, true)]).override_name(), None);
+        let tsx = language("TSX", &[], &["element"]);
+        assert_eq!(tsx.class_scope([(Class::Text, false)]).override_name(), Some("element"));
+    }
+
+    #[test]
+    fn highlight_text_is_relative_to_the_range() {
+        let rust = language("Rust", &[], &[]);
+        assert!(rust.has_grammar());
+        let keyword = highlight_id_for_name("keyword").unwrap();
+        let source = "let a = fn_b();\nfn c() {}";
+        let start = source.find("fn c").unwrap();
+        let runs = rust.highlight_text(source, start..source.len()).collect::<Vec<_>>();
+        assert_eq!(runs.first(), Some(&(0..2, keyword)));
+        assert!(runs.iter().all(|(run, _)| run.end <= source.len() - start));
+
+        let plain = language("No Such Language", &[], &[]);
+        assert!(!plain.has_grammar());
+        assert_eq!(plain.highlight_text(source, 0..source.len()).count(), 0);
+        assert_eq!(highlight_id_for_name("no_such_capture"), None);
     }
 
     #[test]

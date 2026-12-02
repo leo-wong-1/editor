@@ -2,11 +2,9 @@
 
 use std::ops::Range;
 
-use futures::future;
 use gpui::App;
 use gpui::Context;
 use gpui::Entity;
-use gpui::Task;
 use gpui::Window;
 use language::Buffer;
 use language::BufferSnapshot;
@@ -45,16 +43,12 @@ fn test_flags(snapshot: &BufferSnapshot, ranges: &[Range<text::Anchor>]) -> Vec<
     if snapshot.file().is_some_and(|file| language::is_test_path(file.path().as_unix_str())) {
         return vec![true; ranges.len()];
     }
-    // Only the root layer: a reference inside a macro call sits in an injected layer
-    // that doesn't reach the enclosing items.
-    let Some(root) = snapshot.syntax_layers().next().map(|layer| layer.node()) else {
-        return vec![false; ranges.len()];
-    };
+    let tests = snapshot.test_item_ranges();
     ranges
         .iter()
         .map(|range| {
             let range = range.start.to_offset(snapshot)..range.end.to_offset(snapshot);
-            language::in_test_item(root, range, |range| snapshot.text_for_range(range).collect())
+            tests.iter().any(|test| test.start <= range.start && range.end <= test.end)
         })
         .collect()
 }
@@ -90,13 +84,11 @@ pub(crate) struct ReferenceResults {
     files: Vec<ReferenceFile>,
     title: String,
     hide_tests: bool,
-    /// Parses the result files, then hides their test references.
-    hide_task: Task<()>,
 }
 
 impl ReferenceResults {
     pub(crate) const fn new(files: Vec<ReferenceFile>, title: String) -> Self {
-        Self { files, title, hide_tests: false, hide_task: Task::ready(()) }
+        Self { files, title, hide_tests: false }
     }
 }
 
@@ -112,47 +104,23 @@ impl Editor {
         };
         results.hide_tests = !results.hide_tests;
         if !results.hide_tests {
-            results.hide_task = Task::ready(());
             let changed = clear_filter(&mut results.files);
             self.apply_reference_filter(&changed, cx);
             return;
         }
-        // Telling tests apart needs the syntax tree, and a buffer no editor has shown
-        // has its parse deferred. Only pay for it here, not when the results open.
-        let parsing: Vec<_> = results
-            .files
-            .iter()
-            .map(|file| {
-                file.buffer.update(cx, |buffer, cx| {
-                    buffer.ensure_parsed(cx);
-                    buffer.parsing_idle()
-                })
-            })
-            .collect();
-        results.hide_task = cx.spawn(async move |editor, cx| {
-            future::join_all(parsing).await;
-            editor
-                .update(cx, |editor, cx| {
-                    let Some(results) = editor.reference_results.as_mut() else {
-                        return;
-                    };
-                    for file in &mut results.files {
-                        let snapshot = file.buffer.read(cx).snapshot();
-                        file.filtered = without_tests(&file.ranges, &test_flags(&snapshot, &file.ranges));
-                    }
-                    // Nothing but tests: keep showing them rather than an empty tab.
-                    if results.files.iter().all(|file| file.visible_ranges().is_empty()) {
-                        results.hide_tests = false;
-                        clear_filter(&mut results.files);
-                        cx.notify();
-                        return;
-                    }
-                    let changed: Vec<_> =
-                        (0..results.files.len()).filter(|ix| results.files[*ix].filtered.is_some()).collect();
-                    editor.apply_reference_filter(&changed, cx);
-                })
-                .ok();
-        });
+        for file in &mut results.files {
+            let snapshot = file.buffer.read(cx).snapshot();
+            file.filtered = without_tests(&file.ranges, &test_flags(&snapshot, &file.ranges));
+        }
+        // Nothing but tests: keep showing them rather than an empty tab.
+        if results.files.iter().all(|file| file.visible_ranges().is_empty()) {
+            results.hide_tests = false;
+            clear_filter(&mut results.files);
+            cx.notify();
+            return;
+        }
+        let changed: Vec<_> = (0..results.files.len()).filter(|ix| results.files[*ix].filtered.is_some()).collect();
+        self.apply_reference_filter(&changed, cx);
     }
 
     /// Rebuilds the excerpts of the `changed` files (indices) to match the filter.

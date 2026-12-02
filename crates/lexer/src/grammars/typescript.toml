@@ -1,0 +1,13 @@
+# TypeScript: JavaScript without JSX, where `<T>(x)` is a generic function and `<T>x` a cast.
+name = "typescript"
+aliases = ["ts", "mts", "cts"]
+base = "javascript"
+
+[mode.main]
+include = "code"
+rules = []
+
+[mode.interpolation]
+balanced = true
+include = "code"
+rules = []

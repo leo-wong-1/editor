@@ -1,6 +1,4 @@
-use std::ops::Range;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use gpui::App;
 use gpui::Task;
@@ -8,21 +6,50 @@ use gpui_shared_string::SharedString;
 use lsp::LanguageServerName;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
+use task::RunnableTag;
 use task::SpawnInTerminal;
-use text::BufferSnapshot as TextBufferSnapshot;
 
-/// Where a tree-sitter runnable is, for its language to build the tasks it offers.
+/// Something in a buffer that can be run, as its language found it in the text.
+#[derive(Clone, Debug, Default)]
+pub struct FoundRunnable {
+    /// Where the run icon goes.
+    pub offset: usize,
+    /// What kinds of runnable it is; each tag builds its own tasks.
+    pub tags: SmallVec<[RunnableTag; 1]>,
+    /// Text the task builder needs, by name (a test's name, a script).
+    pub captures: FxHashMap<String, String>,
+    /// The name of the function the runnable is or is in.
+    pub symbol: Option<String>,
+}
+
+impl FoundRunnable {
+    pub fn new(offset: usize, tag: &'static str) -> Self {
+        Self { offset, tags: smallvec::smallvec![RunnableTag(tag.into())], ..Self::default() }
+    }
+
+    pub fn capture(mut self, name: &str, text: &str) -> Self {
+        self.captures.insert(name.to_owned(), text.to_owned());
+        self
+    }
+
+    pub fn symbol(mut self, symbol: &str) -> Self {
+        self.symbol = Some(symbol.to_owned());
+        self
+    }
+}
+
+/// Where a runnable is, for its language to build the tasks it offers.
 #[derive(Clone, Debug, Default)]
 pub struct RunContext {
-    /// The runnable's tag (`#set! tag` in `runnables.scm`).
+    /// The runnable's tag.
     pub tag: SharedString,
-    /// Named captures of the runnable's match, `_`-prefixed ones included.
+    /// The runnable's captures.
     pub captures: FxHashMap<String, String>,
     /// Absolute path of the buffer's file.
     pub file: PathBuf,
     /// Root of the file's worktree; `None` for a single-file worktree.
     pub worktree_root: Option<PathBuf>,
-    /// Name of the innermost outline symbol containing the runnable.
+    /// The name of the function the runnable is or is in.
     pub symbol: Option<String>,
 }
 
@@ -39,7 +66,12 @@ impl RunContext {
 
 /// What a language contributes to the gutter run icon.
 pub trait ContextProvider: Send + Sync {
-    /// The tasks for a tree-sitter runnable, built when its run icon is clicked.
+    /// The runnables in `source`, a whole buffer of this language, in order.
+    fn find_runnables(&self, _source: &str) -> Vec<FoundRunnable> {
+        Vec::new()
+    }
+
+    /// The tasks for a runnable `find_runnables` found, built when its run icon is clicked.
     /// The first one is what a left click launches.
     fn runnables(&self, _: RunContext, _: &App) -> Task<Vec<SpawnInTerminal>> {
         Task::ready(Vec::new())
@@ -49,77 +81,22 @@ pub trait ContextProvider: Send + Sync {
     fn lsp_task_source(&self) -> Option<LanguageServerName> {
         None
     }
-
-    /// A resolver for runnable queries that group captures with `@run_item`.
-    /// For each group, the resolver picks which `@run` range and extra captures
-    /// to surface. Without a resolver, grouped matches emit no runnables.
-    fn runnable_resolver(&self) -> Option<Arc<dyn RunnableResolver>> {
-        None
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct RunnableMatchCapture {
-    pub(crate) range: Range<usize>,
-    pub(crate) capture: ResolverCapture,
-}
-
-/// The subset of `RunnableCapture` that's meaningful to resolvers.
-#[derive(Clone, Debug)]
-pub(crate) enum ResolverCapture {
-    Run,
-    Named(String),
-}
-
-impl RunnableMatchCapture {
-    pub fn range(&self) -> Range<usize> {
-        self.range.clone()
-    }
-
-    pub const fn is_run(&self) -> bool {
-        matches!(self.capture, ResolverCapture::Run)
-    }
-
-    pub const fn name(&self) -> Option<&str> {
-        match &self.capture {
-            ResolverCapture::Named(name) => Some(name.as_str()),
-            ResolverCapture::Run => None,
-        }
-    }
-}
-
-pub struct ResolvedRunnable {
-    pub run_range: Range<usize>,
-    pub extra_captures: SmallVec<[(String, String); 2]>,
-}
-
-pub trait RunnableResolver: Send + Sync {
-    fn resolve(
-        &self,
-        local_captures: &[RunnableMatchCapture],
-        shared_captures: &[RunnableMatchCapture],
-        buffer: &TextBufferSnapshot,
-    ) -> Option<ResolvedRunnable>;
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
-    use super::ResolverCapture;
+    use super::FoundRunnable;
     use super::RunContext;
-    use super::RunnableMatchCapture;
 
     #[test]
-    fn runnable_match_capture_accessors() {
-        let run = RunnableMatchCapture { range: 1..4, capture: ResolverCapture::Run };
-        assert!(run.is_run());
-        assert_eq!(run.name(), None);
-        assert_eq!(run.range(), 1..4);
-
-        let named = RunnableMatchCapture { range: 5..9, capture: ResolverCapture::Named("_field_name".to_owned()) };
-        assert!(!named.is_run());
-        assert_eq!(named.name(), Some("_field_name"));
+    fn found_runnable_builds_with_captures_and_symbol() {
+        let found = FoundRunnable::new(3, "go-test").capture("name", "x").symbol("TestX");
+        assert_eq!(found.offset, 3);
+        assert_eq!(found.tags[0].0.as_ref(), "go-test");
+        assert_eq!(found.captures["name"], "x");
+        assert_eq!(found.symbol.as_deref(), Some("TestX"));
     }
 
     #[test]

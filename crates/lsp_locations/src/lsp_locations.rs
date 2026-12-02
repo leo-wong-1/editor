@@ -450,7 +450,7 @@ fn build_location_matches(locations: &[Location], cx: &App) -> Vec<LocationMatch
         let mut syntax_highlights = Vec::new();
         let mut offset = 0;
         for chunk in
-            snapshot.chunks(visible_start..visible_end, LanguageAwareStyling { tree_sitter: true, diagnostics: false })
+            snapshot.chunks(visible_start..visible_end, LanguageAwareStyling { syntax: true, diagnostics: false })
         {
             let chunk_len = chunk.text.len();
             if let Some(id) = chunk.syntax_highlight_id {

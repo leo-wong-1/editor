@@ -25,8 +25,3 @@ ordered_list = [{ pattern = "(\\d+)\\. ", format = "{1}. " }]
 task_list = { prefixes = ["- [ ] ", "- [x] ", "- [X] "], continuation = "- [ ] " }
 
 auto_indent_using_last_non_empty_line = false
-decrease_indent_patterns = [
-  { pattern = "^\\s*-",    valid_after = ["list_item"] },
-  { pattern = "^\\s*\\d",    valid_after = ["list_item"] },
-  { pattern = "^\\s*",    valid_after = ["list_item"] },
-]

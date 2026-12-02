@@ -1,5 +1,3 @@
-use crate::comment_keywords;
-use crate::fallback_highlight;
 mod bracket_ranges;
 pub mod row_chunk;
 
@@ -7,7 +5,6 @@ use std::cell::Cell;
 use std::cell::RefCell;
 use std::cmp;
 use std::cmp::Ordering;
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::iter;
@@ -34,25 +31,14 @@ use gpui::Context;
 use gpui::EventEmitter;
 use gpui::HighlightStyle;
 use gpui::Task;
-use gpui_shared_string::SharedString;
-use language_core::Grammar;
-use language_core::OutlineConfig;
-use language_core::TextObject;
-use language_core::highlight_cache::ChunkHighlightCache;
-use language_core::highlight_cache::ResolvedHighlights;
-use language_core::highlight_map::CaptureId;
 use language_core::highlight_map::HighlightId;
-use language_core::highlight_map::HighlightMap;
 use lsp::LanguageServerId;
 use lsp_types::DiagnosticSeverity;
-use parking_lot::Mutex;
 use rope::ChunkBitmaps;
 use rope::Point;
 use rope::Rope;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
-use smallvec::SmallVec;
-use sum_tree::Bias;
 use sum_tree::TreeMap;
 use text::Anchor;
 use text::Buffer as TextBuffer;
@@ -67,38 +53,27 @@ use text::ToPoint as _;
 use text::Transaction;
 use text::TransactionId;
 use theme::SyntaxTheme;
-use util::RangeExt as _;
 
 use crate::CharClassifier;
 use crate::CharKind;
 use crate::CharScopeContext;
 use crate::DiskState;
-use crate::FallbackHighlighter;
 use crate::File;
 use crate::Language;
 use crate::LanguageRegistry;
 use crate::LanguageScope;
 use crate::Outline;
 use crate::PLAIN_TEXT;
-use crate::TreeSitterOptions;
 use crate::diagnostic_set::DiagnosticEntry;
 use crate::diagnostic_set::DiagnosticEntryRef;
 use crate::diagnostic_set::DiagnosticSet;
 use crate::language_settings::LanguageSettings;
 use crate::language_settings::all_language_settings;
+use crate::lexer_tokens;
+use crate::lexer_tokens::LexerTokens;
+use crate::lexer_tokens::Tokens;
 use crate::outline::OutlineItem;
-use crate::row_chunk::RowChunkId;
-use crate::row_chunk::RowChunks;
-use crate::syntax_map::MAX_BYTES_TO_QUERY;
-use crate::syntax_map::SyntaxLayer;
-use crate::syntax_map::SyntaxMap;
-use crate::syntax_map::SyntaxMapCapture;
-use crate::syntax_map::SyntaxMapCaptures;
-use crate::syntax_map::SyntaxMapMatch;
-use crate::syntax_map::SyntaxMapMatches;
-use crate::syntax_map::SyntaxSnapshot;
-use crate::syntax_map::ToTreeSitterPoint as _;
-use crate::syntax_map::flattened_highlight_regions;
+use crate::test_code;
 use crate::text_diff::text_diff;
 
 /// Indicate whether a [`Buffer`] has permissions to edit.
@@ -139,13 +114,7 @@ pub struct Buffer {
     autoindent_requests: Vec<Arc<AutoindentRequest>>,
     wait_for_autoindent_txs: Vec<oneshot::Sender<Option<clock::Lamport>>>,
     pending_autoindent: Option<Task<()>>,
-    sync_parse_timeout: Option<Duration>,
-    syntax_map: Mutex<SyntaxMap>,
-    reparse: Option<Task<()>>,
-    /// Set by [`Buffer::defer_parsing`]: no syntax tree is built until
-    /// [`Buffer::ensure_parsed`] is called or an edit needs autoindent.
-    parse_deferred: bool,
-    parse_status: (watch::Sender<ParseStatus>, watch::Receiver<ParseStatus>),
+    language_registry: Option<Arc<LanguageRegistry>>,
     non_text_state_update_count: usize,
     diagnostics: TreeMap<LanguageServerId, DiagnosticSet>,
     completion_triggers: BTreeSet<String>,
@@ -158,54 +127,16 @@ pub struct Buffer {
     changed_buffer_sets: Vec<rc::Weak<RefCell<FxHashSet<BufferId>>>>,
     _subscriptions: Vec<gpui::Subscription>,
     settings: Arc<LanguageSettings>,
-    tree_sitter_data: Arc<TreeSitterData>,
-    fallback_highlighter: Option<Arc<FallbackHighlighter>>,
-    fallback_syntax_override: Option<&'static str>,
-}
-
-#[derive(Debug)]
-struct TreeSitterData {
-    chunks: RowChunks,
-    brackets_by_chunks: Mutex<FxHashMap<RowChunkId, Vec<BracketMatch>>>,
-    highlights_by_chunks: ChunkHighlightCache,
-}
-
-const MAX_ROWS_IN_A_CHUNK: u32 = 50;
-const MAX_BYTES_TO_HIGHLIGHT_IN_A_CHUNK: usize = 4 * MAX_BYTES_TO_QUERY;
-
-impl TreeSitterData {
-    fn clear(&mut self, snapshot: &text::BufferSnapshot) {
-        self.chunks = RowChunks::new(snapshot, MAX_ROWS_IN_A_CHUNK);
-        self.brackets_by_chunks.get_mut().clear();
-        self.highlights_by_chunks.clear();
-    }
-
-    fn new(snapshot: &text::BufferSnapshot) -> Self {
-        Self {
-            chunks: RowChunks::new(snapshot, MAX_ROWS_IN_A_CHUNK),
-            brackets_by_chunks: Mutex::new(FxHashMap::default()),
-            highlights_by_chunks: ChunkHighlightCache::default(),
-        }
-    }
-
-    const fn version(&self) -> &clock::Global {
-        self.chunks.version()
-    }
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum ParseStatus {
-    Idle,
-    Parsing,
+    syntax_override: Option<&'static str>,
+    lexer_tokens: Option<Arc<LexerTokens>>,
 }
 
 /// An immutable, cheaply cloneable representation of a fixed
 /// state of a buffer.
 pub struct BufferSnapshot {
     pub text: text::BufferSnapshot,
-    syntax: SyntaxSnapshot,
-    tree_sitter_data: Arc<TreeSitterData>,
-    fallback_highlighter: Option<Arc<FallbackHighlighter>>,
+    lexer_tokens: Option<Arc<LexerTokens>>,
+    language_registry: Option<Arc<LanguageRegistry>>,
     diagnostics: TreeMap<LanguageServerId, DiagnosticSet>,
     language: Option<Arc<Language>>,
     file: Option<Arc<dyn File>>,
@@ -333,16 +264,9 @@ struct IndentSuggestion {
     explicit_outdent: bool,
 }
 
-struct BufferChunkHighlights<'a> {
-    captures: SyntaxMapCaptures<'a>,
-    next_capture: Option<SyntaxMapCapture<'a>>,
-    stack: Vec<(usize, HighlightId)>,
-    highlight_maps: Vec<HighlightMap>,
-}
-
 type HighlightRun = (Range<usize>, HighlightId);
 
-struct CachedChunkHighlightsIter {
+struct HighlightRuns {
     runs: Vec<HighlightRun>,
     ix: usize,
 }
@@ -360,8 +284,7 @@ pub struct BufferChunks<'a> {
     hint_depth: usize,
     unnecessary_depth: usize,
     underline: bool,
-    highlights: Option<BufferChunkHighlights<'a>>,
-    cached_highlights: Option<CachedChunkHighlightsIter>,
+    highlights: Option<HighlightRuns>,
 }
 
 /// A chunk of a buffer's text, along with its syntax highlight and
@@ -455,14 +378,11 @@ impl Buffer {
         cx: &mut Context<Self>,
     ) -> Self {
         let saved_mtime = file.as_ref().and_then(|file| file.disk_state().mtime());
-        let snapshot = buffer.snapshot();
-        let syntax_map = Mutex::new(SyntaxMap::new(snapshot));
-        let tree_sitter_data = TreeSitterData::new(snapshot);
+        let _snapshot = buffer.snapshot();
         let mut this = Self {
             saved_mtime,
-            tree_sitter_data: Arc::new(tree_sitter_data),
-            fallback_highlighter: None,
-            fallback_syntax_override: None,
+            syntax_override: None,
+            lexer_tokens: None,
             saved_version: buffer.version(),
             preview_version: buffer.version(),
             reload_task: None,
@@ -472,12 +392,8 @@ impl Buffer {
             text: buffer,
             file,
             capability,
-            syntax_map,
-            reparse: None,
-            parse_deferred: false,
+            language_registry: None,
             non_text_state_update_count: 0,
-            sync_parse_timeout: Some(Duration::from_millis(1)),
-            parse_status: watch::channel(ParseStatus::Idle),
             autoindent_requests: Vec::default(),
             wait_for_autoindent_txs: Vec::default(),
             pending_autoindent: Option::default(),
@@ -490,7 +406,7 @@ impl Buffer {
             _subscriptions: Vec::new(),
             settings: all_language_settings(cx).language(None),
         };
-        this.refresh_fallback_highlighter(cx);
+        this.refresh_highlighter(cx);
         this
     }
 
@@ -524,23 +440,10 @@ impl Buffer {
     pub fn snapshot(&self) -> BufferSnapshot {
         let text = self.text.snapshot();
 
-        let syntax = {
-            let mut syntax_map = self.syntax_map.lock();
-            syntax_map.interpolate(text);
-            syntax_map.snapshot()
-        };
-
-        let tree_sitter_data = if self.text.version() == *self.tree_sitter_data.version() {
-            Arc::clone(&self.tree_sitter_data)
-        } else {
-            Arc::new(TreeSitterData::new(text))
-        };
-
         BufferSnapshot {
             text: text.clone(),
-            syntax,
-            tree_sitter_data,
-            fallback_highlighter: self.fallback_highlighter.clone(),
+            lexer_tokens: self.lexer_tokens.clone(),
+            language_registry: self.language_registry.clone(),
             file: self.file.clone(),
             diagnostics: self.diagnostics.clone(),
             language: self.language.clone(),
@@ -577,71 +480,66 @@ impl Buffer {
     }
 
     /// Assign a language to the buffer.
-    pub fn set_language_async(&mut self, language: Option<Arc<Language>>, cx: &mut Context<Self>) {
-        self.set_language_(language, false, cx);
-    }
-
-    /// Assign a language to the buffer, blocking for up to 1ms to reparse the buffer.
     pub fn set_language(&mut self, language: Option<Arc<Language>>, cx: &mut Context<Self>) {
-        self.set_language_(language, true, cx);
-    }
-
-    fn set_language_(&mut self, language: Option<Arc<Language>>, may_block: bool, cx: &mut Context<Self>) {
         if language == self.language {
             return;
         }
-        self.non_text_state_update_count += 1;
-        self.syntax_map.lock().clear(&self.text);
-        Self::invalidate_tree_sitter_data(&mut self.tree_sitter_data, self.text.snapshot());
         let old_language = mem::replace(&mut self.language, language);
-        self.refresh_fallback_highlighter(cx);
+        self.refresh_highlighter(cx);
         self.refresh_settings(cx);
-        self.was_changed();
-        self.reparse(cx, may_block);
+        self.syntax_changed(cx);
         let has_fresh_language = self.language.is_some() && old_language.is_none_or(|old| old == *PLAIN_TEXT);
         cx.emit(BufferEvent::LanguageChanged(has_fresh_language));
     }
 
-    /// Highlights this buffer with the named bundled fallback syntax (e.g.
-    /// "regex") instead of picking one from its language or file.
-    pub fn set_fallback_syntax(&mut self, name: Option<&'static str>, cx: &mut Context<Self>) {
-        if self.fallback_syntax_override == name {
+    /// Highlights this buffer with the lexer grammar of the given name (e.g.
+    /// "regex") instead of the one for its language or file.
+    pub fn set_syntax(&mut self, name: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.syntax_override == name {
             return;
         }
-        self.fallback_syntax_override = name;
-        self.refresh_fallback_highlighter(cx);
+        self.syntax_override = name;
+        self.refresh_highlighter(cx);
         self.was_changed();
         self.non_text_state_update_count += 1;
         cx.notify();
     }
 
-    fn refresh_fallback_highlighter(&mut self, cx: &App) {
-        let highlighter = if let Some(name) = self.fallback_syntax_override {
-            FallbackHighlighter::for_syntax_name(name)
+    /// Picks the lexer grammar: the forced one, the language's, or the one
+    /// for the file's name when the language has none.
+    fn refresh_highlighter(&mut self, cx: &App) {
+        let language = self.language.as_deref();
+        let lexer_tokens = if let Some(name) = self.syntax_override {
+            lexer::grammar(name).map(LexerTokens::for_grammar)
+        } else if let Some(tokens) = LexerTokens::for_language(language) {
+            Some(tokens)
         } else {
             // `file_name` (not `path`) so a file opened as its own worktree root
             // still has a name to detect the syntax from.
             let file_name = self.file.as_ref().map(|file| file.file_name(cx));
-            FallbackHighlighter::for_buffer(self.language.as_deref(), file_name, &self.text)
+            lexer_tokens::grammar_for_file(file_name, &self.text).map(LexerTokens::for_grammar)
         };
-        let unchanged = match (&self.fallback_highlighter, &highlighter) {
-            (Some(old), Some(new)) => old.syntax_name() == new.syntax_name(),
+        // The current tokens, and their cache, stay when the grammar is the same.
+        let unchanged = match (&self.lexer_tokens, &lexer_tokens) {
+            (Some(old), Some(new)) => {
+                std::ptr::eq(old.grammar(), new.grammar()) && old.structural() == new.structural()
+            }
             (None, None) => true,
             _ => false,
         };
         if !unchanged {
-            self.fallback_highlighter = highlighter.map(Arc::new);
+            self.lexer_tokens = lexer_tokens.map(Arc::new);
         }
     }
 
     /// Assign a language registry to the buffer. This allows the buffer to retrieve
     /// other languages if parts of the buffer are written in different languages.
-    pub fn set_language_registry(&self, language_registry: Arc<LanguageRegistry>) {
-        self.syntax_map.lock().set_language_registry(language_registry);
+    pub fn set_language_registry(&mut self, language_registry: Arc<LanguageRegistry>) {
+        self.language_registry = Some(language_registry);
     }
 
     pub fn language_registry(&self) -> Option<Arc<LanguageRegistry>> {
-        self.syntax_map.lock().language_registry()
+        self.language_registry.clone()
     }
 
     /// Assign the line ending type to the buffer.
@@ -770,7 +668,7 @@ impl Buffer {
             self.did_reload(self.version(), self.line_ending(), None, cx);
         }
         if file_changed {
-            self.refresh_fallback_highlighter(cx);
+            self.refresh_highlighter(cx);
             self.refresh_settings(cx);
             self.was_changed();
             self.non_text_state_update_count += 1;
@@ -782,10 +680,9 @@ impl Buffer {
         }
     }
 
-    /// Returns the name of the syntax used for fallback highlighting, if this
-    /// buffer has no tree-sitter grammar but a bundled syntax matches it.
-    pub fn fallback_syntax_name(&self) -> Option<&str> {
-        Some(self.fallback_highlighter.as_ref()?.syntax_name())
+    /// The name of the lexer grammar that highlights this buffer, if one does.
+    pub fn syntax_name(&self) -> Option<&str> {
+        Some(self.lexer_tokens.as_ref()?.grammar().name())
     }
 
     /// Returns the primary [`Language`] assigned to this [`Buffer`].
@@ -795,39 +692,13 @@ impl Buffer {
 
     /// Returns the [`Language`] at the given location.
     pub fn language_at<D: ToOffset>(&self, position: D) -> Option<Arc<Language>> {
-        let offset = position.to_offset(self);
-        let text: &TextBufferSnapshot = &self.text;
-        self.syntax_map
-            .lock()
-            .layers_for_range(offset..offset, text, false)
-            .filter(|layer| layer.included_sub_ranges.is_none_or(|ranges| offset_in_sub_ranges(ranges, offset, text)))
-            .last()
-            .map(|info| Arc::clone(info.language))
-            .or_else(|| self.language.clone())
+        self.snapshot().language_at(position)
     }
 
-    /// Returns each [`Language`] for the active syntax layers at the given location.
+    /// The buffer's language and, when the location is in an embedded one, that language after it.
     pub fn languages_at<D: ToOffset>(&self, position: D) -> Vec<Arc<Language>> {
-        let offset = position.to_offset(self);
-        let text: &TextBufferSnapshot = &self.text;
-        let mut languages: Vec<Arc<Language>> = self
-            .syntax_map
-            .lock()
-            .layers_for_range(offset..offset, text, false)
-            .filter(|layer| {
-                // For combined injections, check if offset is within the actual sub-ranges.
-                layer.included_sub_ranges.is_none_or(|ranges| offset_in_sub_ranges(ranges, offset, text))
-            })
-            .map(|info| Arc::clone(info.language))
-            .collect();
-
-        if languages.is_empty()
-            && let Some(buffer_language) = self.language()
-        {
-            languages.push(Arc::clone(buffer_language));
-        }
-
-        languages
+        let embedded = self.snapshot().embedded_language_at(position.to_offset(self));
+        self.language.iter().cloned().chain(embedded).collect()
     }
 
     /// An integer version number that accounts for all updates besides
@@ -836,176 +707,14 @@ impl Buffer {
         self.non_text_state_update_count
     }
 
-    /// Indicates whether the buffer contains any regions that may be
-    /// written in a language that hasn't been loaded yet.
-    pub fn contains_unknown_injections(&self) -> bool {
-        self.syntax_map.lock().contains_unknown_injections()
-    }
-
-    fn invalidate_tree_sitter_data(tree_sitter_data: &mut Arc<TreeSitterData>, snapshot: &text::BufferSnapshot) {
-        if let Some(tree_sitter_data) = Arc::get_mut(tree_sitter_data) {
-            tree_sitter_data.clear(snapshot);
-        } else {
-            let new_tree_sitter_data = TreeSitterData::new(snapshot);
-            *tree_sitter_data = Arc::new(new_tree_sitter_data);
-        }
-    }
-
-    /// Stops this buffer from building a syntax tree until it is needed. Used
-    /// for buffers loaded in bulk (project search, multi-file diffs), most of
-    /// which are never displayed.
-    pub const fn defer_parsing(&mut self) {
-        self.parse_deferred = true;
-    }
-
-    pub const fn is_parse_deferred(&self) -> bool {
-        self.parse_deferred
-    }
-
-    /// Starts parsing a buffer whose parsing was deferred. Cheap when it
-    /// already parses.
-    pub fn ensure_parsed(&mut self, cx: &mut Context<Self>) {
-        if self.parse_deferred {
-            self.parse_deferred = false;
-            self.reparse(cx, true);
-        }
-    }
-
-    /// Called after an edit to synchronize the buffer's main parse tree with
-    /// the buffer's new underlying state.
-    ///
-    /// Locks the syntax map and interpolates the edits since the last reparse
-    /// into the foreground syntax tree.
-    ///
-    /// Then takes a stable snapshot of the syntax map before unlocking it.
-    /// The snapshot with the interpolated edits is sent to a background thread,
-    /// where we ask Tree-sitter to perform an incremental parse.
-    ///
-    /// Meanwhile, in the foreground if `may_block` is true, we block the main
-    /// thread for up to 1ms waiting on the parse to complete. As soon as it
-    /// completes, we proceed synchronously, unless a 1ms timeout elapses.
-    ///
-    /// If we time out waiting on the parse, we spawn a second task waiting
-    /// until the parse does complete and return with the interpolated tree still
-    /// in the foreground. When the background parse completes, call back into
-    /// the main thread and assign the foreground parse state.
-    ///
-    /// If the buffer or grammar changed since the start of the background parse,
-    /// initiate an additional reparse recursively. To avoid concurrent parses
-    /// for the same buffer, we only initiate a new parse if we are not already
-    /// parsing in the background.
-    pub fn reparse(&mut self, cx: &mut Context<Self>, may_block: bool) {
-        if self.text.version() != *self.tree_sitter_data.version() {
-            Self::invalidate_tree_sitter_data(&mut self.tree_sitter_data, self.text.snapshot());
-        }
-        if self.reparse.is_some() {
-            return;
-        }
-        let Some(language) = self.language.clone() else {
-            return;
-        };
-        if self.parse_deferred {
-            return;
-        }
-
-        let text = self.text_snapshot();
-        let parsed_version = self.version();
-
-        let mut syntax_map = self.syntax_map.lock();
-        syntax_map.interpolate(&text);
-        let language_registry = syntax_map.language_registry();
-        let mut syntax_snapshot = syntax_map.snapshot();
-        drop(syntax_map);
-        let file = self.file.clone();
-
-        self.parse_status.0.send(ParseStatus::Parsing).expect("parse status receiver is owned by the buffer");
-        if may_block
-            && let Some(sync_parse_timeout) = self.sync_parse_timeout
-            && matches!(
-                syntax_snapshot.reparse_with_timeout(
-                    &text,
-                    file.as_deref(),
-                    language_registry.clone(),
-                    Arc::clone(&language),
-                    sync_parse_timeout,
-                ),
-                Ok(())
-            )
-        {
-            self.did_finish_parsing(syntax_snapshot, Some(Duration::from_millis(300)), false, cx);
-            self.reparse = None;
-            return;
-        }
-
-        let parse_task = cx.background_spawn({
-            let language = Arc::clone(&language);
-            let language_registry = language_registry.clone();
-            async move {
-                syntax_snapshot.reparse(&text, file.as_deref(), language_registry, language);
-                syntax_snapshot
-            }
-        });
-
-        self.reparse = Some(cx.spawn(async move |this, cx| {
-            let new_syntax_map = parse_task.await;
-            this.update(cx, move |this, cx| {
-                let grammar_changed =
-                    || this.language.as_ref().is_none_or(|current_language| !Arc::ptr_eq(&language, current_language));
-                let language_registry_changed = || {
-                    new_syntax_map.contains_unknown_injections()
-                        && language_registry
-                            .is_some_and(|registry| registry.version() != new_syntax_map.language_registry_version())
-                };
-                let parse_again =
-                    this.version.changed_since(&parsed_version) || language_registry_changed() || grammar_changed();
-                this.did_finish_parsing(new_syntax_map, None, parse_again, cx);
-                this.reparse = None;
-                if parse_again {
-                    this.reparse(cx, false);
-                }
-            })
-            .ok();
-        }));
-    }
-
-    fn did_finish_parsing(
-        &mut self,
-        syntax_snapshot: SyntaxSnapshot,
-        block_budget: Option<Duration>,
-        parse_again: bool,
-        cx: &mut Context<Self>,
-    ) {
+    /// Tells what reads the buffer's syntax that it changed, after an edit or a
+    /// change of language, and indents what the edit asked to.
+    fn syntax_changed(&mut self, cx: &mut Context<Self>) {
         self.non_text_state_update_count += 1;
-        self.syntax_map.lock().did_parse(syntax_snapshot);
         self.was_changed();
-
-        let parsing_complete = !parse_again || self.language.is_none();
-        if self.language.is_none() {
-            self.syntax_map.lock().clear(&self.text);
-        }
-        if parsing_complete {
-            self.request_autoindent(cx, block_budget);
-            self.parse_status.0.send(ParseStatus::Idle).expect("parse status receiver is owned by the buffer");
-        }
-        Self::invalidate_tree_sitter_data(&mut self.tree_sitter_data, self.text.snapshot());
+        self.request_autoindent(cx, Some(Duration::from_millis(300)));
         cx.emit(BufferEvent::Reparsed);
         cx.notify();
-    }
-
-    pub fn parse_status(&self) -> watch::Receiver<ParseStatus> {
-        self.parse_status.1.clone()
-    }
-
-    /// Wait until the buffer is no longer parsing.
-    pub fn parsing_idle(&self) -> impl Future<Output = ()> + use<> {
-        let mut parse_status = self.parse_status();
-        async move {
-            while *parse_status.borrow() != ParseStatus::Idle {
-                if parse_status.changed().await.is_err() {
-                    break;
-                }
-            }
-        }
     }
 
     /// Assign to the buffer a set of diagnostics created by a given language server.
@@ -1071,7 +780,7 @@ impl Buffer {
     fn compute_autoindents(&self) -> Option<impl Future<Output = BTreeMap<u32, IndentSize>> + use<>> {
         let max_rows_between_yields = 100;
         let snapshot = self.snapshot();
-        if snapshot.syntax.is_empty() || self.autoindent_requests.is_empty() {
+        if snapshot.lexer_tokens.is_none() || self.autoindent_requests.is_empty() {
             return None;
         }
 
@@ -1675,9 +1384,8 @@ impl Buffer {
 
         self.start_transaction();
         self.pending_autoindent.take();
-        let autoindent_request = autoindent_mode
-            .filter(|_| autoindents_edits(self.language.is_some(), self.parse_deferred))
-            .map(|mode| (self.snapshot(), mode));
+        let autoindent_request =
+            autoindent_mode.filter(|_| self.language.is_some()).map(|mode| (self.snapshot(), mode));
 
         let edit_id = self.text.edit(edits.iter().cloned());
 
@@ -1781,7 +1489,7 @@ impl Buffer {
         }
 
         self.pending_autoindent.take();
-        self.reparse(cx, true);
+        self.syntax_changed(cx);
         cx.emit(BufferEvent::Edited);
         let is_dirty = self.is_dirty();
         if was_dirty != is_dirty {
@@ -1935,26 +1643,9 @@ impl Buffer {
         T: Into<Arc<str>>,
     {
         let mut snapshot = self.snapshot();
-        let text = snapshot.text.clone();
-        let mut syntax = snapshot.syntax.clone();
-        let language = self.language().cloned();
-        let registry = self.language_registry();
         let new_text = self.text.snapshot_with_edits(edits);
         cx.background_spawn(async move {
-            if let Some(language) = language.clone() {
-                syntax.reparse(&text, snapshot.file.as_deref(), registry.clone(), language);
-            }
-
-            syntax.interpolate(&new_text.snapshot);
-
-            if let Some(language) = language {
-                syntax.reparse(&new_text.snapshot, snapshot.file.as_deref(), registry, language);
-            }
-
             snapshot.text = new_text.snapshot.clone();
-            snapshot.syntax = syntax;
-            snapshot.tree_sitter_data = Arc::new(TreeSitterData::new(&snapshot.text));
-
             EditedBufferSnapshot { text: new_text, snapshot }
         })
     }
@@ -1963,13 +1654,7 @@ impl Buffer {
         let base_version = edited.text.base_version.clone();
         let did_edit = edited.text.did_edit;
         self.text.fast_forward(edited.text);
-        if edited.snapshot.language == self.language {
-            self.reparse = None;
-            self.did_finish_parsing(edited.snapshot.syntax, None, false, cx);
-            if did_edit {
-                cx.emit(BufferEvent::Edited);
-            }
-        } else {
+        if did_edit {
             self.did_edit(&base_version, false, cx);
         }
     }
@@ -1991,17 +1676,6 @@ impl EditedBufferSnapshot {
 }
 
 impl EventEmitter<BufferEvent> for Buffer {}
-
-fn offset_in_sub_ranges(sub_ranges: &[Range<Anchor>], offset: usize, snapshot: &TextBufferSnapshot) -> bool {
-    let start_anchor = snapshot.anchor_before(offset);
-    let end_anchor = snapshot.anchor_after(offset);
-
-    sub_ranges.iter().any(|sub_range| {
-        let is_before_start = sub_range.end.cmp(&start_anchor, snapshot).is_lt();
-        let is_after_end = sub_range.start.cmp(&end_anchor, snapshot).is_gt();
-        !is_before_start && !is_after_end
-    })
-}
 
 impl Deref for Buffer {
     type Target = TextBuffer;
@@ -2038,8 +1712,8 @@ impl BufferSnapshot {
     ///
     /// Requires the row to hold nothing but whitespace and the closing delimiter,
     /// and `position` to be at or past the end of that delimiter, so that
-    /// splitting the delimiter itself is left alone. Also requires the syntax node
-    /// containing the delimiter to end there, so that a line which merely looks
+    /// splitting the delimiter itself is left alone. Also requires the comment or
+    /// string to end with the delimiter, so that a line which merely looks
     /// like a closing delimiter is not mistaken for one.
     pub fn block_comment_closing_indent(&self, position: Point) -> Option<IndentSize> {
         let row = position.row;
@@ -2073,12 +1747,9 @@ impl BufferSnapshot {
             return None;
         }
 
-        let delimiter_end = Point::new(row, indent_len + delimiter_len);
-        let node = self.syntax_ancestor(delimiter_start..delimiter_end)?;
-        if Point::from_ts_point(node.end_position()) != delimiter_end {
-            return None;
-        }
-        let opening_row = Point::from_ts_point(node.start_position()).row;
+        let delimiter_end = Point::new(row, indent_len + delimiter_len).to_offset(self);
+        let comment = self.lexer_tokens()?.region_ending_at(delimiter_end)?;
+        let opening_row = comment.start.to_point(self).row;
         (opening_row < row).then(|| self.indent_size_for_line(opening_row))
     }
 
@@ -2129,292 +1800,10 @@ impl BufferSnapshot {
         result
     }
 
-    fn suggest_autoindents(
-        &self,
-        row_range: Range<u32>,
-    ) -> Option<impl Iterator<Item = Option<IndentSuggestion>> + '_> {
+    fn suggest_autoindents(&self, row_range: Range<u32>) -> Option<Vec<Option<IndentSuggestion>>> {
         let config = &self.language.as_ref()?.config;
-        let prev_non_blank_row = self.prev_non_blank_row(row_range.start);
-
-        #[derive(Debug, Clone)]
-        struct StartPosition {
-            start: Point,
-            suffix: SharedString,
-            language: Arc<Language>,
-        }
-
-        // Find the suggested indentation ranges based on the syntax tree.
-        let start = Point::new(prev_non_blank_row.unwrap_or(row_range.start), 0);
-        let end = Point::new(row_range.end, 0);
-        let range = (start..end).to_offset(&self.text);
-        let mut matches = self.syntax.matches_with_options(
-            range.clone(),
-            &self.text,
-            TreeSitterOptions { max_bytes_to_query: Some(MAX_BYTES_TO_QUERY), max_start_depth: None },
-            |grammar| Some(&grammar.indents_config.as_ref()?.query),
-        );
-        let indent_configs = matches
-            .grammars()
-            .iter()
-            .map(|grammar| grammar.indents_config.as_ref().expect("grammar in indent match set has indents_config"))
-            .collect::<Vec<_>>();
-
-        let mut indent_ranges = Vec::<Range<Point>>::new();
-        let mut start_positions = Vec::<StartPosition>::new();
-        let mut outdent_positions = Vec::<Point>::new();
-        while let Some(mat) = matches.peek() {
-            let mut start: Option<Point> = None;
-            let mut end: Option<Point> = None;
-
-            let config = indent_configs[mat.grammar_index];
-            for capture in mat.captures {
-                if capture.index == config.indent_capture_ix {
-                    start.get_or_insert_with(|| Point::from_ts_point(capture.node.start_position()));
-                    end.get_or_insert_with(|| Point::from_ts_point(capture.node.end_position()));
-                } else if Some(capture.index) == config.start_capture_ix {
-                    start = Some(Point::from_ts_point(capture.node.end_position()));
-                } else if Some(capture.index) == config.end_capture_ix {
-                    end = Some(Point::from_ts_point(capture.node.start_position()));
-                } else if Some(capture.index) == config.outdent_capture_ix {
-                    outdent_positions.push(Point::from_ts_point(capture.node.start_position()));
-                } else if let Some(suffix) = config.suffixed_start_captures.get(&capture.index) {
-                    start_positions.push(StartPosition {
-                        start: Point::from_ts_point(capture.node.start_position()),
-                        suffix: suffix.clone(),
-                        language: Arc::clone(&mat.language),
-                    });
-                }
-            }
-
-            matches.advance();
-            if let Some((start, end)) = start.zip(end) {
-                if start.row == end.row {
-                    continue;
-                }
-                let range = start..end;
-                match indent_ranges.binary_search_by_key(&range.start, |r| r.start) {
-                    Err(ix) => indent_ranges.insert(ix, range),
-                    Ok(ix) => {
-                        let prev_range = &mut indent_ranges[ix];
-                        prev_range.end = prev_range.end.max(range.end);
-                    }
-                }
-            }
-        }
-
-        let mut error_ranges = Vec::<Range<Point>>::new();
-        let mut matches = self.syntax.matches(range, &self.text, |grammar| grammar.error_query.as_ref());
-        while let Some(mat) = matches.peek() {
-            let node = mat.captures[0].node;
-            let start = Point::from_ts_point(node.start_position());
-            let end = Point::from_ts_point(node.end_position());
-            let range = start..end;
-            let ix = match error_ranges.binary_search_by_key(&range.start, |r| r.start) {
-                Ok(ix) | Err(ix) => ix,
-            };
-            let mut end_ix = ix;
-            while let Some(existing_range) = error_ranges.get(end_ix) {
-                if existing_range.end < end {
-                    end_ix += 1;
-                } else {
-                    break;
-                }
-            }
-            error_ranges.splice(ix..end_ix, [range]);
-            matches.advance();
-        }
-
-        outdent_positions.sort();
-        for outdent_position in outdent_positions {
-            // find the innermost indent range containing this outdent_position
-            // set its end to the outdent position
-            if let Some(range_to_truncate) =
-                indent_ranges.iter_mut().rfind(|indent_range| indent_range.contains(&outdent_position))
-            {
-                range_to_truncate.end = outdent_position;
-            }
-        }
-
-        start_positions.sort_by_key(|b| b.start);
-
-        // Find the suggested indentation increases and decreased based on regexes.
-        let mut regex_outdent_map = FxHashMap::default();
-        let mut last_seen_suffix: FxHashMap<String, Vec<StartPosition>> = FxHashMap::default();
-        let mut start_positions_iter = start_positions.iter().peekable();
-
-        let mut indent_change_rows = Vec::<(u32, Ordering)>::new();
-        self.for_each_line(
-            Point::new(prev_non_blank_row.unwrap_or(row_range.start), 0)..Point::new(row_range.end, 0),
-            |row, line| {
-                let indent_len = self.indent_size_for_line(row).len;
-                let row_language = self.language_at(Point::new(row, indent_len)).cloned();
-                let row_language_config = row_language.as_ref().map_or(config, |lang| lang.config());
-
-                if row_language_config.decrease_indent_pattern.as_ref().is_some_and(|regex| regex.is_match(line)) {
-                    indent_change_rows.push((row, Ordering::Less));
-                }
-                if row_language_config.increase_indent_pattern.as_ref().is_some_and(|regex| regex.is_match(line)) {
-                    indent_change_rows.push((row + 1, Ordering::Greater));
-                }
-                while let Some(pos) = start_positions_iter.peek() {
-                    if pos.start.row < row {
-                        let pos = start_positions_iter.next().expect("peeked item exists").clone();
-                        last_seen_suffix.entry(pos.suffix.to_string()).or_default().push(pos);
-                    } else {
-                        break;
-                    }
-                }
-                for rule in &row_language_config.decrease_indent_patterns {
-                    if rule.pattern.as_ref().is_some_and(|r| r.is_match(line)) {
-                        let row_start_column = self.indent_size_for_line(row).len;
-                        let basis_row = rule
-                            .valid_after
-                            .iter()
-                            .filter_map(|valid_suffix| last_seen_suffix.get(valid_suffix))
-                            .flatten()
-                            .filter(|pos| {
-                                row_language
-                                    .as_ref()
-                                    .or(self.language.as_ref())
-                                    .is_some_and(|lang| Arc::ptr_eq(lang, &pos.language))
-                            })
-                            .filter(|pos| pos.start.column <= row_start_column)
-                            .max_by_key(|pos| pos.start.row);
-                        if let Some(outdent_to) = basis_row {
-                            regex_outdent_map.insert(row, outdent_to.start.row);
-                        }
-                        break;
-                    }
-                }
-            },
-        );
-
-        let mut indent_changes = indent_change_rows.into_iter().peekable();
-        let mut prev_row = if config.auto_indent_using_last_non_empty_line {
-            prev_non_blank_row.unwrap_or(0)
-        } else {
-            row_range.start.saturating_sub(1)
-        };
-
-        let mut prev_row_start = Point::new(prev_row, self.indent_size_for_line(prev_row).len);
-        Some(row_range.map(move |row| {
-            let row_start = Point::new(row, self.indent_size_for_line(row).len);
-
-            let mut indent_from_prev_row = false;
-            let mut outdent_from_prev_row = false;
-            let mut outdent_to_row = u32::MAX;
-            let mut from_regex = false;
-
-            while let Some((indent_row, delta)) = indent_changes.peek() {
-                match indent_row.cmp(&row) {
-                    Ordering::Equal => match delta {
-                        Ordering::Less => {
-                            from_regex = true;
-                            outdent_from_prev_row = true;
-                        }
-                        Ordering::Greater => {
-                            indent_from_prev_row = true;
-                            from_regex = true;
-                        }
-                        Ordering::Equal => {}
-                    },
-
-                    Ordering::Greater => break,
-                    Ordering::Less => {}
-                }
-
-                indent_changes.next();
-            }
-
-            for range in &indent_ranges {
-                if range.start.row >= row {
-                    break;
-                }
-                if range.start.row == prev_row && range.end > row_start {
-                    indent_from_prev_row = true;
-                }
-                if range.end > prev_row_start && range.end <= row_start {
-                    outdent_to_row = outdent_to_row.min(range.start.row);
-                }
-            }
-
-            if let Some(basis_row) = regex_outdent_map.get(&row) {
-                indent_from_prev_row = false;
-                outdent_to_row = *basis_row;
-                from_regex = true;
-            }
-
-            let within_error = error_ranges.iter().any(|e| e.start.row < row && e.end > row_start);
-
-            let suggestion = if outdent_to_row == prev_row || (outdent_from_prev_row && indent_from_prev_row) {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Equal,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: true,
-                })
-            } else if indent_from_prev_row {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Greater,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: false,
-                })
-            } else if outdent_to_row < prev_row {
-                Some(IndentSuggestion {
-                    basis_row: outdent_to_row,
-                    delta: Ordering::Equal,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: true,
-                })
-            } else if outdent_from_prev_row {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Less,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: true,
-                })
-            } else if config.auto_indent_using_last_non_empty_line || !self.is_line_blank(prev_row) {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Equal,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: false,
-                })
-            } else {
-                None
-            };
-
-            prev_row = row;
-            prev_row_start = row_start;
-            suggestion
-        }))
-    }
-
-    fn prev_non_blank_row(&self, mut row: u32) -> Option<u32> {
-        while row > 0 {
-            row -= 1;
-            if !self.is_line_blank(row) {
-                return Some(row);
-            }
-        }
-        None
-    }
-
-    pub fn captures(
-        &self,
-        range: Range<usize>,
-        query: fn(&Grammar) -> Option<&tree_sitter::Query>,
-    ) -> SyntaxMapCaptures<'_> {
-        self.syntax.captures(range, &self.text, query)
-    }
-
-    fn get_highlights(&self, range: Range<usize>) -> (SyntaxMapCaptures<'_>, Vec<HighlightMap>) {
-        let captures = self
-            .syntax
-            .captures(range, &self.text, |grammar| grammar.highlights_config.as_ref().map(|config| &config.query));
-        let highlight_maps = captures.grammars().iter().map(|grammar| grammar.highlight_map().clone()).collect();
-        (captures, highlight_maps)
+        let tokens = self.lexer_tokens.as_ref()?.tokens(&self.text)?;
+        Some(bracket_indent_suggestions(&self.text, &tokens, config, row_range))
     }
 
     /// Iterates over chunks of text in the given range of the buffer. Text is chunked
@@ -2424,186 +1813,12 @@ impl BufferSnapshot {
     pub fn chunks<T: ToOffset>(&self, range: Range<T>, language_aware: LanguageAwareStyling) -> BufferChunks<'_> {
         let range = range.start.to_offset(self)..range.end.to_offset(self);
 
-        let mut syntax = None;
-        if language_aware.tree_sitter {
-            match self.cached_highlight_runs(range.clone()) {
-                Some(runs) => {
-                    return BufferChunks::with_cached_highlights(
-                        self.text.as_rope(),
-                        range,
-                        runs,
-                        language_aware.diagnostics,
-                        self,
-                    );
-                }
-                None => syntax = Some(self.get_highlights(range.clone())),
-            }
-        }
-        BufferChunks::new(self.text.as_rope(), range, syntax, language_aware.diagnostics, Some(self))
+        let runs = language_aware.syntax.then(|| self.highlight_runs(range.clone())).flatten();
+        BufferChunks::new(self.text.as_rope(), range, runs, language_aware.diagnostics, Some(self))
     }
 
-    fn cached_highlight_runs(&self, range: Range<usize>) -> Option<Vec<HighlightRun>> {
-        if let Some(fallback_highlighter) = &self.fallback_highlighter {
-            return fallback_highlighter.highlight_runs(&self.text, range);
-        }
-        self.language.as_ref()?.grammar()?;
-        if range.is_empty() {
-            return Some(Vec::new());
-        }
-        let mut runs = Vec::<HighlightRun>::new();
-        for chunk in self.tree_sitter_data.chunks.applicable_chunks(&[range.to_point(self)]) {
-            let chunk_range = chunk.anchor_range().to_offset(self);
-            if chunk_range.end <= range.start || chunk_range.start >= range.end {
-                continue;
-            }
-            if chunk_range.len() > MAX_BYTES_TO_HIGHLIGHT_IN_A_CHUNK {
-                return None;
-            }
-            let chunk_highlights =
-                if let Some(chunk_highlights) = self.tree_sitter_data.highlights_by_chunks.get(chunk.id) {
-                    chunk_highlights
-                } else {
-                    let chunk_highlights = self.compute_chunk_highlights(chunk_range);
-                    self.tree_sitter_data.highlights_by_chunks.insert(chunk.id, chunk_highlights.clone());
-                    chunk_highlights
-                };
-            for (run_range, highlight_id) in chunk_highlights.runs.iter() {
-                if run_range.end <= range.start {
-                    continue;
-                }
-                if run_range.start >= range.end {
-                    break;
-                }
-                match runs.last_mut() {
-                    Some((last_range, last_highlight_id))
-                        if last_highlight_id == highlight_id && last_range.end == run_range.start =>
-                    {
-                        last_range.end = run_range.end;
-                    }
-                    _ => runs.push((run_range.clone(), *highlight_id)),
-                }
-            }
-        }
-        Some(runs)
-    }
-
-    fn compute_chunk_highlights(&self, range: Range<usize>) -> ResolvedHighlights {
-        let captures = self.syntax.captures(range.clone(), &self.text, |grammar| {
-            grammar.highlights_config.as_ref().map(|config| &config.query)
-        });
-        let highlight_maps =
-            captures.grammars().iter().map(|&grammar| grammar.highlight_map()).collect::<SmallVec<[_; 2]>>();
-        let mut runs = Vec::<(Range<usize>, HighlightId)>::new();
-        for region in flattened_highlight_regions(captures, range.clone()) {
-            let highlight_id = region
-                .stack
-                .iter()
-                .rev()
-                .find_map(|capture| highlight_maps.get(capture.grammar_index)?.get(capture.capture_id));
-            let Some(highlight_id) = highlight_id else {
-                continue;
-            };
-            match runs.last_mut() {
-                Some((last_range, last_highlight_id))
-                    if *last_highlight_id == highlight_id && last_range.end == region.range.start =>
-                {
-                    last_range.end = region.range.end;
-                }
-                _ => runs.push((region.range, highlight_id)),
-            }
-        }
-        for (language_name, content_range) in self.syntax.pending_injections(range.clone(), self) {
-            let injection_runs = fallback_highlight::highlight_injection(
-                &language_name,
-                &self.text,
-                content_range.clone(),
-                range.clone(),
-            );
-            if injection_runs.is_empty() {
-                continue;
-            }
-            // The injection replaces the host's highlights within its content.
-            let content_range = content_range.start.max(range.start)..content_range.end.min(range.end);
-            let mut merged = Vec::with_capacity(runs.len() + injection_runs.len());
-            for (run_range, highlight_id) in runs {
-                if run_range.start < content_range.start {
-                    merged.push((run_range.start..run_range.end.min(content_range.start), highlight_id));
-                }
-                if run_range.end > content_range.end {
-                    merged.push((run_range.start.max(content_range.end)..run_range.end, highlight_id));
-                }
-            }
-            merged.extend(injection_runs);
-            merged.sort_unstable_by_key(|(run_range, _)| run_range.start);
-            runs = merged;
-        }
-        ResolvedHighlights { runs: comment_keywords::highlight(&self.text, runs).into() }
-    }
-
-    /// Invokes the given callback for each line of text in the given range of the buffer.
-    /// Uses callback to avoid allocating a string for each line.
-    fn for_each_line(&self, range: Range<Point>, mut callback: impl FnMut(u32, &str)) {
-        let mut line = String::new();
-        let mut row = range.start.row;
-        for chunk in self.as_rope().chunks_in_range(range.to_offset(self)).chain(["\n"]) {
-            for (newline_ix, text) in chunk.split('\n').enumerate() {
-                if newline_ix > 0 {
-                    callback(row, &line);
-                    row += 1;
-                    line.clear();
-                }
-                line.push_str(text);
-            }
-        }
-    }
-
-    /// Iterates over every [`SyntaxLayer`] in the buffer.
-    pub fn syntax_layers(&self) -> impl Iterator<Item = SyntaxLayer<'_>> + '_ {
-        self.syntax_layers_for_range(0..self.len(), true)
-    }
-
-    fn syntax_layer_at<D: ToOffset>(&self, position: D) -> Option<SyntaxLayer<'_>> {
-        let offset = position.to_offset(self);
-        self.syntax_layers_for_range(offset..offset, false)
-            .filter(|l| {
-                if let Some(ranges) = l.included_sub_ranges {
-                    ranges.iter().any(|range| {
-                        let start = range.start.to_offset(self);
-                        start <= offset && {
-                            let end = range.end.to_offset(self);
-                            offset < end
-                        }
-                    })
-                } else {
-                    l.node().start_byte() <= offset && l.node().end_byte() > offset
-                }
-            })
-            .last()
-    }
-
-    fn syntax_layers_for_range<D: ToOffset>(
-        &self,
-        range: Range<D>,
-        include_hidden: bool,
-    ) -> impl Iterator<Item = SyntaxLayer<'_>> + '_ {
-        self.syntax.layers_for_range(range, &self.text, include_hidden)
-    }
-
-    pub fn syntax_layers_languages(&self) -> impl Iterator<Item = &Arc<Language>> {
-        self.syntax.languages(self, true)
-    }
-
-    pub fn smallest_syntax_layer_containing<D: ToOffset>(&self, range: Range<D>) -> Option<SyntaxLayer<'_>> {
-        let range = range.to_offset(self);
-        self.syntax.layers_for_range(range, &self.text, false).max_by(|a, b| {
-            if a.depth != b.depth {
-                a.depth.cmp(&b.depth)
-            } else if a.offset.0 != b.offset.0 {
-                a.offset.0.cmp(&b.offset.0)
-            } else {
-                a.node().end_byte().cmp(&b.node().end_byte()).reverse()
-            }
-        })
+    fn highlight_runs(&self, range: Range<usize>) -> Option<Vec<HighlightRun>> {
+        Some(self.lexer_tokens.as_ref()?.tokens(&self.text)?.highlight_runs(range))
     }
 
     /// Returns the main [`Language`].
@@ -2611,18 +1826,39 @@ impl BufferSnapshot {
         self.language.as_ref()
     }
 
-    /// Returns the [`Language`] at the given location.
-    pub fn language_at<D: ToOffset>(&self, position: D) -> Option<&Arc<Language>> {
-        self.syntax_layer_at(position).map(|info| info.language).or(self.language.as_ref())
+    /// The language at the given location: that of the embedded part it is in
+    /// (a Markdown code fence, an HTML script), or else the buffer's.
+    pub fn language_at<D: ToOffset>(&self, position: D) -> Option<Arc<Language>> {
+        self.embedded_language_at(position.to_offset(self)).or_else(|| self.language.clone())
+    }
+
+    fn embedded_language_at(&self, offset: usize) -> Option<Arc<Language>> {
+        let grammar = self.lexer_tokens()?.embedded_at(offset)?;
+        self.language_registry.as_ref()?.language_for_grammar(grammar)
+    }
+
+    /// The buffer's language and those embedded in it.
+    pub fn languages(&self) -> Vec<Arc<Language>> {
+        let mut languages = self.language.iter().cloned().collect::<Vec<_>>();
+        if let Some(tokens) = self.lexer_tokens()
+            && let Some(registry) = &self.language_registry
+        {
+            let mut grammars = tokens.embedded_names().collect::<Vec<_>>();
+            grammars.sort_unstable();
+            grammars.dedup();
+            languages.extend(grammars.into_iter().filter_map(|grammar| registry.language_for_grammar(grammar)));
+        }
+        languages
     }
 
     /// Returns the settings for the language at the given location.
     pub fn settings_at<D: ToOffset>(&self, position: D, cx: &App) -> Arc<LanguageSettings> {
-        let language = self.language_at(position);
-        if language == self.language() {
-            return Arc::clone(&self.settings);
+        match self.embedded_language_at(position.to_offset(self)) {
+            Some(language) if Some(&language) != self.language() => {
+                all_language_settings(cx).language(Some(&language.name()))
+            }
+            _ => Arc::clone(&self.settings),
         }
-        all_language_settings(cx).language(language.map(|language| language.name()).as_ref())
     }
 
     /// Returns the settings for the buffer's language.
@@ -2634,59 +1870,22 @@ impl BufferSnapshot {
         CharClassifier::new(self.language_scope_at(point))
     }
 
+    /// What the lexer knows about this text, when the grammar is the buffer's language's.
+    fn lexer_tokens(&self) -> Option<Arc<Tokens>> {
+        self.lexer_tokens.as_ref().filter(|tokens| tokens.structural())?.tokens(&self.text)
+    }
+
     /// Returns the [`LanguageScope`] at the given location.
     pub fn language_scope_at<D: ToOffset>(&self, position: D) -> Option<LanguageScope> {
         let offset = position.to_offset(self);
-        let mut scope = None;
-        let mut smallest_range_and_depth: Option<(Range<usize>, usize)> = None;
-        let text: &TextBufferSnapshot = self;
-
-        // Use the layer that has the smallest node intersecting the given point.
-        for layer in self.syntax.layers_for_range(offset..offset, &self.text, false) {
-            if let Some(ranges) = layer.included_sub_ranges
-                && !offset_in_sub_ranges(ranges, offset, text)
-            {
-                continue;
-            }
-
-            let mut cursor = layer.node().walk();
-
-            let mut range = None;
-            loop {
-                let child_range = cursor.node().byte_range();
-                let contains_offset = child_range.contains(&offset)
-                // `Range::contains` is end-exclusive, which rejects every node at EOF
-                // (including the root). Accept the end boundary only at the buffer's end,
-                // so mid-buffer behavior is unchanged.
-                    || (child_range.end == offset && offset == text.len());
-                if !contains_offset {
-                    break;
-                }
-
-                range = Some(child_range);
-                if cursor.goto_first_child_for_byte(offset).is_none() {
-                    break;
-                }
-            }
-
-            if let Some(range) = range
-                && smallest_range_and_depth.as_ref().is_none_or(|(smallest_range, smallest_range_depth)| {
-                    match layer.depth.cmp(smallest_range_depth) {
-                        Ordering::Greater => true,
-                        Ordering::Equal => range.len() < smallest_range.len(),
-                        Ordering::Less => false,
-                    }
-                })
-            {
-                smallest_range_and_depth = Some((range, layer.depth));
-                scope = Some(LanguageScope {
-                    language: Arc::clone(layer.language),
-                    override_id: layer.override_id(offset, &self.text),
-                });
-            }
-        }
-
-        scope.or_else(|| self.language.clone().map(|language| LanguageScope { language, override_id: None }))
+        let language = self.language.as_ref()?;
+        let Some(tokens) = self.lexer_tokens() else {
+            return Some(language.default_scope());
+        };
+        let embedded = tokens
+            .embedded_at(offset)
+            .and_then(|grammar| self.language_registry.as_ref()?.language_for_grammar(grammar));
+        Some(embedded.as_ref().unwrap_or(language).class_scope(tokens.classes_at(offset)))
     }
 
     /// Returns a tuple of the range and character kind of the word
@@ -2726,582 +1925,97 @@ impl BufferSnapshot {
         (start..end, word_kind)
     }
 
-    /// Moves the TreeCursor to the smallest descendant or ancestor syntax node enclosing the given
-    /// range. When `require_larger` is true, the node found must be larger than the query range.
-    ///
-    /// Returns true if a node was found, and false otherwise. In the `false` case the cursor will
-    /// be moved to the root of the tree.
-    fn goto_node_enclosing_range(
-        cursor: &mut tree_sitter::TreeCursor,
-        query_range: &Range<usize>,
-        require_larger: bool,
-    ) -> bool {
-        let mut ascending = false;
-        loop {
-            let mut range = cursor.node().byte_range();
-            if query_range.is_empty() {
-                // When the query range is empty and the current node starts after it, move to the
-                // previous sibling to find the node the containing node.
-                if range.start > query_range.start {
-                    cursor.goto_previous_sibling();
-                    range = cursor.node().byte_range();
-                }
-            } else {
-                // When the query range is non-empty and the current node ends exactly at the start,
-                // move to the next sibling to find a node that extends beyond the start.
-                if range.end == query_range.start {
-                    cursor.goto_next_sibling();
-                    range = cursor.node().byte_range();
-                }
-            }
-
-            let encloses =
-                range.contains_inclusive(query_range) && (!require_larger || range.len() > query_range.len());
-            if !encloses {
-                ascending = true;
-                if !cursor.goto_parent() {
-                    return false;
-                }
-                continue;
-            } else if ascending {
-                return true;
-            }
-
-            // Descend into the current node.
-            if cursor.goto_first_child_for_byte(query_range.start).is_none() {
-                return true;
-            }
-        }
-    }
-
-    pub fn syntax_ancestor<'a, T: ToOffset>(&'a self, range: Range<T>) -> Option<tree_sitter::Node<'a>> {
+    /// The smallest of what holds `range` and is larger than it: a
+    /// highlighted token, a string or comment, a bracket pair without and
+    /// then with its brackets, and at last the whole buffer.
+    pub fn enclosing_range<T: ToOffset>(&self, range: Range<T>) -> Option<Range<usize>> {
         let range = range.start.to_offset(self)..range.end.to_offset(self);
-        let mut result: Option<tree_sitter::Node<'a>> = None;
-        for layer in self.syntax.layers_for_range(range.clone(), &self.text, true) {
-            let mut cursor = layer.node().walk();
-
-            // Find the node that both contains the range and is larger than it.
-            if !Self::goto_node_enclosing_range(&mut cursor, &range, true) {
-                continue;
-            }
-
-            let left_node = cursor.node();
-            let mut layer_result = left_node;
-
-            // For an empty range, try to find another node immediately to the right of the range.
-            if left_node.end_byte() == range.start {
-                let mut right_node = None;
-                while !cursor.goto_next_sibling() {
-                    if !cursor.goto_parent() {
-                        break;
-                    }
-                }
-
-                while cursor.node().start_byte() == range.start {
-                    right_node = Some(cursor.node());
-                    if !cursor.goto_first_child() {
-                        break;
-                    }
-                }
-
-                // If there is a candidate node on both sides of the (empty) range, then
-                // decide between the two by favoring a named node over an anonymous token.
-                // If both nodes are the same in that regard, favor the right one.
-                if let Some(right_node) = right_node
-                    && (right_node.is_named() || !left_node.is_named())
-                {
-                    layer_result = right_node;
-                }
-            }
-
-            if let Some(previous_result) = &result
-                && previous_result.byte_range().len() < layer_result.byte_range().len()
-            {
-                continue;
-            }
-            result = Some(layer_result);
-        }
-
-        result
+        let enclosing = self.lexer_tokens().and_then(|tokens| tokens.enclosing_range(range.clone()));
+        enclosing.or_else(|| (range.len() < self.len()).then(|| 0..self.len()))
     }
 
-    /// Find the previous sibling syntax node at the given range.
-    ///
-    /// This function locates the syntax node that precedes the node containing
-    /// the given range. It searches hierarchically by:
-    /// 1. Finding the node that contains the given range
-    /// 2. Looking for the previous sibling at the same tree level
-    /// 3. If no sibling is found, moving up to parent levels and searching for siblings
-    ///
-    /// Returns `None` if there is no previous sibling at any ancestor level.
-    pub fn syntax_prev_sibling<'a, T: ToOffset>(&'a self, range: Range<T>) -> Option<tree_sitter::Node<'a>> {
-        let range = range.start.to_offset(self)..range.end.to_offset(self);
-        let mut result: Option<tree_sitter::Node<'a>> = None;
-
-        for layer in self.syntax.layers_for_range(range.clone(), &self.text, true) {
-            let mut cursor = layer.node().walk();
-
-            // Find the node that contains the range
-            if !Self::goto_node_enclosing_range(&mut cursor, &range, false) {
-                continue;
-            }
-
-            // Look for the previous sibling, moving up ancestor levels if needed
-            loop {
-                if cursor.goto_previous_sibling() {
-                    let layer_result = cursor.node();
-
-                    if let Some(previous_result) = &result
-                        && previous_result.byte_range().end < layer_result.byte_range().end
-                    {
-                        continue;
-                    }
-                    result = Some(layer_result);
-                    break;
-                }
-
-                // No sibling found at this level, try moving up to parent
-                if !cursor.goto_parent() {
-                    break;
-                }
-            }
-        }
-
-        result
+    /// The Rust items that only tests build: those under a test attribute.
+    pub fn test_item_ranges(&self) -> Vec<Range<usize>> {
+        let Some(tokens) = self.lexer_tokens() else {
+            return Vec::new();
+        };
+        tokens.attributed_items(&self.text(), test_code::is_test_attribute)
     }
 
-    /// Find the next sibling syntax node at the given range.
-    ///
-    /// This function locates the syntax node that follows the node containing
-    /// the given range. It searches hierarchically by:
-    /// 1. Finding the node that contains the given range
-    /// 2. Looking for the next sibling at the same tree level
-    /// 3. If no sibling is found, moving up to parent levels and searching for siblings
-    ///
-    /// Returns `None` if there is no next sibling at any ancestor level.
-    pub fn syntax_next_sibling<'a, T: ToOffset>(&'a self, range: Range<T>) -> Option<tree_sitter::Node<'a>> {
-        let range = range.start.to_offset(self)..range.end.to_offset(self);
-        let mut result: Option<tree_sitter::Node<'a>> = None;
-
-        for layer in self.syntax.layers_for_range(range.clone(), &self.text, true) {
-            let mut cursor = layer.node().walk();
-
-            // Find the node that contains the range
-            if !Self::goto_node_enclosing_range(&mut cursor, &range, false) {
-                continue;
-            }
-
-            // Look for the next sibling, moving up ancestor levels if needed
-            loop {
-                if cursor.goto_next_sibling() {
-                    let layer_result = cursor.node();
-
-                    if let Some(previous_result) = &result
-                        && previous_result.byte_range().start > layer_result.byte_range().start
-                    {
-                        continue;
-                    }
-                    result = Some(layer_result);
-                    break;
-                }
-
-                // No sibling found at this level, try moving up to parent
-                if !cursor.goto_parent() {
-                    break;
-                }
-            }
-        }
-
-        result
+    /// The closing tag to insert after the `>` that ends at `offset`, if that
+    /// `>` ends an opening tag which nothing closes.
+    pub fn closing_tag_at(&self, offset: usize) -> Option<String> {
+        let tokens = self.lexer_tokens()?;
+        let source = self.text();
+        let name = tokens.opened_tag(&source, offset.checked_sub(1)?)?;
+        (name.is_empty() || tokens.unclosed_tags(&source, name) > 0).then(|| format!("</{name}>"))
     }
 
-    /// Returns the outline for the buffer.
+    /// The outline a buffer has without a language server: the headings of a Markdown buffer.
     ///
     /// This method allows passing an optional [`SyntaxTheme`] to
     /// syntax-highlight the returned symbols.
     pub fn outline(&self, theme: Option<&SyntaxTheme>) -> Outline<Anchor> {
-        Outline::new(self.outline_items_containing(0..self.len(), true, theme))
+        Outline::new(self.heading_items(theme))
     }
 
-    /// Returns all the symbols that contain the given position.
-    ///
-    /// This method allows passing an optional [`SyntaxTheme`] to
-    /// syntax-highlight the returned symbols.
+    /// The outline items that contain the given position, outermost first.
     pub fn symbols_containing<T: ToOffset>(
         &self,
         position: T,
         theme: Option<&SyntaxTheme>,
     ) -> Vec<OutlineItem<Anchor>> {
         let position = position.to_offset(self);
-        let start = self.clip_offset(position.saturating_sub(1), Bias::Left);
-        let end = self.clip_offset(position + 1, Bias::Right);
-        let mut items = self.outline_items_containing(start..end, false, theme);
-        let mut prev_depth = None;
-        items.retain(|item| {
-            let result = prev_depth.is_none_or(|prev_depth| item.depth > prev_depth);
-            prev_depth = Some(item.depth);
-            result
-        });
+        let mut items = self.heading_items(theme);
+        items.retain(|item| item.range.start.to_offset(self) <= position && position <= item.range.end.to_offset(self));
         items
     }
 
-    fn outline_ranges_containing<T: ToOffset>(&self, range: Range<T>) -> impl Iterator<Item = Range<Point>> + '_ {
-        let range = range.to_offset(self);
-        let mut matches =
-            self.syntax.matches(range.clone(), &self.text, |grammar| grammar.outline_config.as_ref().map(|c| &c.query));
-        let configs = matches
-            .grammars()
-            .iter()
-            .map(|g| g.outline_config.as_ref().expect("grammars were filtered by outline config"))
-            .collect::<Vec<_>>();
-
-        iter::from_fn(move || {
-            while let Some(mat) = matches.peek() {
-                let config = &configs[mat.grammar_index];
-                let containing_item_node = (|| {
-                    let item_node = mat
-                        .captures
-                        .iter()
-                        .find_map(|cap| (cap.index == config.item_capture_ix).then_some(cap.node))?;
-
-                    let item_byte_range = item_node.byte_range();
-                    if item_byte_range.end < range.start || item_byte_range.start > range.end {
-                        None
-                    } else {
-                        Some(item_node)
-                    }
-                })();
-
-                let range = containing_item_node.as_ref().map(|item_node| {
-                    Point::from_ts_point(item_node.start_position())..Point::from_ts_point(item_node.end_position())
-                });
-                matches.advance();
-                if range.is_some() {
-                    return range;
-                }
-            }
-            None
-        })
-    }
-
-    pub fn outline_range_containing<T: ToOffset>(&self, range: Range<T>) -> Option<Range<Point>> {
-        self.outline_ranges_containing(range).next()
-    }
-
-    fn outline_items_containing<T: ToOffset>(
-        &self,
-        range: Range<T>,
-        include_extra_context: bool,
-        theme: Option<&SyntaxTheme>,
-    ) -> Vec<OutlineItem<Anchor>> {
-        self.outline_items_containing_internal(range, include_extra_context, theme, |this, range| {
-            this.anchor_after(range.start)..this.anchor_before(range.end)
-        })
-    }
-
-    fn outline_items_containing_internal<T: ToOffset, U>(
-        &self,
-        range: Range<T>,
-        include_extra_context: bool,
-        theme: Option<&SyntaxTheme>,
-        range_callback: fn(&Self, Range<Point>) -> Range<U>,
-    ) -> Vec<OutlineItem<U>> {
-        let range = range.to_offset(self);
-        let mut matches =
-            self.syntax.matches(range.clone(), &self.text, |grammar| grammar.outline_config.as_ref().map(|c| &c.query));
-
-        let mut items = Vec::new();
-        let mut annotation_row_ranges: Vec<Range<u32>> = Vec::new();
-        while let Some(mat) = matches.peek() {
-            let config = matches.grammars()[mat.grammar_index]
-                .outline_config
-                .as_ref()
-                .expect("grammars were filtered by outline config");
-            if let Some(item) = self.next_outline_item(config, &mat, &range, include_extra_context, theme) {
-                items.push(item);
-            } else if let Some(capture) =
-                mat.captures.iter().find(|capture| Some(capture.index) == config.annotation_capture_ix)
-            {
-                let capture_range = capture.node.start_position()..capture.node.end_position();
-                let mut capture_row_range = capture_range.start.row as u32..capture_range.end.row as u32;
-                if capture_range.end.row > capture_range.start.row && capture_range.end.column == 0 {
-                    capture_row_range.end -= 1;
-                }
-                if let Some(last_row_range) = annotation_row_ranges.last_mut() {
-                    if last_row_range.end >= capture_row_range.start.saturating_sub(1) {
-                        last_row_range.end = capture_row_range.end;
-                    } else {
-                        annotation_row_ranges.push(capture_row_range);
-                    }
-                } else {
-                    annotation_row_ranges.push(capture_row_range);
-                }
-            }
-            matches.advance();
-        }
-
-        items.sort_by_key(|item| (item.range.start, Reverse(item.range.end)));
-
-        // Assign depths based on containment relationships and convert to anchors.
-        let mut item_ends_stack = Vec::<Point>::new();
-        let mut anchor_items = Vec::new();
-        let mut annotation_row_ranges = annotation_row_ranges.into_iter().peekable();
-        for item in items {
-            while let Some(last_end) = item_ends_stack.last().copied() {
-                if last_end < item.range.end {
-                    item_ends_stack.pop();
-                } else {
-                    break;
-                }
-            }
-
-            let mut annotation_row_range = None;
-            while let Some(next_annotation_row_range) = annotation_row_ranges.peek() {
-                let row_preceding_item = item.range.start.row.saturating_sub(1);
-                if next_annotation_row_range.end < row_preceding_item {
-                    annotation_row_ranges.next();
-                } else {
-                    if next_annotation_row_range.end == row_preceding_item {
-                        annotation_row_range = Some(next_annotation_row_range.clone());
-                        annotation_row_ranges.next();
-                    }
-                    break;
-                }
-            }
-
-            anchor_items.push(OutlineItem {
-                depth: item_ends_stack.len(),
-                range: range_callback(self, item.range.clone()),
-                selection_range: range_callback(self, item.selection_range.clone()),
-                source_range_for_text: range_callback(self, item.source_range_for_text.clone()),
-                text: item.text,
-                highlight_ranges: item.highlight_ranges,
-                name_ranges: item.name_ranges,
-                body_range: item.body_range.map(|r| range_callback(self, r)),
-                annotation_range: annotation_row_range.map(|annotation_range| {
-                    let point_range = Point::new(annotation_range.start, 0)
-                        ..Point::new(annotation_range.end, self.line_len(annotation_range.end));
-                    range_callback(self, point_range)
-                }),
-            });
-            item_ends_stack.push(item.range.end);
-        }
-
-        anchor_items
-    }
-
-    fn next_outline_item(
-        &self,
-        config: &OutlineConfig,
-        mat: &SyntaxMapMatch,
-        range: &Range<usize>,
-        include_extra_context: bool,
-        theme: Option<&SyntaxTheme>,
-    ) -> Option<OutlineItem<Point>> {
-        let item_node =
-            mat.captures.iter().find_map(|cap| (cap.index == config.item_capture_ix).then_some(cap.node))?;
-
-        let item_byte_range = item_node.byte_range();
-        if item_byte_range.end < range.start || item_byte_range.start > range.end {
-            return None;
-        }
-        let item_point_range =
-            Point::from_ts_point(item_node.start_position())..Point::from_ts_point(item_node.end_position());
-
-        let mut open_point = None;
-        let mut close_point = None;
-
-        let mut buffer_ranges = Vec::new();
-        let mut add_to_buffer_ranges = |node: tree_sitter::Node, node_is_name| {
-            let mut range = node.start_byte()..node.end_byte();
-            let start = node.start_position();
-            if node.end_position().row > start.row {
-                range.end = range.start + self.line_len(start.row as u32) as usize - start.column;
-            }
-
-            if !range.is_empty() {
-                buffer_ranges.push((range, node_is_name));
-            }
+    /// One item per heading, spanning to the next heading that is not deeper.
+    fn heading_items(&self, theme: Option<&SyntaxTheme>) -> Vec<OutlineItem<Anchor>> {
+        let Some(tokens) = self
+            .lexer_tokens()
+            .filter(|_| self.lexer_tokens.as_ref().is_some_and(|lexer| lexer.grammar().name() == "markdown"))
+        else {
+            return Vec::new();
         };
-
-        for capture in mat.captures {
-            if capture.index == config.name_capture_ix {
-                add_to_buffer_ranges(capture.node, true);
-            } else if Some(capture.index) == config.context_capture_ix
-                || (Some(capture.index) == config.extra_context_capture_ix && include_extra_context)
-            {
-                add_to_buffer_ranges(capture.node, false);
-            } else if Some(capture.index) == config.open_capture_ix {
-                open_point = Some(Point::from_ts_point(capture.node.end_position()));
-            } else if Some(capture.index) == config.close_capture_ix {
-                close_point = Some(Point::from_ts_point(capture.node.start_position()));
-            }
+        let headings = tokens
+            .headings()
+            .map(|range| {
+                let line = self.text_for_range(range.clone()).collect::<String>();
+                (range, line.bytes().take_while(|byte| *byte == b'#').count(), line)
+            })
+            .collect::<Vec<_>>();
+        let tree = heading_tree(&headings.iter().map(|(range, level, _)| (range.start, *level)).collect::<Vec<_>>());
+        let mut items = Vec::with_capacity(headings.len());
+        for ((range, level, line), (depth, end)) in headings.iter().zip(tree) {
+            let end = end.unwrap_or(self.len());
+            let name_start = line.len() - line[*level..].trim_start().len();
+            let style = theme.and_then(|theme| {
+                let id = tokens.highlight_runs(range.clone()).first()?.1;
+                Some((0..line.len(), *theme.get(id)?))
+            });
+            items.push(OutlineItem {
+                depth,
+                range: self.anchor_after(range.start)..self.anchor_before(end.max(range.end)),
+                selection_range: self.anchor_after(range.start + name_start)..self.anchor_before(range.end),
+                source_range_for_text: self.anchor_after(range.start)..self.anchor_before(range.end),
+                text: line.clone().into(),
+                highlight_ranges: style.into_iter().collect(),
+                name_ranges: iter::once(name_start..line.len()).collect(),
+                body_range: None,
+                annotation_range: None,
+            });
         }
-
-        if buffer_ranges.is_empty() {
-            return None;
-        }
-        let source_range_for_text = buffer_ranges.first().expect("buffer ranges are non-empty").0.start
-            ..buffer_ranges.last().expect("buffer ranges are non-empty").0.end;
-        let selection_range = buffer_ranges
-            .iter()
-            .filter(|(_, node_is_name)| *node_is_name)
-            .map(|(buffer_range, _)| buffer_range.clone())
-            .reduce(|mut combined_range, next_range| {
-                combined_range.end = next_range.end;
-                combined_range
-            })?;
-
-        let mut text = String::new();
-        let mut highlight_ranges = Vec::new();
-        let mut name_ranges = Vec::new();
-        let mut chunks =
-            self.chunks(source_range_for_text.clone(), LanguageAwareStyling { tree_sitter: true, diagnostics: true });
-        let mut last_buffer_range_end = 0;
-        for (buffer_range, is_name) in buffer_ranges {
-            let space_added = !text.is_empty() && buffer_range.start > last_buffer_range_end;
-            if space_added {
-                text.push(' ');
-            }
-            let before_append_len = text.len();
-            let mut offset = buffer_range.start;
-            chunks.seek(buffer_range.clone());
-            for mut chunk in chunks.by_ref() {
-                if chunk.text.len() > buffer_range.end - offset {
-                    chunk.text = &chunk.text[0..(buffer_range.end - offset)];
-                    offset = buffer_range.end;
-                } else {
-                    offset += chunk.text.len();
-                }
-                let style =
-                    chunk.syntax_highlight_id.zip(theme).and_then(|(highlight, theme)| theme.get(highlight).copied());
-
-                if let Some(style) = style {
-                    let start = text.len();
-                    let end = start + chunk.text.len();
-                    highlight_ranges.push((start..end, style));
-                }
-                text.push_str(chunk.text);
-                if offset >= buffer_range.end {
-                    break;
-                }
-            }
-            if is_name {
-                let after_append_len = text.len();
-                let start =
-                    if space_added && !name_ranges.is_empty() { before_append_len - 1 } else { before_append_len };
-                name_ranges.push(start..after_append_len);
-            }
-            last_buffer_range_end = buffer_range.end;
-        }
-
-        Some(OutlineItem {
-            depth: 0, // We'll calculate the depth later
-            range: item_point_range,
-            selection_range: selection_range.to_point(self),
-            source_range_for_text: source_range_for_text.to_point(self),
-            text: text.into(),
-            highlight_ranges,
-            name_ranges,
-            body_range: open_point.zip(close_point).map(|(start, end)| start..end),
-            annotation_range: None,
-        })
+        items
     }
 
-    /// For each grammar in the language, runs the provided
-    /// [`tree_sitter::Query`] against the given range.
-    pub(crate) fn matches(
-        &self,
-        range: Range<usize>,
-        query: fn(&Grammar) -> Option<&tree_sitter::Query>,
-    ) -> SyntaxMapMatches<'_> {
-        self.syntax.matches(range, self, query)
-    }
-
-    pub fn text_object_ranges<T: ToOffset>(
-        &self,
-        range: Range<T>,
-        options: TreeSitterOptions,
-    ) -> impl Iterator<Item = (Range<usize>, TextObject)> + '_ {
-        let range = range.start.to_previous_offset(self)..self.len().min(range.end.to_next_offset(self));
-
-        let mut matches = self.syntax.matches_with_options(range.clone(), &self.text, options, |grammar| {
-            grammar.text_object_config.as_ref().map(|c| &c.query)
-        });
-
-        let configs = matches.grammars().iter().map(|grammar| grammar.text_object_config.as_ref()).collect::<Vec<_>>();
-
-        let mut captures = Vec::<(Range<usize>, TextObject)>::new();
-
-        iter::from_fn(move || {
-            loop {
-                while let Some(capture) = captures.pop() {
-                    if capture.0.overlaps(&range) {
-                        return Some(capture);
-                    }
-                }
-
-                let mat = matches.peek()?;
-
-                let Some(config) = configs[mat.grammar_index].as_ref() else {
-                    matches.advance();
-                    continue;
-                };
-
-                for capture in mat.captures {
-                    let Some(ix) = config.text_objects_by_capture_ix.binary_search_by_key(&capture.index, |e| e.0).ok()
-                    else {
-                        continue;
-                    };
-                    let text_object = config.text_objects_by_capture_ix[ix].1;
-                    let byte_range = capture.node.byte_range();
-
-                    let mut found = false;
-                    for (range, existing) in &mut captures {
-                        if existing == &text_object {
-                            range.start = range.start.min(byte_range.start);
-                            range.end = range.end.max(byte_range.end);
-                            found = true;
-                            break;
-                        }
-                    }
-
-                    if !found {
-                        captures.push((byte_range, text_object));
-                    }
-                }
-
-                matches.advance();
-            }
-        })
-    }
-
-    /// Returns the `@spell` and `@nospell` capture ranges of the spell check
-    /// queries of every syntax layer intersecting `range`. Captured nodes may
-    /// extend beyond `range`.
-    pub fn spell_check_ranges<T: ToOffset>(&self, range: Range<T>) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-        let offset_range = range.start.to_offset(self)..range.end.to_offset(self);
-        let mut syntax_matches = self
-            .syntax
-            .matches(offset_range, self, |grammar| grammar.spell_check_config.as_ref().map(|config| &config.query));
-        let configs =
-            syntax_matches.grammars().iter().map(|grammar| grammar.spell_check_config.as_ref()).collect::<Vec<_>>();
-
-        let mut spell = Vec::new();
-        let mut nospell = Vec::new();
-        while let Some(mat) = syntax_matches.peek() {
-            if let Some(config) = configs[mat.grammar_index] {
-                for capture in mat.captures {
-                    if Some(capture.index) == config.spell_capture_ix {
-                        spell.push(capture.node.byte_range());
-                    } else if Some(capture.index) == config.nospell_capture_ix {
-                        nospell.push(capture.node.byte_range());
-                    }
-                }
-            }
-            syntax_matches.advance();
-        }
-        (spell, nospell)
+    /// What to spell check among the ranges of the lexer's prose (comments,
+    /// strings, markup text, defined names) that overlap `range`. `None` when
+    /// the buffer has no lexer grammar.
+    pub fn spell_check_ranges<T: ToOffset>(&self, range: Range<T>) -> Option<Vec<Range<usize>>> {
+        let range = range.start.to_offset(self)..range.end.to_offset(self);
+        Some(self.lexer_tokens()?.prose_ranges(range).collect())
     }
 
     /// Returns if the buffer contains any diagnostics.
@@ -3411,8 +2125,7 @@ impl BufferSnapshot {
             return BTreeMap::default();
         }
 
-        let classifier =
-            CharClassifier::new(self.language.clone().map(|language| LanguageScope { language, override_id: None }));
+        let classifier = CharClassifier::new(self.language.clone().map(|language| language.default_scope()));
 
         let mut query_ix = 0;
         let query_chars = query_str.map(|query| query.chars().collect::<Vec<_>>());
@@ -3421,7 +2134,7 @@ impl BufferSnapshot {
         let mut words = BTreeMap::default();
         let mut current_word_start_ix = None;
         let mut chunk_ix = query.range.start;
-        for chunk in self.chunks(query.range, LanguageAwareStyling { tree_sitter: false, diagnostics: false }) {
+        for chunk in self.chunks(query.range, LanguageAwareStyling { syntax: false, diagnostics: false }) {
             for (i, c) in chunk.text.char_indices() {
                 let ix = chunk_ix + i;
                 if classifier.is_word(c) {
@@ -3459,8 +2172,8 @@ impl BufferSnapshot {
 /// A configuration to use when producing styled text chunks.
 #[derive(Clone, Copy)]
 pub struct LanguageAwareStyling {
-    /// Whether to highlight text chunks using tree-sitter.
-    pub tree_sitter: bool,
+    /// Whether to highlight text chunks by their syntax.
+    pub syntax: bool,
     /// Whether to highlight text chunks based on the diagnostics data.
     pub diagnostics: bool,
 }
@@ -3477,8 +2190,182 @@ pub struct WordsQuery<'a> {
 /// Whether an edit requesting autoindent gets it. Autoindent compares the
 /// syntax before and after the edit, and a deferred buffer has no tree for the
 /// pre-edit state, so its edits skip autoindent rather than force a parse.
-const fn autoindents_edits(has_language: bool, parse_deferred: bool) -> bool {
-    has_language && !parse_deferred
+/// The simple indent rule, for a buffer the lexer knows the brackets of:
+/// a line keeps the indent of the line before, one more inside a bracket
+/// opened there or after a line matching the language's
+/// `increase_indent_pattern`, and a line that closes a bracket or matches a
+/// decrease pattern goes back out.
+fn bracket_indent_suggestions(
+    text: &TextBufferSnapshot,
+    tokens: &Tokens,
+    config: &language_core::LanguageConfig,
+    row_range: Range<u32>,
+) -> Vec<Option<IndentSuggestion>> {
+    let prev_non_blank_row = (0..row_range.start).rev().find(|row| !text.is_line_blank(*row));
+    let rows = Point::new(prev_non_blank_row.unwrap_or(row_range.start), 0)..Point::new(row_range.end, 0);
+    let indent_ranges = tokens
+        .indent_ranges(rows.to_offset(text))
+        .into_iter()
+        .map(|range| {
+            let end = if range.end == usize::MAX { Point::new(u32::MAX, 0) } else { range.end.to_point(text) };
+            range.start.to_point(text)..end
+        })
+        .filter(|range| range.start.row != range.end.row)
+        .collect::<Vec<_>>();
+    let mut indent_change_rows = Vec::<(u32, Ordering)>::new();
+    for_each_line(text, rows, |row, line| {
+        let decreases = config.decrease_indent_pattern.as_ref().is_some_and(|regex| regex.is_match(line))
+            || config
+                .decrease_indent_patterns
+                .iter()
+                .any(|rule| rule.pattern.as_ref().is_some_and(|regex| regex.is_match(line)));
+        if decreases {
+            indent_change_rows.push((row, Ordering::Less));
+        }
+        if config.increase_indent_pattern.as_ref().is_some_and(|regex| regex.is_match(line)) {
+            indent_change_rows.push((row + 1, Ordering::Greater));
+        }
+    });
+    indent_suggestions(
+        text,
+        config,
+        row_range,
+        prev_non_blank_row,
+        &indent_ranges,
+        indent_change_rows,
+        &FxHashMap::default(),
+        &[],
+    )
+}
+
+fn indent_suggestions(
+    text: &TextBufferSnapshot,
+    config: &language_core::LanguageConfig,
+    row_range: Range<u32>,
+    prev_non_blank_row: Option<u32>,
+    indent_ranges: &[Range<Point>],
+    indent_change_rows: Vec<(u32, Ordering)>,
+    regex_outdent_map: &FxHashMap<u32, u32>,
+    error_ranges: &[Range<Point>],
+) -> Vec<Option<IndentSuggestion>> {
+    let mut indent_changes = indent_change_rows.into_iter().peekable();
+    let mut prev_row = if config.auto_indent_using_last_non_empty_line {
+        prev_non_blank_row.unwrap_or(0)
+    } else {
+        row_range.start.saturating_sub(1)
+    };
+
+    let mut prev_row_start = Point::new(prev_row, indent_size_for_line(text, prev_row).len);
+    row_range
+        .map(move |row| {
+            let row_start = Point::new(row, indent_size_for_line(text, row).len);
+
+            let mut indent_from_prev_row = false;
+            let mut outdent_from_prev_row = false;
+            let mut outdent_to_row = u32::MAX;
+            let mut from_regex = false;
+
+            while let Some((indent_row, delta)) = indent_changes.peek() {
+                match indent_row.cmp(&row) {
+                    Ordering::Equal => match delta {
+                        Ordering::Less => {
+                            from_regex = true;
+                            outdent_from_prev_row = true;
+                        }
+                        Ordering::Greater => {
+                            indent_from_prev_row = true;
+                            from_regex = true;
+                        }
+                        Ordering::Equal => {}
+                    },
+
+                    Ordering::Greater => break,
+                    Ordering::Less => {}
+                }
+
+                indent_changes.next();
+            }
+
+            for range in indent_ranges {
+                if range.start.row >= row {
+                    break;
+                }
+                if range.start.row == prev_row && range.end > row_start {
+                    indent_from_prev_row = true;
+                }
+                if range.end > prev_row_start && range.end <= row_start {
+                    outdent_to_row = outdent_to_row.min(range.start.row);
+                }
+            }
+
+            if let Some(basis_row) = regex_outdent_map.get(&row) {
+                indent_from_prev_row = false;
+                outdent_to_row = *basis_row;
+                from_regex = true;
+            }
+
+            let within_error = error_ranges.iter().any(|e| e.start.row < row && e.end > row_start);
+
+            let suggestion = if outdent_to_row == prev_row || (outdent_from_prev_row && indent_from_prev_row) {
+                Some(IndentSuggestion {
+                    basis_row: prev_row,
+                    delta: Ordering::Equal,
+                    within_error: within_error && !from_regex,
+                    explicit_outdent: true,
+                })
+            } else if indent_from_prev_row {
+                Some(IndentSuggestion {
+                    basis_row: prev_row,
+                    delta: Ordering::Greater,
+                    within_error: within_error && !from_regex,
+                    explicit_outdent: false,
+                })
+            } else if outdent_to_row < prev_row {
+                Some(IndentSuggestion {
+                    basis_row: outdent_to_row,
+                    delta: Ordering::Equal,
+                    within_error: within_error && !from_regex,
+                    explicit_outdent: true,
+                })
+            } else if outdent_from_prev_row {
+                Some(IndentSuggestion {
+                    basis_row: prev_row,
+                    delta: Ordering::Less,
+                    within_error: within_error && !from_regex,
+                    explicit_outdent: true,
+                })
+            } else if config.auto_indent_using_last_non_empty_line || !text.is_line_blank(prev_row) {
+                Some(IndentSuggestion {
+                    basis_row: prev_row,
+                    delta: Ordering::Equal,
+                    within_error: within_error && !from_regex,
+                    explicit_outdent: false,
+                })
+            } else {
+                None
+            };
+
+            prev_row = row;
+            prev_row_start = row_start;
+            suggestion
+        })
+        .collect()
+}
+
+/// Invokes the callback for each line of text in the range, without allocating a string per line.
+fn for_each_line(text: &TextBufferSnapshot, range: Range<Point>, mut callback: impl FnMut(u32, &str)) {
+    let mut line = String::new();
+    let mut row = range.start.row;
+    for chunk in text.as_rope().chunks_in_range(range.to_offset(text)).chain(["\n"]) {
+        for (newline_ix, piece) in chunk.split('\n').enumerate() {
+            if newline_ix > 0 {
+                callback(row, &line);
+                row += 1;
+                line.clear();
+            }
+            line.push_str(piece);
+        }
+    }
 }
 
 /// Whether a buffer empties itself when its file changes on disk: a clean
@@ -3511,12 +2398,11 @@ impl Clone for BufferSnapshot {
     fn clone(&self) -> Self {
         Self {
             text: self.text.clone(),
-            syntax: self.syntax.clone(),
             file: self.file.clone(),
             diagnostics: self.diagnostics.clone(),
             language: self.language.clone(),
-            tree_sitter_data: Arc::clone(&self.tree_sitter_data),
-            fallback_highlighter: self.fallback_highlighter.clone(),
+            lexer_tokens: self.lexer_tokens.clone(),
+            language_registry: self.language_registry.clone(),
             non_text_state_update_count: self.non_text_state_update_count,
             capability: self.capability,
             settings: Arc::clone(&self.settings),
@@ -3538,41 +2424,7 @@ impl<'a> BufferChunks<'a> {
     fn new(
         text: &'a Rope,
         range: Range<usize>,
-        syntax: Option<(SyntaxMapCaptures<'a>, Vec<HighlightMap>)>,
-        diagnostics: bool,
-        buffer_snapshot: Option<&'a BufferSnapshot>,
-    ) -> Self {
-        let highlights = syntax.map(|(captures, highlight_maps)| BufferChunkHighlights {
-            captures,
-            next_capture: None,
-            stack: Vec::new(),
-            highlight_maps,
-        });
-        Self::init(text, range, highlights, None, diagnostics, buffer_snapshot)
-    }
-
-    fn with_cached_highlights(
-        text: &'a Rope,
-        range: Range<usize>,
-        runs: Vec<HighlightRun>,
-        diagnostics: bool,
-        buffer_snapshot: &'a BufferSnapshot,
-    ) -> Self {
-        Self::init(
-            text,
-            range,
-            None,
-            Some(CachedChunkHighlightsIter { runs, ix: 0 }),
-            diagnostics,
-            Some(buffer_snapshot),
-        )
-    }
-
-    fn init(
-        text: &'a Rope,
-        range: Range<usize>,
-        highlights: Option<BufferChunkHighlights<'a>>,
-        cached_highlights: Option<CachedChunkHighlightsIter>,
+        runs: Option<Vec<HighlightRun>>,
         diagnostics: bool,
         buffer_snapshot: Option<&'a BufferSnapshot>,
     ) -> Self {
@@ -3590,8 +2442,7 @@ impl<'a> BufferChunks<'a> {
             hint_depth: 0,
             unnecessary_depth: 0,
             underline: true,
-            highlights,
-            cached_highlights,
+            highlights: runs.map(|runs| HighlightRuns { runs, ix: 0 }),
         };
         this.initialize_diagnostic_endpoints();
         this
@@ -3601,42 +2452,12 @@ impl<'a> BufferChunks<'a> {
     pub fn seek(&mut self, range: Range<usize>) {
         let old_range = mem::replace(&mut self.range, range.clone());
         self.chunks.set_range(self.range.clone());
-        if let Some(cached) = self.cached_highlights.as_mut() {
+        if let Some(highlights) = self.highlights.as_mut() {
             if old_range.start <= self.range.start && old_range.end >= self.range.end {
-                cached.ix = cached.runs.partition_point(|(run_range, _)| run_range.end <= range.start);
-            } else if let Some(snapshot) = self.buffer_snapshot {
-                if let Some(runs) = snapshot.cached_highlight_runs(self.range.clone()) {
-                    cached.runs = runs;
-                    cached.ix = 0;
-                } else {
-                    let (captures, highlight_maps) = snapshot.get_highlights(self.range.clone());
-                    self.cached_highlights = None;
-                    self.highlights =
-                        Some(BufferChunkHighlights { captures, next_capture: None, stack: Vec::new(), highlight_maps });
-                }
+                highlights.ix = highlights.runs.partition_point(|(run_range, _)| run_range.end <= range.start);
+            } else if let Some(runs) = self.buffer_snapshot.and_then(|snapshot| snapshot.highlight_runs(range)) {
+                *highlights = HighlightRuns { runs, ix: 0 };
             }
-        } else if let Some(highlights) = self.highlights.as_mut() {
-            if old_range.start <= self.range.start && old_range.end >= self.range.end {
-                // Reuse existing highlights stack, as the new range is a subrange of the old one.
-                highlights.stack.retain(|(end_offset, _)| *end_offset > range.start);
-                if let Some(capture) = &highlights.next_capture
-                    && range.start >= capture.node.start_byte()
-                {
-                    let next_capture_end = capture.node.end_byte();
-                    if range.start < next_capture_end
-                        && let Some(capture_id) =
-                            highlights.highlight_maps[capture.grammar_index].get(CaptureId(capture.index))
-                    {
-                        highlights.stack.push((next_capture_end, capture_id));
-                    }
-                    highlights.next_capture.take();
-                }
-            } else if let Some(snapshot) = self.buffer_snapshot {
-                let (captures, highlight_maps) = snapshot.get_highlights(self.range.clone());
-                *highlights = BufferChunkHighlights { captures, next_capture: None, stack: Vec::new(), highlight_maps };
-            }
-
-            highlights.captures.set_byte_range(self.range.clone());
         }
         self.initialize_diagnostic_endpoints();
     }
@@ -3727,43 +2548,17 @@ impl<'a> Iterator for BufferChunks<'a> {
     type Item = Chunk<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let mut next_capture_start = usize::MAX;
+        let mut next_run_start = usize::MAX;
         let mut next_diagnostic_endpoint = usize::MAX;
 
         if let Some(highlights) = self.highlights.as_mut() {
-            while let Some((parent_capture_end, _)) = highlights.stack.last() {
-                if *parent_capture_end <= self.range.start {
-                    highlights.stack.pop();
-                } else {
-                    break;
-                }
+            while highlights.runs.get(highlights.ix).is_some_and(|(run_range, _)| run_range.end <= self.range.start) {
+                highlights.ix += 1;
             }
-
-            if highlights.next_capture.is_none() {
-                highlights.next_capture = highlights.captures.next();
-            }
-
-            while let Some(capture) = highlights.next_capture.as_ref() {
-                if self.range.start < capture.node.start_byte() {
-                    next_capture_start = capture.node.start_byte();
-                    break;
-                }
-                let highlight_id = highlights.highlight_maps[capture.grammar_index].get(CaptureId(capture.index));
-                if let Some(highlight_id) = highlight_id {
-                    highlights.stack.push((capture.node.end_byte(), highlight_id));
-                }
-                highlights.next_capture = highlights.captures.next();
-            }
-        }
-
-        if let Some(cached) = self.cached_highlights.as_mut() {
-            while cached.runs.get(cached.ix).is_some_and(|(run_range, _)| run_range.end <= self.range.start) {
-                cached.ix += 1;
-            }
-            if let Some((run_range, _)) = cached.runs.get(cached.ix)
+            if let Some((run_range, _)) = highlights.runs.get(highlights.ix)
                 && self.range.start < run_range.start
             {
-                next_capture_start = run_range.start;
+                next_run_start = run_range.start;
             }
         }
 
@@ -3784,24 +2579,16 @@ impl<'a> Iterator for BufferChunks<'a> {
 
         if let Some(ChunkBitmaps { text: chunk, chars: chars_map, tabs, newlines }) = self.chunks.peek_with_bitmaps() {
             let chunk_start = self.range.start;
-            let mut chunk_end =
-                (self.chunks.offset() + chunk.len()).min(next_capture_start).min(next_diagnostic_endpoint);
-            let parent_capture = self.highlights.as_ref().and_then(|highlights| highlights.stack.last());
-            if let Some((parent_capture_end, _)) = parent_capture {
-                chunk_end = chunk_end.min(*parent_capture_end);
-            }
-            let cached_run = self
-                .cached_highlights
+            let mut chunk_end = (self.chunks.offset() + chunk.len()).min(next_run_start).min(next_diagnostic_endpoint);
+            let run = self
+                .highlights
                 .as_ref()
-                .and_then(|cached| cached.runs.get(cached.ix))
+                .and_then(|highlights| highlights.runs.get(highlights.ix))
                 .filter(|(run_range, _)| run_range.start <= chunk_start);
-            if let Some((run_range, _)) = cached_run {
+            if let Some((run_range, _)) = run {
                 chunk_end = chunk_end.min(run_range.end);
             }
-            // A cached run takes precedence over the enclosing capture.
-            let highlight_id = cached_run
-                .map(|(_, run_highlight_id)| *run_highlight_id)
-                .or_else(|| parent_capture.map(|(_, parent_highlight_id)| *parent_highlight_id));
+            let highlight_id = run.map(|(_, highlight_id)| *highlight_id);
             let bit_start = chunk_start - self.chunks.offset();
             let bit_end = chunk_end - self.chunks.offset();
 
@@ -3979,6 +2766,39 @@ fn trailing_whitespace_ranges(rope: &Rope, row_ranges: Option<&[Range<u32>]>) ->
     ranges
 }
 
+/// For each heading, given as its offset and level in order: how many headings
+/// it is nested under, and where its section ends (before the next heading
+/// that is not deeper; `None` at the end of the text).
+fn heading_tree(headings: &[(usize, usize)]) -> Vec<(usize, Option<usize>)> {
+    let mut parents = Vec::<usize>::new();
+    let mut tree = Vec::with_capacity(headings.len());
+    for (ix, (_, level)) in headings.iter().enumerate() {
+        parents.retain(|parent| parent < level);
+        let end = headings[ix + 1..]
+            .iter()
+            .find(|(_, next_level)| next_level <= level)
+            .map(|(next, _)| next.saturating_sub(1));
+        tree.push((parents.len(), end));
+        parents.push(*level);
+    }
+    tree
+}
+
+#[cfg(test)]
+mod heading_tests {
+    use super::heading_tree;
+
+    #[test]
+    fn heading_tree_nests_by_level_and_ends_before_the_next_not_deeper() {
+        // # a / ## b / ### c / ## d / # e
+        let tree = heading_tree(&[(0, 1), (10, 2), (20, 3), (30, 2), (40, 1)]);
+        assert_eq!(tree, [(0, Some(39)), (1, Some(29)), (2, Some(29)), (1, Some(39)), (0, None)]);
+        // A skipped level still nests one deep.
+        assert_eq!(heading_tree(&[(0, 1), (5, 3)]), [(0, None), (1, None)]);
+        assert_eq!(heading_tree(&[]), []);
+    }
+}
+
 #[cfg(test)]
 mod file_deletion_tests {
     use super::clears_on_file_deletion;
@@ -3996,15 +2816,69 @@ mod file_deletion_tests {
 }
 
 #[cfg(test)]
-mod parse_deferral_tests {
-    use super::autoindents_edits;
+mod indent_tests {
+    use std::cmp::Ordering;
+
+    use language_core::LanguageConfig;
+    use text::Buffer as TextBuffer;
+    use text::BufferId;
+
+    use super::bracket_indent_suggestions;
+    use super::for_each_line;
+    use crate::lexer_tokens::Tokens;
+
+    /// The basis row and change of each row from `first_row` on.
+    fn suggestions(grammar: &str, config: &LanguageConfig, source: &str, first_row: u32) -> Vec<(u32, Ordering)> {
+        let buffer = TextBuffer::new(BufferId::new(1).unwrap(), source);
+        let text = buffer.snapshot();
+        let tokens = Tokens::new(lexer::grammar(grammar).unwrap(), source);
+        bracket_indent_suggestions(text, &tokens, config, first_row..text.max_point().row + 1)
+            .into_iter()
+            .map(|suggestion| suggestion.map(|suggestion| (suggestion.basis_row, suggestion.delta)).unwrap())
+            .collect()
+    }
 
     #[test]
-    fn autoindents_edits_works() {
-        assert!(autoindents_edits(true, false));
-        // No pre-edit syntax tree to compare against.
-        assert!(!autoindents_edits(true, true));
-        assert!(!autoindents_edits(false, false));
-        assert!(!autoindents_edits(false, true));
+    fn brackets_indent_and_outdent() {
+        let config = LanguageConfig::default();
+        let rows = |source| suggestions("rust", &config, source, 1);
+        assert_eq!(rows("fn f() {\n\n}"), [(0, Ordering::Greater), (0, Ordering::Equal)]);
+        // An unclosed bracket indents too; one in a string or closed on its line does not.
+        assert_eq!(rows("f(\n"), [(0, Ordering::Greater)]);
+        assert_eq!(rows("let s = \"(\";\n"), [(0, Ordering::Equal)]);
+        assert_eq!(rows("f(a);\n"), [(0, Ordering::Equal)]);
+        // Nested: the inner closer returns to the row that opened it.
+        assert_eq!(
+            rows("a {\n    b(\n        c\n    )\n}"),
+            [(0, Ordering::Greater), (1, Ordering::Greater), (1, Ordering::Equal), (0, Ordering::Equal)]
+        );
+    }
+
+    #[test]
+    fn patterns_indent_and_outdent() {
+        let config = LanguageConfig {
+            increase_indent_pattern: Some(regex::Regex::new(r":\s*$").unwrap()),
+            decrease_indent_pattern: Some(regex::Regex::new(r"^\s*else\b").unwrap()),
+            ..LanguageConfig::default()
+        };
+        let rows = |source| suggestions("python", &config, source, 1);
+        assert_eq!(rows("if x:\n"), [(0, Ordering::Greater)]);
+        assert_eq!(
+            rows("if x:\n    y\nelse:\n"),
+            [(0, Ordering::Greater), (1, Ordering::Less), (2, Ordering::Greater)]
+        );
+        // Right after the line that indents, the two cancel out.
+        assert_eq!(rows("if x:\nelse:"), [(0, Ordering::Equal)]);
+    }
+
+    #[test]
+    fn for_each_line_reports_rows() {
+        let buffer = TextBuffer::new(BufferId::new(1).unwrap(), "a\nbc\n\nd");
+        let text = buffer.snapshot();
+        let mut lines = Vec::new();
+        for_each_line(text, rope::Point::new(1, 0)..rope::Point::new(3, 0), |row, line| {
+            lines.push((row, line.to_owned()));
+        });
+        assert_eq!(lines, [(1, "bc".to_owned()), (2, String::new()), (3, String::new())]);
     }
 }

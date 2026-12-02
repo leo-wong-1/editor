@@ -1,0 +1,75 @@
+name = "html"
+aliases = ["htm", "xhtml"]
+
+# Text between tags.
+[mode.main]
+class = "text"
+rules = [
+    { lit = "<!--", capture = "comment", push = "comment" },
+    { lit = "<!", capture = "tag.doctype", push = "doctype" },
+    { lit = "<", peek = ["script>", "script ", "script\n"], capture = "punctuation.bracket", push = "script_tag" },
+    { lit = "<", peek = ["style>", "style ", "style\n"], capture = "punctuation.bracket", push = "style_tag" },
+    { lit = ["</", "<"], capture = "punctuation.bracket", push = "tag" },
+    { lit = "&", peek = ["a", "l", "g", "q", "n", "#"], capture = "string.special", push = "entity" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "-->", capture = "comment", pop = true }]
+
+[mode.doctype]
+capture = "tag.doctype"
+rules = [{ lit = ">", capture = "tag.doctype", pop = true }]
+
+# `&amp;`: to the `;`, or the end of the name.
+[mode.entity]
+capture = "string.special"
+line = true
+rules = [
+    { lit = ";", capture = "string.special", pop = true },
+    { lit = [" ", "<", "&", "\""], keep = true, pop = true },
+]
+
+# From `<` or `</` to `>`.
+[mode.tag]
+include = "attributes"
+rules = [{ lit = ["/>", ">"], capture = "punctuation.bracket", pop = true }]
+
+[mode.script_tag]
+include = "attributes"
+rules = [
+    { lit = "/>", capture = "punctuation.bracket", pop = true },
+    { lit = ">", capture = "punctuation.bracket", pop = true, embed = "javascript", until = "</script" },
+]
+
+[mode.style_tag]
+include = "attributes"
+rules = [
+    { lit = "/>", capture = "punctuation.bracket", pop = true },
+    { lit = ">", capture = "punctuation.bracket", pop = true, embed = "css", until = "</style" },
+]
+
+[mode.attributes]
+rules = [
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { word = "name" },
+    { lit = "=", capture = "punctuation.delimiter" },
+]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+rules = [{ lit = '"', capture = "string", pop = true }]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+rules = [{ lit = "'", capture = "string", pop = true }]
+
+[words.name]
+chars = "-:."
+start_chars = "@:"
+default = "attribute"
+after = { "<" = "tag", "</" = "tag" }

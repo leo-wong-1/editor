@@ -1,0 +1,11 @@
+name = "diff"
+aliases = ["patch"]
+
+[mode.main]
+rules = [
+    { lit = ["+++", "---"], line_start = true, capture = "title", line = true },
+    { lit = "@@", line_start = true, capture = "keyword", line = true },
+    { lit = "+", line_start = true, capture = "diff.plus", line = true },
+    { lit = "-", line_start = true, capture = "diff.minus", line = true },
+    { lit = ["diff ", "index ", "new file", "deleted file", "similarity ", "rename "], line_start = true, capture = "comment", line = true },
+]

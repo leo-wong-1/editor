@@ -88,7 +88,6 @@ use language::CharClassifier;
 use language::Language;
 use language::LanguageRegistry;
 use language_core::LanguageName;
-use language_core::highlight_cache::ResolvedHighlights;
 use log::Level;
 use parser::MarkdownEvent;
 use parser::MarkdownTag;
@@ -868,7 +867,9 @@ fn render_blocks(source: &str, events: &[(Range<usize>, MarkdownEvent)]) -> Vec<
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct MarkdownEventIndex(usize);
 
-type CodeBlockHighlights = FxHashMap<MarkdownEventIndex, ResolvedHighlights>;
+/// The highlight runs of a piece of code block text, relative to its start.
+type HighlightRuns = Vec<(Range<usize>, language_core::HighlightId)>;
+type CodeBlockHighlights = FxHashMap<MarkdownEventIndex, HighlightRuns>;
 
 impl ParsedMarkdown {
     const fn source(&self) -> &SharedString {
@@ -1125,9 +1126,9 @@ fn compute_code_block_highlights(parsed: &ParsedMarkdown) -> CodeBlockHighlights
 
 fn highlight_code_block(block: PendingCodeBlock, code_block_highlights: &mut CodeBlockHighlights) {
     if let [(event_index, text)] = block.texts.as_slice() {
-        let resolved = block.language.highlight_text_resolved(*text, 0..text.len());
-        if !resolved.runs.is_empty() {
-            code_block_highlights.insert(*event_index, resolved);
+        let runs = block.language.highlight_text(text, 0..text.len()).collect::<HighlightRuns>();
+        if !runs.is_empty() {
+            code_block_highlights.insert(*event_index, runs);
         }
         return;
     }
@@ -1137,11 +1138,7 @@ fn highlight_code_block(block: PendingCodeBlock, code_block_highlights: &mut Cod
         text_offsets.push(combined.len());
         combined.push_str(text);
     }
-    let resolved = block.language.highlight_text_resolved(combined.as_str(), 0..combined.len());
-    if resolved.runs.is_empty() {
-        return;
-    }
-    let mut runs = resolved.runs.iter().peekable();
+    let mut runs = block.language.highlight_text(&combined, 0..combined.len()).peekable();
     for ((event_index, text), text_offset) in block.texts.iter().zip(text_offsets) {
         let text_end = text_offset + text.len();
         let mut text_runs = Vec::new();
@@ -1160,7 +1157,7 @@ fn highlight_code_block(block: PendingCodeBlock, code_block_highlights: &mut Cod
             runs.next();
         }
         if !text_runs.is_empty() {
-            code_block_highlights.insert(*event_index, ResolvedHighlights { runs: text_runs.into() });
+            code_block_highlights.insert(*event_index, text_runs);
         }
     }
 }

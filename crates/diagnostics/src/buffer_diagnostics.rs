@@ -401,10 +401,8 @@ impl BufferDiagnosticsEditor {
                 let excerpt_range = context_range_for_entry(
                     diagnostic_block.initial_range.clone(),
                     multibuffer_context,
-                    buffer_snapshot.clone(),
-                    cx,
-                )
-                .await;
+                    &buffer_snapshot,
+                );
                 let initial_range = buffer_snapshot.anchor_after(diagnostic_block.initial_range.start)
                     ..buffer_snapshot.anchor_before(diagnostic_block.initial_range.end);
 

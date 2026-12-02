@@ -10,6 +10,7 @@ use gpui::AsyncApp;
 use gpui::Task;
 use gpui_shared_string::SharedString;
 use language::ContextProvider;
+use language::FoundRunnable;
 use language::LanguageRegistry;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
@@ -26,6 +27,7 @@ use lsp_types::Uri;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 use serde_json::json;
+use task::RunnableTag;
 use task::SpawnInTerminal;
 
 use crate::LanguageDef;
@@ -37,6 +39,10 @@ struct JsonTaskProvider {
 }
 
 impl ContextProvider for JsonTaskProvider {
+    fn find_runnables(&self, source: &str) -> Vec<FoundRunnable> {
+        manifest_scripts(source)
+    }
+
     fn runnables(&self, cx: RunContext, app: &App) -> Task<Vec<SpawnInTerminal>> {
         let Some(script) = cx.capture("script").map(ToOwned::to_owned) else {
             return Task::ready(Vec::new());
@@ -61,6 +67,47 @@ impl ContextProvider for JsonTaskProvider {
             _ => Task::ready(Vec::new()),
         }
     }
+}
+
+/// The keys of the top-level `scripts` object, as `script`.
+pub fn manifest_scripts(source: &str) -> Vec<FoundRunnable> {
+    let bytes = source.as_bytes();
+    let mut found = Vec::new();
+    let mut depth = 0;
+    let mut in_scripts = false;
+    let mut offset = 0;
+    while offset < bytes.len() {
+        match bytes[offset] {
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => {
+                depth -= 1;
+                in_scripts &= depth >= 2;
+            }
+            b'"' => {
+                let start = offset + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end] != b'"' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                let end = end.min(bytes.len());
+                let after = source[(end + 1).min(source.len())..].trim_start();
+                if let Some(value) = after.strip_prefix(':') {
+                    let key = &source[start..end];
+                    if in_scripts && depth == 2 {
+                        let mut runnable = FoundRunnable::new(start, "package-script").capture("script", key);
+                        runnable.tags.push(RunnableTag("composer-script".into()));
+                        found.push(runnable);
+                    } else if depth == 1 && key == "scripts" && value.trim_start().starts_with('{') {
+                        in_scripts = true;
+                    }
+                }
+                offset = end;
+            }
+            _ => {}
+        }
+        offset += 1;
+    }
+    found
 }
 
 pub fn package_script_task(cx: &RunContext, package_manager: &str, script: String) -> SpawnInTerminal {
@@ -231,13 +278,11 @@ pub(crate) fn languages(registry: Arc<LanguageRegistry>, biome: Arc<dyn LspAdapt
     let context: Arc<dyn ContextProvider> = Arc::new(JsonTaskProvider { fs });
     vec![
         LanguageDef {
-            grammar: Some(tree_sitter_json::LANGUAGE.into()),
             adapters: vec![Arc::clone(&adapter), Arc::clone(&biome)],
             context: Some(Arc::clone(&context)),
             ..LanguageDef::new("json", settings())
         },
         LanguageDef {
-            grammar: Some(tree_sitter_json::LANGUAGE.into()),
             adapters: vec![adapter, biome],
             context: Some(context),
             file_types: &["tsconfig*.json"],
@@ -281,5 +326,24 @@ mod tests {
                 { "fileMatch": ["*.jsonc", "jsonc"], "schema": { "allowTrailingCommas": true } },
             ])
         );
+    }
+
+    #[test]
+    fn manifest_scripts_are_the_keys_of_the_top_level_scripts_object() {
+        let source = r#"{
+  "name": "scripts",
+  "config": { "scripts": { "no": "x" } },
+  "scripts": {
+    "build": "tsc { \"scripts\": 1 }",
+    "lint:fix": "eslint"
+  },
+  "after": { "x": "y" }
+}"#;
+        let found = manifest_scripts(source);
+        let scripts = found.iter().map(|found| found.captures["script"].as_str()).collect::<Vec<_>>();
+        assert_eq!(scripts, ["build", "lint:fix"]);
+        assert!(source[found[0].offset..].starts_with("build\""));
+        let tags = found[0].tags.iter().map(|tag| tag.0.as_ref()).collect::<Vec<_>>();
+        assert_eq!(tags, ["package-script", "composer-script"]);
     }
 }

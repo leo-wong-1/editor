@@ -535,7 +535,7 @@ fn fallback_hover_range(buffer_snapshot: &MultiBufferSnapshot, anchor: Anchor) -
         offset
     };
     if buffer_snapshot.chars_at(syntax_offset).next().is_some_and(|character| !character.is_whitespace())
-        && let Some((_, range)) = buffer_snapshot.syntax_ancestor(syntax_offset..syntax_offset)
+        && let Some(range) = buffer_snapshot.enclosing_range(syntax_offset..syntax_offset)
         && !range.is_empty()
         && (syntax_offset == offset || range.end == offset)
     {

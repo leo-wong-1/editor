@@ -228,7 +228,7 @@ impl<'a> ColumnarSelectionRows<'a> {
             let chunks = tabs
                 .chunks(
                     TabPoint::new(row, 0)..TabPoint::new(row, length),
-                    LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+                    LanguageAwareStyling { syntax: false, diagnostics: false },
                     Highlights::default(),
                 )
                 .map(|chunk| (chunk.text, chunk.is_tab));

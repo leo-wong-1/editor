@@ -1246,7 +1246,7 @@ impl LspStore {
     }
 
     fn on_buffer_added(&mut self, buffer: &Entity<Buffer>, cx: &mut Context<Self>) {
-        buffer.read(cx).set_language_registry(Arc::clone(&self.languages));
+        buffer.update(cx, |buffer, _| buffer.set_language_registry(Arc::clone(&self.languages)));
 
         cx.subscribe(buffer, |this, buffer, event, cx| {
             this.on_buffer_event(buffer, event, cx);
@@ -1382,7 +1382,7 @@ impl LspStore {
                                         {
                                             local.unregister_buffer_from_language_servers(&buffer, &file_url, cx);
                                         }
-                                        buffer.update(cx, |buffer, cx| buffer.set_language_async(None, cx));
+                                        buffer.update(cx, |buffer, cx| buffer.set_language(None, cx));
                                     }
                                 }
                             });
@@ -1392,15 +1392,11 @@ impl LspStore {
                     this.update(cx, |this, cx| {
                         let mut buffers_to_detect = Vec::new();
                         let mut buffers_with_language = Vec::new();
-                        let mut buffers_with_unknown_injections = Vec::new();
                         for handle in this.buffer_store.read(cx).buffers() {
                             let buffer = handle.read(cx);
                             if buffer.language().is_none() || buffer.language() == Some(&*language::PLAIN_TEXT) {
                                 buffers_to_detect.push(handle);
                             } else {
-                                if buffer.contains_unknown_injections() {
-                                    buffers_with_unknown_injections.push(handle.clone());
-                                }
                                 buffers_with_language.push(handle);
                             }
                         }
@@ -1445,10 +1441,6 @@ impl LspStore {
                                 }
                             }
                         }
-
-                        for buffer in buffers_with_unknown_injections {
-                            buffer.update(cx, |buffer, cx| buffer.reparse(cx, false));
-                        }
                     });
                 }
             }
@@ -1492,7 +1484,7 @@ impl LspStore {
         }
         buffer_entity.update(cx, |buffer, cx| {
             if buffer.language().is_none_or(|old_language| !Arc::ptr_eq(old_language, &new_language)) {
-                buffer.set_language_async(Some(Arc::clone(&new_language)), cx);
+                buffer.set_language(Some(Arc::clone(&new_language)), cx);
             }
         });
 

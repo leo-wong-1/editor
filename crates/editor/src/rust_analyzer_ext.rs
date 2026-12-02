@@ -435,7 +435,7 @@ mod tests {
     use super::*;
 
     fn language(name: &'static str) -> Arc<Language> {
-        Arc::new(Language::new(LanguageConfig { name: name.into(), ..Default::default() }, None))
+        Arc::new(Language::new(LanguageConfig { name: name.into(), ..Default::default() }))
     }
 
     #[test]

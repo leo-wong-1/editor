@@ -96,11 +96,11 @@ mod tests {
     }
 
     #[test]
-    fn languages_match_terraform_files_without_a_grammar() {
+    fn languages_match_terraform_files() {
         for (name, suffix) in [("terraform", "tf"), ("terraform-vars", "tfvars")] {
             let config = crate::load_config(name);
             assert_eq!(config.matcher.path_suffixes, [suffix]);
         }
-        assert!(languages().iter().all(|language| language.grammar.is_none() && language.adapters.len() == 1));
+        assert!(languages().iter().all(|language| language.adapters.len() == 1));
     }
 }

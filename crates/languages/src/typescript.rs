@@ -13,6 +13,7 @@ use gpui::AppContext as _;
 use gpui::Task;
 use itertools::Itertools as _;
 use language::ContextProvider;
+use language::FoundRunnable;
 use language::LspAdapter;
 use language::RunContext;
 use language::language_settings::Formatter;
@@ -25,6 +26,7 @@ use task::SpawnInTerminal;
 
 use crate::LanguageDef;
 use crate::PackageJson;
+use crate::lines;
 use crate::package_json::PackageJsonData;
 use crate::tsgo::TsgoLspAdapter;
 
@@ -172,7 +174,36 @@ async fn detect_package_manager(
     "npm"
 }
 
+/// Calls of `it`, `test`, `describe`, `context`, `suite` and `Deno.test`,
+/// with modifiers (`.only`, `.each(...)`), whose first argument is a string
+/// or a name: that name is the runnable's symbol.
+pub fn js_test_runnables(source: &str) -> Vec<FoundRunnable> {
+    static TEST: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r#"(?:^|[^\w.$])(?:(?:it|test|describe|context|suite)(?:\.\w+)*(?:\([^()]*\))?|Deno\.test)"#,
+            r#"\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`([^`]*)`|(?:function\s+)?([A-Za-z_$][\w$]*)\s*[,(])"#,
+        ))
+        .expect("valid regex")
+    });
+    let mut found = Vec::new();
+    for (offset, line) in lines(source) {
+        if line.trim_start().starts_with("//") {
+            continue;
+        }
+        for test in TEST.captures_iter(line) {
+            if let Some(name) = (1..=4).find_map(|group| test.get(group)) {
+                found.push(FoundRunnable::new(offset + name.start(), "js-test").symbol(name.as_str()));
+            }
+        }
+    }
+    found
+}
+
 impl ContextProvider for TypeScriptContextProvider {
+    fn find_runnables(&self, source: &str) -> Vec<FoundRunnable> {
+        js_test_runnables(source)
+    }
+
     fn runnables(&self, cx: RunContext, app: &App) -> Task<Vec<SpawnInTerminal>> {
         if cx.tag.as_ref() != "js-test" {
             return Task::ready(Vec::new());
@@ -216,17 +247,8 @@ pub(crate) fn settings() -> LanguageSettings {
     }
 }
 
-/// Language directories and their grammars; JavaScript is parsed with the TSX grammar.
-pub(crate) fn grammars() -> [(&'static str, tree_sitter::Language); 3] {
-    [
-        ("tsx", tree_sitter_typescript::LANGUAGE_TSX.into()),
-        ("typescript", tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()),
-        ("javascript", tree_sitter_typescript::LANGUAGE_TSX.into()),
-    ]
-}
-
 /// Shared by TypeScript, TSX and JavaScript. Covers only the tokens where tsgo beats
-/// tree-sitter and the theme has a distinct colour; the rest stay tree-sitter only.
+/// the lexer and the theme has a distinct colour; the rest stay the lexer's.
 fn semantic_token_rules() -> SemanticTokenRules {
     serde_json::from_str(include_str!("typescript/semantic_token_rules.json"))
         .expect("failed to parse typescript semantic_token_rules.json")
@@ -236,10 +258,9 @@ pub(crate) fn languages(fs: Arc<Fs>, biome: Arc<dyn LspAdapter>) -> Vec<Language
     let rules = semantic_token_rules();
     let tsgo: Arc<dyn LspAdapter> = Arc::new(TsgoLspAdapter::new(Arc::clone(&fs)));
     let context: Arc<dyn ContextProvider> = Arc::new(TypeScriptContextProvider::new(fs));
-    grammars()
+    ["tsx", "typescript", "javascript"]
         .into_iter()
-        .map(|(dir, grammar)| LanguageDef {
-            grammar: Some(grammar),
+        .map(|dir| LanguageDef {
             adapters: vec![Arc::clone(&tsgo), Arc::clone(&biome)],
             context: Some(Arc::clone(&context)),
             semantic_token_rules: Some(rules.clone()),
@@ -297,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn semantic_token_rules_cover_only_what_beats_tree_sitter() {
+    fn semantic_token_rules_cover_only_what_beats_the_lexer() {
         let rules = super::semantic_token_rules().rules;
         let style = |token_type: &str| {
             rules.iter().find(|rule| rule.token_type.as_deref() == Some(token_type)).map(|rule| rule.style.clone())
@@ -305,10 +326,23 @@ mod tests {
         assert_eq!(style("class"), Some(vec!["type".to_owned()]));
         assert_eq!(style("enum"), Some(vec!["enum".to_owned(), "type".to_owned()]));
         assert_eq!(style("enumMember"), Some(vec!["type".to_owned()]));
-        // Same colour as tree-sitter in the built-in theme, so left without rules.
+        // Same colour as the lexer's in the built-in theme, so left without rules.
         for token_type in ["variable", "parameter", "property", "function", "method", "namespace"] {
             assert_eq!(style(token_type), None, "{token_type}");
         }
         assert!(rules.iter().all(|rule| rule.token_type.is_some() && rule.token_modifiers.is_empty()));
+    }
+
+    #[test]
+    fn js_test_runnables_name_tests_by_their_first_argument() {
+        let source = concat!(
+            "describe('calc', () => {\n  it.only(\"adds\", () => {});\n  test.each([1, 2])(`n %d`, (n) => {});\n",
+            "  // it('commented', f);\n  commit('no');\n  obj.test('no');\n});\n",
+            "Deno.test(function named() {});\nsuite(byName, () => {});\n",
+        );
+        let found = super::js_test_runnables(source);
+        let names = found.iter().map(|found| found.symbol.as_deref().unwrap()).collect::<Vec<_>>();
+        assert_eq!(names, ["calc", "adds", "n %d", "named", "byName"]);
+        assert!(found.iter().all(|found| source[found.offset..].starts_with(found.symbol.as_deref().unwrap())));
     }
 }

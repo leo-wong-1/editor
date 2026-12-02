@@ -1,0 +1,102 @@
+name = "rust"
+aliases = ["rs"]
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = "////", capture = "comment", class = "comment", line = true },
+    { lit = ["///", "//!"], capture = "comment.doc", class = "comment", line = true },
+    { lit = "//", capture = "comment", class = "comment", line = true },
+    { lit = "/**/", capture = "comment", class = "comment" },
+    { lit = "/***", capture = "comment", push = "comment" },
+    { lit = ["/**", "/*!"], capture = "comment.doc", push = "doc_comment" },
+    { lit = "/*", capture = "comment", push = "comment" },
+    { scan = "rust_raw_string", capture = "string", class = "string" },
+    { lit = ['b"', 'c"', '"'], capture = "string", push = "string" },
+    { scan = "rust_char", capture = "string", class = "string" },
+    { scan = "rust_lifetime", capture = "lifetime" },
+    { lit = ["#!", "#"], peek = "[", capture = "punctuation.special", push = "attribute" },
+    { word = "ident" },
+    { scan = "number", capture = "number" },
+    { lit = ["...", "..=", ".."], capture = "operator" },
+    { lit = ["::", ".", ";", ","], capture = "punctuation.delimiter" },
+    { lit = "#", capture = "punctuation.special" },
+    { lit = [
+        "!=", "!", "%=", "%", "&&", "&=", "&", "*=", "*", "+=", "+", "-=", "->", "-", "/=", "/", ":",
+        "<<=", "<<", "<=", "<", "==", "=>", "=", ">>=", ">>", ">=", ">", "@", "^=", "^", "||", "|=", "|", "?",
+    ], capture = "operator" },
+]
+
+[mode.string]
+class = "string"
+capture = "string"
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = '"', capture = "string", pop = true },
+]
+
+# Block comments nest.
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = "*/", capture = "comment", pop = true },
+]
+
+[mode.doc_comment]
+class = "comment"
+capture = "comment.doc"
+rules = [
+    { lit = "/*", capture = "comment.doc", push = "doc_comment" },
+    { lit = "*/", capture = "comment.doc", pop = true },
+]
+
+# From the `[` after `#` to its `]`.
+[mode.attribute]
+balanced = true
+rules = [
+    { scan = "rust_raw_string", capture = "string", class = "string" },
+    { lit = ['b"', 'c"', '"'], capture = "string", push = "string" },
+    { word = "attribute" },
+    { scan = "number", capture = "number" },
+    { lit = ["::", ".", ","], capture = "punctuation.delimiter" },
+    { lit = "=", capture = "operator" },
+]
+
+[words.ident]
+defines = "fn let mut struct enum union trait type const static mod macro_rules!"
+default = "variable"
+upper = "constant"
+capitalized = "type"
+method = "function.method"
+after = { "." = "property" }
+before = { "(" = "function" }
+suffix = { "!" = "function.special" }
+
+# `.await` is the one keyword after a dot.
+[[words.ident.context]]
+after = "."
+capture = "keyword.control"
+words = "await"
+
+[words.ident.after_word]
+fn = "function.definition"
+"macro_rules!" = "function.special.definition"
+trait = "type.interface"
+dyn = "type.interface"
+
+[words.ident.table]
+keyword = """
+as async const crate dyn enum extern fn impl let macro_rules! mod move mut pub ref static struct super trait type \
+unsafe use where"""
+"keyword.control" = "await break continue else for if in loop match return while yield"
+"variable.special" = "self"
+boolean = "true false"
+"type.builtin" = "bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize"
+
+[words.attribute]
+default = "attribute"
+upper = "constant"
+capitalized = "type"

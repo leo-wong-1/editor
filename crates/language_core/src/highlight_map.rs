@@ -8,12 +8,6 @@ pub struct HighlightMap(Arc<[Option<HighlightId>]>);
 pub struct CaptureId(pub u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HighlightCaptureRef {
-    pub grammar_index: usize,
-    pub capture_id: CaptureId,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HighlightId(NonZeroU32);
 
 impl HighlightId {

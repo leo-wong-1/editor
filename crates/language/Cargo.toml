@@ -22,7 +22,7 @@ gpui_shared_string.workspace = true
 gpui_util.workspace = true
 imara-diff.workspace = true
 language_core.workspace = true
-limn = { package = "limn-hl", version = "0.4.1", default-features = false, features = ["all-langs"] }
+lexer.workspace = true
 log.workspace = true
 lsp.workspace = true
 lsp_types.workspace = true
@@ -38,7 +38,6 @@ sum_tree.workspace = true
 task.workspace = true
 text.workspace = true
 theme.workspace = true
-tree-sitter.workspace = true
 unicase = "2.6"
 util.workspace = true
 watch.workspace = true

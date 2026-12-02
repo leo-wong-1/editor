@@ -22,7 +22,6 @@ use language_core::LanguageId;
 use language_core::LanguageMatcher;
 use language_core::LanguageName;
 use language_core::ManifestName;
-pub use language_core::QueryFiles;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
 use parking_lot::Mutex;
@@ -177,12 +176,6 @@ impl LanguageRegistry {
         self.state.read().subscription.receiver()
     }
 
-    /// Returns the number of times that the registry has been changed,
-    /// by adding languages or reloading.
-    pub(crate) fn version(&self) -> usize {
-        self.state.read().version
-    }
-
     /// Returns the number of times that the registry has been reloaded.
     pub fn reload_count(&self) -> usize {
         self.state.read().reload_count
@@ -201,6 +194,26 @@ impl LanguageRegistry {
         let language_id = self.state.read().available_languages.find_by_name_or_extension(string);
         let rx = self.get_or_load_language(language_id);
         async move { rx.await? }
+    }
+
+    /// The loaded language the lexer grammar named `grammar` is for: the one
+    /// with the grammar's name, or else any it lexes. One that is not loaded
+    /// yet starts loading and is there for a later call.
+    pub(crate) fn language_for_grammar(self: &Arc<Self>, grammar: &str) -> Option<Arc<Language>> {
+        let state = self.state.read();
+        let lexes = |name: &str| lexer::grammar(name).is_some_and(|found| found.name() == grammar);
+        let named = |name: &str| name.eq_ignore_ascii_case(grammar);
+        let loaded = |matches: &dyn Fn(&str) -> bool| {
+            state.languages.iter().find(|language| matches(language.config.name.as_ref())).cloned()
+        };
+        if let Some(language) = loaded(&named).or_else(|| loaded(&lexes)) {
+            return Some(language);
+        }
+        let language_id =
+            state.available_languages.find_by(&named).or_else(|| state.available_languages.find_by(&lexes));
+        drop(state);
+        drop(self.load_language(language_id?));
+        None
     }
 
     pub fn available_language_for_name(self: &Arc<Self>, name: &str) -> Option<AvailableLanguage> {
@@ -285,12 +298,11 @@ impl LanguageRegistry {
                     .spawn(async move {
                         let language = async {
                             let loaded_language = (language_load)().await?;
-                            let has_grammar = loaded_language.grammar.is_some();
-                            let language =
-                                Language::new_with_id(language_id, loaded_language.config, loaded_language.grammar)
+                            anyhow::Ok(
+                                Language::new_with_id(language_id, loaded_language.config)
                                     .with_context_provider(loaded_language.context_provider)
-                                    .with_manifest(loaded_language.manifest_name);
-                            if has_grammar { language.with_queries(loaded_language.queries) } else { Ok(language) }
+                                    .with_manifest(loaded_language.manifest_name),
+                            )
                         }
                         .await;
 

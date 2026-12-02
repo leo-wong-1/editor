@@ -1,7 +1,3 @@
-use std::ops::Range;
-
-use tree_sitter::Node;
-
 /// Whether a project-relative path is test code by convention: under a `tests` or
 /// `benches` folder, or a `test(s).*` / `*_test(s).*` / `*.test.*` / `*.spec.*` file.
 pub fn is_test_path(path: &str) -> bool {
@@ -23,31 +19,12 @@ pub fn is_test_path(path: &str) -> bool {
 
 /// Whether a Rust attribute marks its item as test-only: `#[test]`, `#[cfg(test)]`,
 /// `#[gpui::test]`, `#[bench]`, a `test-support` feature gate, ... Purely textual.
-fn is_test_attribute(attribute: &str) -> bool {
+// lint: expect(misplaced_item) the test-code heuristics stay together
+pub(crate) fn is_test_attribute(attribute: &str) -> bool {
     !attribute.contains("not(test")
         && attribute
             .split(|c: char| !c.is_alphanumeric() && c != '_')
             .any(|token| matches!(token, "test" | "bench" | "rstest"))
-}
-
-/// Whether `range` (byte offsets into the tree `root` was parsed from) sits inside a Rust
-/// item carrying a test attribute. `text_for` returns the source text of a byte range.
-pub fn in_test_item(root: Node, range: Range<usize>, text_for: impl Fn(Range<usize>) -> String) -> bool {
-    let mut node = root.descendant_for_byte_range(range.start, range.end);
-    while let Some(item) = node {
-        if item.kind().ends_with("_item") {
-            let mut sibling = item.prev_sibling();
-            while let Some(previous) = sibling {
-                match previous.kind() {
-                    "attribute_item" if is_test_attribute(&text_for(previous.byte_range())) => return true,
-                    "attribute_item" | "line_comment" | "block_comment" => sibling = previous.prev_sibling(),
-                    _ => break,
-                }
-            }
-        }
-        node = item.parent();
-    }
-    false
 }
 
 #[cfg(test)]

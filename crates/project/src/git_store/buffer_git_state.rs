@@ -467,7 +467,7 @@ impl BufferGitState {
                     if let Some(language_registry) = language_registry.clone() {
                         head_text_buffer.set_language_registry(language_registry);
                     }
-                    head_text_buffer.set_language_async(language.clone(), cx);
+                    head_text_buffer.set_language(language.clone(), cx);
                 });
             }
 
@@ -476,7 +476,7 @@ impl BufferGitState {
                     if let Some(language_registry) = language_registry.clone() {
                         base_text_buffer.set_language_registry(language_registry);
                     }
-                    base_text_buffer.set_language_async(language.clone(), cx);
+                    base_text_buffer.set_language(language.clone(), cx);
                 });
             }
 

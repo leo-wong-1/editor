@@ -10,7 +10,6 @@ use language_core::LanguageConfig;
 use language_core::LanguageId;
 use language_core::LanguageMatcher;
 use language_core::LanguageName;
-use language_core::LanguageQueries;
 use language_core::ManifestName;
 use rope::Point;
 use rope::Rope;
@@ -23,9 +22,6 @@ use crate::task_context::ContextProvider;
 
 pub struct LoadedLanguage {
     pub config: LanguageConfig,
-    /// The tree-sitter grammar that parses the language, if it has one.
-    pub grammar: Option<tree_sitter::Language>,
-    pub queries: LanguageQueries,
     pub context_provider: Option<Arc<dyn ContextProvider>>,
     pub manifest_name: Option<ManifestName>,
 }
@@ -124,6 +120,11 @@ impl AvailableLanguages {
         if let Some(language) = self.0.iter_mut().find(|language| language.id == id) {
             language.loaded = true;
         }
+    }
+
+    /// The first language whose name `matches`.
+    pub(super) fn find_by(&self, matches: &dyn Fn(&str) -> bool) -> Option<LanguageId> {
+        self.0.iter().find(|language| matches(language.name.as_ref())).map(|language| language.id)
     }
 
     pub(super) fn find_by_name(&self, name: &str) -> Option<LanguageId> {

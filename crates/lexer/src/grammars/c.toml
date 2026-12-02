@@ -1,0 +1,80 @@
+# C, and the base of the other C-like grammars, which replace `[words.ident]`.
+name = "c"
+aliases = ["h"]
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = "//", capture = "comment", class = "comment", line = true },
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = "#", line_start = true, capture = "keyword", push = "directive" },
+    { lit = ['"""'], capture = "string", push = "string_block" },
+    { lit = '"', capture = "string", push = "string" },
+    { lit = "'", capture = "string", push = "char" },
+    { word = "ident" },
+    { scan = "number", capture = "number" },
+    { lit = ["::", ".", ";", ","], capture = "punctuation.delimiter" },
+    { lit = [
+        "!=", "!", "%=", "%", "&&", "&=", "&", "*=", "*", "++", "+=", "+", "--", "-=", "->", "-", "/=", "/", ":",
+        "<<=", "<<", "<=", "<", "==", "=>", "=", ">>=", ">>", ">=", ">", "?", "@", "^=", "^", "||", "|=", "|", "~",
+    ], capture = "operator" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "*/", capture = "comment", pop = true }]
+
+# `#include <stdio.h>`, `#define X`.
+[mode.directive]
+line = true
+rules = [
+    { lit = "//", capture = "comment", class = "comment", line = true },
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = '"', capture = "string", push = "string" },
+    { lit = "<", capture = "string", push = "include" },
+    { word = "directive" },
+]
+
+[mode.include]
+class = "string"
+capture = "string"
+line = true
+rules = [{ lit = ">", capture = "string", pop = true }]
+
+[mode.string]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.string_block]
+class = "string"
+capture = "string"
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"""', capture = "string", pop = true }]
+
+[mode.char]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+[words.directive]
+after = { "#" = "keyword" }
+upper = "constant"
+
+[words.ident]
+defines = "struct enum union typedef"
+upper = "constant"
+before = { "(" = "function" }
+
+[words.ident.table]
+keyword = """
+auto break case const continue default do else enum extern for goto if inline register restrict return sizeof \
+static struct switch typedef union volatile while _Alignas _Alignof _Atomic _Generic _Noreturn _Static_assert \
+_Thread_local"""
+type = """
+bool char double float int long short signed unsigned void size_t ssize_t ptrdiff_t intptr_t uintptr_t int8_t \
+int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t FILE"""
+constant = "NULL true false"

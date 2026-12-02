@@ -1235,8 +1235,8 @@ fn render_matched_line(search_match: &SearchMatch, cx: &App) -> StyledText {
     let syntax_theme = theme::theme().syntax();
     let mut syntax_highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
     let mut current_offset = 0;
-    for chunk in snapshot
-        .chunks(visible_start_abs..visible_end_abs, LanguageAwareStyling { tree_sitter: true, diagnostics: false })
+    for chunk in
+        snapshot.chunks(visible_start_abs..visible_end_abs, LanguageAwareStyling { syntax: true, diagnostics: false })
     {
         let chunk_len = chunk.text.len();
         if let Some(style) = chunk.syntax_highlight_id.and_then(|id| syntax_theme.get(id).copied()) {

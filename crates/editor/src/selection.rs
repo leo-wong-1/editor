@@ -3,7 +3,6 @@ use std::slice;
 use anyhow::Context as _;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
-use multi_buffer::BufferOffset;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToOffset as _;
@@ -16,7 +15,6 @@ use super::AddSelectionsGroup;
 use super::AddSelectionsState;
 use super::AhoCorasick;
 use super::AhoCorasickBuilder;
-use super::Arc;
 use super::Autoscroll;
 use super::BlinkManager;
 use super::BuildError;
@@ -61,10 +59,8 @@ use super::SelectLine;
 use super::SelectMode;
 use super::SelectNext;
 use super::SelectNextState;
-use super::SelectNextSyntaxNode;
 use super::SelectPhase;
 use super::SelectPrevious;
-use super::SelectPreviousSyntaxNode;
 use super::SelectSearchOptions;
 use super::SelectSmallerSyntaxNode;
 use super::SelectSyntaxNodeScrollBehavior;
@@ -588,34 +584,9 @@ impl Editor {
             .map(|selection| {
                 let old_range = selection.start..selection.end;
 
-                if let Some((node, _)) = buffer.syntax_ancestor(old_range.clone()) {
-                    // manually select word at selection
-                    if ["string_content", "inline"].contains(&node.kind()) {
-                        let (word_range, _) = buffer.surrounding_word(old_range.start, None);
-                        // ignore if word is already selected
-                        if !word_range.is_empty() && old_range != word_range {
-                            let (last_word_range, _) = buffer.surrounding_word(old_range.end, None);
-                            // only select word if start and end point belongs to same word
-                            if word_range == last_word_range {
-                                selected_larger_node = true;
-                                return Selection {
-                                    id: selection.id,
-                                    start: word_range.start,
-                                    end: word_range.end,
-                                    goal: SelectionGoal::None,
-                                    reversed: selection.reversed,
-                                };
-                            }
-                        }
-                    }
-                }
-
                 let mut new_range = old_range.clone();
-                while let Some((node, range)) = buffer.syntax_ancestor(new_range.clone()) {
+                while let Some(range) = buffer.enclosing_range(new_range.clone()) {
                     new_range = range;
-                    if !node.is_named() {
-                        continue;
-                    }
                     if !display_map.intersects_fold(new_range.start) && !display_map.intersects_fold(new_range.end) {
                         break;
                     }
@@ -708,105 +679,6 @@ impl Editor {
                     self.scroll_cursor_bottom(&ScrollCursorBottom, window, cx);
                 }
             }
-        }
-    }
-
-    pub(crate) fn select_next_syntax_node(
-        &mut self,
-        _: &SelectNextSyntaxNode,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let snapshot = self.display_snapshot(cx);
-        let old_selections = self.selections.all_anchors(&snapshot);
-        if old_selections.is_empty() {
-            return;
-        }
-
-        let buffer = snapshot.buffer_snapshot();
-        let mut selected_sibling = false;
-
-        let new_selections = old_selections
-            .iter()
-            .map(|selection| {
-                let old_range = selection.start.to_offset(buffer)..selection.end.to_offset(buffer);
-                if let Some(results) =
-                    buffer.map_excerpt_ranges(old_range, |buf, _excerpt_range, input_buffer_range| {
-                        let Some(node) = buf.syntax_next_sibling(input_buffer_range) else {
-                            return Vec::new();
-                        };
-                        vec![(BufferOffset(node.byte_range().start)..BufferOffset(node.byte_range().end), ())]
-                    })
-                    && let [(new_range, ())] = results.as_slice()
-                {
-                    selected_sibling = true;
-                    let new_range = buffer.anchor_after(new_range.start)..buffer.anchor_before(new_range.end);
-                    Selection {
-                        id: selection.id,
-                        start: new_range.start,
-                        end: new_range.end,
-                        goal: SelectionGoal::None,
-                        reversed: selection.reversed,
-                    }
-                } else {
-                    *selection
-                }
-            })
-            .collect::<Vec<_>>();
-
-        if selected_sibling {
-            self.change_selections(SelectionEffects::scroll(Autoscroll::fit()), window, cx, |s| {
-                s.select(new_selections);
-            });
-        }
-    }
-
-    pub(crate) fn select_prev_syntax_node(
-        &mut self,
-        _: &SelectPreviousSyntaxNode,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let snapshot = self.display_snapshot(cx);
-        let old_selections: Arc<[_]> = self.selections.all_anchors(&snapshot);
-
-        let multibuffer_snapshot = snapshot.buffer_snapshot();
-        let mut selected_sibling = false;
-
-        let new_selections = old_selections
-            .iter()
-            .map(|selection| {
-                let old_range =
-                    selection.start.to_offset(multibuffer_snapshot)..selection.end.to_offset(multibuffer_snapshot);
-                if let Some(results) =
-                    multibuffer_snapshot.map_excerpt_ranges(old_range, |buf, _excerpt_range, input_buffer_range| {
-                        let Some(node) = buf.syntax_prev_sibling(input_buffer_range) else {
-                            return Vec::new();
-                        };
-                        vec![(BufferOffset(node.byte_range().start)..BufferOffset(node.byte_range().end), ())]
-                    })
-                    && let [(new_range, ())] = results.as_slice()
-                {
-                    selected_sibling = true;
-                    let new_range = multibuffer_snapshot.anchor_after(new_range.start)
-                        ..multibuffer_snapshot.anchor_before(new_range.end);
-                    Selection {
-                        id: selection.id,
-                        start: new_range.start,
-                        end: new_range.end,
-                        goal: SelectionGoal::None,
-                        reversed: selection.reversed,
-                    }
-                } else {
-                    *selection
-                }
-            })
-            .collect::<Vec<_>>();
-
-        if selected_sibling {
-            self.change_selections(SelectionEffects::scroll(Autoscroll::fit()), window, cx, |s| {
-                s.select(new_selections);
-            });
         }
     }
 
@@ -2196,39 +2068,16 @@ impl Editor {
         let old_range = selection_pos..selection_pos;
         let mut new_pos = selection_pos;
         let mut search_range = old_range;
-        while let Some((node, range)) = buffer.syntax_ancestor(search_range.clone()) {
+        while let Some(range) = buffer.enclosing_range(search_range.clone()) {
             search_range = range.clone();
-            if !node.is_named()
-                || display_map.intersects_fold(range.start)
+            if display_map.intersects_fold(range.start)
                 || display_map.intersects_fold(range.end)
-                // If cursor is already at the end of the syntax node, continue searching
                 || (move_to_end && range.end == selection_pos)
-                // If cursor is already at the start of the syntax node, continue searching
                 || (!move_to_end && range.start == selection_pos)
             {
                 continue;
             }
-
-            // If we found a string_content node, find the largest parent that is still string_content
-            // Enables us to skip to the end of strings without taking multiple steps inside the string
-            let (_, final_range) = if node.kind() == "string_content" {
-                let mut current_node = node;
-                let mut current_range = range;
-                while let Some((parent, parent_range)) = buffer.syntax_ancestor(current_range.clone()) {
-                    if parent.kind() == "string_content" {
-                        current_node = parent;
-                        current_range = parent_range;
-                    } else {
-                        break;
-                    }
-                }
-
-                (current_node, current_range)
-            } else {
-                (node, range)
-            };
-
-            new_pos = if move_to_end { final_range.end } else { final_range.start };
+            new_pos = if move_to_end { range.end } else { range.start };
 
             break;
         }

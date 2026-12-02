@@ -1,0 +1,48 @@
+name = "hcl"
+aliases = ["terraform", "terraform vars", "tf", "tfvars", "nomad"]
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = ["#", "//"], capture = "comment", class = "comment", line = true },
+    { lit = "/*", capture = "comment", push = "comment" },
+    { scan = "sh_heredoc", capture = "string", class = "string" },
+    { lit = '"', capture = "string", push = "string" },
+    { word = "ident" },
+    { scan = "number", capture = "number" },
+    { lit = [".", ","], capture = "punctuation.delimiter" },
+    { lit = ["=>", "==", "!=", "<=", ">=", "&&", "||", "=", "<", ">", "+", "-", "*", "/", "%", "!", "?", ":"], capture = "operator" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "*/", capture = "comment", pop = true }]
+
+[mode.string]
+class = "string"
+capture = "string"
+line = true
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = ["$", "%"], peek = "{", capture = "punctuation.special", push = "interpolation" },
+    { lit = '"', capture = "string", pop = true },
+]
+
+[mode.interpolation]
+balanced = true
+include = "main"
+rules = []
+
+[words.ident]
+chars = "-"
+before = { "(" = "function", "=" = "property", "{" = "keyword", '"' = "keyword" }
+after = { "." = "property" }
+method = "function"
+
+[words.ident.table]
+keyword = "for in if else endif endfor dynamic"
+type = "string number bool list map set object tuple any"
+"variable.special" = "var local module data each count self path terraform"
+constant = "null true false"

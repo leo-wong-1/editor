@@ -1,0 +1,141 @@
+# JavaScript and TSX. TypeScript's own keywords are soft, so they stay usable
+# as names in JavaScript. `typescript.toml` is this grammar without JSX.
+name = "javascript"
+aliases = ["js", "jsx", "mjs", "cjs", "tsx"]
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+include = "code"
+rules = [{ scan = "jsx_start", capture = "punctuation.bracket", push = "jsx_tag" }]
+
+[mode.code]
+rules = [
+    { lit = "#!", line_start = true, capture = "comment", class = "comment", line = true },
+    { lit = "//", capture = "comment", class = "comment", line = true },
+    { lit = "/*", capture = "comment", push = "comment" },
+    { scan = "js_regex", capture = "string.regex", class = "string" },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = "`", capture = "string", push = "template" },
+    { word = "ident" },
+    { scan = "number", capture = "number" },
+    { lit = "@", capture = "punctuation.special" },
+    { lit = ["...", "??=", "??"], capture = "operator" },
+    { lit = [";", "?.", ".", ",", ":", "?"], capture = "punctuation.delimiter" },
+    { lit = [
+        "--", "-=", "-", "++", "+=", "+", "**=", "**", "*=", "*", "/=", "/", "%=", "%", "<<=", "<<", "<=", "<",
+        "===", "==", "=>", "=", "!==", "!=", "!", ">>>=", ">>>", ">>=", ">>", ">=", ">", "~", "^=", "^",
+        "&&=", "&&", "&=", "&", "||=", "||", "|=", "|",
+    ], capture = "operator" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "*/", capture = "comment", pop = true }]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+[mode.template]
+class = "string"
+capture = "string"
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = "$", peek = "{", capture = "punctuation.special", push = "interpolation" },
+    { lit = "`", capture = "string", pop = true },
+]
+
+# From the `{` after `$` in a template to its `}`.
+[mode.interpolation]
+balanced = true
+include = "code"
+rules = [{ scan = "jsx_start", capture = "punctuation.bracket", push = "jsx_tag" }]
+
+# From the `<` of a JSX tag to its `>`, after which an opening tag's children follow.
+[mode.jsx_tag]
+rules = [
+    { lit = "/>", capture = "punctuation.bracket", pop = true },
+    { lit = ">", capture = "punctuation.bracket", set = "jsx_children" },
+    { lit = "{", capture = "punctuation.bracket", push = "interpolation" },
+    { lit = '"', capture = "string", push = "jsx_string_double" },
+    { lit = "'", capture = "string", push = "jsx_string_single" },
+    { word = "jsx_name" },
+    { lit = "=", capture = "operator" },
+]
+
+[mode.jsx_children]
+class = "text"
+rules = [
+    { lit = "</", capture = "punctuation.bracket", set = "jsx_close" },
+    { lit = "<", capture = "punctuation.bracket", push = "jsx_tag" },
+    { lit = "{", capture = "punctuation.bracket", push = "interpolation" },
+]
+
+[mode.jsx_close]
+rules = [{ word = "jsx_name" }, { lit = ">", capture = "punctuation.bracket", pop = true }]
+
+[mode.jsx_string_double]
+class = "string"
+capture = "string"
+rules = [{ lit = '"', capture = "string", pop = true }]
+
+[mode.jsx_string_single]
+class = "string"
+capture = "string"
+rules = [{ lit = "'", capture = "string", pop = true }]
+
+[words.jsx_name]
+chars = "-.:"
+default = "attribute"
+after = { "<" = "tag", "</" = "tag" }
+
+[words.ident]
+defines = "function class const let var interface type enum"
+start_chars = "$#"
+default = "variable"
+upper = "constant"
+capitalized = "type"
+method = "function.method"
+after = { "." = "property", "?." = "property" }
+before = { "(" = "function" }
+
+[words.ident.after_word]
+function = "function"
+class = "type.class"
+new = "type.class"
+extends = "type.class"
+
+# Type names that are ordinary names anywhere else.
+[[words.ident.context]]
+after = [":", "|", "&", "<", "=>", "as", "is", "keyof", "extends", "satisfies"]
+capture = "type.builtin"
+words = "string number boolean any unknown never void object symbol bigint undefined null"
+
+[words.ident.table]
+keyword = "debugger default delete extends in instanceof new typeof void with"
+"keyword.declaration" = "const let var function class enum"
+"keyword.import" = "export import"
+"keyword.control" = """
+await break case catch continue do else finally for if return switch throw try while yield"""
+"variable.special" = "this super"
+constructor = "constructor"
+"constant.builtin" = "null undefined"
+boolean = "true false"
+
+[words.ident.soft_table]
+keyword = """
+abstract as async declare get implements infer is keyof module namespace of override private protected public \
+readonly satisfies set static using"""
+"keyword.declaration" = "interface type"
+"keyword.import" = "from"

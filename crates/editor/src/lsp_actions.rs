@@ -144,7 +144,7 @@ impl Editor {
                     let range = buffer.anchor_before(rename_start)..buffer.anchor_after(rename_end);
                     let mut old_highlight_id = None;
                     let old_name: Arc<str> = buffer
-                        .chunks(rename_start..rename_end, LanguageAwareStyling { tree_sitter: true, diagnostics: true })
+                        .chunks(rename_start..rename_end, LanguageAwareStyling { syntax: true, diagnostics: true })
                         .map(|chunk| {
                             if old_highlight_id.is_none() {
                                 old_highlight_id = chunk.syntax_highlight_id;

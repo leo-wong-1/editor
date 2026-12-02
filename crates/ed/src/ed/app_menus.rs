@@ -105,8 +105,6 @@ pub(super) fn app_menus(_cx: &mut App) -> Vec<Menu> {
                 MenuItem::os_action("Select All", actions::SelectAll, OsAction::SelectAll),
                 MenuItem::action("Expand Selection", actions::SelectLargerSyntaxNode),
                 MenuItem::action("Shrink Selection", actions::SelectSmallerSyntaxNode),
-                MenuItem::action("Select Next Sibling", actions::SelectNextSyntaxNode),
-                MenuItem::action("Select Previous Sibling", actions::SelectPreviousSyntaxNode),
                 MenuItem::separator(),
                 MenuItem::action("Add Cursor Above", actions::AddSelectionAbove { skip_soft_wrap: true }),
                 MenuItem::action("Add Cursor Below", actions::AddSelectionBelow { skip_soft_wrap: true }),

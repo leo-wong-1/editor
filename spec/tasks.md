@@ -17,25 +17,28 @@ instead of a template silently failing to resolve.
 - Each language has exactly one source of run icons, with no fallback:
   - a language whose `ContextProvider::lsp_task_source` names a server (Rust:
     rust-analyzer) takes them from LSP runnables only, for the whole buffer.
-    It has no `runnables.scm`. The server's runnables become
+    The language scans nothing. The server's runnables become
     `SpawnInTerminal`s as they arrive; ones without a location are dropped.
     Nothing shows until the server answers: the request has no timeout, and
-    it is sent again when the buffer is reparsed, when the server registers
+    it is sent again when the buffer changes, when the server registers
     the buffer, and when the server asks for an inlay hint refresh
     (rust-analyzer does once it has loaded the project);
-  - every other language uses its tree-sitter `runnables.scm` tags. The query
-    covers only the visible rows plus one screen above and below, and runs
-    again when scrolling leaves that range, so runnables far from the
-    viewport are unknown.
-- A tree-sitter runnable with any tag shows an icon. Its tasks are built only
+  - every other language finds them itself: `ContextProvider::find_runnables`
+    scans the buffer's whole text (a line scan in Rust per language, in
+    `crates/languages`) and returns each runnable's offset, tags, named
+    captures and symbol. It runs in the background once per buffer version
+    for the buffers on screen. The scans are textual: a line that looks like
+    a test inside a string or block comment gets an icon too. Go table-test
+    cases are not found (`t.Run("name", ...)` subtests are).
+- A scanned runnable with any tag shows an icon. Its tasks are built only
   when the icon is clicked: `ContextProvider::runnables` gets a `RunContext`
-  (tag, the match's captures, file path, worktree root, innermost outline
-  symbol) once per tag, and the results are concatenated in tag order. The
+  (tag, the runnable's captures, file path, worktree root, the symbol the
+  scan named) once per tag, and the results are concatenated in tag order. The
   first task is what a left click launches. A runnable whose language builds
   nothing (e.g. a JS test with no detected test runner) shows an icon that
   does nothing.
-- Only the buffer's own language contributes tree-sitter runnables; code
-  injected into it (e.g. a markdown code block) does not.
+- Only the buffer's own language contributes runnables; code
+  embedded in it (e.g. a markdown code block) does not.
 - Markdown fenced code blocks tagged `sh`/`shell`, `bash`, `zsh` or `fish` get
   a run icon on the opening fence that runs the block's code with that shell
   (`<shell> -c`), from the markdown file's folder. The code reaches the shell

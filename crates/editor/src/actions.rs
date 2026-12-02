@@ -459,8 +459,6 @@ actions!(
         pub Fold,
         /// Folds all foldable regions in the editor.
         pub FoldAll,
-        /// Folds all function bodies in the editor.
-        pub(crate) FoldFunctionBodies,
         /// Folds the current code block and all its children.
         pub(crate) FoldRecursive,
         /// Folds the selected ranges.
@@ -655,10 +653,6 @@ actions!(
         pub(crate) SelectToEndOfLargerSyntaxNode,
         /// Selects the next larger syntax node.
         pub SelectLargerSyntaxNode,
-        /// Selects the next syntax node sibling.
-        pub SelectNextSyntaxNode,
-        /// Selects the previous syntax node sibling.
-        pub SelectPreviousSyntaxNode,
         /// Extends selection left.
         pub SelectLeft,
         /// Selects the current line.

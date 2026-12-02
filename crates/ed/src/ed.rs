@@ -7,7 +7,6 @@ mod app_menus;
 pub(crate) mod control_server;
 mod cpu_usage;
 mod keymap;
-mod syntax_inspect;
 
 pub(crate) mod mac_only_instance;
 

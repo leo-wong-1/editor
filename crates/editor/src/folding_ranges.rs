@@ -6,7 +6,7 @@ use crate::Editor;
 use crate::LSP_REQUEST_DEBOUNCE_TIMEOUT;
 use crate::LspDataKind;
 
-/// Folding ranges from language servers are off; tree-sitter and indent-based folding are used.
+/// Folding ranges from language servers are off; indent-based folding is used.
 const LSP_FOLDING_RANGES: bool = false;
 
 impl Editor {

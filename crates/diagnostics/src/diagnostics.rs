@@ -26,7 +26,6 @@ use editor::display_map::CustomBlockId;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
-use gpui::AsyncApp;
 use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
@@ -54,7 +53,6 @@ use language::BufferRow;
 use language::BufferSnapshot;
 use language::DiagnosticEntry;
 use language::DiagnosticEntryRef;
-use language::ToTreeSitterPoint as _;
 use multi_buffer::Anchor;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
 use multi_buffer::ExcerptRange;
@@ -455,8 +453,7 @@ impl ProjectDiagnosticsEditor {
             let mut result_blocks = vec![None; excerpt_ranges.len()];
             let context_lines = EXCERPT_CONTEXT_LINES;
             for b in blocks {
-                let excerpt_range =
-                    context_range_for_entry(b.initial_range.clone(), context_lines, buffer_snapshot.clone(), cx).await;
+                let excerpt_range = context_range_for_entry(b.initial_range.clone(), context_lines, &buffer_snapshot);
                 let initial_range = buffer_snapshot.anchor_after(b.initial_range.start)
                     ..buffer_snapshot.anchor_before(b.initial_range.end);
                 let excerpt_range = ExcerptRange { context: excerpt_range, primary: initial_range };
@@ -691,14 +688,8 @@ impl DiagnosticsEditor for WeakEntity<ProjectDiagnosticsEditor> {
 }
 const DIAGNOSTIC_EXPANSION_ROW_LIMIT: u32 = 32;
 
-async fn context_range_for_entry(
-    range: Range<Point>,
-    context: u32,
-    snapshot: BufferSnapshot,
-    cx: &AsyncApp,
-) -> Range<text::Anchor> {
-    let expanded_range =
-        heuristic_syntactic_expand(range.clone(), DIAGNOSTIC_EXPANSION_ROW_LIMIT, snapshot.clone(), cx).await;
+fn context_range_for_entry(range: Range<Point>, context: u32, snapshot: &BufferSnapshot) -> Range<text::Anchor> {
+    let expanded_range = enclosing_rows(range.clone(), DIAGNOSTIC_EXPANSION_ROW_LIMIT, snapshot);
     let row_range = expanded_range.unwrap_or(range.start.row..=range.end.row);
     let row_count = row_range.end().saturating_sub(*row_range.start()) + 1;
     let target_row_count = context.saturating_mul(2).saturating_add(1);
@@ -716,125 +707,23 @@ async fn context_range_for_entry(
     snapshot.anchor_after(range.start)..snapshot.anchor_before(range.end)
 }
 
-/// Expands the input range using syntax information from TreeSitter. This expansion will be limited
-/// to the specified `max_row_count`.
-///
-/// If there is a containing outline item that is less than `max_row_count`, it will be returned.
-/// Otherwise fairly arbitrary heuristics are applied to attempt to return a logical block of code.
-async fn heuristic_syntactic_expand(
+/// The rows of the largest token or bracket pair around `input_range` that spans fewer than `max_row_count` rows.
+fn enclosing_rows(
     input_range: Range<Point>,
     max_row_count: u32,
-    snapshot: BufferSnapshot,
-    cx: &AsyncApp,
+    snapshot: &BufferSnapshot,
 ) -> Option<RangeInclusive<BufferRow>> {
-    let start = snapshot.clip_point(input_range.start, Bias::Right);
-    let end = snapshot.clip_point(input_range.end, Bias::Left);
-    let input_row_count = input_range.end.row - input_range.start.row;
-    if input_row_count > max_row_count {
-        return None;
+    let mut range = snapshot.point_to_offset(snapshot.clip_point(input_range.start, Bias::Right))
+        ..snapshot.point_to_offset(snapshot.clip_point(input_range.end, Bias::Left));
+    let mut rows = None;
+    while let Some(enclosing) = snapshot.enclosing_range(range) {
+        let start_row = snapshot.offset_to_point(enclosing.start).row;
+        let end_row = snapshot.offset_to_point(enclosing.end).row;
+        if end_row - start_row >= max_row_count {
+            break;
+        }
+        rows = Some(start_row..=end_row);
+        range = enclosing;
     }
-
-    let input_range = start..end;
-    // If the outline node contains the diagnostic and is small enough, just use that.
-    let outline_range = snapshot.outline_range_containing(input_range.clone());
-    if let Some(outline_range) = outline_range.clone() {
-        // Remove blank lines from start and end
-        if let Some(start_row) = (outline_range.start.row..outline_range.end.row)
-            .find(|row| !snapshot.line_indent_for_row(*row).is_line_blank())
-            && let Some(end_row) = (outline_range.start.row..=outline_range.end.row)
-                .rev()
-                .find(|row| !snapshot.line_indent_for_row(*row).is_line_blank())
-        {
-            let row_count = end_row.saturating_sub(start_row);
-            if row_count <= max_row_count {
-                return Some(RangeInclusive::new(outline_range.start.row, outline_range.end.row));
-            }
-        }
-    }
-
-    let mut node = snapshot.syntax_ancestor(input_range.clone())?;
-
-    loop {
-        let node_start = Point::from_ts_point(node.start_position());
-        let node_end = Point::from_ts_point(node.end_position());
-        let node_range = node_start..node_end;
-        let row_count = node_end.row - node_start.row + 1;
-        let mut ancestor_range = None;
-        // Stop if we've exceeded the row count or reached an outline node. Then, find the interval
-        // of node children which contains the query range. For example, this allows just returning
-        // the header of a declaration rather than the entire declaration.
-        if row_count > max_row_count || outline_range == Some(node_range.clone()) {
-            let mut cursor = node.walk();
-            let mut included_child_start = None;
-            let mut included_child_end = None;
-            let mut previous_end = node_start;
-            if cursor.goto_first_child() {
-                loop {
-                    let child_node = cursor.node();
-                    let child_range = previous_end..Point::from_ts_point(child_node.end_position());
-                    if included_child_start.is_none() && child_range.contains(&input_range.start) {
-                        included_child_start = Some(child_range.start);
-                    }
-                    if child_range.contains(&input_range.end) {
-                        included_child_end = Some(child_range.end);
-                    }
-                    previous_end = child_range.end;
-                    if !cursor.goto_next_sibling() {
-                        break;
-                    }
-                }
-            }
-            let end = included_child_end.unwrap_or(node_range.end);
-            if let Some(start) = included_child_start {
-                let row_count = end.row - start.row;
-                if row_count < max_row_count {
-                    ancestor_range = Some(Some(RangeInclusive::new(start.row, end.row)));
-                }
-            }
-            if ancestor_range.is_none() {
-                ancestor_range = Some(None);
-            }
-        }
-        if let Some(node) = ancestor_range {
-            return node;
-        }
-
-        let node_name = node.grammar_name();
-        let node_row_range = RangeInclusive::new(node_range.start.row, node_range.end.row);
-        if node_name.ends_with("block") {
-            return Some(node_row_range);
-        } else if node_name.ends_with("statement") || node_name.ends_with("declaration") {
-            // Expand to the nearest dedent or blank line for statements and declarations.
-            let tab_size = cx.update(|cx| snapshot.settings_at(node_range.start, cx).tab_size.get());
-            let indent_level = snapshot.line_indent_for_row(node_range.start.row).len(tab_size);
-            let rows_remaining = max_row_count.saturating_sub(row_count);
-            let Some(start_row) = (node_range.start.row.saturating_sub(rows_remaining)..node_range.start.row)
-                .rev()
-                .find(|row| is_line_blank_or_indented_less(indent_level, *row, tab_size, &snapshot))
-            else {
-                return Some(node_row_range);
-            };
-            let rows_remaining = max_row_count.saturating_sub(node_range.end.row - start_row);
-            let Some(end_row) = (node_range.end.row + 1
-                ..cmp::min(node_range.end.row + rows_remaining + 1, snapshot.row_count()))
-                .find(|row| is_line_blank_or_indented_less(indent_level, *row, tab_size, &snapshot))
-            else {
-                return Some(node_row_range);
-            };
-            return Some(RangeInclusive::new(start_row, end_row));
-        }
-
-        // TODO: doing this instead of walking a cursor as that doesn't work - why?
-        let Some(parent) = node.parent() else {
-            log::info!("Expanding to ancestor reached the top node, so using default context line count.");
-            return None;
-        };
-        node = parent;
-        async_macos::yield_now().await;
-    }
-}
-
-fn is_line_blank_or_indented_less(indent_level: u32, row: u32, tab_size: u32, snapshot: &BufferSnapshot) -> bool {
-    let line_indent = snapshot.line_indent_for_row(row);
-    line_indent.is_line_blank() || line_indent.len(tab_size) < indent_level
+    rows
 }

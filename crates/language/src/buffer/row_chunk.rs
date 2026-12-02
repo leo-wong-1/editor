@@ -57,10 +57,6 @@ impl RowChunks {
         }
     }
 
-    pub(crate) const fn version(&self) -> &clock::Global {
-        self.buffer_snapshot.version()
-    }
-
     pub const fn len(&self) -> usize {
         (self.last_row / self.max_rows_per_chunk) as usize + 1
     }

@@ -103,7 +103,7 @@ impl TabMap {
                 }
                 None => old_chunks.insert(old_snapshot.fold_snapshot.chunks(
                     fold_edit.old.end..old_fold_len,
-                    LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+                    LanguageAwareStyling { syntax: false, diagnostics: false },
                     Highlights::default(),
                 )),
             };
@@ -232,7 +232,7 @@ impl TabSnapshot {
         } else {
             self.chunks(
                 range.start..line_end,
-                LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+                LanguageAwareStyling { syntax: false, diagnostics: false },
                 Highlights::default(),
             )
             .flat_map(|chunk| chunk.text.chars())
@@ -247,7 +247,7 @@ impl TabSnapshot {
         } else {
             self.chunks(
                 TabPoint::new(range.end.row(), 0)..range.end,
-                LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+                LanguageAwareStyling { syntax: false, diagnostics: false },
                 Highlights::default(),
             )
             .flat_map(|chunk| chunk.text.chars())

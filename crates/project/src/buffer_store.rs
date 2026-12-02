@@ -300,11 +300,7 @@ impl LocalBufferStore {
                         .await;
                     cx.insert_entity(reservation, |cx| {
                         let capability = worktree_file_capability(&loaded.file, loaded.is_writable, cx);
-                        let mut buffer = Buffer::build(text_buffer, Some(loaded.file), capability, cx);
-                        // Bulk loads (project search, multi-file diffs) mostly never get
-                        // displayed; editors start the parse for the buffers they draw.
-                        buffer.defer_parsing();
-                        buffer
+                        Buffer::build(text_buffer, Some(loaded.file), capability, cx)
                     })
                 }
                 Err(error) if is_not_found_error(&error) => cx.new(|cx| {

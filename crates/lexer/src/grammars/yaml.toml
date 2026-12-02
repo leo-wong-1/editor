@@ -1,0 +1,47 @@
+name = "yaml"
+aliases = ["yml"]
+brackets = ["[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { scan = "sh_comment", capture = "comment", class = "comment" },
+    { lit = ["---", "..."], line_start = true, capture = "punctuation.delimiter" },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { scan = "yaml_block_scalar", capture = "string", class = "string" },
+    { lit = ["&", "*"], capture = "type", push = "anchor" },
+    { lit = ["!!", "!"], capture = "type", push = "anchor" },
+    { lit = "<<", capture = "punctuation.special" },
+    { lit = ["- ", "-\n"], capture = "punctuation.delimiter" },
+    { lit = ["?", ":", ","], capture = "punctuation.delimiter" },
+    { scan = "number", capture = "number" },
+    { word = "scalar" },
+]
+
+# The name of an anchor, an alias or a tag.
+[mode.anchor]
+capture = "type"
+line = true
+rules = [{ lit = [" ", ",", "]", "}"], keep = true, pop = true }]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+rules = [{ lit = "''", capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+# A plain scalar is a string, and a key before `: `.
+[words.scalar]
+chars = "-./@+%~"
+start_chars = "/.~$"
+default = "string"
+before = { ": " = "property", ":\n" = "property", ":\r" = "property" }
+
+[words.scalar.table]
+boolean = "true false True False TRUE FALSE yes no on off"
+"constant.builtin" = "null Null NULL"

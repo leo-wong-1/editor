@@ -20,12 +20,12 @@ pub(crate) fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// What highlights a buffer: the fallback syntax wins over a language without a grammar.
-pub(crate) fn status(language: Option<&str>, fallback_syntax: Option<&str>) -> String {
-    match (fallback_syntax, language) {
-        (Some(syntax), _) => format!("{syntax} (fallback)"),
-        (None, Some(language)) => format!("{language} (tree-sitter)"),
-        (None, None) => "not highlighted".into(),
+/// The buffer's language and the lexer grammar that highlights it.
+pub(crate) fn status(language: Option<&str>, syntax: Option<&str>) -> String {
+    let language = language.unwrap_or("no language");
+    match syntax {
+        Some(syntax) => format!("{language} ({syntax} grammar)"),
+        None => format!("{language} (not highlighted)"),
     }
 }
 
@@ -43,10 +43,9 @@ mod tests {
     }
 
     #[test]
-    fn status_names_the_highlighter() {
-        assert_eq!(status(Some("Rust"), None), "Rust (tree-sitter)");
-        assert_eq!(status(Some("Plain Text"), Some("lua")), "lua (fallback)");
-        assert_eq!(status(None, Some("c")), "c (fallback)");
-        assert_eq!(status(None, None), "not highlighted");
+    fn status_names_the_grammar() {
+        assert_eq!(status(Some("Rust"), Some("rust")), "Rust (rust grammar)");
+        assert_eq!(status(None, Some("c")), "no language (c grammar)");
+        assert_eq!(status(Some("Plain Text"), None), "Plain Text (not highlighted)");
     }
 }

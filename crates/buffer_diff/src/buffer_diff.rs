@@ -1261,7 +1261,7 @@ impl BufferDiff {
             if let Some(language_registry) = language_registry {
                 base_buffer.set_language_registry(language_registry);
             }
-            base_buffer.set_language_async(language, cx);
+            base_buffer.set_language(language, cx);
             base_buffer
         });
 
@@ -1303,7 +1303,7 @@ impl BufferDiff {
             if let Some(language_registry) = language_registry {
                 base_buffer.set_language_registry(language_registry);
             }
-            base_buffer.set_language_async(language, cx);
+            base_buffer.set_language(language, cx);
             base_buffer
         });
 

@@ -1,0 +1,58 @@
+name = "markdown"
+aliases = ["md", "mdx", "mdwn", "mdc", "markdown-inline"]
+
+# Prose. Emphasis and code spans are whole tokens, so nothing nests in them.
+[mode.main]
+class = "text"
+rules = [
+    { lit = ["######", "#####", "####", "###", "##", "#"], line_start = true, peek = " ", capture = "title", class = "text", line = true },
+    { lit = ["```", "~~~"], line_start = true, capture = "punctuation.embedded", class = "code", line = true, embed = "@fence" },
+    { lit = "<!--", capture = "comment", push = "comment" },
+    { lit = ["- [ ] ", "- [x] ", "- [X] ", "- ", "* ", "+ "], line_start = true, capture = "punctuation.list_marker", class = "code" },
+    { scan = "number", line_start = true, peek = [". ", ") "], capture = "punctuation.list_marker", class = "code" },
+    { lit = ["---", "***", "___"], line_start = true, peek = "\n", capture = "punctuation", class = "code" },
+    { lit = ">", line_start = true, capture = "punctuation", class = "code" },
+    { lit = "|", capture = "punctuation", class = "code" },
+    { scan = "escape" },
+    { scan = "md_code", capture = "text.literal", class = "code" },
+    { scan = "md_strong", capture = "emphasis.strong" },
+    { scan = "md_emphasis", capture = "emphasis" },
+    { scan = "md_strike", capture = "strikethrough" },
+    { lit = "![", capture = "punctuation", class = "code", push = "link_text" },
+    { lit = "[", capture = "punctuation", class = "code", push = "link_text" },
+    { lit = ["https://", "http://"], capture = "link_uri", class = "code", push = "bare_uri" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "-->", capture = "comment", pop = true }]
+
+# `[text](uri)`, `[text][reference]` and `[text]`.
+[mode.link_text]
+class = "text"
+capture = "link_text"
+line = true
+rules = [
+    { scan = "escape", capture = "link_text" },
+    { lit = "](", capture = "punctuation", class = "code", set = "link_uri" },
+    { lit = "]", capture = "punctuation", class = "code", pop = true },
+]
+
+[mode.link_uri]
+capture = "link_uri"
+line = true
+rules = [
+    { lit = ")", capture = "punctuation", pop = true },
+    { lit = ' "', keep = true, set = "link_title" },
+]
+
+[mode.link_title]
+class = "text"
+line = true
+rules = [{ lit = ")", capture = "punctuation", class = "code", pop = true }]
+
+[mode.bare_uri]
+capture = "link_uri"
+line = true
+rules = [{ lit = [" ", ")", ">", "\t"], keep = true, pop = true }]

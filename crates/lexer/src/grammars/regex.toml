@@ -1,0 +1,21 @@
+name = "regex"
+aliases = ["regexp"]
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = "[", push = "class" },
+    { lit = ["(?:", "(?=", "(?!", "(?<=", "(?<!", "(?i)", "(?s)", "(?m)"], capture = "punctuation.special" },
+    { lit = ["^", "$", "|", "*", "+", "?", "."], capture = "operator" },
+    { scan = "number", capture = "number" },
+]
+
+# `[a-z]`.
+[mode.class]
+capture = "string"
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = "]", pop = true },
+]

@@ -61,7 +61,7 @@ fn resolve_word_completion(snapshot: &BufferSnapshot, completion: &mut Completio
     }
 
     let mut offset = 0;
-    for chunk in snapshot.chunks(word_range.clone(), LanguageAwareStyling { tree_sitter: true, diagnostics: true }) {
+    for chunk in snapshot.chunks(word_range.clone(), LanguageAwareStyling { syntax: true, diagnostics: true }) {
         let end_offset = offset + chunk.text.len();
         if let Some(highlight_id) = chunk.syntax_highlight_id {
             completion.label.runs.push((offset..end_offset, highlight_id));

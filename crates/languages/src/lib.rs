@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::str;
 use std::sync::Arc;
 
@@ -6,7 +5,6 @@ use fs::Fs;
 use futures::FutureExt as _;
 use gpui::App;
 use language::ContextProvider;
-use language::Language;
 use language::LanguageRegistry;
 use language::LoadedLanguage;
 use language::LspAdapter;
@@ -16,10 +14,7 @@ use language::language_settings::AllLanguageSettings;
 use language::language_settings::LanguageSettings;
 use language::language_settings::SemanticTokenRules;
 use language_core::LanguageConfig;
-use language_core::LanguageQueries;
 use language_core::ManifestName;
-use language_core::QueryFile;
-use language_core::QueryFileContents;
 use project::library::LibraryProviders;
 use python::PyprojectTomlManifestProvider;
 use rust::CargoLibraryProvider;
@@ -81,11 +76,26 @@ pub fn init(languages: Arc<LanguageRegistry>, fs: Arc<Fs>, cx: &mut App) {
     LibraryProviders::register(Arc::new(CargoLibraryProvider), cx);
 }
 
+/// Each line of `source`, without its line break, and the offset it starts at.
+pub(crate) fn lines(source: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut offset = 0;
+    source.split_inclusive('\n').map(move |line| {
+        let start = offset;
+        offset += line.len();
+        (start, line.trim_end_matches(['\n', '\r']))
+    })
+}
+
+/// The identifier `text` starts with.
+pub(crate) fn leading_word(text: &str) -> &str {
+    let end = text.find(|char: char| !char.is_alphanumeric() && char != '_').unwrap_or(text.len());
+    &text[..end]
+}
+
 /// Everything that defines a language; each language module builds its own.
 pub(crate) struct LanguageDef {
-    /// Directory under `src/` holding the language's `config.toml` and queries.
+    /// Directory under `src/` holding the language's `config.toml`.
     dir: &'static str,
-    grammar: Option<tree_sitter::Language>,
     /// Language servers in start order; the first is the primary server.
     adapters: Vec<Arc<dyn LspAdapter>>,
     context: Option<Arc<dyn ContextProvider>>,
@@ -97,11 +107,10 @@ pub(crate) struct LanguageDef {
 }
 
 impl LanguageDef {
-    /// A language with no grammar, servers or tasks.
+    /// A language with no servers or tasks.
     pub(crate) const fn new(dir: &'static str, settings: LanguageSettings) -> Self {
         Self {
             dir,
-            grammar: None,
             adapters: Vec::new(),
             context: None,
             manifest_name: None,
@@ -113,8 +122,7 @@ impl LanguageDef {
 }
 
 fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App) {
-    let LanguageDef { dir, grammar, adapters, context, manifest_name, semantic_token_rules, settings, file_types } =
-        definition;
+    let LanguageDef { dir, adapters, context, manifest_name, semantic_token_rules, settings, file_types } = definition;
     let config = load_config(dir);
     AllLanguageSettings::register(config.name.clone(), settings, file_types, semantic_token_rules, cx);
     for adapter in adapters {
@@ -128,8 +136,6 @@ fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App)
         Arc::new(move || {
             let loaded = LoadedLanguage {
                 config: config.clone(),
-                grammar: grammar.clone(),
-                queries: load_queries(dir),
                 context_provider: context.clone(),
                 manifest_name: manifest_name.clone(),
             };
@@ -138,7 +144,7 @@ fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App)
     );
 }
 
-/// Each language's `config.toml` and tree-sitter queries, by directory.
+/// Each language's `config.toml`, by directory.
 #[derive(RustEmbed)]
 #[folder = "src/"]
 #[exclude = "*.rs"]
@@ -148,30 +154,6 @@ fn load_config(dir: &str) -> LanguageConfig {
     let file = LanguageDir::get(&format!("{dir}/config.toml")).unwrap_or_else(|| panic!("missing {dir}/config.toml"));
     LanguageConfig::from_toml(str::from_utf8(&file.data).expect("bundled config is utf-8"))
         .unwrap_or_else(|error| panic!("invalid {dir}/config.toml: {error:#}"))
-}
-
-fn load_queries(dir: &str) -> LanguageQueries {
-    LanguageQueries::from_files(LanguageDir::iter().filter_map(|path| {
-        let query_file = path.strip_prefix(dir)?.strip_prefix('/')?.parse::<QueryFile>().ok()?;
-        let contents = match LanguageDir::get(path.as_ref())?.data {
-            Cow::Borrowed(bytes) => Cow::Borrowed(str::from_utf8(bytes).ok()?),
-            Cow::Owned(bytes) => Cow::Owned(String::from_utf8(bytes).ok()?),
-        };
-        Some(QueryFileContents::new(query_file, contents))
-    }))
-}
-
-/// Panics unless the queries in `dir` compile against `grammar`.
-#[cfg(test)]
-fn assert_queries_compile(dir: &str, grammar: tree_sitter::Language) {
-    if let Err(error) = bundled_language(dir, grammar) {
-        panic!("{dir}: {error:#}");
-    }
-}
-
-/// The bundled language in `dir` (its config and queries) on `grammar`, without a registry.
-pub fn bundled_language(dir: &str, grammar: tree_sitter::Language) -> anyhow::Result<Language> {
-    Language::new(load_config(dir), Some(grammar)).with_queries(load_queries(dir))
 }
 
 #[cfg(test)]
@@ -184,93 +166,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lines_carry_their_offsets_and_leading_word_stops_at_punctuation() {
+        assert_eq!(lines("a\r\n\nbc").collect::<Vec<_>>(), [(0, "a"), (3, ""), (4, "bc")]);
+        assert_eq!(leading_word("test_a(x)"), "test_a");
+        assert_eq!(leading_word("(x)"), "");
+    }
+
+    #[test]
     fn every_language_dir_has_a_loadable_config() {
         let dirs: FxHashSet<_> =
             LanguageDir::iter().filter_map(|path| Some(path.split_once('/')?.0.to_owned())).collect();
         assert!(dirs.len() > 20);
         for dir in dirs {
-            let has_queries = load_queries(&dir).highlights.is_some();
             assert!(!load_config(&dir).name.as_ref().is_empty());
-            // Only the grammar-less languages ship no queries.
-            let grammarless =
-                ["diff", "gitcommit", "gomod", "gowork", "terraform", "terraform-vars", "toml"].contains(&&*dir);
-            assert_eq!(has_queries, !grammarless, "{dir}");
-        }
-    }
-
-    /// The highlight captures applied to each source snippet, in query match order.
-    fn typescript_captures(dir: &str, source: &str) -> Vec<(String, String)> {
-        use tree_sitter::StreamingIterator as _;
-
-        let (_, grammar) =
-            typescript::grammars().into_iter().find(|(grammar_dir, _)| *grammar_dir == dir).expect("grammar exists");
-        let highlights = load_queries(dir).highlights.expect("highlights query");
-        let query = tree_sitter::Query::new(&grammar, &highlights).expect("highlights query compiles");
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&grammar).expect("grammar loads");
-        let tree = parser.parse(source, None).expect("source parses");
-        let mut cursor = tree_sitter::QueryCursor::new();
-        let mut captures = cursor.captures(&query, tree.root_node(), source.as_bytes());
-        let mut result = Vec::new();
-        while let Some((query_match, capture_ix)) = captures.next() {
-            let capture = query_match.captures()[*capture_ix];
-            result.push((
-                source[capture.node.byte_range()].to_owned(),
-                query.capture_names()[capture.index as usize].to_owned(),
-            ));
-        }
-        result
-    }
-
-    #[test]
-    fn typescript_types_are_highlighted_by_part_not_as_whole_annotations() {
-        let source = "const f = (a: Foo<string>): void => { return; };\nfunction g(this: Bar): this {}\n";
-        for dir in ["typescript", "tsx"] {
-            let captures = typescript_captures(dir, source);
-            let has = |text: &str, name: &str| captures.iter().any(|(t, n)| t == text && n == name);
-            // No capture spans a whole annotation or arrow function.
-            assert!(!captures.iter().any(|(text, _)| text.contains(' ')), "{dir}: {captures:?}");
-            assert!(has("Foo", "type"), "{dir}: {captures:?}");
-            assert!(has("string", "type.builtin"), "{dir}: {captures:?}");
-            assert!(has("this", "type.builtin"), "{dir}: {captures:?}");
-            // The last capture for `void` in a type position wins over the keyword rule.
-            let void = captures.iter().rfind(|(text, _)| text == "void").expect("void captured");
-            assert_eq!(void.1, "type.builtin", "{dir}: {captures:?}");
         }
     }
 
     #[test]
-    fn queries_compile_against_each_language_grammar() {
-        let definitions = [
-            bash::languages(),
-            env::languages(),
-            go::languages(),
-            html::languages(),
-            markdown::languages(),
-            python::languages(),
-            rust::languages(),
-            yaml::languages(),
-        ];
-        for definition in definitions.into_iter().flatten() {
-            if let Some(grammar) = definition.grammar {
-                assert_queries_compile(definition.dir, grammar);
-            }
-        }
-        // These modules need adapters to build their definitions.
-        assert_queries_compile("css", tree_sitter_css::LANGUAGE.into());
-        assert_queries_compile("json", tree_sitter_json::LANGUAGE.into());
-        assert_queries_compile("jsonc", tree_sitter_json::LANGUAGE.into());
-        for (dir, grammar) in typescript::grammars() {
-            assert_queries_compile(dir, grammar);
-        }
-    }
-
-    #[test]
-    fn loaded_grammar_resolves_highlights_without_a_registry() {
-        let json = bundled_language("json", tree_sitter_json::LANGUAGE.into());
-        let grammar = json.unwrap().grammar().cloned().unwrap();
-        assert!(grammar.highlight_id_for_name("string").is_some());
-        assert!(grammar.highlight_id_for_name("no_such_capture").is_none());
+    fn languages_have_a_lexer_grammar_except_the_plain_ones() {
+        let dirs: FxHashSet<_> =
+            LanguageDir::iter().filter_map(|path| Some(path.split_once('/')?.0.to_owned())).collect();
+        let mut without = dirs
+            .iter()
+            .filter(|dir| lexer::grammar(load_config(dir).name.as_ref()).is_none())
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        without.sort_unstable();
+        assert_eq!(without, ["gitcommit", "gomod", "gowork"]);
     }
 
     #[test]

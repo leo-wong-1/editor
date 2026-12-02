@@ -21,6 +21,3 @@ word_characters = ["#", "$"]
 
 [overrides.string]
 prefer_label_for_snippet = true
-
-[overrides.function_name_before_type_arguments]
-prefer_label_for_snippet = true

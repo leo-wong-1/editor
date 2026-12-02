@@ -166,7 +166,6 @@ use multi_buffer::ToOffset;
 use multi_buffer::ToPoint as _;
 use project::InlayId;
 use project::lsp_store::LspFoldingRange;
-use project::lsp_store::TokenType;
 use project::project_settings::DiagnosticSeverity;
 use rope::Point;
 use rustc_hash::FxBuildHasher;
@@ -310,7 +309,7 @@ pub struct DisplayMap {
     pub(crate) semantic_token_highlights: SemanticTokensHighlights,
     /// A container for explicitly foldable ranges, which supersede indentation based fold range suggestions.
     crease_map: CreaseMap,
-    pub(crate) fold_placeholder: FoldPlaceholder,
+    fold_placeholder: FoldPlaceholder,
     pub(crate) clip_at_line_ends: bool,
     pub(crate) diagnostics_max_severity: DiagnosticSeverity,
     companion: Option<(WeakEntity<DisplayMap>, Entity<Companion>)>,
@@ -420,16 +419,13 @@ impl ops::Index<HighlightStyleId> for HighlightStyleInterner {
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub struct HighlightStyleId(u32);
+pub(crate) struct HighlightStyleId(u32);
 
 /// A `SemanticToken`, but positioned to an offset in a buffer, and stylized.
 #[derive(Debug, Clone)]
 pub struct SemanticTokenHighlight {
-    pub range: Range<Anchor>,
-    pub style: HighlightStyleId,
-    pub token_type: TokenType,
-    pub token_modifiers: u32,
-    pub server_id: lsp::LanguageServerId,
+    pub(crate) range: Range<Anchor>,
+    pub(crate) style: HighlightStyleId,
     pub(crate) precedence: u32,
 }
 
@@ -1599,7 +1595,7 @@ impl DisplaySnapshot {
         self.block_snapshot
             .chunks(
                 BlockRow(display_row.0)..BlockRow(self.max_point().row().next_row().0),
-                LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+                LanguageAwareStyling { syntax: false, diagnostics: false },
                 Highlights::default(),
             )
             .map(|h| h.text)
@@ -1699,7 +1695,7 @@ impl DisplaySnapshot {
             })
     }
 
-    /// Returns combined highlight styles (tree-sitter syntax + semantic tokens)
+    /// Returns combined highlight styles (lexer syntax + semantic tokens)
     /// for a byte range within the specified buffer.
     /// Returned ranges are 0-based relative to `buffer_range.start`.
     pub(super) fn combined_highlights(
@@ -1711,7 +1707,7 @@ impl DisplaySnapshot {
 
         let chunks = custom_highlights::CustomHighlightsChunks::new(
             multibuffer_range,
-            LanguageAwareStyling { tree_sitter: true, diagnostics: true },
+            LanguageAwareStyling { syntax: true, diagnostics: true },
             None,
             Some(&self.semantic_token_highlights),
             multibuffer,
@@ -1752,11 +1748,9 @@ impl DisplaySnapshot {
         let mut line = String::new();
 
         let range = display_row..display_row.next_row();
-        for chunk in self.highlighted_chunks(
-            range,
-            LanguageAwareStyling { tree_sitter: false, diagnostics: false },
-            editor_style,
-        ) {
+        for chunk in
+            self.highlighted_chunks(range, LanguageAwareStyling { syntax: false, diagnostics: false }, editor_style)
+        {
             line.push_str(chunk.text);
 
             let text_style = if let Some(style) = chunk.style {
@@ -2007,7 +2001,7 @@ impl DisplaySnapshot {
             let foldable_node_end = {
                 let row_start = Point::new(buffer_row.0, 0);
                 let row_end = Point::new(buffer_row.0, snapshot.line_len(buffer_row));
-                snapshot.syntax_ancestor(row_start..row_end).map(|(_, range)| range.end)
+                snapshot.enclosing_range(row_start..row_end).map(|range| range.end)
             };
 
             for row in (buffer_row.0 + 1)..=max_point.row {

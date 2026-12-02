@@ -148,9 +148,9 @@ migrator, or Vim/Helix mode.
   registered with the language's settings in `AllLanguageSettings`. TypeScript,
   TSX and JavaScript share one deliberately partial file: only `class`, `enum`
   and `enumMember` are mapped, since those are the tokens where tsgo beats
-  tree-sitter (identifiers in value position) and the built-in theme has a
+  the lexer (identifiers in value position) and the built-in theme has a
   distinct colour; token types without a rule produce no highlight. A language
-  without rules gets no semantic highlighting (tree-sitter only), and editors
+  without rules gets no semantic highlighting (lexer only), and editors
   don't request semantic tokens for it. Earlier rules take precedence; style names are tried in
   order. The Rust file is written against the built-in theme: one theme key per
   token type rust-analyzer emits by default, no fallback chains, and no rules

@@ -2,9 +2,8 @@
 
 ## Behaviour
 
-- There is no bracket colorization (rainbow brackets). Bracket queries are
-  used only for matching, autoclose and navigation; `brackets.scm` has no
-  `rainbow.exclude` markers.
+- There is no bracket colorization (rainbow brackets). Bracket pairs are
+  used only for matching, autoclose and navigation.
 - Occurrence highlights — LSP document highlights (read/write symbol
   occurrences) and selected-text occurrence highlights — only run in
   single-file editors. Multibuffers (project search, find references, etc.)
@@ -194,11 +193,10 @@
   hidden the tab title reads "Non-test refs to X". A reference is test code
   when its file's path looks like a test (`language::is_test_path`), else
   when it sits inside a Rust item under a test attribute
-  (`language::in_test_item`: `#[test]`, `#[cfg(test)]`, `test-support` gates,
-  ...). The check is syntactic and reads only the root syntax layer;
+  (`BufferSnapshot::test_item_ranges`: `#[test]`, `#[cfg(test)]`,
+  `test-support` gates, ...). The check is lexical (`languages.md`);
   macro-generated tests are missed. Classification runs only when hiding, so
-  opening results never parses files: hiding first parses every result file
-  (overriding the deferred parse of buffers no editor has shown). Toggling
+  opening results never lexes files. Toggling
   rebuilds the excerpts of files with test references, so manual excerpt
   expansion there is lost. If every reference is a test, nothing is hidden.
 - Smooth scrolling is always on, with no setting. Jumps (page/half-page
@@ -239,7 +237,7 @@
 - Inlay hints and LSP semantic highlights are always on whenever a language
   server provides them; stop the server to get rid of them. Semantic tokens
   are requested only for languages with semantic token rules (see
-  `configuration.md`); other languages never send semantic token requests. Semantic tokens always layer on top of tree-sitter
+  `configuration.md`); other languages never send semantic token requests. Semantic tokens always layer on top of lexer
   highlighting, never replace it. There is no `semantic_tokens` setting, no
   `inlay_hints.enabled` / `inlay_hints.toggle_on_modifiers_press`, no
   `editor::ToggleInlayHints` / `editor::ToggleSemanticHighlights` action or

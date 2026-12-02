@@ -1,0 +1,43 @@
+name = "ini"
+aliases = ["cfg", "conf", "properties", "editorconfig", "gitconfig", ".gitconfig", "desktop", "service"]
+
+[mode.main]
+rules = [
+    { lit = [";", "#"], line_start = true, capture = "comment", class = "comment", line = true },
+    { lit = "[", line_start = true, capture = "punctuation.bracket", push = "section" },
+    { lit = '"', capture = "string", push = "string" },
+    { word = "key", line_start = true },
+    { lit = ["=", ":"], capture = "operator", push = "value" },
+]
+
+[mode.section]
+capture = "title"
+line = true
+rules = [
+    { lit = '"', capture = "string", push = "string" },
+    { lit = "]", capture = "punctuation.bracket", pop = true },
+]
+
+[mode.value]
+line = true
+rules = [
+    { lit = '"', capture = "string", push = "string" },
+    { scan = "number", capture = "number" },
+    { word = "value" },
+]
+
+[mode.string]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+[words.key]
+chars = "-. "
+default = "property"
+
+[words.value]
+chars = "-./"
+
+[words.value.table]
+boolean = "true false yes no on off"

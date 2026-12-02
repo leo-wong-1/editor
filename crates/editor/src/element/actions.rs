@@ -192,8 +192,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     });
     t.add(Editor::select_larger_syntax_node);
     t.add(Editor::select_smaller_syntax_node);
-    t.add(Editor::select_next_syntax_node);
-    t.add(Editor::select_prev_syntax_node);
     t.add(Editor::select_to_start_of_larger_syntax_node);
     t.add(Editor::select_to_end_of_larger_syntax_node);
     t.add(Editor::move_to_start_of_larger_syntax_node);
@@ -223,7 +221,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::open_selected_filename);
     t.add(Editor::fold);
     t.add(Editor::fold_all);
-    t.add(Editor::fold_function_bodies);
     t.add(Editor::fold_recursive);
     t.add(Editor::toggle_fold);
     t.add(Editor::toggle_fold_recursive);

@@ -234,13 +234,13 @@ impl SearchOptions {
     }
 }
 
-/// Highlights a search query editor with the fallback regex syntax while regex
+/// Highlights a search query editor with the regex grammar while regex
 /// mode is on.
 pub(crate) fn highlight_query_as_regex(query_editor: &Entity<editor::Editor>, regex: bool, cx: &mut App) {
     let Some(query_buffer) = query_editor.read(cx).buffer().read(cx).as_singleton() else {
         return;
     };
     query_buffer.update(cx, |query_buffer, cx| {
-        query_buffer.set_fallback_syntax(regex.then_some("regex"), cx);
+        query_buffer.set_syntax(regex.then_some("regex"), cx);
     });
 }

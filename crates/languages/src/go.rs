@@ -12,13 +12,11 @@ use gpui::App;
 use gpui::AsyncApp;
 use gpui::Task;
 use language::ContextProvider;
+use language::FoundRunnable;
 use language::Language;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
-use language::ResolvedRunnable;
 use language::RunContext;
-use language::RunnableMatchCapture;
-use language::RunnableResolver;
 use language::language_settings::Formatter;
 use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
@@ -32,9 +30,10 @@ use regex::Regex;
 use rustc_hash::FxHashMap;
 use serde_json::json;
 use task::SpawnInTerminal;
-use text::BufferSnapshot as TextBufferSnapshot;
 
 use crate::LanguageDef;
+use crate::leading_word;
+use crate::lines;
 
 fn semantic_token_rules() -> SemanticTokenRules {
     serde_json::from_str(include_str!("go/semantic_token_rules.json"))
@@ -262,58 +261,61 @@ fn adjust_runs(
 
 struct GoContextProvider;
 
-struct GoRunnableResolver;
-
-impl RunnableResolver for GoRunnableResolver {
-    fn resolve(
-        &self,
-        local_captures: &[RunnableMatchCapture],
-        shared_captures: &[RunnableMatchCapture],
-        buffer: &TextBufferSnapshot,
-    ) -> Option<ResolvedRunnable> {
-        const FIELD_CHECK: &str = "_field_check";
-        const FIELD_NAME: &str = "_field_name";
-        const TABLE_TEST_CASE_NAME: &str = "_table_test_case_name";
-
-        // A row may declare several string fields (e.g. `{ name: "x", label: "y" }`), so
-        // the query emits one `@_field_name` + `@run` pair per field, in source order.
-        //
-        // When the loop body calls `t.Run(tc.<field>, ...)`, `@_field_check` names that
-        // field; pick the pair whose `@_field_name` matches it. Without a `@_field_check`
-        // (e.g. map-keyed tables) the first pair wins.
-        let reference_text = shared_captures
-            .iter()
-            .find(|capture| capture.name() == Some(FIELD_CHECK))
-            .map(|capture| buffer.text_for_range(capture.range()).collect::<String>());
-        let pair_index = match &reference_text {
-            Some(reference) => local_captures
-                .iter()
-                .filter(|capture| capture.name() == Some(FIELD_NAME))
-                .position(|capture| buffer.text_for_range(capture.range()).equals_str(reference))?,
-            None => 0,
-        };
-
-        // `@run` and `@_table_test_case_name` tag the same string literal, so the chosen
-        // run's text is the case name.
-        let run_capture = local_captures.iter().filter(|capture| capture.is_run()).nth(pair_index)?;
-        Some(ResolvedRunnable {
-            run_range: run_capture.range(),
-            extra_captures: smallvec::smallvec![(
-                TABLE_TEST_CASE_NAME.to_owned(),
-                buffer.text_for_range(run_capture.range()).collect(),
-            )],
-        })
-    }
-}
-
 impl ContextProvider for GoContextProvider {
+    fn find_runnables(&self, source: &str) -> Vec<FoundRunnable> {
+        go_runnables(source)
+    }
+
     fn runnables(&self, cx: RunContext, _: &App) -> Task<Vec<SpawnInTerminal>> {
         Task::ready(go_tasks(&cx).into_iter().collect())
     }
+}
 
-    fn runnable_resolver(&self) -> Option<Arc<dyn RunnableResolver>> {
-        Some(Arc::new(GoRunnableResolver))
+/// The package clause, `go:generate` comments, the top-level test, example,
+/// benchmark, fuzz and `main` functions, testify suite methods, and `t.Run`
+/// calls named by a string literal, each with the function it is or is in.
+pub fn go_runnables(source: &str) -> Vec<FoundRunnable> {
+    static SUBTEST: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"\.(Run)\(\s*("(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*func\(\w+ \*testing\.T\)"#).expect("valid regex")
+    });
+    let mut found = Vec::new();
+    // The top-level function being read.
+    let mut function = "";
+    for (offset, line) in lines(source) {
+        if let Some(package) = line.strip_prefix("package ") {
+            found.push(FoundRunnable::new(offset + line.len() - package.len(), "go-package-test"));
+        } else if line.starts_with("//go:generate") {
+            found.push(FoundRunnable::new(offset, "go-generate"));
+        } else if let Some(declaration) = line.strip_prefix("func ") {
+            let receiver = declaration.strip_prefix('(').and_then(|rest| rest.split_once(") "));
+            let name = leading_word(receiver.map_or(declaration, |(_, rest)| rest));
+            let at = offset + line.len() - declaration.len() + declaration.find(name).unwrap_or(0);
+            function = name;
+            let tag = match receiver {
+                Some((receiver, _)) => {
+                    let suite = receiver.rsplit([' ', '*']).next().unwrap_or_default();
+                    if name.starts_with("Test") && suite.ends_with("Suite") {
+                        let runnable = FoundRunnable::new(at, "go-testify-suite").capture("_suite_name", suite);
+                        found.push(runnable.capture("_subtest_name", name).symbol(name));
+                    }
+                    continue;
+                }
+                None if name == "main" => "go-main",
+                None if name == "TestMain" => continue,
+                None if name.starts_with("Test") => "go-test",
+                None if name.starts_with("Example") => "go-example",
+                None if name.starts_with("Benchmark") => "go-benchmark",
+                None if name.starts_with("Fuzz") => "go-fuzz",
+                None => continue,
+            };
+            found.push(FoundRunnable::new(at, tag).symbol(name));
+        } else if let Some(subtest) = SUBTEST.captures(line) {
+            let (run, name) = (subtest.get(1).expect("group 1"), subtest.get(2).expect("group 2"));
+            let runnable = FoundRunnable::new(offset + run.start(), "go-subtest");
+            found.push(runnable.capture("_subtest_name", name.as_str()).symbol(function));
+        }
     }
+    found
 }
 
 /// Runs from the file's folder, so `go` acts on that package.
@@ -433,7 +435,6 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
     let context: Arc<dyn ContextProvider> = Arc::new(GoContextProvider);
     vec![
         LanguageDef {
-            grammar: Some(tree_sitter_go::LANGUAGE.into()),
             adapters: vec![Arc::clone(&adapter)],
             context: Some(Arc::clone(&context)),
             semantic_token_rules: Some(semantic_token_rules()),
@@ -494,5 +495,35 @@ mod tests {
         assert!(go_tasks(&RunContext { symbol: None, ..cx.clone() }).is_none());
         assert!(go_tasks(&RunContext { tag: "go-testify-suite".into(), ..cx.clone() }).is_none());
         assert!(go_tasks(&RunContext { tag: "other".into(), ..cx }).is_none());
+    }
+
+    #[test]
+    fn go_runnables_find_functions_suites_and_subtests() {
+        let source = concat!(
+            "package calc\n//go:generate stringer\nfunc helper() {}\n",
+            "func TestMain(m *testing.M) {}\n",
+            "func TestAdd(t *testing.T) {\n\tt.Run(\"small numbers\", func(t *testing.T) {})\n\tt.Run(name, f)\n}\n",
+            "func (s *CalcSuite) TestSum() {}\nfunc (c *Calc) TestNot() {}\n",
+            "func BenchmarkAdd(b *testing.B) {}\nfunc ExampleAdd() {}\nfunc FuzzAdd(f *testing.F) {}\nfunc main() {}\n",
+        );
+        let found = super::go_runnables(source)
+            .into_iter()
+            .map(|found| (found.tags[0].0.to_string(), found.symbol.unwrap_or_default()))
+            .collect::<Vec<_>>();
+        let expected = [
+            ("go-package-test", ""),
+            ("go-generate", ""),
+            ("go-test", "TestAdd"),
+            ("go-subtest", "TestAdd"),
+            ("go-testify-suite", "TestSum"),
+            ("go-benchmark", "BenchmarkAdd"),
+            ("go-example", "ExampleAdd"),
+            ("go-fuzz", "FuzzAdd"),
+            ("go-main", "main"),
+        ];
+        assert_eq!(found, expected.map(|(tag, symbol)| (tag.to_owned(), symbol.to_owned())));
+        let subtest = &super::go_runnables(source)[3];
+        assert_eq!(subtest.captures["_subtest_name"], "\"small numbers\"");
+        assert!(source[subtest.offset..].starts_with("Run("));
     }
 }

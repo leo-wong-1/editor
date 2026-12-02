@@ -276,10 +276,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("alt-shift-down", editor::actions::DuplicateLineDown);
     k.bind("cmd-ctrl-left", editor::actions::SelectSmallerSyntaxNode);
     k.bind("cmd-ctrl-right", editor::actions::SelectLargerSyntaxNode);
-    k.bind("cmd-ctrl-up", editor::actions::SelectPreviousSyntaxNode);
     k.bind("ctrl-shift-right", editor::actions::SelectLargerSyntaxNode);
     k.bind("ctrl-shift-left", editor::actions::SelectSmallerSyntaxNode);
-    k.bind("cmd-ctrl-down", editor::actions::SelectNextSyntaxNode);
     k.bind("cmd-d", editor::actions::SelectNext { replace_newest: false });
     k.bind("cmd-shift-l", editor::actions::SelectAllMatches);
     k.bind("cmd-f2", editor::actions::SelectAllMatches);

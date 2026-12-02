@@ -221,11 +221,9 @@ pub(crate) use actions::SelectLargerSyntaxNode;
 pub(crate) use actions::SelectLeft;
 pub(crate) use actions::SelectLine;
 pub(crate) use actions::SelectNext;
-pub(crate) use actions::SelectNextSyntaxNode;
 pub(crate) use actions::SelectPageDown;
 pub(crate) use actions::SelectPageUp;
 pub(crate) use actions::SelectPrevious;
-pub(crate) use actions::SelectPreviousSyntaxNode;
 pub(crate) use actions::SelectRight;
 pub(crate) use actions::SelectSmallerSyntaxNode;
 pub(crate) use actions::SelectToBeginning;
@@ -413,7 +411,6 @@ pub use items::MAX_TAB_TITLE_LEN;
 use itertools::Either;
 use itertools::Itertools;
 use language::AutoindentMode;
-use language::BracketMatch;
 use language::Buffer;
 use language::BufferRow;
 use language::BufferSnapshot;
@@ -432,7 +429,6 @@ use language::LanguageRegistry;
 use language::LanguageScope;
 use language::Location;
 use language::OutlineItem;
-use language::TreeSitterOptions;
 use language::WordsQuery;
 use language::language_settings::INLAY_HINTS;
 use language::language_settings::LanguageSettings;
@@ -444,7 +440,6 @@ use language_core::BlockCommentConfig;
 use language_core::BracketPair;
 use language_core::CodeLabel;
 use language_core::LanguageName;
-use language_core::TextObject;
 pub(crate) use linked_editing_ranges::LinkedEdits;
 use linked_editing_ranges::refresh_linked_ranges;
 use lsp::LanguageServerId;
@@ -3320,7 +3315,7 @@ impl Editor {
             selection.range()
         };
 
-        let chunks = snapshot.chunks(range, LanguageAwareStyling { tree_sitter: true, diagnostics: true });
+        let chunks = snapshot.chunks(range, LanguageAwareStyling { syntax: true, diagnostics: true });
         let mut lines = Vec::new();
         let mut line: VecDeque<Chunk> = VecDeque::new();
 

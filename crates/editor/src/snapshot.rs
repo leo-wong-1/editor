@@ -66,7 +66,7 @@ impl Editor {
 }
 
 impl EditorSnapshot {
-    pub fn language_at<T: ToOffset>(&self, position: T) -> Option<&Arc<Language>> {
+    pub fn language_at<T: ToOffset>(&self, position: T) -> Option<Arc<Language>> {
         self.display_snapshot.buffer_snapshot().language_at(position)
     }
 

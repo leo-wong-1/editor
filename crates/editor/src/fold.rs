@@ -38,9 +38,7 @@ use super::Range;
 use super::RangeExt;
 use super::SelectionExt as _;
 use super::Styled as _;
-use super::TextObject;
 use super::ToDisplayPoint as _;
-use super::TreeSitterOptions;
 use super::UnfoldLines;
 use super::UnfoldRecursive;
 use super::Window;
@@ -275,23 +273,6 @@ impl Editor {
                     .ok();
             });
         }
-    }
-
-    pub(crate) fn fold_function_bodies(
-        &mut self,
-        _: &actions::FoldFunctionBodies,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let snapshot = self.buffer.read(cx).snapshot(cx);
-
-        let creases = snapshot
-            .text_object_ranges(MultiBufferOffset(0)..snapshot.len(), TreeSitterOptions::default())
-            .filter_map(|(range, obj)| (obj == TextObject::InsideFunction).then_some(range))
-            .map(|range| Crease::simple(range, self.display_map.read(cx).fold_placeholder.clone()))
-            .collect();
-
-        self.fold_creases(creases, true, window, cx);
     }
 
     pub(crate) fn fold_recursive(&mut self, _: &FoldRecursive, window: &mut Window, cx: &mut Context<Self>) {

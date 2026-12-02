@@ -587,7 +587,7 @@ impl WrapSnapshot {
                 let mut remaining = None;
                 let mut chunks = new_tab_snapshot.chunks(
                     TabPoint::new(edit.new_rows.start, 0)..new_tab_snapshot.max_point(),
-                    LanguageAwareStyling { tree_sitter: false, diagnostics: false },
+                    LanguageAwareStyling { syntax: false, diagnostics: false },
                     Highlights::default(),
                 );
                 let mut edit_transforms = Vec::<Transform>::new();

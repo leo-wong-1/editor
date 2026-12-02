@@ -1,0 +1,109 @@
+name = "bash"
+aliases = ["sh", "zsh", "shell", "shell script", "env", "dash", "ksh", "bashrc", "zshrc", "profile"]
+brackets = ["()", "[]", "{}"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { scan = "sh_comment", capture = "comment", class = "comment" },
+    { scan = "sh_heredoc", capture = "string", class = "string" },
+    { scan = "escape" },
+    { lit = '$"', capture = "string", push = "string_double" },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "$'", capture = "string", push = "string_ansi" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = "`", capture = "punctuation.special", push = "backtick" },
+    { lit = "$((", capture = "punctuation.special", push = "arithmetic" },
+    { lit = "$(", capture = "punctuation.special", push = "substitution" },
+    { lit = "${", capture = "punctuation.special", push = "expansion" },
+    { lit = "$", peek = ["#", "?", "!", "@", "*", "$", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], capture = "variable.special", push = "special_variable" },
+    { lit = "$", capture = "punctuation.special" },
+    { word = "word" },
+    { scan = "number", capture = "number" },
+    { lit = [";;", ";", "&&", "||", "|&", "|", "&"], capture = "punctuation.delimiter" },
+    { lit = [">>", ">&", "<&", ">", "<", "==", "!=", "=~", "=", "!"], capture = "operator" },
+]
+
+[mode.string_double]
+class = "string"
+capture = "string"
+rules = [
+    { scan = "escape", capture = "string.escape" },
+    { lit = "$((", capture = "punctuation.special", push = "arithmetic" },
+    { lit = "$(", capture = "punctuation.special", push = "substitution" },
+    { lit = "${", capture = "punctuation.special", push = "expansion" },
+    { lit = "$", peek = ["#", "?", "!", "@", "*", "$", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], capture = "variable.special", push = "special_variable" },
+    { lit = "$", capture = "punctuation.special", push = "string_variable" },
+    { lit = '"', capture = "string", pop = true },
+]
+
+# The name after `$` in a string.
+[mode.string_variable]
+rules = [{ word = "variable", pop = true }, { lit = [" ", '"', "\n", "$", "/", ".", "-", ":", "'", "\\"], keep = true, pop = true }]
+
+# The one character after `$`: `$1`, `$?`.
+[mode.special_variable]
+rules = [
+    { lit = ["#", "?", "!", "@", "*", "$", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"], capture = "variable.special", pop = true },
+]
+
+[mode.string_single]
+class = "string"
+capture = "string"
+rules = [{ lit = "'", capture = "string", pop = true }]
+
+[mode.string_ansi]
+class = "string"
+capture = "string"
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+[mode.backtick]
+include = "main"
+rules = [{ lit = "`", capture = "punctuation.special", pop = true }]
+
+# `$( … )`, to the matching `)`.
+[mode.substitution]
+balanced = true
+include = "main"
+rules = [{ lit = "(", capture = "punctuation.bracket" }]
+
+[mode.arithmetic]
+balanced = true
+rules = [
+    { lit = "(", capture = "punctuation.bracket" },
+    { lit = "$", capture = "punctuation.special" },
+    { word = "variable" },
+    { scan = "number", capture = "number" },
+    { lit = ["<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+", "-", "*", "/", "%", "<", ">", "=", "!", "?", ":"], capture = "operator" },
+]
+
+# `${ … }`, to the matching `}`.
+[mode.expansion]
+balanced = true
+rules = [
+    { lit = "{", capture = "punctuation.bracket" },
+    { lit = '"', capture = "string", push = "string_double" },
+    { lit = "'", capture = "string", push = "string_single" },
+    { lit = "$", capture = "punctuation.special" },
+    { word = "variable" },
+    { scan = "number", capture = "number" },
+    { lit = [":-", ":=", ":+", ":?", "##", "#", "%%", "%", "//", "/", "^^", "^", ",,", ",", "@", "*", "!", ":"], capture = "operator" },
+]
+
+[words.variable]
+default = "variable"
+
+[words.word]
+chars = "-."
+after = { "$" = "variable" }
+before = { "()" = "function", "=" = "variable", "+=" = "variable" }
+defines = "function"
+
+[words.word.after_word]
+function = "function"
+
+[words.word.table]
+keyword = "function declare local export readonly typeset unset alias source set shift trap eval exec"
+"keyword.control" = """
+if then else elif fi for while until do done case esac in select return exit break continue time"""
+boolean = "true false"

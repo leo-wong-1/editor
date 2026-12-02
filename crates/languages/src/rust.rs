@@ -39,7 +39,6 @@ use lsp::LanguageServerName;
 use lsp_types::InitializeParams;
 use path::rel_path::RelPath;
 use regex::Regex;
-use rope::Rope;
 use rustc_hash::FxHashMap;
 use serde_json::json;
 use smallvec::SmallVec;
@@ -275,7 +274,7 @@ impl LspAdapter for RustLspAdapter {
                 let name = &completion.label;
                 let text = format!("{name}: {signature}");
                 let prefix = "struct S { ";
-                let source = Rope::from_iter([prefix, &text, " }"]);
+                let source = [prefix, &text, " }"].concat();
                 let runs = language.highlight_text(&source, prefix.len()..prefix.len() + text.len()).collect();
                 mk_label(text, &|| 0..completion.label.len(), runs)
             }
@@ -286,7 +285,7 @@ impl LspAdapter for RustLspAdapter {
                 let name = &completion.label;
                 let text = format!("{name}: {signature}");
                 let prefix = "let ";
-                let source = Rope::from_iter([prefix, &text, " = ();"]);
+                let source = [prefix, &text, " = ();"].concat();
                 let runs = language.highlight_text(&source, prefix.len()..prefix.len() + text.len()).collect();
                 mk_label(text, &|| 0..completion.label.len(), runs)
             }
@@ -317,7 +316,7 @@ impl LspAdapter for RustLspAdapter {
                     mk_label(function_signature.to_owned(), &|| match_.range().start + 3..match_.range().end - 1, runs)
                 } else if let Some((prefix, suffix)) = fn_prefixed {
                     let text = format!("{label}{suffix}");
-                    let source = Rope::from_iter([prefix, " ", &text, " {}"]);
+                    let source = [prefix, " ", &text, " {}"].concat();
                     let run_start = prefix.len() + 1;
                     let runs = language.highlight_text(&source, run_start..run_start + text.len()).collect();
                     mk_label(text, &|| 0..label.len(), runs)
@@ -422,7 +421,7 @@ impl LspAdapter for RustLspAdapter {
                     label = completion.label.clone();
 
                     if let Some(highlight_name) = highlight_name {
-                        let highlight_id = language.grammar()?.highlight_id_for_name(highlight_name)?;
+                        let highlight_id = language::highlight_id_for_name(highlight_name)?;
                         runs.push((0..label.rfind('(').unwrap_or(completion.label.len()), highlight_id));
                     } else if detail_left.is_none() && kind != Some(lsp_types::CompletionItemKind::SNIPPET) {
                         return None;
@@ -466,7 +465,7 @@ impl LspAdapter for RustLspAdapter {
                     name.clone(),
                     0..name.len(),
                     language
-                        .highlight_text(&Rope::from_iter([prefix, name, "}"]), prefix.len()..prefix.len() + name.len())
+                        .highlight_text(&[prefix, name, "}"].concat(), prefix.len()..prefix.len() + name.len())
                         .collect(),
                 ));
             }
@@ -479,7 +478,7 @@ impl LspAdapter for RustLspAdapter {
         Some(CodeLabel::new(
             format!("{prefix}{name}"),
             filter_range,
-            language.highlight_text(&Rope::from_iter([prefix, name, suffix]), display_range).collect(),
+            language.highlight_text(&[prefix, name, suffix].concat(), display_range).collect(),
         ))
     }
 
@@ -594,7 +593,6 @@ pub(crate) fn settings() -> LanguageSettings {
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
     vec![LanguageDef {
-        grammar: Some(tree_sitter_rust::LANGUAGE.into()),
         adapters: vec![Arc::new(RustLspAdapter)],
         context: Some(Arc::new(RustContextProvider)),
         manifest_name: Some(SharedString::new_static("Cargo.toml").into()),

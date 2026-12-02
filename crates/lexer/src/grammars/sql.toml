@@ -1,0 +1,54 @@
+name = "sql"
+aliases = ["psql", "mysql", "pgsql"]
+brackets = ["()", "[]"]
+bracket_capture = "punctuation.bracket"
+
+[mode.main]
+rules = [
+    { lit = "--", capture = "comment", class = "comment", line = true },
+    { lit = "/*", capture = "comment", push = "comment" },
+    { lit = "'", capture = "string", push = "string" },
+    { lit = '"', capture = "variable", push = "quoted_name" },
+    { word = "ident" },
+    { scan = "number", capture = "number" },
+    { lit = [".", ";", ","], capture = "punctuation.delimiter" },
+    { lit = ["::", "<>", "!=", "<=", ">=", "<", ">", "=", "+", "-", "*", "/", "%", "||"], capture = "operator" },
+]
+
+[mode.comment]
+class = "comment"
+capture = "comment"
+rules = [{ lit = "*/", capture = "comment", pop = true }]
+
+[mode.string]
+class = "string"
+capture = "string"
+rules = [{ lit = "''", capture = "string.escape" }, { lit = "'", capture = "string", pop = true }]
+
+[mode.quoted_name]
+capture = "variable"
+line = true
+rules = [{ lit = '"', capture = "variable", pop = true }]
+
+# Keywords in upper and lower case; any other name before `(` is a function.
+[words.ident]
+before = { "(" = "function" }
+
+[words.ident.table]
+keyword = """
+ADD ALL ALTER AND ANY AS ASC BEGIN BETWEEN BY CASCADE CASE CHECK COLUMN COMMIT CONSTRAINT CREATE CROSS CURRENT_DATE \
+CURRENT_TIMESTAMP DATABASE DEFAULT DELETE DESC DISTINCT DROP ELSE END EXCEPT EXISTS EXPLAIN FOREIGN FROM FULL \
+FUNCTION GRANT GROUP HAVING IF IN INDEX INNER INSERT INTERSECT INTO IS JOIN KEY LEFT LIKE LIMIT NOT OFFSET ON OR \
+ORDER OUTER OVER PARTITION PRIMARY REFERENCES RETURNING REVOKE RIGHT ROLLBACK SCHEMA SELECT SET TABLE THEN TO \
+TRANSACTION TRIGGER UNION UNIQUE UPDATE USING VALUES VIEW WHEN WHERE WINDOW WITH ZONE TIME \
+add all alter and any as asc begin between by cascade case check column commit constraint create cross current_date \
+current_timestamp database default delete desc distinct drop else end except exists explain foreign from full \
+function grant group having if in index inner insert intersect into is join key left like limit not offset on or \
+order outer over partition primary references returning revoke right rollback schema select set table then to \
+transaction trigger union unique update using values view when where window with zone time"""
+type = """
+BIGINT BOOLEAN CHAR DATE DECIMAL DOUBLE FLOAT INT INTEGER JSON JSONB NUMERIC REAL SERIAL SMALLINT TEXT TIMESTAMP \
+UUID VARCHAR BLOB \
+bigint boolean char date decimal double float int integer json jsonb numeric real serial smallint text timestamp \
+uuid varchar blob"""
+constant = "NULL TRUE FALSE null true false"

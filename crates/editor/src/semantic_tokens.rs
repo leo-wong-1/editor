@@ -308,14 +308,7 @@ fn buffer_into_editor_highlights<'a, 'b>(
             let range = multi_buffer_start?..multi_buffer_end?;
             let style = convert_token(stylizer, theme, token.token_type, token.token_modifiers)?;
             let style = interner.intern(style);
-            Some(SemanticTokenHighlight {
-                range,
-                style,
-                token_type: token.token_type,
-                token_modifiers: token.token_modifiers,
-                server_id: stylizer.server_id(),
-                precedence,
-            })
+            Some(SemanticTokenHighlight { range, style, precedence })
         })
 }
 

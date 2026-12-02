@@ -243,7 +243,7 @@ impl MultiDiffView {
             let lhs_buffer = diff.read(cx).base_text_buffer().clone();
 
             lhs_buffer.update(cx, |lhs_buffer, cx| {
-                lhs_buffer.set_language_async(language, cx);
+                lhs_buffer.set_language(language, cx);
             });
         });
 

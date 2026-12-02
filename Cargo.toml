@@ -41,6 +41,7 @@ language_core = { path = "crates/language_core" }
 language_selector = { path = "crates/language_selector" }
 language_tools = { path = "crates/language_tools" }
 languages = { path = "crates/languages" }
+lexer = { path = "crates/lexer" }
 lsp = { path = "crates/lsp" }
 lsp_command_selector = { path = "crates/lsp_command_selector" }
 lsp_locations = { path = "crates/lsp_locations" }
@@ -102,7 +103,6 @@ itertools = "0.15"
 libc = "0"
 linkify = "0"
 log = { version = "0.4", default-features = false, features = ["std"] }
-lru = "0.19"
 objc2-core-foundation = { version = "0.3.2", default-features = false }
 objc2-foundation = {
   version = "0.3.2",
@@ -161,14 +161,7 @@ time = {
     "serde-well-known",
   ]
 }
-tree-sitter = "0.27.1"
-tree-sitter-bash = "0.25.1"
-tree-sitter-go = "0.25"
-tree-sitter-json = "0.24"
-tree-sitter-md = "0.5.4"
-tree-sitter-python = "0.25"
-tree-sitter-rust = "0.24.2"
-tree-sitter-typescript = "0.23.2"
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 unicode-segmentation = "1.10"
 url = "2.2"
 usvg = { version = "0.50", default-features = false }

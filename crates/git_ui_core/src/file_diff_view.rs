@@ -150,7 +150,7 @@ impl FileDiffView {
                     let language = buffer.read(cx).language().cloned();
                     base_text_buffer
                         .update(cx, |base_text_buffer, cx| {
-                            base_text_buffer.set_language_async(language, cx);
+                            base_text_buffer.set_language(language, cx);
                         })
                         .ok();
                 }

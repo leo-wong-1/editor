@@ -12,6 +12,7 @@ use gpui::AsyncApp;
 use gpui::Task;
 use gpui_shared_string::SharedString;
 use language::ContextProvider;
+use language::FoundRunnable;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
 use language::ManifestProvider;
@@ -35,6 +36,8 @@ use serde_json::json;
 use task::SpawnInTerminal;
 
 use crate::LanguageDef;
+use crate::leading_word;
+use crate::lines;
 
 fn semantic_token_rules() -> SemanticTokenRules {
     serde_json::from_str(include_str!("python/semantic_token_rules.json"))
@@ -162,12 +165,11 @@ impl LspAdapter for TyLspAdapter {
     async fn label_for_completion(
         &self,
         item: &lsp_types::CompletionItem,
-        language: &Arc<language::Language>,
+        _: &Arc<language::Language>,
     ) -> Option<language_core::CodeLabel> {
         let label = &item.label;
         let label_len = label.len();
-        let grammar = language.grammar()?;
-        let highlight_id = grammar.highlight_id_for_name(highlight_name_for_completion(item.kind?)?);
+        let highlight_id = language::highlight_id_for_name(highlight_name_for_completion(item.kind?)?);
 
         let mut text = label.clone();
         if let Some(completion_details) = item.label_details.as_ref().and_then(|details| details.detail.as_ref()) {
@@ -232,9 +234,62 @@ impl LspAdapter for RuffLspAdapter {
 struct PythonContextProvider;
 
 impl ContextProvider for PythonContextProvider {
+    fn find_runnables(&self, source: &str) -> Vec<FoundRunnable> {
+        python_runnables(source)
+    }
+
     fn runnables(&self, cx: RunContext, _: &App) -> Task<Vec<SpawnInTerminal>> {
         Task::ready(python_tasks(&cx).into_iter().collect())
     }
+}
+
+/// Pytest functions and classes at the top level, the test methods right in
+/// those classes, and the `if __name__ == "__main__"` block.
+pub fn python_runnables(source: &str) -> Vec<FoundRunnable> {
+    let mut found = Vec::new();
+    // The test class being read, and the indent of its body once known.
+    let mut class: Option<(&str, Option<usize>)> = None;
+    for (offset, line) in lines(source) {
+        let text = line.trim_start();
+        let indent = line.len() - text.len();
+        if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        let function = text.strip_prefix("async ").unwrap_or(text).strip_prefix("def ").map(leading_word);
+        let at = |name: &str| offset + line.len() - text.len() + text.find(name).unwrap_or(0);
+        if indent > 0 {
+            let Some((class_name, body_indent)) = &mut class else {
+                continue;
+            };
+            if *body_indent.get_or_insert(indent) == indent
+                && let Some(name) = function.filter(|name| name.starts_with("test"))
+            {
+                found.push(
+                    FoundRunnable::new(at(name), "python-pytest-method")
+                        .capture("_pytest_class_name", class_name)
+                        .capture("_pytest_method_name", name),
+                );
+            }
+            continue;
+        }
+        // A decorator keeps what it decorates in the class it is in.
+        if !text.starts_with('@') {
+            class = None;
+        }
+        if let Some(name) = function.filter(|name| name.starts_with("test_")) {
+            found.push(FoundRunnable::new(at(name), "python-pytest-method").capture("_pytest_method_name", name));
+        } else if let Some(name) = text.strip_prefix("class ").map(leading_word).filter(|name| name.starts_with("Test"))
+        {
+            found.push(FoundRunnable::new(at(name), "python-pytest-class").capture("_pytest_class_name", name));
+            class = Some((name, None));
+        } else if let Some(condition) = text.strip_prefix("if __name__ ")
+            && (condition.starts_with("==") || condition.starts_with("in"))
+            && (condition.contains("\"__main__\"") || condition.contains("'__main__'"))
+        {
+            found.push(FoundRunnable::new(at("__name__"), "python-module-main-method"));
+        }
+    }
+    found
 }
 
 /// Every Python task runs through `uv run python` from the worktree root, so uv picks
@@ -294,7 +349,6 @@ pub(crate) fn settings() -> LanguageSettings {
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
     vec![LanguageDef {
-        grammar: Some(tree_sitter_python::LANGUAGE.into()),
         adapters: vec![Arc::new(TyLspAdapter), Arc::new(RuffLspAdapter)],
         context: Some(Arc::new(PythonContextProvider)),
         manifest_name: Some(SharedString::new_static("pyproject.toml").into()),
@@ -311,36 +365,6 @@ mod tests {
 
     use super::pytest_target;
     use crate::python::python_tasks;
-
-    /// The string contents the injections query marks as SQL.
-    fn sql_injections(source: &str) -> Vec<&str> {
-        use tree_sitter::StreamingIterator as _;
-
-        let grammar = tree_sitter_python::LANGUAGE.into();
-        let injections = include_str!("python/injections.scm");
-        let query = tree_sitter::Query::new(&grammar, injections).expect("injections query compiles");
-        let content = query.capture_index_for_name("injection.content").expect("content capture");
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&grammar).expect("grammar loads");
-        let tree = parser.parse(source, None).expect("source parses");
-        let mut cursor = tree_sitter::QueryCursor::new();
-        let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
-        let mut result = Vec::new();
-        while let Some(query_match) = matches.next() {
-            result.extend(query_match.nodes_for_capture_index(content).map(|node| &source[node.byte_range()]));
-        }
-        result
-    }
-
-    #[test]
-    fn sql_comment_injects_into_first_statement_of_block() {
-        let source = "class Queries:\n    # sql\n    FIRST = \"SELECT 1\"\n    # sql\n    SECOND = \"SELECT 2\"\n";
-        assert_eq!(sql_injections(source), ["SELECT 1", "SELECT 2"]);
-        assert_eq!(sql_injections("def f():\n    # sql\n    q = \"SELECT 3\"\n"), ["SELECT 3"]);
-        assert_eq!(sql_injections("if x:\n    # note\n    q = \"SELECT 4\"\n"), Vec::<&str>::new());
-        // Only the first statement of the block follows the comment.
-        assert_eq!(sql_injections("def f():\n    # sql\n    a = 1\n    q = \"SELECT 5\"\n"), Vec::<&str>::new());
-    }
 
     #[test]
     fn pytest_target_joins_file_class_and_method() {
@@ -369,5 +393,33 @@ mod tests {
 
         assert!(python_tasks(&RunContext { worktree_root: None, ..cx.clone() }).is_none());
         assert!(python_tasks(&RunContext { tag: "other".into(), ..cx }).is_none());
+    }
+
+    #[test]
+    fn python_runnables_find_tests_classes_methods_and_main() {
+        let source = concat!(
+            "@fixture\ndef test_a():\n    def test_inner(): pass\n",
+            "def helper(): pass\n",
+            "class TestC:\n    @mark\n    async def test_m(self):\n        def test_deep(): pass\n    def other(self): pass\n",
+            "class Plain:\n    def test_no(self): pass\n",
+            "if __name__ == '__main__':\n    main()\n",
+        );
+        let found = super::python_runnables(source)
+            .into_iter()
+            .map(|found| {
+                let name = super::leading_word(&source[found.offset..]).to_owned();
+                (name, found.tags[0].0.to_string(), found.captures.get("_pytest_class_name").cloned())
+            })
+            .collect::<Vec<_>>();
+        let expected = [
+            ("test_a", "python-pytest-method", None),
+            ("TestC", "python-pytest-class", Some("TestC")),
+            ("test_m", "python-pytest-method", Some("TestC")),
+            ("__name__", "python-module-main-method", None),
+        ];
+        assert_eq!(
+            found,
+            expected.map(|(name, tag, class)| (name.to_owned(), tag.to_owned(), class.map(str::to_owned)))
+        );
     }
 }

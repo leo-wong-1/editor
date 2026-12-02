@@ -660,7 +660,7 @@ impl LspStore {
                             .ordered_capability_may_have_changed()
                     {
                         // Re-query already-open buffers, which would otherwise keep
-                        // tree-sitter-only highlighting until edited.
+                        // lexer-only highlighting until edited.
                         self.refresh_semantic_tokens(server_id, cx);
                     }
                 }

@@ -2,25 +2,50 @@
 
 - Module layering in `language`, with no use going back up: leaf types (`file`,
   `char_classifier`, `text_diff`, `language_settings`, `task_context`) →
-  `available_languages` → `language_registry` → `syntax_map` → `buffer` →
-  features over a buffer (`runnable`). Settings are data and know nothing about
+  `available_languages` → `language_registry` → `lexer_tokens` → `buffer`.
+  Settings are data and know nothing about
   buffers: a buffer caches its language's settings, refreshed when the
   language or file changes (`Buffer::settings`, no lookup), and resolves an
-  injected language's with `settings_at` (same on `BufferSnapshot`). A `RunnableResolver` reads only the text
-  snapshot. Runnables are queried with `language::runnable_ranges(&snapshot, range)`.
+  embedded language's with `settings_at` (same on `BufferSnapshot`).
+- There is no tree-sitter: no grammars, queries (`.scm`), syntax tree, syntax
+  layers or background parse. Everything syntactic comes from the in-tree lexer
+  (`lexer.md`, "Lexer tokens" below) or a language server. What that changed:
+  - Outline, breadcrumbs and symbol navigation come from LSP document symbols.
+    Without a server only Markdown has an outline (its headings); CSS, HTML,
+    JSON and YAML have none.
+  - Expand/shrink selection (`SelectLargerSyntaxNode`), unwrap, move to
+    enclosing start/end and hover's fallback range grow through
+    `BufferSnapshot::enclosing_range`: the highlighted token, the string or
+    comment, each bracket pair without then with its brackets, the buffer.
+    Select next/previous sibling is removed.
+  - Text objects and "fold function bodies" are removed; folding is by indent.
+  - A diagnostics excerpt grows to the largest enclosing bracket pair under 32
+    rows (was: the enclosing outline item or statement).
+  - Test-code detection (hide tests in find references) is lexical:
+    `BufferSnapshot::test_item_ranges`, from a test attribute to the end of
+    the item's first `{}` block or `;`.
+  - Runnables are found by each language scanning the text (`tasks.md`).
+  - Embedded languages are those the lexer embeds (Markdown fences, HTML
+    `<script>`/`<style>`): `language_at`, `language_scope_at` and
+    `settings_at` resolve them through the registry by grammar name. The
+    first ask for a language not loaded yet starts loading it and answers
+    with the buffer's language. Injections by query (SQL or regex in a Go/JS
+    string, SQL comments in Python, Markdown inline) are gone, and with them
+    the Markdown-Inline language.
+  - The `edctl syntax-tree` and `highlights` commands are removed.
 - Language settings: each language's complete `LanguageSettings` is a
   function in its own module in `crates/languages/src` (e.g. `rust::settings()`;
   Diff, Env, Git Commit and Plain Text have small modules of their own),
   registered with the language. There is no global default to override and no
   merging, so a language's settings are read in one place. Languages that share
   settings call the same function (JSON/JSONC, TypeScript/TSX/JavaScript,
-  Markdown/Markdown-Inline, Go Mod/Go Work). Buffers without a
+  Go Mod/Go Work). Buffers without a
   registered language use `LanguageSettings::fallback()` (in `language`).
   - Per-language fields are only those a language may need to differ in: tab
     size, hard tabs, soft wrap (off or at the editor width), preferred line
     length, wrap guides, formatter (auto or a language server), code actions on
-    format, trailing whitespace / final newline on save, LSP vs tree-sitter
-    document symbols, rewrap scope (comments or anywhere), on-type formatting,
+    format, trailing whitespace / final newline on save, LSP document
+    symbols or none, rewrap scope (comments or anywhere), on-type formatting,
     auto-indent on paste, and word completions (fallback or disabled). The
     types live in `language::language_settings`; there is no
     `settings_content` crate.
@@ -30,54 +55,50 @@
     skips it); there are no external-command formatters or modifications-only
     formatting. Soft-wrapped lines keep the original line's indentation. Indent
     guides use indent-aware colors with no background. Whitespace is drawn
-    only inside selections. Auto-indent is syntax-aware. LSP completions
+    only inside selections. Auto-indent follows brackets. LSP completions
     replace the text after the cursor only when the completion ends with it.
     LSP folding ranges are off. Other always-on behaviour with no setting: comment/list continuation,
     list indent on tab, autoclose and auto-surround, linked edits, completions
     on input and their documentation, word diff, language tasks (LSP tasks
     preferred), and language servers.
-  - JSX tag auto-close applies to languages whose `config.toml` has a
-    `[jsx_tag_auto_close]` section (JavaScript, TSX); there is no setting.
+  - JSX tag auto-close applies to languages whose `config.toml` sets
+    `jsx_tag_auto_close = true` (JavaScript, TSX); there is no setting. Typing
+    the `>` of an opening tag inserts its closing tag at once when more tags
+    of that name open than close in the file (a fragment `<>` is always
+    closed). Counting by name, not by nesting, is the trade-off for not
+    having a tree.
   - Extra file globs that select a language before path suffixes (`tsconfig*.json`
     → JSONC, `.env.*` → Env, agent rule files → Markdown) are registered with the
     language's settings. `config.toml` carries no settings (tab size, hard tabs,
     soft wrap, auto-indent on paste).
   - There are no per-language task variables, so the Rust run/target-dir and
     Python test-runner overrides are gone.
-- Tree-sitter grammars are only bundled for languages edited seriously: Bash,
-  CSS, Go, HTML (with injected JS/CSS), JavaScript, JSON/JSONC, Markdown,
-  Python, Rust, TSX, TypeScript, YAML. They drive highlighting plus
-  structure-aware features (auto-indent, brackets, outline, text objects,
-  runnables, string/comment scopes). They are always compiled in (no feature gate).
 - One language, one file: everything for a language lives in
   `crates/languages/src`. Its module (`rust.rs`) has a `languages()` function
-  returning its `LanguageDef`s: tree-sitter grammar, LSP adapters, task
+  returning its `LanguageDef`s: LSP adapters, task
   context, manifest name, semantic token rules, settings and extra file globs.
-  Next to it, its directory (`rust/`) holds `config.toml` and the tree-sitter
-  queries, embedded and looked up by directory name. `languages::init` is the
+  Next to it, its directory (`rust/`) holds `config.toml`, embedded and
+  looked up by directory name. `languages::init` is the
   single place that lists the modules and registers every definition.
   - Modules that cover several languages return them all (Go/Go Mod/Go Work,
-    JSON/JSONC, Markdown/Markdown-Inline, Terraform/Terraform Vars,
-    TSX/TypeScript/JavaScript). Env uses the Bash grammar, JSONC the JSON
-    grammar and JavaScript the TSX grammar.
-  - The grammar is passed to the registry with the loaded language. There is
-    no grammar-name registry and `config.toml` has no `grammar` key.
+    JSON/JSONC, Terraform/Terraform Vars, TSX/TypeScript/JavaScript).
+  - A language's lexer grammar is the one named like it (or aliased to its
+    name); `config.toml` has no `grammar` key.
 - One `LanguageRegistry` per process, a gpui global set at startup
   (`LanguageRegistry::global(cx)`), like `Fs::global(cx)`. There is no
   `AppState`: nothing threads the registry or the fs through workspace
   constructors or open functions.
-- Markdown uses the upstream `tree-sitter-md` crate from crates.io (no fork).
-  Outlines use LSP document symbols by default
-  (`lsp_document_symbols: true`), but Markdown overrides this to tree-sitter
-  (`false`) because there is no Markdown language server; headings make up the
-  outline. LSP symbols are fetched per buffer, so in a multibuffer refreshing one
+- Outlines use LSP document symbols by default
+  (`lsp_document_symbols: true`); Markdown sets it to `false` because there is
+  no Markdown language server, and its `#` headings make up the outline
+  (nested by level, each to the next heading that is not deeper). LSP symbols are fetched per buffer, so in a multibuffer refreshing one
   file never cancels another file's pending fetch.
 - Diff, Git Commit, Go Mod, Go Work, Terraform, Terraform Vars and TOML are
   still registered languages (file matching, comments, brackets, gopls for Go
   Mod/Work, terraform-ls for Terraform, tombi for TOML, Diff's
-  keep-trailing-whitespace settings, the Git Commit editor)
-  but have no grammar, so they get rough highlighting only and none of the
-  structure-aware features.
+  keep-trailing-whitespace settings, the Git Commit editor). Git Commit, Go
+  Mod and Go Work have no lexer grammar, so they are not highlighted and get
+  no scopes, brackets or auto-indent from one.
 - TOML's language server is `tombi` (`tombi lsp`). It provides formatting
   (the TOML formatter under `"auto"`), lint diagnostics, completions and schema
   validation; configuration comes from the project's `tombi.toml` /
@@ -144,10 +165,10 @@
   reload), and `Cargo.toml`, which rust-analyzer reloads itself.
 - C and C++ are not registered languages (no clangd, comments, brackets or
   per-language settings): their files open as Plain Text and are highlighted
-  by the fallback below.
+  by the lexer grammar their file name selects (below).
 - SQL, Dockerfile, JSDoc, Regex and the hidden Zed Keybind Context
-  languages are removed. Their files open as Plain Text and are still
-  highlighted by the fallback below.
+  languages are removed. Their files open as Plain Text and are
+  highlighted the same way where a lexer grammar exists.
 - A buffer's language comes only from its file (name/extension, first
   line) or a manual pick in the language selector. Untitled buffers
   are never detected from their contents (no ML detection, no
@@ -155,55 +176,64 @@
 - The status bar language button and the language selector follow the buffer
   under the cursor, including in multi-buffer views (diffs, commits), and act
   on the pane shown in the current mode (the history pane in Git History).
-- Buffers loaded from disk defer tree-sitter parsing:
-  most bulk loads (project search, multi-file diffs) are never displayed, and
-  a syntax tree costs many times the file's size. Parsing starts, and then
-  stays on, when an editor draws any of the buffer's rows, or when a feature
-  reads the tree off-screen (outline items without LSP symbols, a remote task
-  context). Off-screen readers wait for that parse to finish before reading.
-  Until then the buffer reports its file's language and resolves scopes from
-  it. Edits to a still-deferred buffer skip autoindent: it needs the pre-edit
-  syntax tree, and a blocking parse to get one isn't worth it for buffers
-  nobody looks at. Diff base texts are not deferred this way (see `git.md`).
+- Nothing is parsed when a buffer loads: it is lexed the first time something
+  asks about its syntax (drawing it, a scope lookup, an edit's auto-indent),
+  so bulk loads that are never shown (project search, multi-file diffs) cost
+  nothing. `BufferEvent::Reparsed` is kept as the "syntax may have changed"
+  event and fires on every edit and language change.
 - Comment keyword: a `TODO` that opens a comment (`// TODO`, `# TODO(me)`,
   `<!-- TODO`: only the comment marker and spaces before it, whole word, upper
   case) is highlighted as `comment.todo` in every language. A `TODO` later in
   the comment is not, and neither is one in a doc comment (`comment.doc`): the
   rule is narrow so that only the first bytes of each plain comment are read. It is one pass over the highlight runs
-  (`language::comment_keywords`), not a per-language query, so it covers
-  tree-sitter and fallback highlighting alike, including HTML comments in
-  Markdown. There is no keyword list and no setting.
-  - There is no `comment` language: grammars do not inject one into their
-    comments, which would cost a syntax layer per comment.
+  (`language::comment_keywords`), not a per-language rule, so it covers
+  every grammar, including HTML comments in Markdown. There is no keyword list and no setting.
   - Semantic token rules do not map `comment` tokens, since their style would
-    paint over the keyword; tree-sitter already colours comments.
-  - Chunks too large for the highlight cache are highlighted without the keyword.
-- Fallback highlighting: any buffer whose language has no tree-sitter grammar
-  (including plain text) is highlighted with the lexers bundled by `limn`
-  (`limn-hl`: no dependencies, no regex engine, about 85 languages). The
-  syntax is picked by file name, then extension, then language name, then the
-  interpreter of a `#!` first line, each looked up among limn's language names
-  and aliases. A single file opened on its own (the file is its own worktree
-  root) is detected by its file name like any other file.
-  limn's token kinds are mapped onto the theme's syntax captures (keyword,
-  string, comment, ...); accuracy is "good enough", not tree-sitter quality.
-  - Trade-off against the TextMate syntaxes used before (syntect, two-face):
-    about 150x faster and no C dependency (Oniguruma), but fewer languages,
-    coarser token kinds (no tag, attribute, boolean, ...), and grammars cannot
-    be patched in this repo. A language limn lacks stays unhighlighted.
-  - There is no incremental state: the whole buffer is tokenized again for
-    each version that is rendered (a few ms per MiB), on first use.
-  - The status bar language button shows limn's name for the syntax (e.g.
-    "toml") when a buffer has no language or is Plain Text.
-  - Buffers over 1 MiB are not highlighted.
-  - Injections (e.g. Markdown code blocks) whose language is unknown or has no
-    grammar (```sql, ```c, ```toml, ...) are highlighted the same way, with the
-    syntax looked up by the injection's language name. Each injection is
-    tokenized as a whole, independently of the rest of the buffer;
-    injections over 64 KiB are not highlighted.
+    paint over the keyword; the lexer already colours comments.
+- Lexer tokens (`language::lexer_tokens`): a buffer whose language has a
+  grammar in the in-tree lexer (`lexer.md`, looked up by language name; every
+  registered language but Go Mod, Go Work, Git Commit and Plain Text) is lexed once
+  per version, and that pass answers everything syntactic:
+  - highlights, with the comment keyword; semantic tokens layer on top.
+  - string/comment/element scope (`language_scope_at`): the token class at
+    the offset picks the `string`, `comment` or `element` (class text: JSX
+    children, only where `config.toml` has that override) scope, so
+    `config.toml` overrides and `not_in` apply. A string
+    scope excludes its two ends, a comment or element scope includes them.
+  - spell check ranges: strings, comments and
+    text without escape sequences, and names after a `defines` word (`spellcheck.md`).
+  - bracket pairs: the grammar's `brackets`, paired
+    by nesting over the whole buffer, never inside strings or comments.
+    Not pairs any more: `<` `>`, Rust's closure `|` `|`, and quotes.
+  - auto-indent: a line keeps the indent of the
+    line before, one more inside a bracket opened on it (closed or not) or
+    after a line matching `increase_indent_pattern`; a line that closes a
+    bracket returns to the line that opened it, and one matching a decrease
+    pattern goes one level out. Nothing else indents (`lexer.md`).
+  - embedded parts, Markdown headings and tag names (for the items above the
+    list: embedded languages, the heading outline, JSX auto-close).
+  - The tokens of the last two buffer versions asked about are kept
+    (auto-indent reads the text before and after an edit); any other version
+    is lexed again (no incremental state). Buffers over 1 MiB are not lexed:
+    no highlights, scopes, brackets or auto-indent.
+  - A grammar forced with `Buffer::set_syntax`, or picked by file name for a
+    buffer without a language, only highlights.
+- Highlighting without a language: a buffer whose language has no grammar by
+  its name (Plain Text, Go Mod, ...) or that has no language gets the lexer
+  grammar named by its file name, then its extension, then the interpreter of
+  a `#!` first line (each matched against grammar names and aliases, ignoring
+  case); there is no separate fallback highlighter. Such a buffer is only
+  highlighted (no scopes, brackets or indent from the grammar).
+  - A single file opened on its own (the file is its own worktree root) is
+    detected by its file name like any other file.
+  - The status bar language button shows the grammar's name (e.g. "lua") when
+    a buffer has no language or is Plain Text.
+  - Markdown code fences and HTML `<script>`/`<style>` are lexed by the named
+    grammar inside the host's pass (`lexer.md`, embedding); a fence naming no
+    bundled grammar stays plain.
   - Search query inputs (buffer search, project search, text finder) are
-    highlighted with the bundled `regex` syntax while regex mode is on, and
-    stay unhighlighted otherwise.
+    highlighted with the `regex` grammar while regex mode is on
+    (`Buffer::set_syntax`), and stay unhighlighted otherwise.
   - LSP semantic tokens layer on top as usual.
 - HTML uses `vscode-html-language-server` (from `vscode-langservers-extracted`),
   started with `--stdio` and `provideFormatter: true`.

@@ -86,11 +86,7 @@ pub(crate) fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef {
-        grammar: Some(tree_sitter_yaml::LANGUAGE.into()),
-        adapters: vec![Arc::new(YamlLspAdapter)],
-        ..LanguageDef::new("yaml", settings())
-    }]
+    vec![LanguageDef { adapters: vec![Arc::new(YamlLspAdapter)], ..LanguageDef::new("yaml", settings()) }]
 }
 
 #[cfg(test)]

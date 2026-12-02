@@ -109,7 +109,7 @@ impl Editor {
         let runnable_task = match (&deployed_from, self.runnables.runnables((buffer_id, buffer_row)), &self.project) {
             (Some(CodeActionSource::Indicator(_)), _, _) | (_, None, _) | (_, _, None) => Task::ready(None),
             (_, Some(tasks), Some(project)) => {
-                let spawns = Self::runnable_tasks(project, &buffer, buffer_row, tasks, cx);
+                let spawns = Self::runnable_tasks(project, &buffer, tasks, cx);
                 let position =
                     snapshot.buffer_snapshot().anchor_before(Point::new(multibuffer_point.row, tasks.column));
                 cx.background_spawn(async move { Some(ResolvedTasks { tasks: spawns.await, position }) })

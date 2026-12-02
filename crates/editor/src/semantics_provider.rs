@@ -244,7 +244,7 @@ impl SemanticsProvider for WeakEntity<Project> {
                     }
                     PrepareRenameResponse::InvalidPosition => None,
                     PrepareRenameResponse::OnlyUnpreparedRenameSupported => {
-                        // Fallback on using TreeSitter info to determine identifier range
+                        // Fall back on the word at the position
                         buffer.read_with(cx, |buffer, _| {
                             let snapshot = buffer.snapshot();
                             let (range, kind) = snapshot.surrounding_word(position, None);
