@@ -4,7 +4,6 @@ use std::sync::atomic::AtomicBool;
 use anyhow::Context as _;
 use language::language_settings::COMPLETIONS;
 use lsp_types::CompletionContext;
-use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
@@ -43,7 +42,6 @@ use super::Context;
 use super::Editor;
 use super::EditorEvent;
 use super::Entity;
-use super::FxHashMap;
 use super::InsertTextFormat;
 use super::InsertTextMode;
 use super::Itertools as _;
@@ -59,9 +57,6 @@ use super::RefCell;
 use super::Result;
 use super::ResultExt as _;
 use super::Reverse;
-use super::Selection;
-use super::SelectionEffects;
-use super::SelectionGoal;
 use super::ShowCompletions;
 use super::ShowWordCompletions;
 use super::StringMatch;
@@ -172,12 +167,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn trigger_on_type_formatting(
-        &self,
-        input: String,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    pub(super) fn trigger_on_type_formatting(&self, input: String, cx: &mut Context<Self>) -> Option<Task<Result<()>>> {
         if input.chars().count() != 1 {
             return None;
         }
@@ -200,88 +190,9 @@ impl Editor {
             project.on_type_format(buffer.clone(), buffer_position, input, push_to_lsp_host_history, cx)
         })?;
 
-        // Cursors are right-biased, so an edit inserting text at one drags it along. Pin a
-        // left-biased copy, keyed by the current anchor so cursors the user moves are skipped.
-        // The pins are taken once pending autoindent has applied, or its whitespace would sit between
-        // the pin and the cursor.
-        let cursor_heads = self
-            .selections
-            .disjoint_anchors()
-            .iter()
-            .filter(|selection| selection.start == selection.end)
-            .map(|selection| selection.head())
-            .collect::<Vec<_>>();
-
-        Some(cx.spawn_in(window, async move |editor, cx| {
-            if let Some(waiter) = buffer.update(cx, |buffer, _| buffer.wait_for_autoindent_applied()) {
-                waiter.await?;
-            }
-            let cursors_to_pin = editor.update(cx, |editor, cx| {
-                let snapshot = editor.buffer.read(cx).snapshot(cx);
-                cursor_heads.into_iter().map(|head| (head, snapshot.anchor_before(head))).collect::<FxHashMap<_, _>>()
-            })?;
-            if let Some(transaction) = on_type_formatting.await? {
-                let (formatted_buffer_id, formatted_ranges) = buffer.update(cx, |buffer, _| {
-                    let formatted_ranges =
-                        buffer.edited_ranges_for_transaction::<usize>(&transaction).collect::<Vec<_>>();
-
-                    (buffer.buffer_id(), formatted_ranges)
-                });
-                editor.update_in(cx, |editor, window, cx| {
-                    let snapshot = editor.buffer.read(cx).snapshot(cx);
-                    let pinned_cursor = |selection: &Selection<Anchor>| {
-                        if selection.start != selection.end {
-                            return None;
-                        }
-                        let head = selection.head();
-                        let &cursor = cursors_to_pin.get(&head)?;
-                        let (buffer_cursor, cursor_snapshot) = snapshot.anchor_to_buffer_anchor(cursor)?;
-                        let (buffer_head, head_snapshot) = snapshot.anchor_to_buffer_anchor(head)?;
-                        if cursor_snapshot.buffer_id() != formatted_buffer_id
-                            || head_snapshot.buffer_id() != formatted_buffer_id
-                        {
-                            return None;
-                        }
-                        let cursor_offset = buffer_cursor.to_offset(cursor_snapshot);
-                        let head_offset = buffer_head.to_offset(head_snapshot);
-                        if cursor_offset == head_offset {
-                            return None;
-                        }
-                        // A gap in the formatter's edits means something else, such as a user edit
-                        // while the request was in flight, moved the cursor.
-                        let mut formatted_end = cursor_offset;
-                        for range in &formatted_ranges {
-                            if range.end <= formatted_end {
-                                continue;
-                            }
-                            if range.start > formatted_end || range.end > head_offset {
-                                break;
-                            }
-                            formatted_end = range.end;
-                        }
-                        (formatted_end == head_offset).then_some(cursor)
-                    };
-
-                    let mut restored_any_cursor = false;
-                    let pinned = editor
-                        .selections
-                        .disjoint_anchors()
-                        .iter()
-                        .map(|selection| match pinned_cursor(selection) {
-                            Some(cursor) => {
-                                restored_any_cursor = true;
-                                Selection { start: cursor, end: cursor, goal: SelectionGoal::None, ..*selection }
-                            }
-                            None => *selection,
-                        })
-                        .collect();
-                    if restored_any_cursor {
-                        editor
-                            // lint: expect(module_cycle)
-                            .change_selections(SelectionEffects::no_scroll(), window, cx, |s| s.select_anchors(pinned));
-                    }
-                    editor.refresh_document_highlights(cx);
-                })?;
+        Some(cx.spawn(async move |editor, cx| {
+            if on_type_formatting.await?.is_some() {
+                editor.update(cx, |editor, cx| editor.refresh_document_highlights(cx)).ok();
             }
             Ok(())
         }))

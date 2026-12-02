@@ -417,9 +417,12 @@
   converted to LF on format/save. There is no line-ending setting, selector or
   status bar indicator.
 - LSP on-type formatting (e.g. after Enter) waits for pending autoindent: the
-  request position and the cursors kept in place by the formatting edits are
-  both taken after the indentation is inserted, so the server sees the
-  indented column.
+  request position is taken after the indentation is inserted, so the server
+  sees the indented column. Its edits move cursors like any other edit: text
+  inserted at a cursor lands before it (as in VS Code), so a YAML `- ` list
+  prefix ends up left of the cursor. A server that wants the cursor elsewhere
+  says so with `window/showDocument`, which doesn't recenter the view when the
+  target is already on screen in the active editor.
 - There is no notion of private files or secrets: no `private_files` or
   `redact_private_values` settings, no `redactions.scm` queries, and no
   is-private flag on worktree entries or files. `.env`, key and

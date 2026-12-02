@@ -343,7 +343,7 @@ impl ScrollManager {
         self.ongoing.filter(delta, touch_phase);
     }
 
-    fn scroll_position(&self, snapshot: &DisplaySnapshot, cx: &App) -> gpui::Point<ScrollOffset> {
+    pub(crate) fn scroll_position(&self, snapshot: &DisplaySnapshot, cx: &App) -> gpui::Point<ScrollOffset> {
         let mut pos = self.anchor.read(cx).scroll_position(snapshot);
         if let Some(max_x) = self.scroll_max_x {
             pos.x = pos.x.min(max_x);

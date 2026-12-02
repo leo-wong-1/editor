@@ -101,8 +101,10 @@ use crate::Editor;
 use crate::EditorEvent;
 use crate::FormatTarget;
 use crate::NavigationData;
+use crate::RowExt as _;
 use crate::SelectionEffects;
 use crate::display_map::HighlightKey;
+use crate::display_map::ToDisplayPoint as _;
 use crate::persistence::SerializedEditor;
 use crate::scroll::ScrollAnchor;
 use crate::scroll::ScrollOffset;
@@ -1236,6 +1238,11 @@ fn chunk_search_range(
     }))
 }
 
+fn rows_on_screen(scroll_top: f64, visible_lines: f64, start_row: f64, end_row: f64) -> bool {
+    let scroll_bottom = scroll_top + visible_lines;
+    start_row >= scroll_top && start_row < scroll_bottom && end_row >= scroll_top && end_row < scroll_bottom
+}
+
 pub(crate) fn handle_lsp_show_document(
     workspace: &mut Workspace,
     request: &LanguageServerShowDocumentRequest,
@@ -1253,6 +1260,7 @@ pub(crate) fn handle_lsp_show_document(
         request.respond(false);
         return Task::ready(());
     };
+    let active_editor_id = workspace.active_item_as::<Editor>(cx).map(|editor| editor.entity_id());
     let open_task = workspace.open_abs_path(
         abs_path,
         OpenOptions { visible: Some(OpenVisible::None), focus: Some(request.take_focus), ..OpenOptions::default() },
@@ -1264,16 +1272,25 @@ pub(crate) fn handle_lsp_show_document(
             Ok(item) => match item.downcast::<Editor>().zip(request.selection) {
                 Some((editor, selection)) => editor
                     .update_in(cx, |editor, window, cx| {
-                        let snapshot = editor.buffer().read(cx).snapshot(cx);
+                        let display_snapshot = editor.display_snapshot(cx);
+                        let snapshot = display_snapshot.buffer_snapshot();
                         let range = language::range_from_lsp(selection);
                         let start = snapshot.point_utf16_to_offset(snapshot.clip_point_utf16(range.start, Bias::Left));
                         let end = snapshot.point_utf16_to_offset(snapshot.clip_point_utf16(range.end, Bias::Left));
-                        editor.change_selections(
-                            SelectionEffects::scroll(Autoscroll::center()),
-                            window,
-                            cx,
-                            |selections| selections.select_ranges([start..end]),
-                        );
+                        // A server placing the cursor in the editor being typed in must not recenter it.
+                        let target_on_screen = active_editor_id == Some(cx.entity_id())
+                            && editor.visible_line_count().is_some_and(|visible_lines| {
+                                rows_on_screen(
+                                    editor.scroll_manager.scroll_position(&display_snapshot, cx).y,
+                                    visible_lines,
+                                    start.to_display_point(&display_snapshot).row().as_f64(),
+                                    end.to_display_point(&display_snapshot).row().as_f64(),
+                                )
+                            });
+                        let autoscroll = if target_on_screen { Autoscroll::fit() } else { Autoscroll::center() };
+                        editor.change_selections(SelectionEffects::scroll(autoscroll), window, cx, |selections| {
+                            selections.select_ranges([start..end]);
+                        });
                     })
                     .is_ok(),
                 None => true,
@@ -1285,4 +1302,17 @@ pub(crate) fn handle_lsp_show_document(
         };
         request.respond(success);
     })
+}
+
+#[cfg(test)]
+mod show_document_tests {
+    use super::rows_on_screen;
+
+    #[test]
+    fn rows_on_screen_requires_both_ends_visible() {
+        assert!(rows_on_screen(10., 20., 10., 29.));
+        assert!(!rows_on_screen(10., 20., 9., 12.));
+        assert!(!rows_on_screen(10., 20., 12., 30.));
+        assert!(!rows_on_screen(10., 20., 40., 41.));
+    }
 }
