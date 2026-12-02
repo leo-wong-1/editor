@@ -113,7 +113,9 @@
 - TOML's language server is `tombi` (`tombi lsp`). It provides formatting
   (the TOML formatter under `"auto"`), lint diagnostics, completions and schema
   validation; configuration comes from the project's `tombi.toml` /
-  `[tool.tombi]`.
+  `[tool.tombi]`. tombi defaults to TOML v1.0.0 and has no CLI or
+  initialization option for the version, so this repo's root `tombi.toml`
+  sets `toml-version = "v1.1.0"` (the lexer accepts 1.1 syntax).
 - Terraform (`.tf`) and Terraform Vars (`.tfvars`) use `terraform-ls`
   (`terraform-ls serve`, from `PATH` only) with LSP language ids `terraform`
   and `terraform-vars`. It provides completions, navigation, references,
