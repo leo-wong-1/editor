@@ -31,7 +31,6 @@ use language::ManifestProvider;
 use language::ManifestQuery;
 use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
-use language::language_settings::SemanticTokenRules;
 use language::language_settings::WordsCompletionMode;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerId;
@@ -45,11 +44,6 @@ use smallvec::SmallVec;
 use util::merge_json_value_into;
 
 use crate::LanguageDef;
-
-fn semantic_token_rules() -> SemanticTokenRules {
-    serde_json::from_str(include_str!("rust/semantic_token_rules.json"))
-        .expect("failed to parse rust semantic_token_rules.json")
-}
 
 struct RustLspAdapter;
 
@@ -596,7 +590,6 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
         adapters: vec![Arc::new(RustLspAdapter)],
         context: Some(Arc::new(RustContextProvider)),
         manifest_name: Some(SharedString::new_static("Cargo.toml").into()),
-        semantic_token_rules: Some(semantic_token_rules()),
         ..LanguageDef::new("rust", settings())
     }]
 }
@@ -605,7 +598,7 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
 mod tests {
     #[test]
     fn semantic_token_rules_map_to_theme_styles() {
-        let rules = super::semantic_token_rules().rules;
+        let rules = crate::load_config("rust").semantic_token_rules;
         let first_style = |token_type: &str| {
             rules
                 .iter()

@@ -48,8 +48,6 @@ pub struct AllLanguageSettings {
     languages: FxHashMap<LanguageName, Arc<LanguageSettings>>,
     /// Extra file globs per language name, checked before path suffixes.
     pub file_types: FxHashMap<Arc<str>, (GlobSet, Vec<String>)>,
-    /// Semantic token rules applied above the defaults for each language.
-    semantic_token_rules: FxHashMap<LanguageName, SemanticTokenRules>,
 }
 
 impl Global for AllLanguageSettings {}
@@ -60,7 +58,6 @@ impl Default for AllLanguageSettings {
             fallback: Arc::new(LanguageSettings::fallback()),
             languages: FxHashMap::default(),
             file_types: FxHashMap::default(),
-            semantic_token_rules: FxHashMap::default(),
         }
     }
 }
@@ -193,26 +190,11 @@ impl AllLanguageSettings {
 
     /// Registers a language's settings, plus file globs that select the language
     /// before path suffixes do.
-    pub fn register(
-        name: LanguageName,
-        settings: LanguageSettings,
-        file_types: &[&str],
-        semantic_token_rules: Option<SemanticTokenRules>,
-        cx: &mut App,
-    ) {
-        cx.default_global::<Self>().insert(name, settings, file_types, semantic_token_rules);
+    pub fn register(name: LanguageName, settings: LanguageSettings, file_types: &[&str], cx: &mut App) {
+        cx.default_global::<Self>().insert(name, settings, file_types);
     }
 
-    fn insert(
-        &mut self,
-        name: LanguageName,
-        settings: LanguageSettings,
-        file_types: &[&str],
-        semantic_token_rules: Option<SemanticTokenRules>,
-    ) {
-        if let Some(rules) = semantic_token_rules {
-            self.semantic_token_rules.insert(name.clone(), rules);
-        }
+    fn insert(&mut self, name: LanguageName, settings: LanguageSettings, file_types: &[&str]) {
         if !file_types.is_empty() {
             let mut builder = GlobSetBuilder::new();
             for pattern in file_types {
@@ -223,10 +205,6 @@ impl AllLanguageSettings {
                 .insert(name.0.as_ref().into(), (globs, file_types.iter().map(ToString::to_string).collect()));
         }
         self.languages.insert(name, Arc::new(settings));
-    }
-
-    pub fn semantic_token_rules(&self, language_name: &LanguageName) -> Option<&SemanticTokenRules> {
-        self.semantic_token_rules.get(language_name)
     }
 
     /// Returns the [`LanguageSettings`] for the language with the specified name.
@@ -298,13 +276,8 @@ impl InlayHintKind {
     }
 }
 
-/// Custom rules for rendering LSP semantic tokens, loaded from each language's JSON.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(transparent)]
-pub struct SemanticTokenRules {
-    pub rules: Vec<SemanticTokenRule>,
-}
-
+/// A rule for rendering LSP semantic tokens, from a language's `config.toml`
+/// (`LanguageConfig::semantic_token_rules`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct SemanticTokenRule {
     pub token_type: Option<String>,
@@ -363,7 +336,7 @@ mod tests {
     fn language_falls_back_for_missing_or_unregistered_language() {
         let mut all = AllLanguageSettings::default();
         let rust = LanguageSettings { tab_size: NonZeroU32::new(2).unwrap(), ..LanguageSettings::fallback() };
-        all.insert(LanguageName::new_static("Rust"), rust.clone(), &[], None);
+        all.insert(LanguageName::new_static("Rust"), rust.clone(), &[]);
 
         assert_eq!(*all.language(Some(&LanguageName::new_static("Rust"))), rust);
         assert_eq!(*all.language(Some(&LanguageName::new_static("Go"))), LanguageSettings::fallback());
@@ -373,26 +346,14 @@ mod tests {
     #[test]
     fn insert_records_file_types_only_when_given() {
         let mut all = AllLanguageSettings::default();
-        all.insert(LanguageName::new_static("JSONC"), LanguageSettings::fallback(), &["tsconfig*.json"], None);
-        all.insert(LanguageName::new_static("JSON"), LanguageSettings::fallback(), &[], None);
+        all.insert(LanguageName::new_static("JSONC"), LanguageSettings::fallback(), &["tsconfig*.json"]);
+        all.insert(LanguageName::new_static("JSON"), LanguageSettings::fallback(), &[]);
 
         let (globs, patterns) = &all.file_types["JSONC"];
         assert!(globs.is_match("tsconfig.base.json"));
         assert!(!globs.is_match("package.json"));
         assert_eq!(patterns, &vec!["tsconfig*.json".to_owned()]);
         assert!(!all.file_types.contains_key("JSON"));
-    }
-
-    #[test]
-    fn insert_records_semantic_token_rules_only_when_given() {
-        let mut all = AllLanguageSettings::default();
-        let rust = LanguageName::new_static("Rust");
-        let go = LanguageName::new_static("Go");
-        all.insert(rust.clone(), LanguageSettings::fallback(), &[], Some(SemanticTokenRules::default()));
-        all.insert(go.clone(), LanguageSettings::fallback(), &[], None);
-
-        assert_eq!(all.semantic_token_rules(&rust), Some(&SemanticTokenRules::default()));
-        assert_eq!(all.semantic_token_rules(&go), None);
     }
 
     #[test]

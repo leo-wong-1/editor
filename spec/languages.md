@@ -79,17 +79,19 @@
 - One language, one file: everything for a language lives in
   `crates/languages/src`. Its module (`rust.rs`) has a `languages()` function
   returning its `LanguageDef`s: LSP adapters, task
-  context, manifest name, semantic token rules, settings and extra file globs.
+  context, manifest name, settings and extra file globs.
   Next to it, its directory (`rust/`) holds `config.toml`, embedded and
   looked up by directory name. `languages::init` is the
   single place that lists the modules and registers every definition.
   - Modules that cover several languages return them all (Go/Go Mod/Go Work,
     JSON/JSONC, Terraform/Terraform Vars, TSX/TypeScript/JavaScript).
+  - Semantic token rules are the `semantic_token_rules` array in `config.toml`
+    (`configuration.md`), not a separate file.
   - A language's lexer grammar is the one named like it (or aliased to its
     name); `config.toml` has no `grammar` key.
   - `config.toml` (`LanguageConfig`) is what the lexer cannot know: file
     matching, comment delimiters, autoclose/surround pairs, indent patterns,
-    per-scope overrides, word characters. Outdent rules are only
+    per-scope overrides, word characters, semantic token rules. Outdent rules are only
     `decrease_indent_patterns`; a block comment is always the
     `{ start, prefix, end, tab_size }` table. There are no hidden languages:
     every registered language is listed in the selector.

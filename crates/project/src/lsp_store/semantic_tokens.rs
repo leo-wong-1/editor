@@ -15,10 +15,9 @@ use gpui::Entity;
 use gpui::Task;
 use gpui_shared_string::SharedString;
 use language::Buffer;
+use language::Language;
 use language::LanguageName;
-use language::language_settings::AllLanguageSettings;
 use language::language_settings::SemanticTokenRule;
-use language::language_settings::SemanticTokenRules;
 use lsp::LanguageServerId;
 use rope::OffsetUtf16;
 use rope::PointUtf16;
@@ -294,13 +293,16 @@ impl LspStore {
     pub fn get_or_create_token_stylizer(
         &mut self,
         server_id: LanguageServerId,
-        language: Option<&LanguageName>,
-        cx: &mut App,
+        language: Option<&Language>,
     ) -> Option<&SemanticTokenStylizer> {
         let language = language?;
-        let language_rules = AllLanguageSettings::get_global(cx).semantic_token_rules(language)?;
-        let key = (server_id, language.clone());
-        let legend = self.semantic_tokens_legend(server_id, language)?;
+        let language_rules = &language.config().semantic_token_rules;
+        if language_rules.is_empty() {
+            return None;
+        }
+        let name = language.name();
+        let key = (server_id, name.clone());
+        let legend = self.semantic_tokens_legend(server_id, &name)?;
         let up_to_date =
             self.semantic_token_config.stylizers.get(&key).is_some_and(|(cached_legend, _)| cached_legend == legend);
         if !up_to_date {
@@ -388,7 +390,7 @@ impl SemanticTokenStylizer {
     fn new(
         server_id: LanguageServerId,
         legend: &lsp_types::SemanticTokensLegend,
-        language_rules: &SemanticTokenRules,
+        language_rules: &[SemanticTokenRule],
     ) -> Self {
         let token_types: FxHashMap<TokenType, SharedString> = legend
             .token_types
@@ -410,7 +412,7 @@ impl SemanticTokenStylizer {
                     rule.token_type.as_ref().is_none_or(|rule_token_type| rule_token_type == token_type_name.as_ref())
                 };
                 let matching_rules: Vec<SemanticTokenRule> =
-                    language_rules.rules.iter().rev().filter(filter).cloned().collect();
+                    language_rules.iter().rev().filter(filter).cloned().collect();
                 (*index, matching_rules)
             })
             .collect();
@@ -645,7 +647,7 @@ mod tests {
             style: vec![style.into()],
             ..Default::default()
         };
-        let rules = SemanticTokenRules { rules: vec![rule("function", "first"), rule("function", "second")] };
+        let rules = [rule("function", "first"), rule("function", "second")];
         let stylizer = SemanticTokenStylizer::new(LanguageServerId(0), &legend, &rules);
 
         let styles = |token_type| {

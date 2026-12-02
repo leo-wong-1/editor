@@ -19,7 +19,6 @@ use language::RunContext;
 use language::language_settings::Formatter;
 use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
-use language::language_settings::SemanticTokenRules;
 use language::language_settings::WordsCompletionMode;
 use rustc_hash::FxHashMap;
 use task::SpawnInTerminal;
@@ -247,15 +246,7 @@ pub(crate) fn settings() -> LanguageSettings {
     }
 }
 
-/// Shared by TypeScript, TSX and JavaScript. Covers only the tokens where tsgo beats
-/// the lexer and the theme has a distinct colour; the rest stay the lexer's.
-fn semantic_token_rules() -> SemanticTokenRules {
-    serde_json::from_str(include_str!("typescript/semantic_token_rules.json"))
-        .expect("failed to parse typescript semantic_token_rules.json")
-}
-
 pub(crate) fn languages(fs: Arc<Fs>, biome: Arc<dyn LspAdapter>) -> Vec<LanguageDef> {
-    let rules = semantic_token_rules();
     let tsgo: Arc<dyn LspAdapter> = Arc::new(TsgoLspAdapter::new(Arc::clone(&fs)));
     let context: Arc<dyn ContextProvider> = Arc::new(TypeScriptContextProvider::new(fs));
     ["tsx", "typescript", "javascript"]
@@ -263,7 +254,6 @@ pub(crate) fn languages(fs: Arc<Fs>, biome: Arc<dyn LspAdapter>) -> Vec<Language
         .map(|dir| LanguageDef {
             adapters: vec![Arc::clone(&tsgo), Arc::clone(&biome)],
             context: Some(Arc::clone(&context)),
-            semantic_token_rules: Some(rules.clone()),
             ..LanguageDef::new(dir, settings())
         })
         .collect()
@@ -319,7 +309,10 @@ mod tests {
 
     #[test]
     fn semantic_token_rules_cover_only_what_beats_the_lexer() {
-        let rules = super::semantic_token_rules().rules;
+        let rules = crate::load_config("typescript").semantic_token_rules;
+        for dir in ["tsx", "javascript"] {
+            assert_eq!(crate::load_config(dir).semantic_token_rules, rules, "{dir}");
+        }
         let style = |token_type: &str| {
             rules.iter().find(|rule| rule.token_type.as_deref() == Some(token_type)).map(|rule| rule.style.clone())
         };

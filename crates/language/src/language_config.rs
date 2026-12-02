@@ -11,6 +11,7 @@ use serde::Serializer;
 use serde::de;
 
 use crate::LanguageName;
+use crate::language_settings::SemanticTokenRule;
 
 /// Top-level configuration for a language, typically loaded from a `config.toml`
 /// shipped with the editor.
@@ -86,6 +87,10 @@ pub struct LanguageConfig {
     /// A list of characters that ed should treat as word characters for linked edit operations.
     #[serde(default)]
     pub linked_edit_characters: FxHashSet<char>,
+    /// How this language's LSP semantic tokens are styled; an earlier rule wins. Tokens are
+    /// only requested for languages that have rules.
+    #[serde(default)]
+    pub semantic_token_rules: Vec<SemanticTokenRule>,
 }
 
 impl LanguageConfig {
@@ -119,6 +124,7 @@ impl Default for LanguageConfig {
             jsx_tag_auto_close: false,
             completion_query_characters: FxHashSet::default(),
             linked_edit_characters: FxHashSet::default(),
+            semantic_token_rules: Vec::new(),
         }
     }
 }
@@ -325,6 +331,37 @@ fn deserialize_regex_vec<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Regex>, 
 #[cfg(test)]
 mod tests {
     use super::LanguageConfig;
+    use crate::language_settings::SemanticTokenColorOverride;
+
+    #[test]
+    fn from_toml_reads_semantic_token_rules_in_order() {
+        let config = LanguageConfig::from_toml(
+            r##"
+            name = "Test"
+            auto_indent_using_last_non_empty_line = true
+            semantic_token_rules = [
+                { token_type = "variable", token_modifiers = ["mutable"], underline = true },
+                { token_modifiers = ["unsafe"], foreground_color = "#d08770ff" },
+                { token_type = "enum", style = ["enum", "type"] },
+            ]
+            "##,
+        )
+        .unwrap();
+        let [mutable, unsafe_, enum_] = config.semantic_token_rules.as_slice() else { panic!("three rules") };
+        assert_eq!(mutable.token_type.as_deref(), Some("variable"));
+        assert_eq!(mutable.token_modifiers, ["mutable"]);
+        assert_eq!(mutable.underline, Some(SemanticTokenColorOverride::InheritForeground(true)));
+        assert_eq!(unsafe_.token_type, None);
+        assert!(unsafe_.foreground_color.is_some());
+        assert_eq!(enum_.style, ["enum", "type"]);
+
+        assert!(
+            LanguageConfig::from_toml("name = \"Test\"\nauto_indent_using_last_non_empty_line = true")
+                .unwrap()
+                .semantic_token_rules
+                .is_empty()
+        );
+    }
 
     #[test]
     fn from_toml_reads_comments_and_indent_patterns() {

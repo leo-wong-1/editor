@@ -14,7 +14,6 @@ use gpui::UnderlineStyle;
 use itertools::Itertools as _;
 use language::LanguageName;
 use language::LanguageRegistry;
-use language::language_settings::AllLanguageSettings;
 use language::language_settings::SemanticTokenColorOverride;
 use language::language_settings::SemanticTokenFontStyle;
 use language::language_settings::SemanticTokenFontWeight;
@@ -111,9 +110,8 @@ impl Editor {
                 let buffer = editor_buffer.read(cx);
                 let editor_buffer_id = buffer.buffer_id();
                 // Tokens are only styled for languages with rules, so don't ask servers for the rest.
-                let has_rules = buffer.language().is_some_and(|language| {
-                    AllLanguageSettings::get_global(cx).semantic_token_rules(&language.name()).is_some()
-                });
+                let has_rules =
+                    buffer.language().is_some_and(|language| !language.config().semantic_token_rules.is_empty());
                 (has_rules && self.registered_buffers.contains_key(&editor_buffer_id))
                     .then_some((editor_buffer_id, editor_buffer))
             })
@@ -204,11 +202,9 @@ impl Editor {
                             }
                         }
 
-                        let language_name = editor
-                            .buffer()
-                            .read(cx)
-                            .buffer(buffer_id)
-                            .and_then(|buf| buf.read(cx).language().map(|l| l.name()));
+                        let language =
+                            editor.buffer().read(cx).buffer(buffer_id).and_then(|buf| buf.read(cx).language().cloned());
+                        let language_name = language.as_ref().map(|language| language.name());
 
                         let Some(project) = project.upgrade() else {
                             return;
@@ -223,12 +219,12 @@ impl Editor {
                             )
                         };
                         editor.display_map.update(cx, |display_map, cx| {
-                            project.read(cx).lsp_store().update(cx, |lsp_store, cx| {
+                            project.read(cx).lsp_store().update(cx, |lsp_store, _| {
                                 let mut token_highlights = Vec::new();
                                 let mut interner = HighlightStyleInterner::default();
                                 for (server_id, server_tokens) in tokens {
                                     let Some(stylizer) =
-                                        lsp_store.get_or_create_token_stylizer(server_id, language_name.as_ref(), cx)
+                                        lsp_store.get_or_create_token_stylizer(server_id, language.as_deref())
                                     else {
                                         continue;
                                     };

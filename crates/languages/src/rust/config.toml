@@ -17,3 +17,57 @@ brackets = [
 ]
 block_comment = { start = "/*", prefix = "* ", end = "*/", tab_size = 1 }
 documentation_comment = { start = "/*", prefix = "* ", end = "*/", tab_size = 1 }
+semantic_token_rules = [
+    { token_type = "variable", token_modifiers = ["mutable"], underline = true },
+    { token_type = "parameter", token_modifiers = ["mutable"], underline = true },
+    { token_type = "selfKeyword", token_modifiers = ["mutable"], underline = true },
+    { token_type = "static", token_modifiers = ["mutable"], underline = true },
+    { token_modifiers = ["unsafe"], foreground_color = "#d08770ff" },
+    { token_type = "operator", token_modifiers = ["controlFlow"], style = ["keyword"] },
+
+    { token_type = "attribute", style = ["attribute"] },
+    { token_type = "builtinAttribute", style = ["attribute"] },
+    { token_type = "decorator", style = ["attribute"] },
+    { token_type = "derive", style = ["attribute"] },
+    { token_type = "deriveHelper", style = ["attribute"] },
+    { token_type = "toolModule", style = ["attribute"] },
+    { token_type = "lifetime", style = ["lifetime"] },
+    { token_type = "label", style = ["lifetime"] },
+
+    { token_type = "builtinType", style = ["type"] },
+    { token_type = "enum", style = ["type"] },
+    { token_type = "enumMember", style = ["variant"] },
+    { token_type = "interface", style = ["type"] },
+    { token_type = "selfTypeKeyword", style = ["type"] },
+    { token_type = "struct", style = ["type"] },
+    { token_type = "typeAlias", style = ["type"] },
+    { token_type = "typeParameter", style = ["type"] },
+    { token_type = "union", style = ["type"] },
+
+    { token_type = "const", style = ["constant"] },
+    { token_type = "constParameter", style = ["constant"] },
+    { token_type = "static", style = ["constant"] },
+
+    { token_type = "namespace", style = ["variable"] },
+    { token_type = "variable", style = ["variable"] },
+    { token_type = "parameter", style = ["variable.parameter"] },
+    { token_type = "selfKeyword", style = ["variable.special"] },
+    { token_type = "property", style = ["property"] },
+
+    { token_type = "function", style = ["function"] },
+    { token_type = "macro", style = ["function"] },
+    { token_type = "procMacro", style = ["function"] },
+    { token_type = "method", style = ["function.method"] },
+
+    { token_type = "string", style = ["string"] },
+    { token_type = "character", style = ["string"] },
+    { token_type = "escapeSequence", style = ["string.escape"] },
+    { token_type = "invalidEscapeSequence", style = ["string.escape"] },
+    { token_type = "formatSpecifier", style = ["string.escape"] },
+
+    { token_type = "boolean", style = ["boolean"] },
+    { token_type = "keyword", style = ["keyword"] },
+    { token_type = "number", style = ["number"] },
+    { token_type = "operator", style = ["operator"] },
+    { token_type = "punctuation", style = ["punctuation"] },
+]

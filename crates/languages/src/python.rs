@@ -24,7 +24,6 @@ use language::language_settings::Formatter;
 use language::language_settings::LanguageServerFormatterSpecifier;
 use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
-use language::language_settings::SemanticTokenRules;
 use language::language_settings::WordsCompletionMode;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerName;
@@ -38,11 +37,6 @@ use task::SpawnInTerminal;
 use crate::LanguageDef;
 use crate::leading_word;
 use crate::lines;
-
-fn semantic_token_rules() -> SemanticTokenRules {
-    serde_json::from_str(include_str!("python/semantic_token_rules.json"))
-        .expect("failed to parse python semantic_token_rules.json")
-}
 
 /// The project virtual environment, always `.venv` at the worktree root.
 const VENV_DIR: &str = ".venv";
@@ -352,7 +346,6 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
         adapters: vec![Arc::new(TyLspAdapter), Arc::new(RuffLspAdapter)],
         context: Some(Arc::new(PythonContextProvider)),
         manifest_name: Some(SharedString::new_static("pyproject.toml").into()),
-        semantic_token_rules: Some(semantic_token_rules()),
         ..LanguageDef::new("python", settings())
     }]
 }

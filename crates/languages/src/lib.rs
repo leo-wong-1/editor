@@ -14,7 +14,6 @@ use language::ManifestProvider;
 use language::PLAIN_TEXT;
 use language::language_settings::AllLanguageSettings;
 use language::language_settings::LanguageSettings;
-use language::language_settings::SemanticTokenRules;
 use project::library::LibraryProviders;
 use python::PyprojectTomlManifestProvider;
 use rust::CargoLibraryProvider;
@@ -68,7 +67,7 @@ pub fn init(languages: Arc<LanguageRegistry>, fs: Arc<Fs>, cx: &mut App) {
     for definition in definitions.into_iter().flatten() {
         register(&languages, definition, cx);
     }
-    AllLanguageSettings::register(PLAIN_TEXT.name(), plain_text::settings(), &[], None, cx);
+    AllLanguageSettings::register(PLAIN_TEXT.name(), plain_text::settings(), &[], cx);
 
     let manifest_providers: [Arc<dyn ManifestProvider>; 2] =
         [Arc::from(CargoManifestProvider), Arc::from(PyprojectTomlManifestProvider)];
@@ -102,7 +101,6 @@ pub(crate) struct LanguageDef {
     adapters: Vec<Arc<dyn LspAdapter>>,
     context: Option<Arc<dyn ContextProvider>>,
     manifest_name: Option<ManifestName>,
-    semantic_token_rules: Option<SemanticTokenRules>,
     settings: LanguageSettings,
     /// File globs that select the language before path suffixes do.
     file_types: &'static [&'static str],
@@ -111,22 +109,14 @@ pub(crate) struct LanguageDef {
 impl LanguageDef {
     /// A language with no servers or tasks.
     pub(crate) const fn new(dir: &'static str, settings: LanguageSettings) -> Self {
-        Self {
-            dir,
-            adapters: Vec::new(),
-            context: None,
-            manifest_name: None,
-            semantic_token_rules: None,
-            settings,
-            file_types: &[],
-        }
+        Self { dir, adapters: Vec::new(), context: None, manifest_name: None, settings, file_types: &[] }
     }
 }
 
 fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App) {
-    let LanguageDef { dir, adapters, context, manifest_name, semantic_token_rules, settings, file_types } = definition;
+    let LanguageDef { dir, adapters, context, manifest_name, settings, file_types } = definition;
     let config = load_config(dir);
-    AllLanguageSettings::register(config.name.clone(), settings, file_types, semantic_token_rules, cx);
+    AllLanguageSettings::register(config.name.clone(), settings, file_types, cx);
     for adapter in adapters {
         languages.register_lsp_adapter(config.name.clone(), adapter);
     }

@@ -22,7 +22,6 @@ use language::RunContext;
 use language::language_settings::Formatter;
 use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
-use language::language_settings::SemanticTokenRules;
 use language::language_settings::WordsCompletionMode;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerName;
@@ -34,11 +33,6 @@ use task::SpawnInTerminal;
 use crate::LanguageDef;
 use crate::leading_word;
 use crate::lines;
-
-fn semantic_token_rules() -> SemanticTokenRules {
-    serde_json::from_str(include_str!("go/semantic_token_rules.json"))
-        .expect("failed to parse go semantic_token_rules.json")
-}
 
 fn server_binary_arguments() -> Vec<OsString> {
     vec!["-mode=stdio".into()]
@@ -437,7 +431,6 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
         LanguageDef {
             adapters: vec![Arc::clone(&adapter)],
             context: Some(Arc::clone(&context)),
-            semantic_token_rules: Some(semantic_token_rules()),
             ..LanguageDef::new("go", settings())
         },
         LanguageDef {

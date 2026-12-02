@@ -20,6 +20,12 @@ word_characters = ["#", "$"]
 
 jsx_tag_auto_close = true
 linked_edit_characters = [".", "-"]
+# Same in TypeScript, TSX and JavaScript: only where tsgo beats the lexer and the theme has a distinct colour.
+semantic_token_rules = [
+    { token_type = "class", style = ["type"] },
+    { token_type = "enum", style = ["enum", "type"] },
+    { token_type = "enumMember", style = ["type"] },
+]
 
 [overrides.element]
 line_comments = { remove = true }

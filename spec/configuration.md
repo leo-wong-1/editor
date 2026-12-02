@@ -143,10 +143,10 @@ migrator, or Vim/Helix mode.
 - Fonts and font sizes are not settings; see "Fonts" in `ui-layout.md`. There
   are no theme settings: buffer line height (1.618) and unnecessary-code fade
   (0.3) are constants in `theme::built_in`.
-- Semantic token rules are per language only, with no fallback rules: each
-  language's `semantic_token_rules.json` (Rust, Go, Python) is complete and is
-  registered with the language's settings in `AllLanguageSettings`. TypeScript,
-  TSX and JavaScript share one deliberately partial file: only `class`, `enum`
+- Semantic token rules are per language only, with no fallback rules: the
+  `semantic_token_rules` array in each language's `config.toml` (Rust, Go,
+  Python) is complete, and an earlier rule wins. TypeScript, TSX and
+  JavaScript repeat one deliberately partial list: only `class`, `enum`
   and `enumMember` are mapped, since those are the tokens where tsgo beats
   the lexer (identifiers in value position) and the built-in theme has a
   distinct colour; token types without a rule produce no highlight. A language
