@@ -729,7 +729,7 @@ impl EditorMode {
     }
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SoftWrap {
     /// Prefer a single line generally, unless an overly long line is encountered.
     None,
@@ -1272,7 +1272,7 @@ struct NavigationOverlayLabel {
     scale_factor: f32,
 }
 
-#[derive(Default, Debug, Clone, Copy)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GutterDimensions {
     left_padding: Pixels,
     right_padding: Pixels,

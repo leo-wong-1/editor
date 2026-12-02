@@ -39,9 +39,9 @@
   requested under an id path of its own (`cached-view`) so that it doesn't
   count as a request under the view's path.
 - A plain measure function is dropped in the first frame its path goes
-  unrequested, since it can hold on to anything (the auto-height editor's
-  holds its entity). Retained ones stay with their nodes, so they must not
-  capture handles whose lifetime matters.
+  unrequested, since it can hold on to anything. Retained ones stay with
+  their nodes, so they must not capture handles whose lifetime matters (the
+  auto-height editor's holds its entity weakly).
 - A tree is skipped whole when its root was laid out as a root the last time
   it was requested, in the same available space and no other in that frame,
   and nothing under it was invalidated since. This is the common case: a
@@ -61,7 +61,10 @@
   element says it measures the same (`retain` compares a `MeasureState`).
   Text compares text, runs, text style, font size and line height; `list`
   and `uniform_list` compare what they are sized from. The auto-height
-  editor is not retained.
+  editor (idea from upstream #67224) compares its line limits, font metrics,
+  soft wrap mode, gutter dimensions, last display row and tab map version, so
+  it is measured again only when its rows or the given space change. Its
+  measure function is also what sets its wrap width.
 - A measure function that leaves what the element paints in its state (text
   keeps its shaped lines; `MeasureState::RESETS`) depends on the sizes Taffy
   asked for and their order. Such state is only carried into the next frame

@@ -2651,7 +2651,7 @@ impl Window {
     ///
     /// A measure function that leaves results in its state for the element to paint must say so
     /// with [`MeasureState::RESETS`].
-    pub(crate) fn request_retained_measured_layout<S, F>(
+    pub fn request_retained_measured_layout<S, F>(
         &mut self,
         style: Style,
         retain: impl FnOnce(&S) -> bool,

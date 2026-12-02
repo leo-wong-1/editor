@@ -358,7 +358,7 @@ pub use svg_renderer::SvgRenderer;
 pub(crate) use tab_stop::TabStopMap;
 pub use taffy::AvailableSpace;
 pub use taffy::LayoutId;
-pub(crate) use taffy::MeasureState;
+pub use taffy::MeasureState;
 use taffy::TaffyLayoutEngine;
 pub use text_system::Boundary;
 pub use text_system::Font;

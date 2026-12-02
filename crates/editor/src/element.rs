@@ -40,7 +40,9 @@ use gpui::Element;
 use gpui::ElementId;
 use gpui::ElementInputHandler;
 use gpui::Entity;
+use gpui::EntityId;
 use gpui::Focusable as _;
+use gpui::Font;
 use gpui::FontId;
 use gpui::GlobalElementId;
 use gpui::Hitbox;
@@ -48,6 +50,7 @@ use gpui::HitboxBehavior;
 use gpui::Hsla;
 use gpui::IntoElement;
 use gpui::IsZero as _;
+use gpui::MeasureState;
 use gpui::Pixels;
 use gpui::ShapedLine;
 use gpui::Size;
@@ -1307,25 +1310,39 @@ impl Element for EditorElement {
                         window.request_layout(style, None, cx)
                     }
                     EditorMode::AutoHeight { min_lines, max_lines } => {
-                        let editor_handle = cx.entity();
-                        window.request_measured_layout(
+                        let measure = Rc::new(AutoHeightMeasure::new(editor, min_lines, max_lines, window, cx));
+                        // Retained with the layout node, so it must not keep the editor alive.
+                        let editor_handle = cx.weak_entity();
+                        let (layout_id, _) = window.request_retained_measured_layout(
                             Style::default(),
-                            move |known_dimensions, available_space, window, cx| {
-                                editor_handle
-                                    .update(cx, |editor, cx| {
-                                        compute_auto_height_layout(
-                                            editor,
-                                            min_lines,
-                                            max_lines,
-                                            known_dimensions,
-                                            available_space.width,
-                                            window,
-                                            cx,
-                                        )
-                                    })
-                                    .unwrap_or_default()
+                            |kept: &AutoHeightMeasure| *kept == *measure,
+                            || {
+                                (
+                                    Rc::clone(&measure),
+                                    move |known_dimensions: Size<Option<Pixels>>,
+                                          available_space: Size<AvailableSpace>,
+                                          window: &mut Window,
+                                          cx: &mut App| {
+                                        editor_handle
+                                            .update(cx, |editor, cx| {
+                                                compute_auto_height_layout(
+                                                    editor,
+                                                    min_lines,
+                                                    max_lines,
+                                                    known_dimensions,
+                                                    available_space.width,
+                                                    window,
+                                                    cx,
+                                                )
+                                            })
+                                            .ok()
+                                            .flatten()
+                                            .unwrap_or_default()
+                                    },
+                                )
                             },
-                        )
+                        );
+                        layout_id
                     }
                     EditorMode::Minimap { .. } => {
                         let mut style = Style::default();
@@ -2846,6 +2863,53 @@ fn calculate_wrap_width(soft_wrap: SoftWrap, editor_width: Pixels, em_width: Pix
     match soft_wrap {
         SoftWrap::None => wrap_width_for(MAX_LINE_LEN as u32 / 2),
         SoftWrap::EditorWidth => editor_width,
+    }
+}
+
+/// Everything an auto-height editor's measured size depends on besides the space it is given,
+/// so it is measured again only when one of them changes.
+#[derive(PartialEq)]
+struct AutoHeightMeasure {
+    editor: EntityId,
+    min_lines: usize,
+    max_lines: Option<usize>,
+    font: Font,
+    font_size: Pixels,
+    line_height: Pixels,
+    soft_wrap: SoftWrap,
+    gutter_dimensions: GutterDimensions,
+    max_row: DisplayRow,
+    tab_version: usize,
+}
+
+impl MeasureState for AutoHeightMeasure {}
+
+impl AutoHeightMeasure {
+    fn new(
+        editor: &Editor,
+        min_lines: usize,
+        max_lines: Option<usize>,
+        window: &Window,
+        cx: &mut Context<Editor>,
+    ) -> Self {
+        let style = editor.style.as_ref().expect("style is set before rendering");
+        let font = style.text.font();
+        let font_id = window.text_system().resolve_font(&font);
+        let font_size = style.text.font_size.to_pixels(window.rem_size());
+        let line_height = style.text.line_height_in_pixels(window.rem_size());
+        let snapshot = editor.snapshot(window, cx);
+        Self {
+            editor: cx.entity_id(),
+            min_lines,
+            max_lines,
+            font,
+            font_size,
+            line_height,
+            soft_wrap: editor.soft_wrap_mode(cx),
+            gutter_dimensions: snapshot.gutter_dimensions(font_id, font_size, window, cx),
+            max_row: snapshot.max_point().row(),
+            tab_version: snapshot.display_snapshot.tab_snapshot().version,
+        }
     }
 }
 
