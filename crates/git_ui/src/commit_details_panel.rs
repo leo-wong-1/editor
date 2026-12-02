@@ -76,6 +76,7 @@ use ui::Chip;
 use ui::Clickable as _;
 use ui::Color;
 use ui::ContextMenu;
+use ui::ContextMenuEntry;
 use ui::DiffStat;
 use ui::Disclosure;
 use ui::Divider;
@@ -137,6 +138,9 @@ pub(crate) struct CommitDetailsPanel {
     ref_names: Vec<SharedString>,
     ref_color: Hsla,
     files: Option<Vec<ChangedFileEntry>>,
+    /// The changed files list as shown, rebuilt by `rebuild_rows` when the
+    /// files, view mode or expanded folders change.
+    rows: Rc<[ChangedFileTreeEntry]>,
     /// Kept so opening a file in the commit view skips reloading it from git.
     diff: Option<Arc<CommitDiff>>,
     diff_stats: (usize, usize),
@@ -171,6 +175,7 @@ impl CommitDetailsPanel {
             ref_names: Vec::new(),
             ref_color: Hsla::default(),
             files: None,
+            rows: Rc::default(),
             diff: None,
             diff_stats: (0, 0),
             message: None,
@@ -216,6 +221,7 @@ impl CommitDetailsPanel {
         self.diff_stats = (0, 0);
         self.message = None;
         self.expanded_dirs.clear();
+        self.rebuild_rows();
         self.selected_path = None;
         self.files_scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
         self._diff_task = None;
@@ -262,6 +268,7 @@ impl CommitDetailsPanel {
         self.files = Some(diff.files.iter().map(ChangedFileEntry::from_commit_file).collect());
         self.diff_stats = compute_diff_stats(&diff);
         self.diff = Some(diff);
+        self.rebuild_rows();
         cx.notify();
     }
 
@@ -278,8 +285,8 @@ impl CommitDetailsPanel {
     /// Highlights `repo_path` in the changed files, expanding its folders and
     /// scrolling it into view.
     pub(crate) fn reveal_file(&mut self, repo_path: &RepoPath, cx: &mut Context<Self>) {
-        for dir in ancestor_dirs(repo_path) {
-            self.expanded_dirs.insert(dir, true);
+        if expand_ancestor_dirs(&mut self.expanded_dirs, repo_path) {
+            self.rebuild_rows();
         }
         self.select_path(repo_path.clone(), cx);
     }
@@ -290,8 +297,18 @@ impl CommitDetailsPanel {
         cx.notify();
     }
 
-    fn rows(&self) -> Vec<ChangedFileTreeEntry> {
-        changed_file_rows(self.files.clone().unwrap_or_default(), self.view_mode, &self.expanded_dirs)
+    fn rows(&self) -> Rc<[ChangedFileTreeEntry]> {
+        Rc::clone(&self.rows)
+    }
+
+    fn rebuild_rows(&mut self) {
+        self.rows =
+            changed_file_rows(self.files.clone().unwrap_or_default(), self.view_mode, &self.expanded_dirs).into();
+    }
+
+    /// The selected row, if any.
+    pub(crate) const fn selected_path(&self) -> Option<&RepoPath> {
+        self.selected_path.as_ref()
     }
 
     fn selected_row(&self, rows: &[ChangedFileTreeEntry]) -> Option<usize> {
@@ -355,6 +372,7 @@ impl CommitDetailsPanel {
 
     fn set_dir_expanded(&mut self, path: RepoPath, expanded: bool, cx: &mut Context<Self>) {
         self.expanded_dirs.insert(path, expanded);
+        self.rebuild_rows();
         cx.notify();
     }
 
@@ -418,6 +436,7 @@ impl CommitDetailsPanel {
 
     pub(crate) fn toggle_view_mode(&mut self, cx: &mut Context<Self>) {
         self.view_mode = self.view_mode.toggled();
+        self.rebuild_rows();
         self.files_scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
     }
@@ -434,6 +453,11 @@ impl CommitDetailsPanel {
             self.repository.upgrade().map(|repository| repository.read(cx).repo_path_to_abs_path(&repo_path));
         self.selected_path = Some(repo_path.clone());
         let focus_handle = self.focus_handle.clone();
+        // A binary file has no text to show as a revision.
+        let is_binary = self
+            .diff
+            .as_ref()
+            .is_some_and(|diff| diff.files.iter().any(|file| file.path == repo_path && file.is_binary));
         let context_menu = ContextMenu::build(window, cx, move |menu, _, _| {
             let emit = |event: fn(RepoPath) -> CommitDetailsEvent| {
                 let panel = panel.clone();
@@ -447,7 +471,11 @@ impl CommitDetailsPanel {
                 // The keys the git panel's file menu shows for the same entries.
                 .entry("Open Diff", Some(Box::new(menu::Confirm)), emit(CommitDetailsEvent::OpenDiff))
                 .entry("Open File Diff", Some(Box::new(menu::SecondaryConfirm)), emit(CommitDetailsEvent::OpenFileDiff))
-                .entry("Open Revision", None, emit(CommitDetailsEvent::OpenRevision))
+                .item(
+                    ContextMenuEntry::new("Open Revision")
+                        .disabled(is_binary)
+                        .handler(emit(CommitDetailsEvent::OpenRevision)),
+                )
                 .separator()
                 .when_some(abs_path, |menu, abs_path| {
                     menu.entry("Copy Path", Some(Box::new(CopyPath)), move |_, cx| {
@@ -674,7 +702,12 @@ impl CommitDetailsPanel {
         let changed_files_count = self.files.as_ref().map_or(0, Vec::len);
         let (lines_added, lines_removed) = self.diff_stats;
         let is_tree_view = self.view_mode.is_tree();
-        let rows = Rc::new(self.rows());
+        let focused = self.focus_handle.is_focused(window);
+        let rows = self.rows();
+        // The sidebar's keys need a target as soon as it is focused. Nothing is opened.
+        if focused && self.selected_path.is_none() {
+            self.selected_path = rows.first().map(|row| row.path().clone());
+        }
         // Keep a pending scroll until the changed files have loaded.
         if self.files.is_some()
             && mem::take(&mut self.scroll_to_selected)
@@ -683,7 +716,6 @@ impl CommitDetailsPanel {
             self.files_scroll_handle.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
         let selected_path = self.selected_path.clone();
-        let focused = self.focus_handle.is_focused(window);
 
         let view_toggle = IconButton::new("toggle-changed-files-view", IconName::ListTree)
             .icon_size(IconSize::Small)
@@ -1223,6 +1255,16 @@ fn ancestor_dirs(path: &RepoPath) -> Vec<RepoPath> {
     dirs
 }
 
+/// Expands the folders containing `path`. Returns whether any was collapsed
+/// (folders are expanded unless recorded otherwise).
+fn expand_ancestor_dirs(expanded_dirs: &mut FxHashMap<RepoPath, bool>, path: &RepoPath) -> bool {
+    let mut changed = false;
+    for dir in ancestor_dirs(path) {
+        changed |= expanded_dirs.insert(dir, true) == Some(false);
+    }
+    changed
+}
+
 /// Rows of the changed files list in display order: folders and files as a
 /// tree, or the files alone grouped by status.
 fn changed_file_rows(
@@ -1370,6 +1412,7 @@ mod tests {
     use super::changed_file_rows;
     use super::commit_message_style;
     use super::compute_diff_stats;
+    use super::expand_ancestor_dirs;
     use super::file_diff_stats;
     use super::format_timestamp;
     use super::is_head_ref;
@@ -1411,6 +1454,19 @@ mod tests {
             ["crates", "crates/git_ui", "crates/git_ui/src"].iter().map(|dir| RepoPath::new(dir).unwrap()).collect();
         assert_eq!(dirs, expected);
         assert!(ancestor_dirs(&RepoPath::new("README.md").unwrap()).is_empty());
+    }
+
+    #[test]
+    fn expand_ancestor_dirs_works() {
+        let path = RepoPath::new("a/b/x.rs").unwrap();
+        let (a, b) = (RepoPath::new("a").unwrap(), RepoPath::new("a/b").unwrap());
+        let mut expanded = FxHashMap::default();
+        assert!(!expand_ancestor_dirs(&mut expanded, &path));
+        assert_eq!(expanded.get(&a), Some(&true));
+        expanded.insert(b.clone(), false);
+        assert!(expand_ancestor_dirs(&mut expanded, &path));
+        assert_eq!(expanded.get(&b), Some(&true));
+        assert!(!expand_ancestor_dirs(&mut expanded, &RepoPath::new("top.rs").unwrap()));
     }
 
     #[test]

@@ -116,7 +116,7 @@ pub(crate) struct CommitFileSource {
     pub(crate) diff_stat: (usize, usize),
     /// The commit view the file comes from, kept alive for the sidebar even
     /// when it isn't open as a tab.
-    pub(crate) _commit_view: gpui::AnyEntity,
+    pub(crate) commit_view: gpui::AnyEntity,
 }
 
 impl SoloDiffView {
@@ -362,6 +362,11 @@ impl SoloDiffView {
         self.repository_id == repository.read(cx).id
             && &self.repo_path == repo_path
             && self.commit.as_ref().map(|commit| commit.sha.as_ref()) == sha
+    }
+
+    /// The commit view this shows a file of, if any.
+    pub(crate) fn commit_view(&self) -> Option<&gpui::AnyEntity> {
+        self.commit.as_ref().map(|commit| &commit.commit_view)
     }
 
     /// The commit this shows a file of, if any.

@@ -437,6 +437,18 @@ impl SplittableEditor {
         }
     }
 
+    /// The buffer under the focused side's cursor, as its right-side buffer:
+    /// the left side shows base text buffers, which have no file.
+    pub fn active_rhs_buffer(&self, cx: &App) -> Option<Entity<Buffer>> {
+        let buffer = self.focused_editor().read(cx).active_buffer(cx)?;
+        let Some(lhs) = self.lhs.as_ref().filter(|lhs| lhs.was_last_focused) else {
+            return Some(buffer);
+        };
+        let lhs_snapshot = lhs.multibuffer.read(cx).snapshot(cx);
+        let rhs_buffer_id = lhs_snapshot.diff_for_buffer_id(buffer.read(cx).buffer_id())?.buffer_id();
+        self.rhs_multibuffer.read(cx).buffer(rhs_buffer_id)
+    }
+
     pub const fn focused_editor(&self) -> &Entity<Editor> {
         if let Some(lhs) = &self.lhs
             && lhs.was_last_focused

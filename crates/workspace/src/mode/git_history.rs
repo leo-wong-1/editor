@@ -298,7 +298,12 @@ impl Workspace {
                 self.set_active_git_history_pane(pane, window, cx);
                 self.switch_mode(WorkspaceMode::GitHistory, cx);
             }
-            pane::Event::ChangeItemTitle | pane::Event::ActivateItem { .. } | pane::Event::RemovedItem { .. } => {
+            pane::Event::RemovedItem { item } => {
+                // lint: expect(module_cycle)
+                self.forget_item_pane(item.item_id(), pane);
+                self.notify_mode(WorkspaceMode::GitHistory, cx);
+            }
+            pane::Event::ChangeItemTitle | pane::Event::ActivateItem { .. } => {
                 self.notify_mode(WorkspaceMode::GitHistory, cx);
             }
             // lint: expect(wildcard_match) only some variants matter here

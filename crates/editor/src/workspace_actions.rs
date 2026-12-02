@@ -34,6 +34,7 @@ use workspace::CopyRelativePath;
 use workspace::Item as _;
 use workspace::OpenInTerminal;
 use workspace::OpenTerminal;
+use workspace::Pane;
 use workspace::SplitDirection;
 use workspace::Workspace;
 use workspace::notifications::DetachAndPromptErr as _;
@@ -605,78 +606,92 @@ impl Editor {
                 .update(cx, |workspace, cx| {
                     let workspace_pane =
                         if split { workspace.adjacent_pane(window, cx) } else { workspace.active_pane().clone() };
-
                     for (buffer, (ranges, scroll_offset)) in new_selections_by_buffer {
-                        let buffer_read = buffer.read(cx);
-                        let (has_file, is_project_file) = if let Some(file) = buffer_read.file() {
-                            (true, worktree::File::from_dyn(Some(file)).is_some())
-                        } else {
-                            (false, false)
-                        };
-                        let in_history = workspace.mode().opens_in_history_pane(is_project_file);
-                        let pane =
-                            if in_history { workspace.git_history_pane().clone() } else { workspace_pane.clone() };
-                        let target_pane = (split || in_history).then(|| pane.clone());
-
-                        // If project file is none workspace.open_project_item will fail to open the excerpt
-                        // in a pre existing workspace item if one exists, because Buffer entity_id will be None
-                        // so we check if there's a tab match in that case first
-                        let editor = (!has_file || !is_project_file)
-                            .then(|| {
-                                // Handle file-less buffers separately: those are not really the project items, so won't have a project path or entity id,
-                                // so `workspace.open_project_item` will never find them, always opening a new editor.
-                                // Instead, we try to activate the existing editor in the pane first.
-                                let (editor, pane_item_index) =
-                                    pane.read(cx).items().enumerate().find_map(|(i, item)| {
-                                        let editor = item.downcast::<Editor>()?;
-                                        let singleton_buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
-                                        (singleton_buffer == buffer).then_some((editor, i))
-                                    })?;
-                                pane.update(cx, |pane, cx| pane.activate_item(pane_item_index, true, true, window, cx));
-                                Some(editor)
-                            })
-                            .flatten()
-                            .unwrap_or_else(|| {
-                                workspace.open_project_item::<Self>(
-                                    target_pane,
-                                    buffer,
-                                    true,
-                                    true,
-                                    false,
-                                    true,
-                                    window,
-                                    cx,
-                                )
-                            });
-
-                        editor.update(cx, |editor, cx| {
-                            if has_file && !is_project_file {
-                                editor.set_read_only(true);
-                            }
-                            let autoscroll = match scroll_offset {
-                                Some(scroll_offset) => Autoscroll::top_relative(scroll_offset as ScrollOffset),
-                                None => Autoscroll::newest(),
-                            };
-                            let nav_history = editor.nav_history.take();
-                            let multibuffer_snapshot = editor.buffer().read(cx).snapshot(cx);
-                            let Some(buffer_snapshot) = multibuffer_snapshot.as_singleton() else {
-                                return;
-                            };
-                            // lint: expect(module_cycle)
-                            editor.change_selections(SelectionEffects::scroll(autoscroll), window, cx, |s| {
-                                s.select_ranges(ranges.into_iter().map(|range| {
-                                    let range = buffer_snapshot.anchor_before(range.start)
-                                        ..buffer_snapshot.anchor_after(range.end);
-                                    multibuffer_snapshot
-                                        .buffer_anchor_range_to_anchor_range(range)
-                                        .expect("range is within singleton buffer")
-                                }));
-                            });
-                            editor.nav_history = nav_history;
-                        });
+                        Self::open_buffer_in_workspace(
+                            workspace,
+                            buffer,
+                            ranges,
+                            scroll_offset,
+                            split,
+                            &workspace_pane,
+                            window,
+                            cx,
+                        );
                     }
                 })
                 .ok();
+        });
+    }
+
+    /// Opens `buffer` in an editor tab with `ranges` selected, reusing its tab
+    /// when it has one. A buffer that is not a project file opens in the
+    /// history pane while in that mode, any other in `workspace_pane`.
+    /// Activating the tab reads the pane's items, so none of them may be
+    /// being updated: `open_buffers_in_workspace` defers for those callers.
+    pub fn open_buffer_in_workspace(
+        workspace: &mut Workspace,
+        buffer: Entity<language::Buffer>,
+        ranges: Vec<Range<BufferOffset>>,
+        scroll_offset: Option<u32>,
+        split: bool,
+        workspace_pane: &Entity<Pane>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let buffer_read = buffer.read(cx);
+        let (has_file, is_project_file) = if let Some(file) = buffer_read.file() {
+            (true, worktree::File::from_dyn(Some(file)).is_some())
+        } else {
+            (false, false)
+        };
+        let in_history = workspace.mode().opens_in_history_pane(is_project_file);
+        let pane = if in_history { workspace.git_history_pane().clone() } else { workspace_pane.clone() };
+        let target_pane = (split || in_history).then(|| pane.clone());
+
+        // If project file is none workspace.open_project_item will fail to open the excerpt
+        // in a pre existing workspace item if one exists, because Buffer entity_id will be None
+        // so we check if there's a tab match in that case first
+        let editor = (!has_file || !is_project_file)
+            .then(|| {
+                // Handle file-less buffers separately: those are not really the project items, so won't have a project path or entity id,
+                // so `workspace.open_project_item` will never find them, always opening a new editor.
+                // Instead, we try to activate the existing editor in the pane first.
+                let (editor, pane_item_index) = pane.read(cx).items().enumerate().find_map(|(i, item)| {
+                    let editor = item.downcast::<Editor>()?;
+                    let singleton_buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
+                    (singleton_buffer == buffer).then_some((editor, i))
+                })?;
+                pane.update(cx, |pane, cx| pane.activate_item(pane_item_index, true, true, window, cx));
+                Some(editor)
+            })
+            .flatten()
+            .unwrap_or_else(|| {
+                workspace.open_project_item::<Self>(target_pane, buffer, true, true, false, true, window, cx)
+            });
+
+        editor.update(cx, |editor, cx| {
+            if has_file && !is_project_file {
+                editor.set_read_only(true);
+            }
+            let autoscroll = match scroll_offset {
+                Some(scroll_offset) => Autoscroll::top_relative(scroll_offset as ScrollOffset),
+                None => Autoscroll::newest(),
+            };
+            let nav_history = editor.nav_history.take();
+            let multibuffer_snapshot = editor.buffer().read(cx).snapshot(cx);
+            let Some(buffer_snapshot) = multibuffer_snapshot.as_singleton() else {
+                return;
+            };
+            // lint: expect(module_cycle)
+            editor.change_selections(SelectionEffects::scroll(autoscroll), window, cx, |s| {
+                s.select_ranges(ranges.into_iter().map(|range| {
+                    let range = buffer_snapshot.anchor_before(range.start)..buffer_snapshot.anchor_after(range.end);
+                    multibuffer_snapshot
+                        .buffer_anchor_range_to_anchor_range(range)
+                        .expect("range is within singleton buffer")
+                }));
+            });
+            editor.nav_history = nav_history;
         });
     }
 }

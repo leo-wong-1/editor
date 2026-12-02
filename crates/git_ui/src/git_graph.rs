@@ -2139,7 +2139,7 @@ impl GitGraph {
         }
     }
 
-    fn open_selected_commit_view(&self, window: &Window, cx: &mut Context<Self>) {
+    fn open_selected_commit_view(&self, window: &Window, cx: &Context<Self>) {
         let Some(selected_entry_index) = self.selected_entry_idx else {
             return;
         };
@@ -2147,7 +2147,7 @@ impl GitGraph {
         self.open_commit_view(selected_entry_index, window, cx);
     }
 
-    fn open_commit_view(&self, entry_index: usize, window: &Window, cx: &mut Context<Self>) {
+    fn open_commit_view(&self, entry_index: usize, window: &Window, cx: &Context<Self>) {
         let Some(commit_entry) = self.graph_data.commits.get(entry_index) else {
             return;
         };

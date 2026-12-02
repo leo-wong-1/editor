@@ -407,11 +407,7 @@ impl Workspace {
                 }
                 cx.emit(Event::ActiveItemChanged);
                 self.update_window_edited(window, cx);
-                if let hash_map::Entry::Occupied(entry) = self.panes_by_item.entry(item.item_id())
-                    && entry.get().entity_id() == pane.entity_id()
-                {
-                    entry.remove();
-                }
+                self.forget_item_pane(item.item_id(), pane);
                 cx.emit(Event::ItemRemoved { item_id: item.item_id() });
             }
             pane::Event::Focus => {
@@ -590,6 +586,16 @@ impl Workspace {
 
     pub fn pane_for(&self, handle: &dyn ItemHandle) -> Option<Entity<Pane>> {
         self.pane_for_item_id(handle.item_id())
+    }
+
+    /// Drops `item_id`'s pane once it is removed from `pane`, unless it has
+    /// moved to another pane since. The item can outlive its tab.
+    pub(crate) fn forget_item_pane(&mut self, item_id: EntityId, pane: &Entity<Pane>) {
+        if let hash_map::Entry::Occupied(entry) = self.panes_by_item.entry(item_id)
+            && entry.get().entity_id() == pane.entity_id()
+        {
+            entry.remove();
+        }
     }
 
     pub fn pane_for_item_id(&self, item_id: EntityId) -> Option<Entity<Pane>> {

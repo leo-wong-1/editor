@@ -326,7 +326,7 @@ impl StashListDelegate {
         .detach_and_prompt_err("Failed to drop stash", window, cx, |e| Some(e.to_string()));
     }
 
-    fn show_stash_at(&self, ix: usize, window: &Window, cx: &mut Context<Picker<Self>>) {
+    fn show_stash_at(&self, ix: usize, window: &Window, cx: &Context<Picker<Self>>) {
         let Some(entry_match) = self.matches.get(ix) else {
             return;
         };

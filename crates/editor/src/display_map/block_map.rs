@@ -2036,19 +2036,18 @@ impl BlockSnapshot {
 
     /// Rows of the blocks placed right above `row`, such as an excerpt's
     /// header and, in a split diff, the spacer matching lines deleted there.
+    /// A block standing in for other rows (a folded buffer) is not above it.
     pub(crate) fn block_rows_above(&self, row: BlockRow) -> u32 {
         let mut cursor = self.transforms.cursor::<BlockRow>(());
         cursor.seek(&row, Bias::Right);
         if *cursor.start() != row {
             return 0;
         }
-        let mut rows = 0;
-        cursor.prev();
-        while let Some(block) = cursor.item().and_then(|transform| transform.block.as_ref()) {
-            rows += block.height();
+        stacked_block_rows(iter::from_fn(|| {
             cursor.prev();
-        }
-        rows
+            let block = cursor.item().and_then(|transform| transform.block.as_ref());
+            Some(block.map(|block| (block.height(), block.is_replacement())))
+        }))
     }
 
     pub(crate) fn sticky_header_excerpt(&self, position: f64) -> Option<StickyHeaderExcerpt<'_>> {
@@ -2553,4 +2552,26 @@ pub(crate) fn render_spacer_block(
                 .child(div().absolute().top_0().bottom_0().right_0().left(-indent_guide_padding).bg(background)),
         )
         .into_any()
+}
+
+/// Rows of the blocks stacked right above a row. `above` walks upward from
+/// it, giving each block's height and whether it stands in for other rows
+/// (`None` for text), and the stack ends at the first text or such a block.
+fn stacked_block_rows(above: impl Iterator<Item = Option<(u32, bool)>>) -> u32 {
+    above.map_while(|block| block.filter(|(_, is_replacement)| !is_replacement)).map(|(height, _)| height).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stacked_block_rows;
+
+    #[test]
+    fn stacked_block_rows_works() {
+        assert_eq!(stacked_block_rows([].into_iter()), 0);
+        assert_eq!(stacked_block_rows([None, Some((2, false))].into_iter()), 0);
+        // A header and a spacer above it, then text.
+        assert_eq!(stacked_block_rows([Some((2, false)), Some((3, false)), None, Some((4, false))].into_iter()), 5);
+        // A folded file right above the header is not part of the stack.
+        assert_eq!(stacked_block_rows([Some((2, false)), Some((1, true)), Some((1, true))].into_iter()), 2);
+    }
 }
