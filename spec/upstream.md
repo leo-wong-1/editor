@@ -80,8 +80,8 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed upstream commit: `9a112823` (2026-11-30). The next pass
-  starts at `git log --reverse 9a112823..upstream/main`.
+- Last reviewed upstream commit: `e09d1f01` (2026-12-01). The next pass
+  starts at `git log --reverse e09d1f01..upstream/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -109,5 +109,15 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   in the open-files prompt, relative to the active buffer), #67311 with its
   fixes in #67316 (`NativeView`: an `NSView` composited into the scene; only
   the `scroll_to_item` fix from it is ported).
+- Sprite atlas: #67659 (atlas memory leaks) is taken in part: dedicated
+  textures for large tiles, eviction of unpainted frames of large animations
+  and `drop_image` reaching the window being updated (`platform.md`). Not
+  taken: the per-window LRU over inactive image tiles, `Weak<RenderImage>`
+  reaping, deferred deallocation of packed tiles across in-flight frames and
+  the image viewer's asset refcounting. From later atlas changes, take leak
+  fixes only.
+- `BoundsTree`: only the two insertion fixes from #67446 are taken (enlargement
+  cost, splitting full nodes), in the fork's own tree. The paged SoA layout,
+  size tiers and subsumption were not.
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
