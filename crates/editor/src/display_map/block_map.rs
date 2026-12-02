@@ -2034,6 +2034,23 @@ impl BlockSnapshot {
         })
     }
 
+    /// Rows of the blocks placed right above `row`, such as an excerpt's
+    /// header and, in a split diff, the spacer matching lines deleted there.
+    pub(crate) fn block_rows_above(&self, row: BlockRow) -> u32 {
+        let mut cursor = self.transforms.cursor::<BlockRow>(());
+        cursor.seek(&row, Bias::Right);
+        if *cursor.start() != row {
+            return 0;
+        }
+        let mut rows = 0;
+        cursor.prev();
+        while let Some(block) = cursor.item().and_then(|transform| transform.block.as_ref()) {
+            rows += block.height();
+            cursor.prev();
+        }
+        rows
+    }
+
     pub(crate) fn sticky_header_excerpt(&self, position: f64) -> Option<StickyHeaderExcerpt<'_>> {
         let top_row = position as u32;
         let mut cursor = self.transforms.cursor::<BlockRow>(());

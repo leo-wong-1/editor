@@ -77,6 +77,8 @@ use crate::Editor;
 use crate::EditorEvent;
 use crate::display_map::Companion;
 use crate::element::SplitSide;
+use crate::scroll::ScrollAnchor;
+use crate::scroll::ScrollOffset;
 // lint: expect(module_cycle)
 use crate::split_editor_view::SplitEditorState;
 // lint: expect(module_cycle)
@@ -386,6 +388,25 @@ impl SplittableEditor {
 
     pub(crate) fn lhs_editor(&self) -> Option<&Entity<Editor>> {
         self.lhs.as_ref().map(|s| &s.editor)
+    }
+
+    /// Scrolls `path`'s first excerpt to the top, header included. In split
+    /// style the scroll anchors on the side with no spacer above the excerpt
+    /// (the left for lines deleted at its start), since a spacer's height
+    /// changes once soft wrap settles but the header's does not.
+    pub fn scroll_to_path(&self, path: &PathKey, window: &mut Window, cx: &mut App) {
+        let target = std::iter::once(&self.rhs_editor)
+            .chain(self.lhs_editor())
+            .filter_map(|editor| {
+                let anchor = editor.read(cx).buffer().read(cx).location_for_path(path, cx)?;
+                let rows_above = editor.update(cx, |editor, cx| editor.display_snapshot(cx).block_rows_above(anchor));
+                Some((editor, anchor, rows_above))
+            })
+            .min_by_key(|(_, _, rows_above)| *rows_above);
+        if let Some((editor, anchor, rows_above)) = target {
+            let offset = gpui::point(0., -ScrollOffset::from(rows_above));
+            editor.update(cx, |editor, cx| editor.set_scroll_anchor(ScrollAnchor { offset, anchor }, window, cx));
+        }
     }
 
     pub const fn diff_view_style(&self) -> DiffViewStyle {

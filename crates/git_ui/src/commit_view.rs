@@ -19,8 +19,6 @@ use editor::SplittableEditor;
 use editor::actions::GoToHunk;
 use editor::actions::GoToPreviousHunk;
 use editor::scroll::Autoscroll;
-use editor::scroll::ScrollAnchor;
-use editor::scroll::ScrollOffset;
 use futures::StreamExt as _;
 use futures::stream;
 use git::Oid;
@@ -1031,13 +1029,8 @@ impl CommitView {
                 editor.change_selections(SelectionEffects::no_scroll(), window, cx, |s| {
                     s.select_ranges([position..position]);
                 });
-                let snapshot = editor.display_snapshot(cx);
-                let header_rows =
-                    if snapshot.buffer_snapshot().show_headers() { snapshot.buffer_header_height() } else { 0 };
-                let scroll_anchor =
-                    ScrollAnchor { anchor: position, offset: gpui::point(0., -ScrollOffset::from(header_rows)) };
-                editor.set_scroll_anchor(scroll_anchor, window, cx);
             });
+            editor.scroll_to_path(&path_key, window, cx);
         });
         let focus_handle = self.editor.read(cx).rhs_editor().read(cx).focus_handle(cx);
         // Bring this tab forward, since the click may come from the sidebar of
@@ -1524,7 +1517,8 @@ impl Render for CommitView {
             .action_table(&cx.entity(), &COMMIT_VIEW_ACTIONS)
             .size_full()
             .bg(theme::theme().colors().editor_background)
-            .when(!self.editor.read(cx).rhs_editor().read(cx).is_empty(cx), |this| {
+            // Wait for the first file, but not for text: a deleted file's buffer is empty.
+            .when(!self.multibuffer.read(cx).is_empty(), |this| {
                 this.child(div().flex_grow(1.).child(self.editor.clone()))
             })
             .when(self.is_shallow_boundary, |this| this.child(self.render_shallow_boundary_notice(cx)))

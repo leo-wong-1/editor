@@ -329,6 +329,10 @@ blobs with no language server, so they are not mixed into editor panes.
   ready, so it scrolls to the clicked file without waiting for the rest of the
   commit. The scroll puts the file's header at the top and is anchored inside
   that file, so files inserted above it while loading don't move it out of view.
+  In split style it anchors on the side with no spacer above the file (the old
+  side when lines are deleted at its start, e.g. a deleted file), because a
+  spacer's height changes once soft wrap settles. The diff shows once the first
+  file is inserted, even if that file has no new text (a deleted file).
 - Opening a commit from blame (gutter click, the blame tooltip's SHA button,
   "Open Git Blame Commit") scrolls to the blamed file the same way.
 - The commit message keeps its line breaks (soft breaks render as hard

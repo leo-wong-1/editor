@@ -1884,6 +1884,11 @@ impl DisplaySnapshot {
             .map(|(row, block)| (DisplayRow(row.0), block))
     }
 
+    /// Rows of the blocks right above `anchor`'s row.
+    pub(crate) fn block_rows_above(&self, anchor: Anchor) -> u32 {
+        self.block_snapshot.block_rows_above(BlockRow(anchor.to_display_point(self).row().0))
+    }
+
     pub(crate) fn sticky_header_excerpt(&self, row: f64) -> Option<StickyHeaderExcerpt<'_>> {
         self.block_snapshot.sticky_header_excerpt(row)
     }
@@ -2050,7 +2055,7 @@ impl DisplaySnapshot {
         }
     }
 
-    pub const fn buffer_header_height(&self) -> u32 {
+    pub(crate) const fn buffer_header_height(&self) -> u32 {
         self.block_snapshot.buffer_header_height
     }
 
