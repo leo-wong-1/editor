@@ -4,7 +4,7 @@ members = ["crates/*", "test/*", "xtask"]
 default-members = ["crates/ed"]
 
 [workspace.package]
-version = "2.21.0"
+version = "2.22.0"
 edition = "2024"
 
 [workspace.dependencies]
@@ -94,8 +94,7 @@ futures = "0"
 globset = "0.4"
 heapless = "0.9.2"
 ignore = "0.4.22"
-# Only the formats the editor decodes; see `gpui::ImageFormat`.
-image = { version = "0.25.1", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+image = { version = "0.25.1", default-features = false, features = ["gif", "jpeg", "png", "webp"] }  # Only the formats the editor decodes; see `gpui::ImageFormat`.
 imara-diff = { version = "0.2", default-features = false }
 indexmap = { version = "2", features = ["serde"] }
 itertools = "0.15"

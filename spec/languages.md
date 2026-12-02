@@ -206,7 +206,7 @@
   case) is highlighted as `comment.todo` in every language. A `TODO` later in
   the comment is not, and neither is one in a doc comment (`comment.doc`): the
   rule is narrow so that only the first bytes of each plain comment are read. It is one pass over the highlight runs
-  (`language::comment_keywords`), not a per-language rule, so it covers
+  (`Runs` in `language::lexer_tokens`), not a per-language rule, so it covers
   every grammar, including HTML comments in Markdown. There is no keyword list and no setting.
   - Semantic token rules do not map `comment` tokens, since their style would
     paint over the keyword; the lexer already colours comments.

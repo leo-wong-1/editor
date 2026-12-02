@@ -12,7 +12,6 @@ mod available_languages;
 mod buffer;
 mod char_classifier;
 mod code_label;
-mod comment_keywords;
 mod diagnostic;
 mod diagnostic_set;
 mod file;

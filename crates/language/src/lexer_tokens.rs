@@ -17,7 +17,7 @@ use crate::HighlightId;
 use crate::HighlightMap;
 use crate::Language;
 use crate::build_highlight_map;
-use crate::comment_keywords;
+use crate::highlight_id_for_name;
 use crate::highlight_map::CaptureId;
 
 /// Buffers larger than this are not lexed, as every edit lexes the whole buffer.
@@ -26,22 +26,40 @@ const MAX_BUFFER_LEN: usize = 1024 * 1024;
 /// The highlights of the lexer's captures, which all its grammars share.
 static HIGHLIGHT_MAP: LazyLock<HighlightMap> = LazyLock::new(|| build_highlight_map(&lexer::captures()));
 
+/// The keyword that gets its own highlight (`comment.todo`) where it opens a comment.
+const COMMENT_KEYWORD: &[u8] = b"TODO";
+
+/// Where the keyword starts in a comment that starts with `comment`, if only
+/// the comment marker and spaces come before it and it is a whole word.
+fn leading_comment_keyword(comment: &[u8]) -> Option<usize> {
+    let start = comment
+        .iter()
+        .position(|byte| !(matches!(byte, b' ' | b'\t') || byte.is_ascii_punctuation() && *byte != b'_'))?;
+    let rest = comment[start..].strip_prefix(COMMENT_KEYWORD)?;
+    if rest.first().is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_') {
+        return None;
+    }
+    Some(start)
+}
+
 /// Turns tokens into highlight runs: adjacent tokens with one highlight are
 /// joined, so a comment made of several tokens is read for its keyword as a
 /// whole, and the keyword opening a comment run gets its own highlight.
 struct Runs<'a, F> {
     source: &'a [u8],
-    /// Unset when comment keywords are left alone.
+    /// The theme's `comment` highlight: doc comments (`comment.doc`) have another and are left alone.
+    comment_id: Option<HighlightId>,
     keyword_id: Option<HighlightId>,
     open: Option<(Range<usize>, HighlightId)>,
     push: F,
 }
 
 impl<'a, F: FnMut(Range<usize>, HighlightId)> Runs<'a, F> {
-    fn new(source: &'a str, comment_keywords: bool, push: F) -> Self {
+    fn new(source: &'a str, push: F) -> Self {
         Self {
             source: source.as_bytes(),
-            keyword_id: comment_keywords::keyword_id().filter(|_| comment_keywords),
+            comment_id: highlight_id_for_name("comment"),
+            keyword_id: highlight_id_for_name("comment.todo"),
             open: None,
             push,
         }
@@ -71,14 +89,19 @@ impl<'a, F: FnMut(Range<usize>, HighlightId)> Runs<'a, F> {
     }
 
     fn push_run(&mut self, run: Range<usize>, id: HighlightId) {
-        if let Some(keyword_id) = self.keyword_id
-            && comment_keywords::is_comment(id)
-            && let Some(keyword) = comment_keywords::leading_keyword(&self.source[run.clone()])
+        if Some(id) == self.comment_id
+            && let Some(keyword_id) = self.keyword_id
+            && let Some(keyword) = leading_comment_keyword(&self.source[run.clone()])
         {
-            let keyword = run.start + keyword.start..run.start + keyword.end;
-            comment_keywords::split(run, keyword, |range, is_keyword| {
-                (self.push)(range, if is_keyword { keyword_id } else { id });
-            });
+            let start = run.start + keyword;
+            let end = start + COMMENT_KEYWORD.len();
+            if run.start < start {
+                (self.push)(run.start..start, id);
+            }
+            (self.push)(start..end, keyword_id);
+            if end < run.end {
+                (self.push)(end..run.end, id);
+            }
         } else {
             (self.push)(run, id);
         }
@@ -139,7 +162,7 @@ pub(crate) struct Tokens {
 impl Tokens {
     pub(crate) fn new(grammar: &'static lexer::Grammar, source: &str) -> Self {
         let mut highlighted = Vec::new();
-        let mut runs = Runs::new(source, true, |range: Range<usize>, id| {
+        let mut runs = Runs::new(source, |range: Range<usize>, id| {
             highlighted.push((range.start as u32, range.end as u32, id));
         });
         let is_escape = lexer::captures().iter().map(|capture| capture.contains("escape")).collect::<Vec<_>>();
@@ -489,14 +512,44 @@ mod tests {
     }
 
     #[test]
-    fn runs_leave_comment_keywords_when_asked() {
-        let source = "// TODO: x";
-        let grammar = lexer::grammar("rust").unwrap();
-        let mut pushed = Vec::new();
-        let mut runs = Runs::new(source, false, |range, _| pushed.push(range));
-        grammar.lex(source, |token| runs.token(&token));
-        runs.finish();
-        assert_eq!(pushed, vec![0..source.len()]);
+    fn leading_comment_keyword_needs_only_a_marker_before_it() {
+        let keyword = |comment: &str| leading_comment_keyword(comment.as_bytes());
+        assert_eq!(keyword("// TODO: x"), Some(3));
+        assert_eq!(keyword("//TODO(neo)"), Some(2));
+        assert_eq!(keyword("/// TODO"), Some(4));
+        assert_eq!(keyword("# TODO fix"), Some(2));
+        assert_eq!(keyword("<!-- TODO -->"), Some(5));
+        assert_eq!(keyword(" *\tTODO"), Some(3));
+        assert_eq!(keyword("TODO"), Some(0));
+        assert_eq!(keyword("// see TODO"), None);
+        assert_eq!(keyword("// TODOs"), None);
+        assert_eq!(keyword("// TODO_LIST"), None);
+        assert_eq!(keyword("// MY_TODO"), None);
+        assert_eq!(keyword("// _TODO"), None);
+        assert_eq!(keyword("// todo"), None);
+        assert_eq!(keyword("// é TODO"), None);
+        assert_eq!(keyword("// "), None);
+        assert_eq!(keyword(""), None);
+    }
+
+    #[test]
+    fn runs_split_plain_comments_around_the_keyword() {
+        let theme = theme::theme().syntax();
+        let runs = |source: &'static str| {
+            let mut pushed = Vec::new();
+            let mut runs = Runs::new(source, |range: Range<usize>, id| {
+                pushed.push((&source[range], theme.get_capture_name(id).unwrap()));
+            });
+            lexer::grammar("rust").unwrap().lex(source, |token| runs.token(&token));
+            runs.finish();
+            pushed
+        };
+        // No empty run after a keyword that ends the comment.
+        assert_eq!(runs("// TODO"), [("// ", "comment"), ("TODO", "comment.todo")]);
+        assert_eq!(runs("/* TODO a */"), [("/* ", "comment"), ("TODO", "comment.todo"), (" a */", "comment")]);
+        assert_eq!(runs("// see TODO"), [("// see TODO", "comment")]);
+        // Doc comments are left alone.
+        assert_eq!(runs("/// TODO"), [("/// TODO", "comment.doc")]);
     }
 
     #[test]
