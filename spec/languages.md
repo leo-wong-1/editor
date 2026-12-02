@@ -179,32 +179,31 @@
     paint over the keyword; tree-sitter already colours comments.
   - Chunks too large for the highlight cache are highlighted without the keyword.
 - Fallback highlighting: any buffer whose language has no tree-sitter grammar
-  (including plain text) is highlighted with the Sublime/TextMate syntaxes
-  bundled by `two-face` (syntect, Oniguruma regex). The syntax is picked by
-  file name/extension, then language name, then the first line (shebang).
-  A single file opened on its own (the file is its own worktree root) is
-  detected by its file name like any other file.
-  TextMate scopes are mapped onto the theme's syntax captures (keyword,
+  (including plain text) is highlighted with the lexers bundled by `limn`
+  (`limn-hl`: no dependencies, no regex engine, about 85 languages). The
+  syntax is picked by file name, then extension, then language name, then the
+  interpreter of a `#!` first line, each looked up among limn's language names
+  and aliases. A single file opened on its own (the file is its own worktree
+  root) is detected by its file name like any other file.
+  limn's token kinds are mapped onto the theme's syntax captures (keyword,
   string, comment, ...); accuracy is "good enough", not tree-sitter quality.
-  - A few bundled syntaxes are replaced by patched copies vendored in
-    `crates/language/src/fallback_syntaxes`, loaded as a small separate set
-    that is looked up first (rebuilding the bundled set is too slow). TOML is
-    patched for TOML 1.1 inline tables: spanning lines, comments and a
-    trailing comma, as tombi formats them.
-  - Tokenization is lazy (only up to the rows being shown) and incremental:
-    an edit re-tokenizes from the nearest checkpoint until the parser state
-    converges with the state recorded before the edit.
-  - The status bar language button shows the fallback syntax name (e.g.
-    "TOML") when a buffer has no language or is Plain Text.
-  - Buffers over 1 MiB and lines over 4096 bytes are not highlighted.
+  - Trade-off against the TextMate syntaxes used before (syntect, two-face):
+    about 150x faster and no C dependency (Oniguruma), but fewer languages,
+    coarser token kinds (no tag, attribute, boolean, ...), and grammars cannot
+    be patched in this repo. A language limn lacks stays unhighlighted.
+  - There is no incremental state: the whole buffer is tokenized again for
+    each version that is rendered (a few ms per MiB), on first use.
+  - The status bar language button shows limn's name for the syntax (e.g.
+    "toml") when a buffer has no language or is Plain Text.
+  - Buffers over 1 MiB are not highlighted.
   - Injections (e.g. Markdown code blocks) whose language is unknown or has no
     grammar (```sql, ```c, ```toml, ...) are highlighted the same way, with the
     syntax looked up by the injection's language name. Each injection is
-    tokenized from its start, independently of the rest of the buffer;
+    tokenized as a whole, independently of the rest of the buffer;
     injections over 64 KiB are not highlighted.
   - Search query inputs (buffer search, project search, text finder) are
-    highlighted with the bundled "Regular Expression" syntax while regex mode
-    is on, and stay unhighlighted otherwise.
+    highlighted with the bundled `regex` syntax while regex mode is on, and
+    stay unhighlighted otherwise.
   - LSP semantic tokens layer on top as usual.
 - HTML uses `vscode-html-language-server` (from `vscode-langservers-extracted`),
   started with `--stdio` and `provideFormatter: true`.

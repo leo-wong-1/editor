@@ -22,6 +22,7 @@ gpui_shared_string.workspace = true
 gpui_util.workspace = true
 imara-diff.workspace = true
 language_core.workspace = true
+limn = { package = "limn-hl", version = "0.4.1", default-features = false, features = ["all-langs"] }
 log.workspace = true
 lsp.workspace = true
 lsp_types.workspace = true
@@ -34,12 +35,10 @@ serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
 sum_tree.workspace = true
-syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-onig", "yaml-load"] }
 task.workspace = true
 text.workspace = true
 theme.workspace = true
 tree-sitter.workspace = true
-two-face = { version = "0.5.2", default-features = false, features = ["syntect-onig"] }
 unicase = "2.6"
 util.workspace = true
 watch.workspace = true

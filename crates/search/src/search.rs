@@ -241,6 +241,6 @@ pub(crate) fn highlight_query_as_regex(query_editor: &Entity<editor::Editor>, re
         return;
     };
     query_buffer.update(cx, |query_buffer, cx| {
-        query_buffer.set_fallback_syntax(regex.then_some("Regular Expression"), cx);
+        query_buffer.set_fallback_syntax(regex.then_some("regex"), cx);
     });
 }

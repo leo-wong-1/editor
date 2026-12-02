@@ -603,7 +603,7 @@ impl Buffer {
     }
 
     /// Highlights this buffer with the named bundled fallback syntax (e.g.
-    /// "Regular Expression") instead of picking one from its language or file.
+    /// "regex") instead of picking one from its language or file.
     pub fn set_fallback_syntax(&mut self, name: Option<&'static str>, cx: &mut Context<Self>) {
         if self.fallback_syntax_override == name {
             return;
@@ -617,7 +617,7 @@ impl Buffer {
 
     fn refresh_fallback_highlighter(&mut self, cx: &App) {
         let highlighter = if let Some(name) = self.fallback_syntax_override {
-            FallbackHighlighter::for_syntax_name(name, &self.text)
+            FallbackHighlighter::for_syntax_name(name)
         } else {
             // `file_name` (not `path`) so a file opened as its own worktree root
             // still has a name to detect the syntax from.
