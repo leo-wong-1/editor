@@ -1,0 +1,37 @@
+# Application and system logs of no particular format: what stands out is the
+# level; timestamps and brackets step back.
+name = "log"
+aliases = ["syslog"]
+
+[mode.main]
+rules = [
+    { scan = "log_timestamp", capture = "punctuation" },
+    { lit = '"', capture = "string", push = "string" },
+    { lit = ["http://", "https://"], capture = "link_uri", push = "url" },
+    { word = "word" },
+    { scan = "number", capture = "number" },
+    { lit = ["[", "]", "(", ")", "{", "}"], capture = "punctuation.bracket" },
+]
+
+[mode.string]
+class = "string"
+capture = "string"
+line = true
+rules = [{ scan = "escape", capture = "string.escape" }, { lit = '"', capture = "string", pop = true }]
+
+# To the first space or closing punctuation.
+[mode.url]
+capture = "link_uri"
+line = true
+rules = [{ lit = [" ", "\t", '"', "'", ")", "]", ">", ","], keep = true, pop = true }]
+
+[words.word]
+chars = "-"
+before = { "=" = "property" }
+
+[words.word.table]
+"log.error" = "ERROR error Error ERR FATAL fatal Fatal CRITICAL critical Critical CRIT PANIC panic EMERG ALERT SEVERE"
+"log.warn" = "WARN warn Warn WARNING warning Warning WRN"
+"log.info" = "INFO info Info NOTICE notice Notice INF"
+"log.debug" = "DEBUG debug Debug TRACE trace Trace VERBOSE verbose DBG TRC"
+boolean = "true false null nil None"

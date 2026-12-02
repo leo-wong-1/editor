@@ -320,6 +320,7 @@ const SOURCES: &[&str] = &[
     include_str!("grammars/javascript.toml"),
     include_str!("grammars/json.toml"),
     include_str!("grammars/kotlin.toml"),
+    include_str!("grammars/log.toml"),
     include_str!("grammars/lua.toml"),
     include_str!("grammars/makefile.toml"),
     include_str!("grammars/markdown.toml"),

@@ -1,0 +1,51 @@
+punctuation "2026-12-02T22:42:00+08:00"
+log.info "INFO"
+punctuation.bracket "["
+punctuation.bracket "]"
+string "\"" string
+string "/opt/bin/npx" string
+string "\"" string
+punctuation.bracket "["
+string "\"" string
+string "--yes" string
+string "\"" string
+string "\"" string
+string "a" string
+string.escape "\\\"" string
+string "b" string
+string "\"" string
+punctuation.bracket "]"
+number "2"
+punctuation "22:42:01"
+punctuation.bracket "["
+number "1234"
+punctuation.bracket "]"
+number "10.0.0.1"
+number "22"
+punctuation "2026-12-02 22:42:02,123"
+punctuation.bracket "["
+punctuation.bracket "]"
+log.warn "WARN"
+property "retry"
+number "3"
+property "ok"
+boolean "false"
+link_uri "https://"
+link_uri "example.com/a?b=1"
+punctuation.bracket "["
+punctuation "22:42:03"
+punctuation.bracket "]"
+log.error "error"
+log.error "panic"
+number "0x7ffe"
+punctuation.bracket "("
+number "2"
+punctuation.bracket ")"
+property "level"
+log.debug "debug"
+property "msg"
+string "\"" string
+string "it\'s done" string
+string "\"" string
+property "err"
+boolean "null"

@@ -8,7 +8,7 @@ calls back with tokens.
 
 - Bundled grammars (`crates/lexer/src/grammars/<name>.toml`): Bash (also
   `.env`), C, C++, CSS, CSV, Diff, Dockerfile, Fish, Go, HCL (Terraform), HTML, INI,
-  Java, JavaScript (also JSX and TSX), JSON (also JSONC), Kotlin, Lua,
+  Java, JavaScript (also JSX and TSX), JSON (also JSONC), Kotlin, Log, Lua,
   Makefile, Markdown, Python, Regex, Ruby, Rust, SQL, Swift, TOML, TypeScript,
   XML, YAML, Zig. Adding a language is adding a file there and to `SOURCES`,
   and a case to `test/lexer_test` (`test.md`).
@@ -88,6 +88,7 @@ calls back with tokens.
   value), `jsx_start` (the `<` of a JSX tag: before a name or `>`, not after
   a value, and not `<T,>` or `<T extends`), `rust_raw_string`, `rust_char`, `rust_lifetime`, `md_strong` / `md_emphasis` /
   `md_strike` / `md_code` (Markdown spans, closed on their line or paragraph),
+  `log_timestamp` (a date, a time or both, with fraction and zone),
   `yaml_block_scalar` (the lines indented under `|` or `>`), `sh_comment` (a
   `#` that starts a word), `sh_heredoc` and `rb_heredoc` (to the line that is
   the remembered delimiter). Adding one is the
@@ -106,6 +107,20 @@ CSV:
   engine support.
 - Only `,` separates; `.tsv` and `;`-separated files are not highlighted.
 - A quoted field may span lines; an unclosed quote colours the rest of the file.
+
+Log (`.log`, `syslog`):
+
+- One grammar for any application or system log, with no notion of a format:
+  it colours tokens wherever they are on the line. Level words (`ERROR`,
+  `warn`, `Info`, `DEBUG`, ...; upper, lower and capitalized) use the theme's
+  `log.error` / `log.warn` / `log.info` / `log.debug` colours; numeric
+  timestamps and brackets are dimmed; double-quoted strings, numbers,
+  `key=` names, `true`/`false`/`null` and `http(s)` URLs are coloured.
+- A level word is coloured in message text too ("an error occurred"), and
+  only the word, not its line.
+- Not recognised: month-name dates (`Dec  2`, `02/Dec/2026`; their time is),
+  single-letter levels, single-quoted strings (apostrophes), paths, and
+  fields known only by position (nginx's status code is a plain number).
 
 Fish:
 

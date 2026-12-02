@@ -32,6 +32,7 @@ pub(crate) fn scanner(name: &str) -> Option<Scanner> {
         "rust_raw_string" => Scanner { scan: rust_raw_string, starts: |byte| matches!(byte, b'b' | b'c' | b'r') },
         "rust_char" => Scanner { scan: rust_char, starts: |byte| matches!(byte, b'b' | b'\'') },
         "rust_lifetime" => Scanner { scan: rust_lifetime, starts: |byte| byte == b'\'' },
+        "log_timestamp" => Scanner { scan: log_timestamp, starts: |byte| byte.is_ascii_digit() },
         _ => return None,
     })
 }
@@ -79,6 +80,50 @@ fn number(source: &[u8], start: usize) -> usize {
         end += 1;
     }
     end
+}
+
+/// Whether `count` digits start at `at`.
+fn digits_at(source: &[u8], at: usize, count: usize) -> bool {
+    source.get(at..at + count).is_some_and(|digits| digits.iter().all(u8::is_ascii_digit))
+}
+
+/// A log line's date, time or both: `2026-12-02T22:42:00.123+08:00`,
+/// `2026/12/02 22:42:00,123`, `2026-12-02`, `22:42:00Z`, `22:42:00 +0800`.
+fn log_timestamp(source: &[u8], start: usize) -> Option<usize> {
+    let separator = source.get(start + 4).copied().filter(|byte| matches!(byte, b'-' | b'/'));
+    let date_end = (separator.is_some()
+        && digits_at(source, start, 4)
+        && digits_at(source, start + 5, 2)
+        && source.get(start + 7).copied() == separator
+        && digits_at(source, start + 8, 2))
+    .then_some(start + 10);
+    let time_start = match date_end {
+        Some(end) if matches!(source.get(end), Some(b'T' | b' ')) => end + 1,
+        Some(end) => return Some(end),
+        None => start,
+    };
+    let is_time = digits_at(source, time_start, 2)
+        && source.get(time_start + 2) == Some(&b':')
+        && digits_at(source, time_start + 3, 2)
+        && source.get(time_start + 5) == Some(&b':')
+        && digits_at(source, time_start + 6, 2);
+    if !is_time {
+        return date_end;
+    }
+    let mut end = time_start + 8;
+    if matches!(source.get(end), Some(b'.' | b',')) && digits_at(source, end + 1, 1) {
+        end += 1 + source[end + 1..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+    }
+    // A zone: `Z`, `+08`, `+0800`, `+08:00`, or ` +0800` after a space.
+    let sign = end + usize::from(source.get(end) == Some(&b' ') && digits_at(source, end + 2, 4));
+    if source.get(end) == Some(&b'Z') {
+        end += 1;
+    } else if matches!(source.get(sign), Some(b'+' | b'-')) && digits_at(source, sign + 1, 2) {
+        end = sign + 3;
+        end += usize::from(source.get(end) == Some(&b':') && digits_at(source, end + 1, 2));
+        end += if digits_at(source, end, 2) { 2 } else { 0 };
+    }
+    Some(end)
 }
 
 /// A backslash escape: `\n`, `\x41`, `\u{1F600}`, `\u00e9`.
@@ -404,6 +449,29 @@ mod tests {
     fn scanner_is_looked_up_by_name() {
         assert!(scanner("number").is_some());
         assert!(scanner("nope").is_none());
+    }
+
+    #[test]
+    fn log_timestamps() {
+        for (source, timestamp) in [
+            ("2026-12-02T22:42:00+08:00 INFO", "2026-12-02T22:42:00+08:00"),
+            ("2026-12-02 22:42:00,123 x", "2026-12-02 22:42:00,123"),
+            ("2026/12/02 22:42:00.5Z x", "2026/12/02 22:42:00.5Z"),
+            ("2026-12-02 x", "2026-12-02"),
+            ("2026-12-02", "2026-12-02"),
+            ("22:42:00 sshd", "22:42:00"),
+            ("22:42:00 +0800] x", "22:42:00 +0800"),
+            ("22:42:00-0500", "22:42:00-0500"),
+            ("22:42:00+08 x", "22:42:00+08"),
+            ("22:42:00. x", "22:42:00"),
+            ("22:42:00 -12 x", "22:42:00"),
+        ] {
+            assert_eq!(scan("log_timestamp", source), Some(timestamp), "{source}");
+        }
+        for source in ["2026", "2026-12", "2026-12/02", "22:42", "1:02:03", "2026-1-02"] {
+            assert_eq!(scan("log_timestamp", source), None, "{source}");
+        }
+        assert!(digits_at(b"a12", 1, 2) && !digits_at(b"a12", 1, 3) && !digits_at(b"a1b", 1, 2));
     }
 
     #[test]
