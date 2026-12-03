@@ -1378,11 +1378,6 @@ impl LanguageServer {
         }
     }
 
-    /// Get the process name of the running language server.
-    pub fn process_name(&self) -> &str {
-        &self.process_name
-    }
-
     /// Get the reported capabilities of the running language server.
     pub fn capabilities(&self) -> ServerCapabilities {
         self.capabilities.read().clone()

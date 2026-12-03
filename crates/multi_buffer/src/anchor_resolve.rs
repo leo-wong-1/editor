@@ -259,17 +259,6 @@ impl MultiBufferSnapshot {
         position
     }
 
-    pub(crate) fn summaries_for_anchors<'a, MBD, I>(&'a self, anchors: I) -> Vec<MBD>
-    where
-        MBD: MultiBufferDimension + Ord + Sub<Output = MBD::TextDimension> + AddAssign<MBD::TextDimension>,
-        MBD::TextDimension: Sub<Output = MBD::TextDimension> + Ord,
-        I: 'a + IntoIterator<Item = &'a Anchor>,
-    {
-        let mut summaries = Vec::new();
-        self.summaries_for_anchors_cb(anchors, |summary| summaries.push(summary));
-        summaries
-    }
-
     pub fn summaries_for_anchors_cb<'a, MBD, I>(&'a self, anchors: I, mut cb: impl FnMut(MBD))
     where
         MBD: MultiBufferDimension + Ord + Sub<Output = MBD::TextDimension> + AddAssign<MBD::TextDimension>,

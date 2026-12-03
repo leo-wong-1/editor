@@ -1632,14 +1632,6 @@ impl BufferDiff {
         self.base_text_buffer.read(cx).snapshot()
     }
 
-    pub fn base_text_exists(&self) -> bool {
-        self.diff_snapshot.as_ref().is_some_and(|diff_snapshot| diff_snapshot.base_text_exists)
-    }
-
-    pub fn changed_row_counts(&self) -> (u32, u32) {
-        self.diff_snapshot.as_ref().map_or((0, 0), BufferDiffSnapshot::changed_row_counts)
-    }
-
     pub fn snapshot(&self, cx: &App) -> BufferDiffSnapshot {
         let mut snapshot = self.diff_snapshot.clone().unwrap_or_else(|| {
             let base_text = self.base_text_buffer.read(cx).snapshot();
@@ -1740,17 +1732,6 @@ impl DiffHunk {
     pub fn is_created_file(&self) -> bool {
         self.diff_base_byte_range == (0..0) && self.buffer_range.start.is_min() && self.buffer_range.end.is_max()
     }
-
-    pub fn status(&self) -> DiffHunkStatus {
-        let kind = if self.buffer_range.start == self.buffer_range.end {
-            DiffHunkStatusKind::Deleted
-        } else if self.diff_base_byte_range.is_empty() {
-            DiffHunkStatusKind::Added
-        } else {
-            DiffHunkStatusKind::Modified
-        };
-        DiffHunkStatus { kind, secondary: self.secondary_status }
-    }
 }
 
 impl DiffHunkStatus {
@@ -1781,10 +1762,6 @@ impl DiffHunkStatus {
 
     pub const fn added(secondary: DiffHunkSecondaryStatus) -> Self {
         Self { kind: DiffHunkStatusKind::Added, secondary }
-    }
-
-    pub const fn modified(secondary: DiffHunkSecondaryStatus) -> Self {
-        Self { kind: DiffHunkStatusKind::Modified, secondary }
     }
 
     pub const fn deleted(secondary: DiffHunkSecondaryStatus) -> Self {

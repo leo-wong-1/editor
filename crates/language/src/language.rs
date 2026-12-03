@@ -130,7 +130,6 @@ pub use text_diff::DiffOptions;
 pub use text_diff::line_diff;
 pub use text_diff::text_diff;
 pub use text_diff::text_diff_with_options;
-pub use text_diff::unified_diff_with_offsets;
 pub use text_diff::word_diff_ranges;
 pub use worktree_id::WorktreeId;
 
@@ -525,10 +524,6 @@ impl Language {
     }
     pub const fn manifest(&self) -> Option<&ManifestName> {
         self.manifest_name.as_ref()
-    }
-
-    pub fn code_fence_block_name(&self) -> Arc<str> {
-        self.config.code_fence_block_name.clone().unwrap_or_else(|| self.config.name.as_ref().to_lowercase().into())
     }
 
     pub fn context_provider(&self) -> Option<Arc<dyn ContextProvider>> {

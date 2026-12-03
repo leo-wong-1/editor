@@ -80,16 +80,6 @@ impl DiskState {
         }
     }
 
-    /// Returns the file's size on disk in bytes.
-    pub const fn size(self) -> Option<u64> {
-        match self {
-            DiskState::New => None,
-            DiskState::Present { size, .. } => Some(size),
-            DiskState::Deleted => None,
-            DiskState::Historic { .. } => None,
-        }
-    }
-
     pub const fn exists(&self) -> bool {
         match self {
             DiskState::New => false,
@@ -114,9 +104,6 @@ pub trait LocalFile: File {
     /// Returns the absolute path of this file.
     fn abs_path(&self, cx: &App) -> PathBuf;
 
-    /// Loads the file contents from disk and returns them as a UTF-8 encoded string.
-    fn load(&self, cx: &App) -> Task<Result<String>>;
-
     /// Loads the file's contents from disk.
     fn load_bytes(&self, cx: &App) -> Task<Result<Vec<u8>>>;
 }
@@ -130,7 +117,6 @@ mod tests {
         assert!(!DiskState::New.exists());
         assert!(!DiskState::New.is_deleted());
         assert_eq!(DiskState::New.mtime(), None);
-        assert_eq!(DiskState::New.size(), None);
         assert!(DiskState::Deleted.is_deleted());
         assert!(!DiskState::Deleted.exists());
         assert!(DiskState::Historic { was_deleted: true }.is_deleted());

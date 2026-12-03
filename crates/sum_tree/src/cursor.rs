@@ -612,10 +612,6 @@ where
         self.cursor.item()
     }
 
-    pub fn item_summary(&self) -> Option<&'a T::Summary> {
-        self.cursor.item_summary()
-    }
-
     pub fn next(&mut self) {
         self.cursor.search_forward(&mut self.filter_node);
     }

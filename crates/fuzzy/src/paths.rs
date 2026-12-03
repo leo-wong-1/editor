@@ -54,13 +54,11 @@ pub struct PathMatch {
     pub distance_to_relative_ancestor: usize,
 }
 
+#[expect(clippy::len_without_is_empty, reason = "nothing needs is_empty, and unused_pub rejects it")]
 pub trait PathMatchCandidateSet<'a>: Send + Sync {
     type Candidates: Iterator<Item = PathMatchCandidate<'a>>;
     fn id(&self) -> usize;
     fn len(&self) -> usize;
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
     fn root_is_file(&self) -> bool;
     fn prefix(&self) -> Arc<RelPath>;
     fn candidates(&'a self, start: usize) -> Self::Candidates;

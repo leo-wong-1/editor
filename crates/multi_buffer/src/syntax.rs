@@ -18,7 +18,6 @@ use language::DiagnosticEntryRef;
 use language::IndentSize;
 use language::Language;
 use language::LanguageScope;
-use language::Outline;
 use language::OutlineItem;
 use language::language_settings::AllLanguageSettings;
 use language::language_settings::INDENT_GUIDES;
@@ -126,16 +125,6 @@ impl MultiBufferSnapshot {
         } else {
             LineIndent::spaces(0)
         }
-    }
-
-    pub fn prev_non_blank_row(&self, mut row: MultiBufferRow) -> Option<MultiBufferRow> {
-        while row.0 > 0 {
-            row.0 -= 1;
-            if !self.is_line_blank(row) {
-                return Some(row);
-            }
-        }
-        None
     }
 
     /// Returns the smallest enclosing bracket ranges containing the given range or
@@ -540,11 +529,6 @@ impl MultiBufferSnapshot {
         self.point_to_buffer_offset(point).map_or_default(|(buffer, offset)| buffer.char_classifier_at(offset))
     }
 
-    pub fn language_indent_size_at<T: ToOffset>(&self, position: T, cx: &App) -> Option<IndentSize> {
-        let (buffer_snapshot, offset) = self.point_to_buffer_offset(position)?;
-        Some(buffer_snapshot.language_indent_size_at(offset, cx))
-    }
-
     pub fn has_diagnostics(&self) -> bool {
         self.excerpts.iter().any(|excerpt| excerpt.buffer_snapshot(self).has_diagnostics())
     }
@@ -633,32 +617,6 @@ impl MultiBufferSnapshot {
                 .collect()
         })?;
         Some(results.into_iter().next()?.0)
-    }
-
-    pub fn outline(&self, theme: Option<&SyntaxTheme>) -> Option<Outline<Anchor>> {
-        let buffer_snapshot = self.as_singleton()?;
-        let excerpt = self.excerpts.first()?;
-        let path_key_index = excerpt.path_key_index;
-        let outline = buffer_snapshot.outline(theme);
-        Some(Outline::new(
-            outline
-                .items
-                .into_iter()
-                .map(|item| OutlineItem {
-                    depth: item.depth,
-                    range: Anchor::range_in_buffer(path_key_index, item.range),
-                    selection_range: Anchor::range_in_buffer(path_key_index, item.selection_range),
-                    source_range_for_text: Anchor::range_in_buffer(path_key_index, item.source_range_for_text),
-                    text: item.text,
-                    highlight_ranges: item.highlight_ranges,
-                    name_ranges: item.name_ranges,
-                    body_range: item.body_range.map(|body_range| Anchor::range_in_buffer(path_key_index, body_range)),
-                    annotation_range: item
-                        .annotation_range
-                        .map(|annotation_range| Anchor::range_in_buffer(path_key_index, annotation_range)),
-                })
-                .collect(),
-        ))
     }
 
     pub fn symbols_containing<T: ToOffset>(

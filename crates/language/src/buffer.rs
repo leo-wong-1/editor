@@ -474,11 +474,6 @@ impl Buffer {
         &self.saved_version
     }
 
-    /// The mtime of the buffer's file when the buffer was last saved or reloaded from disk.
-    pub const fn saved_mtime(&self) -> Option<MTime> {
-        self.saved_mtime
-    }
-
     /// Assign a language to the buffer.
     pub fn set_language(&mut self, language: Option<Arc<Language>>, cx: &mut Context<Self>) {
         if language == self.language {
@@ -1214,14 +1209,6 @@ impl Buffer {
         self.edit([(0..self.len(), text)], None, cx)
     }
 
-    /// Appends the given text to the end of the buffer.
-    pub fn append<T>(&mut self, text: T, cx: &mut Context<Self>) -> Option<clock::Lamport>
-    where
-        T: Into<Arc<str>>,
-    {
-        self.edit([(self.len()..self.len(), text)], None, cx)
-    }
-
     /// Applies the given edits to the buffer. Each edit is specified as a range of text to
     /// delete, and a string of text to insert at that location. Adjacent edits are coalesced.
     /// Inserted text is normalized to LF line endings before being applied.
@@ -1570,10 +1557,6 @@ impl Buffer {
     /// Whether we should preserve the preview status of a tab containing this buffer.
     pub fn preserve_preview(&self) -> bool {
         !self.has_edits_since(&self.preview_version)
-    }
-
-    pub const fn set_group_interval(&mut self, group_interval: Duration) {
-        self.text.set_group_interval(group_interval);
     }
 
     // TODO: see if ep can use this instead of Buffer::branch
@@ -2032,14 +2015,6 @@ impl BufferSnapshot {
         })
     }
 
-    /// Returns an iterator over the diagnostics for the given group.
-    pub fn diagnostic_group<O>(&self, group_id: usize) -> impl Iterator<Item = DiagnosticEntryRef<'_, O>> + use<'_, O>
-    where
-        O: FromAnchor + 'static,
-    {
-        self.diagnostics.iter().flat_map(move |(_, set)| set.group(group_id, self))
-    }
-
     /// An integer version number that accounts for all updates besides
     /// the buffer's text itself (which is versioned via a version vector).
     pub const fn non_text_state_update_count(&self) -> usize {
@@ -2353,11 +2328,6 @@ impl<'a> BufferChunks<'a> {
         }
     }
 
-    /// The current byte offset in the buffer.
-    pub const fn offset(&self) -> usize {
-        self.range.start
-    }
-
     pub fn range(&self) -> Range<usize> {
         self.range.clone()
     }
@@ -2660,7 +2630,8 @@ mod heading_tests {
 }
 
 #[cfg(test)]
-mod file_deletion_tests {
+mod tests {
+    use super::autoindents_edits;
     use super::clears_on_file_deletion;
 
     #[test]

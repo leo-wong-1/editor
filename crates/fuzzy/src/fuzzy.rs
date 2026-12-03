@@ -45,10 +45,6 @@ pub enum LengthPenalty {
 }
 
 impl LengthPenalty {
-    pub const fn from_bool(on: bool) -> Self {
-        if on { Self::On } else { Self::Off }
-    }
-
     const fn is_on(self) -> bool {
         matches!(self, Self::On)
     }

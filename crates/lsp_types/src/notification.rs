@@ -298,8 +298,7 @@ impl Notification for DidRenameFiles {
 }
 
 #[cfg(test)]
-mod test {
-
+mod tests {
     use super::Notification;
 
     fn fake_call<N>()

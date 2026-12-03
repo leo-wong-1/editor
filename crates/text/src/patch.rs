@@ -42,10 +42,6 @@ where
         self.0.clear();
     }
 
-    pub const fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     pub fn push(&mut self, edit: Edit<T>) {
         if edit.is_empty() {
             return;
@@ -226,15 +222,6 @@ where
         } else {
             Edit { old: old..old, new: old..old }
         }
-    }
-}
-
-impl<T> Patch<T> {
-    pub fn retain_mut<F>(&mut self, f: F)
-    where
-        F: FnMut(&mut Edit<T>) -> bool,
-    {
-        self.0.retain_mut(f);
     }
 }
 

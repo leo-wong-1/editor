@@ -15,7 +15,6 @@ clock.workspace = true
 file_content.workspace = true
 fs.workspace = true
 futures.workspace = true
-fuzzy.workspace = true
 globset.workspace = true
 gpui.workspace = true
 gpui_shared_string.workspace = true

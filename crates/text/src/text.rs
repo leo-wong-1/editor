@@ -97,14 +97,6 @@ impl BufferId {
         Ok(Self(id))
     }
 
-    /// Increments this buffer id, returning the old value.
-    /// So that's a post-increment operator in disguise.
-    pub const fn next(&mut self) -> Self {
-        let old = *self;
-        self.0 = self.0.saturating_add(1);
-        old
-    }
-
     pub fn as_u64(self) -> u64 {
         self.into()
     }
@@ -323,15 +315,6 @@ impl History {
         }
     }
 
-    fn remove_from_undo(&mut self, transaction_id: TransactionId) -> Option<&HistoryEntry> {
-        assert_eq!(self.transaction_depth, 0);
-
-        let entry_ix = self.undo_stack.iter().rposition(|entry| entry.transaction.id == transaction_id)?;
-        let entry = self.undo_stack.remove(entry_ix);
-        self.redo_stack.push(entry);
-        self.redo_stack.last()
-    }
-
     fn remove_from_undo_until(&mut self, transaction_id: TransactionId) -> &[HistoryEntry] {
         assert_eq!(self.transaction_depth, 0);
 
@@ -440,15 +423,6 @@ where
     }
 }
 
-impl<D1, D2> Edit<(D1, D2)> {
-    pub fn flatten(self) -> (Edit<D1>, Edit<D2>) {
-        (
-            Edit { old: self.old.start.0..self.old.end.0, new: self.new.start.0..self.new.end.0 },
-            Edit { old: self.old.start.1..self.old.end.1, new: self.new.start.1..self.new.end.1 },
-        )
-    }
-}
-
 #[derive(Eq, PartialEq, Clone, Debug)]
 struct Fragment {
     id: Locator,
@@ -540,11 +514,6 @@ impl LineIndent {
     /// Constructs a new `LineIndent` which only contains spaces.
     pub const fn spaces(spaces: u32) -> Self {
         Self { tabs: 0, spaces, line_blank: true }
-    }
-
-    /// Constructs a new `LineIndent` which only contains tabs.
-    pub const fn tabs(tabs: u32) -> Self {
-        Self { tabs, spaces: 0, line_blank: true }
     }
 
     /// Indicates whether the line is empty.
@@ -835,24 +804,11 @@ impl Buffer {
         self.history.group_until(transaction_id);
     }
 
-    pub const fn base_text(&self) -> &Rope {
-        &self.history.base_text
-    }
-
     pub fn undo(&mut self) -> Option<TransactionId> {
         let transaction = self.history.pop_undo()?.transaction.clone();
         let transaction_id = transaction.id;
         self.undo_or_redo(transaction);
         Some(transaction_id)
-    }
-
-    pub fn undo_transaction(&mut self, transaction_id: TransactionId) -> bool {
-        let Some(entry) = self.history.remove_from_undo(transaction_id) else {
-            return false;
-        };
-        let transaction = entry.transaction.clone();
-        self.undo_or_redo(transaction);
-        true
     }
 
     /// Undoes `transaction_id` and every later transaction, returning whether any was undone.
@@ -1007,10 +963,6 @@ impl Buffer {
 
     pub fn subscribe(&mut self) -> Subscription<usize> {
         self.subscriptions.subscribe()
-    }
-
-    pub const fn set_group_interval(&mut self, group_interval: Duration) {
-        self.history.group_interval = group_interval;
     }
 
     pub fn snapshot_with_edits<I, S, T>(&mut self, edits: I) -> EditedBufferSnapshot
@@ -1290,15 +1242,6 @@ impl BufferSnapshot {
         self.text_for_range(range).flat_map(str::chars)
     }
 
-    pub fn contains_str_at<T>(&self, position: T, needle: &str) -> bool
-    where
-        T: ToOffset,
-    {
-        let position = position.to_offset(self);
-        position == self.clip_offset(position, Bias::Left)
-            && self.bytes_in_range(position..self.len()).flatten().copied().take(needle.len()).eq(needle.bytes())
-    }
-
     pub fn text(&self) -> String {
         self.visible_text.to_string()
     }
@@ -1394,12 +1337,6 @@ impl BufferSnapshot {
         let start = range.start.to_offset(self);
         let end = range.end.to_offset(self);
         self.visible_text.bytes_in_range(start..end)
-    }
-
-    pub fn reversed_bytes_in_range<T: ToOffset>(&self, range: Range<T>) -> Bytes<'_> {
-        let start = range.start.to_offset(self);
-        let end = range.end.to_offset(self);
-        self.visible_text.reversed_bytes_in_range(start..end)
     }
 
     pub fn text_for_range<T: ToOffset>(&self, range: Range<T>) -> Chunks<'_> {
@@ -1514,15 +1451,6 @@ impl BufferSnapshot {
         D: TextDimension,
     {
         self.visible_text.cursor(range.start.to_offset(self)).summary(range.end.to_offset(self))
-    }
-
-    pub fn summaries_for_anchors<'a, D, A>(&'a self, anchors: A) -> impl 'a + Iterator<Item = D>
-    where
-        D: 'a + TextDimension,
-        A: 'a + IntoIterator<Item = Anchor>,
-    {
-        let anchors = anchors.into_iter();
-        self.summaries_for_anchors_with_payload::<D, _, ()>(anchors.map(|a| (a, ()))).map(|d| d.0)
     }
 
     pub fn summaries_for_anchors_with_payload<'a, D, A, T>(&'a self, anchors: A) -> impl 'a + Iterator<Item = (D, T)>
@@ -2384,13 +2312,6 @@ impl LineEnding {
         }
     }
 
-    pub const fn label(&self) -> &'static str {
-        match self {
-            LineEnding::Unix => "LF",
-            LineEnding::Windows => "CRLF",
-        }
-    }
-
     pub fn detect(text: &str) -> Self {
         let mut max_ix = cmp::min(text.len(), 1000);
         while !text.is_char_boundary(max_ix) {
@@ -2453,7 +2374,7 @@ mod tests {
 
     fn buffer(text: &str) -> Buffer {
         let mut buffer = Buffer::new(BufferId::new(1).unwrap(), text);
-        buffer.set_group_interval(Duration::ZERO);
+        buffer.history.group_interval = Duration::ZERO;
         buffer
     }
 
@@ -2538,18 +2459,6 @@ mod tests {
         assert!(buffer.redo_to_transaction(third));
         assert_eq!(buffer.text(), "abc");
         assert!(!buffer.redo_to_transaction(third));
-    }
-
-    #[test]
-    fn undo_specific_transaction() {
-        let mut buffer = buffer("");
-        let first = buffer.start_transaction().unwrap();
-        buffer.edit([(0..0, "a")]);
-        buffer.end_transaction();
-        buffer.edit([(1..1, "b")]);
-        assert!(buffer.undo_transaction(first));
-        assert_eq!(buffer.text(), "b");
-        assert!(!buffer.undo_transaction(first));
     }
 
     #[test]

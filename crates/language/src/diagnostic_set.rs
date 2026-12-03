@@ -5,9 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use anyhow::Result;
-use lsp::LanguageServerId;
 use rope::PointUtf16;
-use rustc_hash::FxHashMap;
 use serde::Serialize;
 use sum_tree::Bias;
 use sum_tree::SumTree;
@@ -100,36 +98,6 @@ impl<T: Clone> DiagnosticEntryRef<'_, T> {
     }
 }
 
-impl<'a> DiagnosticEntryRef<'a, Anchor> {
-    /// Converts the [DiagnosticEntry] to a different buffer coordinate type.
-    fn resolve<O: FromAnchor>(&self, buffer: &text::BufferSnapshot) -> DiagnosticEntryRef<'a, O> {
-        DiagnosticEntryRef {
-            range: O::from_anchor(&self.range.start, buffer)..O::from_anchor(&self.range.end, buffer),
-            diagnostic: self.diagnostic,
-        }
-    }
-}
-
-/// A group of related diagnostics, ordered by their start position
-/// in the buffer.
-#[derive(Debug, Serialize)]
-pub struct DiagnosticGroup<'a, T> {
-    /// The diagnostics.
-    entries: Vec<DiagnosticEntryRef<'a, T>>,
-    /// The index into `entries` where the primary diagnostic is stored.
-    primary_ix: usize,
-}
-
-impl<'a> DiagnosticGroup<'a, Anchor> {
-    /// Converts the entries in this [`DiagnosticGroup`] to a different buffer coordinate type.
-    pub fn resolve<O: FromAnchor>(&self, buffer: &text::BufferSnapshot) -> DiagnosticGroup<'a, O> {
-        DiagnosticGroup {
-            entries: self.entries.iter().map(|entry| entry.resolve(buffer)).collect(),
-            primary_ix: self.primary_ix,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct Summary {
     start: Anchor,
@@ -209,22 +177,6 @@ impl DiagnosticSet {
         self.diagnostics.iter()
     }
 
-    /// Returns an iterator over the diagnostic entries that intersect the
-    /// given range of the buffer.
-    pub fn range<'a, T, O>(
-        &'a self,
-        range: Range<T>,
-        buffer: &'a text::BufferSnapshot,
-        inclusive: bool,
-        reversed: bool,
-    ) -> impl 'a + Iterator<Item = DiagnosticEntryRef<'a, O>>
-    where
-        T: 'a + ToOffset,
-        O: FromAnchor,
-    {
-        self.entries_in_range(range, buffer, inclusive, reversed).map(|entry| entry.resolve(buffer))
-    }
-
     /// Returns an iterator over the stored entries that intersect the given range of
     /// the buffer, with their ranges left in the buffer's own coordinates.
     pub(crate) fn entries_in_range<'a, T>(
@@ -267,48 +219,6 @@ impl DiagnosticSet {
                 Some(entry)
             }
         })
-    }
-
-    /// Adds all of this set's diagnostic groups to the given output vector.
-    pub fn groups<'a>(
-        &'a self,
-        language_server_id: LanguageServerId,
-        output: &mut Vec<(LanguageServerId, DiagnosticGroup<'a, Anchor>)>,
-        buffer: &text::BufferSnapshot,
-    ) {
-        let mut groups = FxHashMap::default();
-        for entry in self.diagnostics.iter() {
-            groups
-                .entry(entry.diagnostic.group_id)
-                .or_insert(Vec::new())
-                .push(DiagnosticEntryRef { range: entry.range.clone(), diagnostic: &entry.diagnostic });
-        }
-
-        let start_ix = output.len();
-        output.extend(groups.into_values().filter_map(|mut entries| {
-            entries.sort_unstable_by(|a, b| a.range.start.cmp(&b.range.start, buffer));
-            entries
-                .iter()
-                .position(|entry| entry.diagnostic.is_primary)
-                .map(|primary_ix| (language_server_id, DiagnosticGroup { entries, primary_ix }))
-        }));
-        output[start_ix..].sort_unstable_by(|(id_a, group_a), (id_b, group_b)| {
-            group_a.entries[group_a.primary_ix]
-                .range
-                .start
-                .cmp(&group_b.entries[group_b.primary_ix].range.start, buffer)
-                .then_with(|| id_a.cmp(id_b))
-        });
-    }
-
-    /// Returns all of the diagnostics in a particular diagnostic group,
-    /// in order of their position in the buffer.
-    pub(crate) fn group<'a, O: FromAnchor>(
-        &'a self,
-        group_id: usize,
-        buffer: &'a text::BufferSnapshot,
-    ) -> impl 'a + Iterator<Item = DiagnosticEntryRef<'a, O>> {
-        self.iter().filter(move |entry| entry.diagnostic.group_id == group_id).map(|entry| entry.resolve(buffer))
     }
 }
 

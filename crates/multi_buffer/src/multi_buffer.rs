@@ -35,7 +35,6 @@ use std::ops::Sub;
 use std::rc::Rc;
 use std::str;
 use std::sync::Arc;
-use std::time::Duration;
 
 pub use anchor::Anchor;
 pub use anchor::AnchorRangeExt;
@@ -91,7 +90,6 @@ use text::subscription::Topic;
 
 use self::cursor::MultiBufferCursor;
 pub use self::dimension::BufferOffset;
-pub use self::dimension::BufferOffsetUtf16;
 use self::dimension::ExcerptDimension;
 use self::dimension::ExcerptOffset;
 pub use self::dimension::MBTextSummary;
@@ -553,15 +551,6 @@ pub struct ExcerptBoundary {
     pub row: MultiBufferRow,
 }
 
-impl ExcerptBoundary {
-    pub fn starts_new_buffer(&self) -> bool {
-        match (self.prev.as_ref(), &self.next) {
-            (None, _) => true,
-            (Some(prev), next) => prev.buffer_id() != next.buffer_id(),
-        }
-    }
-}
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct ExpandInfo {
     pub direction: ExpandExcerptDirection,
@@ -732,52 +721,6 @@ impl MultiBuffer {
         }
     }
 
-    pub fn clone(&self, new_cx: &mut Context<Self>) -> Self {
-        let mut buffers = BTreeMap::default();
-        let changed_buffers = Rc::new(RefCell::new(self.changed_buffers.borrow().clone()));
-        for (buffer_id, buffer_state) in &self.buffers {
-            buffer_state.buffer.update(new_cx, |buffer, _| {
-                buffer.record_changes(Rc::downgrade(&changed_buffers));
-            });
-            buffers.insert(
-                *buffer_id,
-                BufferState {
-                    buffer: buffer_state.buffer.clone(),
-                    _subscriptions: [
-                        new_cx.observe(&buffer_state.buffer, |_, _, cx| cx.notify()),
-                        new_cx.subscribe(&buffer_state.buffer, Self::on_buffer_event),
-                    ],
-                },
-            );
-        }
-        let mut diff_bases = FxHashMap::default();
-        for (buffer_id, diff) in &self.diffs {
-            diff_bases.insert(*buffer_id, DiffState::new(diff.diff.clone(), new_cx));
-        }
-        Self {
-            snapshot: RefCell::new(self.snapshot.borrow().clone()),
-            buffers,
-            diffs: diff_bases,
-            subscriptions: Topic::default(),
-            singleton: self.singleton,
-            capability: self.capability,
-            history: self.history.clone(),
-            title: self.title.clone(),
-            changed_buffers,
-        }
-    }
-
-    pub fn set_group_interval(&mut self, group_interval: Duration, cx: &mut Context<Self>) {
-        self.history.set_group_interval(group_interval);
-        if self.singleton {
-            for BufferState { buffer, .. } in self.buffers.values() {
-                buffer.update(cx, |buffer, _| {
-                    buffer.set_group_interval(group_interval);
-                });
-            }
-        }
-    }
-
     pub fn with_title(mut self, title: String) -> Self {
         self.title = Some(title);
         self
@@ -841,15 +784,6 @@ impl MultiBuffer {
         T: Into<Arc<str>>,
     {
         self.edit_internal(edits, autoindent_mode, true, AutoIndentExclusion::PrecedingLine, cx);
-    }
-
-    pub fn edit_before<I, S, T>(&mut self, edits: I, autoindent_mode: Option<AutoindentMode>, cx: &mut Context<Self>)
-    where
-        I: IntoIterator<Item = (Range<S>, T)>,
-        S: ToOffset,
-        T: Into<Arc<str>>,
-    {
-        self.edit_internal(edits, autoindent_mode, true, AutoIndentExclusion::FollowingLine, cx);
     }
 
     pub fn edit_non_coalesce<I, S, T>(
@@ -2927,16 +2861,6 @@ impl MultiBufferSnapshot {
     pub(crate) fn path_key_index_for_buffer(&self, buffer_id: BufferId) -> Option<PathKeyIndex> {
         let snapshot = self.buffers.get(&buffer_id)?;
         Some(snapshot.path_key_index)
-    }
-
-    fn first_excerpt_for_buffer(&self, buffer_id: BufferId) -> Option<&Excerpt> {
-        let path_key = &self.buffers.get(&buffer_id)?.path_key;
-        self.first_excerpt_for_path(path_key)
-    }
-
-    fn first_excerpt_for_path(&self, path_key: &PathKey) -> Option<&Excerpt> {
-        let (_, _, first_excerpt) = self.excerpts.find::<PathKey, _>((), path_key, Bias::Left);
-        first_excerpt
     }
 
     pub fn buffer_for_id(&self, id: BufferId) -> Option<&BufferSnapshot> {

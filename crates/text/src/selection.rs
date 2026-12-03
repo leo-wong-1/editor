@@ -2,11 +2,6 @@ use std::cmp::Ordering;
 use std::ops::Range;
 use std::ops::Sub;
 
-use rope::TextDimension;
-
-use crate::Anchor;
-use crate::BufferSnapshot;
-
 #[derive(Default, Copy, Clone, Debug, PartialEq)]
 pub enum SelectionGoal {
     #[default]
@@ -105,23 +100,5 @@ impl<T: Copy> Selection<T> {
 impl<T: Sub + Copy> Selection<T> {
     pub fn len(&self) -> <T as Sub>::Output {
         self.end - self.start
-    }
-}
-
-impl<T: Copy + Eq> Selection<T> {
-    pub fn equals(&self, offset_range: &Range<T>) -> bool {
-        self.start == offset_range.start && self.end == offset_range.end
-    }
-}
-
-impl Selection<Anchor> {
-    pub fn resolve<'a, D: 'a + TextDimension>(&'a self, snapshot: &'a BufferSnapshot) -> Selection<D> {
-        Selection {
-            id: self.id,
-            start: snapshot.summary_for_anchor(&self.start),
-            end: snapshot.summary_for_anchor(&self.end),
-            reversed: self.reversed,
-            goal: self.goal,
-        }
     }
 }

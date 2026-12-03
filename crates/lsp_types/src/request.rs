@@ -784,7 +784,7 @@ impl Request for WorkspaceDiagnosticRefresh {
 }
 
 #[cfg(test)]
-mod test {
+mod tests {
     use serde::de::DeserializeOwned;
 
     use super::Request;

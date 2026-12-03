@@ -273,10 +273,6 @@ impl ToPoint for ExcerptAnchor {
 }
 
 impl Anchor {
-    pub const fn is_min(&self) -> bool {
-        matches!(self, Self::Min)
-    }
-
     pub const fn is_max(&self) -> bool {
         matches!(self, Self::Max)
     }
@@ -422,8 +418,6 @@ impl Anchor {
 
 pub trait AnchorRangeExt {
     fn cmp(&self, other: &Range<Anchor>, buffer: &MultiBufferSnapshot) -> Ordering;
-    fn includes(&self, other: &Range<Anchor>, buffer: &MultiBufferSnapshot) -> bool;
-    fn overlaps(&self, other: &Range<Anchor>, buffer: &MultiBufferSnapshot) -> bool;
     fn to_offset(&self, content: &MultiBufferSnapshot) -> Range<MultiBufferOffset>;
     fn to_point(&self, content: &MultiBufferSnapshot) -> Range<Point>;
 }
@@ -434,14 +428,6 @@ impl AnchorRangeExt for Range<Anchor> {
             Ordering::Equal => other.end.cmp(&self.end, buffer),
             ord => ord,
         }
-    }
-
-    fn includes(&self, other: &Range<Anchor>, buffer: &MultiBufferSnapshot) -> bool {
-        self.start.cmp(&other.start, buffer).is_le() && other.end.cmp(&self.end, buffer).is_le()
-    }
-
-    fn overlaps(&self, other: &Range<Anchor>, buffer: &MultiBufferSnapshot) -> bool {
-        self.end.cmp(&other.start, buffer).is_ge() && self.start.cmp(&other.end, buffer).is_le()
     }
 
     fn to_offset(&self, content: &MultiBufferSnapshot) -> Range<MultiBufferOffset> {

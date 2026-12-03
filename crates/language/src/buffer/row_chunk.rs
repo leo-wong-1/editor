@@ -61,11 +61,6 @@ impl RowChunks {
         (self.last_row / self.max_rows_per_chunk) as usize + 1
     }
 
-    /// Always false: there is at least one chunk, even for an empty buffer.
-    pub const fn is_empty(&self) -> bool {
-        false
-    }
-
     pub fn applicable_chunks(&self, ranges: &[Range<Point>]) -> impl Iterator<Item = RowChunk> {
         let last_chunk_id = self.len() - 1;
         let mut chunk_ids = BTreeSet::new();

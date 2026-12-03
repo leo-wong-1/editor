@@ -183,24 +183,8 @@ impl Chunk {
     }
 
     #[inline(always)]
-    pub(crate) fn is_char_boundary(&self, offset: usize) -> bool {
+    fn is_char_boundary(&self, offset: usize) -> bool {
         (1 as Bitmap).unbounded_shl(offset as u32) & self.chars != 0 || offset == self.text.len()
-    }
-
-    pub fn floor_char_boundary(&self, index: usize) -> usize {
-        if index >= self.text.len() {
-            self.text.len()
-        } else {
-            let mut i = index;
-            while i > 0 {
-                if is_utf8_char_boundary(self.text.as_bytes()[i]) {
-                    break;
-                }
-                i -= 1;
-            }
-
-            i
-        }
     }
 
     #[track_caller]
@@ -422,10 +406,6 @@ impl<'a> ChunkSlice<'a> {
         }
         log_err_char_boundary(self.text, offset);
         false
-    }
-
-    pub const fn floor_char_boundary(&self, index: usize) -> usize {
-        self.text.floor_char_boundary(index)
     }
 
     #[inline(always)]

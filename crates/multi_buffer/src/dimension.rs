@@ -25,11 +25,6 @@ pub(super) type ExcerptOffset = ExcerptDimension<MultiBufferOffset>;
 #[serde(transparent)]
 pub struct MultiBufferRow(pub u32);
 
-impl MultiBufferRow {
-    pub const MIN: Self = Self(0);
-    pub const MAX: Self = Self(u32::MAX);
-}
-
 impl ops::Add<usize> for MultiBufferRow {
     type Output = Self;
 
@@ -225,9 +220,6 @@ impl Sub<OffsetUtf16> for MultiBufferOffsetUtf16 {
         MultiBufferOffsetUtf16(self.0 - other)
     }
 }
-
-#[derive(Copy, Clone, Debug, Default, Eq, Ord, PartialOrd, PartialEq)]
-pub struct BufferOffsetUtf16(OffsetUtf16);
 
 impl MultiBufferOffset {
     pub(super) const ZERO: Self = Self(0);

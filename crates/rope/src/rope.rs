@@ -37,22 +37,6 @@ impl Rope {
         Self::default()
     }
 
-    /// Checks that `index`-th byte is the first byte in a UTF-8 code point
-    /// sequence or the end of the string.
-    ///
-    /// The start and end of the string (when `index == self.len()`) are
-    /// considered to be boundaries.
-    ///
-    /// Returns `false` if `index` is greater than `self.len()`.
-    pub fn is_char_boundary(&self, offset: usize) -> bool {
-        if self.chunks.is_empty() {
-            return offset == 0;
-        }
-        let (start, _, item) = self.chunks.find::<usize, _>((), &offset, Bias::Left);
-        let chunk_offset = offset - start;
-        item.is_some_and(|chunk| chunk.is_char_boundary(chunk_offset))
-    }
-
     #[track_caller]
     #[inline(always)]
     pub fn assert_char_boundary<const PANIC: bool>(&self, offset: usize) -> bool {
@@ -297,10 +281,6 @@ impl Rope {
         Bytes::new(self, range, false)
     }
 
-    pub fn reversed_bytes_in_range(&self, range: Range<usize>) -> Bytes<'_> {
-        Bytes::new(self, range, true)
-    }
-
     pub fn chunks(&self) -> Chunks<'_> {
         self.chunks_in_range(0..self.len())
     }
@@ -511,10 +491,6 @@ impl Rope {
             }
         }
         remaining.is_empty()
-    }
-
-    pub fn line_len(&self, row: u32) -> u32 {
-        self.clip_point(Point::new(row, u32::MAX), Bias::Left).column
     }
 }
 
@@ -1088,16 +1064,6 @@ impl Lines<'_> {
 
         self.done = true;
         Some(&self.current_line)
-    }
-
-    pub fn seek(&mut self, offset: usize) {
-        self.chunks.seek(offset);
-        self.current_line.clear();
-        self.done = false;
-    }
-
-    pub const fn offset(&self) -> usize {
-        self.chunks.offset()
     }
 }
 

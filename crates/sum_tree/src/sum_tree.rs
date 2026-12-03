@@ -299,17 +299,6 @@ impl<T: Item> SumTree<T> {
         if nodes.is_empty() { Self::new(cx) } else { nodes.pop().expect("checked non-empty") }
     }
 
-    pub fn items<'a>(&'a self, cx: <T::Summary as Summary>::Context<'a>) -> Vec<T> {
-        let mut items = Vec::new();
-        let mut cursor = self.cursor::<()>(cx);
-        cursor.next();
-        while let Some(item) = cursor.item() {
-            items.push(item.clone());
-            cursor.next();
-        }
-        items
-    }
-
     pub fn iter(&self) -> Iter<'_, T> {
         Iter::new(self)
     }
@@ -1375,7 +1364,7 @@ mod tests {
         let mut tree = SumTree::from_iter([1_u8, 2, 3, 5, 5, 6, 7, 8], ());
         let removed = tree.edit(vec![Edit::Insert(5), Edit::Insert(5)], ());
         assert_eq!(removed, vec![5, 5]);
-        assert_eq!(tree.items(()), vec![1, 2, 3, 5, 5, 6, 7, 8]);
+        assert_eq!(tree.iter().copied().collect::<Vec<_>>(), vec![1, 2, 3, 5, 5, 6, 7, 8]);
     }
 
     #[test]
@@ -1385,7 +1374,7 @@ mod tests {
         let edits = (0..40_u8).rev().map(Edit::Insert).chain([Edit::Remove(50)]).collect();
         assert_eq!(tree.edit(edits, ()), Vec::<u8>::new());
         let packed = SumTree::<u8>::from_iter(0..40, ());
-        assert_eq!(tree.items(()), packed.items(()));
+        assert!(tree.iter().eq(packed.iter()));
         assert_eq!(tree.0.child_summaries(), packed.0.child_summaries());
     }
 

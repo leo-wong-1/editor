@@ -4,8 +4,6 @@ use std::sync::Arc;
 use gpui_shared_string::SharedString;
 use path::rel_path::RelPath;
 
-use crate::WorktreeId;
-
 /// Represents a manifest query; given a path to a file, the manifest provider is tasked with finding a path to the directory containing the manifest for that file.
 ///
 /// Since parts of the path might have already been explored, there's an additional `depth` parameter that indicates to what ancestry level a given path should be explored.
@@ -23,7 +21,6 @@ pub trait ManifestProvider {
 }
 
 pub trait ManifestDelegate: Send + Sync {
-    fn worktree_id(&self) -> WorktreeId;
     fn exists(&self, path: &RelPath, is_dir: Option<bool>) -> bool;
 }
 

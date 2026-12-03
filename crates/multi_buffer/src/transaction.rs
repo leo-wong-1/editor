@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::ops::Range;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -7,15 +6,12 @@ use gpui::App;
 use gpui::Context;
 use gpui::Entity;
 use language::Buffer;
-use sum_tree::Bias;
 use text::BufferId;
 use text::TransactionId;
 
 use super::Event;
 use super::MultiBuffer;
-use crate::Anchor;
 use crate::BufferState;
-use crate::MultiBufferOffset;
 
 #[derive(Clone)]
 pub(super) struct History {
@@ -121,13 +117,6 @@ impl History {
         }
     }
 
-    fn transaction(&self, transaction_id: TransactionId) -> Option<&Transaction> {
-        self.undo_stack
-            .iter()
-            .find(|transaction| transaction.id == transaction_id)
-            .or_else(|| self.redo_stack.iter().find(|transaction| transaction.id == transaction_id))
-    }
-
     fn transaction_mut(&mut self, transaction_id: TransactionId) -> Option<&mut Transaction> {
         self.undo_stack
             .iter_mut()
@@ -153,13 +142,6 @@ impl History {
         } else {
             None
         }
-    }
-
-    fn remove_from_undo(&mut self, transaction_id: TransactionId) -> Option<&Transaction> {
-        let ix = self.undo_stack.iter().rposition(|transaction| transaction.id == transaction_id)?;
-        let transaction = self.undo_stack.remove(ix);
-        self.redo_stack.push(transaction);
-        self.redo_stack.last()
     }
 
     fn group(&mut self) -> Option<TransactionId> {
@@ -212,17 +194,9 @@ impl History {
     pub(super) const fn transaction_depth(&self) -> usize {
         self.transaction_depth
     }
-
-    pub(crate) const fn set_group_interval(&mut self, group_interval: Duration) {
-        self.group_interval = group_interval;
-    }
 }
 
 impl MultiBuffer {
-    pub fn start_transaction(&mut self, cx: &mut Context<Self>) -> Option<TransactionId> {
-        self.start_transaction_at(Instant::now(), cx)
-    }
-
     pub fn start_transaction_at(&mut self, now: Instant, cx: &mut Context<Self>) -> Option<TransactionId> {
         if let Some(buffer) = self.as_singleton() {
             return buffer.update(cx, |buffer, _| buffer.start_transaction_at(now));
@@ -243,10 +217,6 @@ impl MultiBuffer {
         }
     }
 
-    pub fn end_transaction(&mut self, cx: &mut Context<Self>) -> Option<TransactionId> {
-        self.end_transaction_at(Instant::now(), cx)
-    }
-
     pub fn end_transaction_at(&mut self, now: Instant, cx: &mut Context<Self>) -> Option<TransactionId> {
         if let Some(buffer) = self.as_singleton() {
             return buffer.update(cx, |buffer, cx| buffer.end_transaction_at(now, cx));
@@ -262,47 +232,6 @@ impl MultiBuffer {
         self.history
             .end_transaction(now, buffer_transactions)
             .then(|| self.history.group().expect("transaction just ended"))
-    }
-
-    pub fn edited_ranges_for_transaction(
-        &self,
-        transaction_id: TransactionId,
-        cx: &App,
-    ) -> Vec<Range<MultiBufferOffset>> {
-        let Some(transaction) = self.history.transaction(transaction_id) else {
-            return Vec::new();
-        };
-
-        let snapshot = self.read(cx);
-        let mut buffer_anchors = Vec::new();
-
-        for (buffer_id, buffer_transaction) in &transaction.buffer_transactions {
-            let Some(buffer) = self.buffer(*buffer_id) else {
-                continue;
-            };
-            let Some(excerpt) = snapshot.first_excerpt_for_buffer(*buffer_id) else {
-                continue;
-            };
-            let buffer_snapshot = buffer.read(cx).snapshot();
-
-            for range in buffer.read(cx).edited_ranges_for_transaction_id::<usize>(*buffer_transaction) {
-                buffer_anchors.push(Anchor::in_buffer(
-                    excerpt.path_key_index,
-                    buffer_snapshot.anchor_at(range.start, Bias::Left),
-                ));
-                buffer_anchors
-                    .push(Anchor::in_buffer(excerpt.path_key_index, buffer_snapshot.anchor_at(range.end, Bias::Right)));
-            }
-        }
-        buffer_anchors.sort_unstable_by(|a, b| a.cmp(b, &snapshot));
-
-        snapshot
-            .summaries_for_anchors(buffer_anchors.iter())
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&[s, e]| s..e)
-            .collect::<Vec<_>>()
     }
 
     pub fn merge_transactions(
@@ -413,33 +342,5 @@ impl MultiBuffer {
         }
 
         None
-    }
-
-    pub fn undo_transaction(&mut self, transaction_id: TransactionId, cx: &mut Context<Self>) {
-        if let Some(buffer) = self.as_singleton() {
-            buffer.update(cx, |buffer, cx| buffer.undo_transaction(transaction_id, cx));
-        } else if let Some(transaction) = self.history.remove_from_undo(transaction_id) {
-            for (buffer_id, transaction_id) in &transaction.buffer_transactions {
-                if let Some(BufferState { buffer, .. }) = self.buffers.get(buffer_id) {
-                    buffer.update(cx, |buffer, cx| buffer.undo_transaction(*transaction_id, cx));
-                }
-            }
-        }
-    }
-
-    pub fn forget_transaction(&mut self, transaction_id: TransactionId, cx: &mut Context<Self>) {
-        if let Some(buffer) = self.as_singleton() {
-            buffer.update(cx, |buffer, _| {
-                buffer.forget_transaction(transaction_id);
-            });
-        } else if let Some(transaction) = self.history.forget(transaction_id) {
-            for (buffer_id, buffer_transaction_id) in transaction.buffer_transactions {
-                if let Some(state) = self.buffers.get_mut(&buffer_id) {
-                    state.buffer.update(cx, |buffer, _| {
-                        buffer.forget_transaction(buffer_transaction_id);
-                    });
-                }
-            }
-        }
     }
 }

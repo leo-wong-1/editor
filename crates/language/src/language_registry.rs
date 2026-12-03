@@ -180,26 +180,8 @@ impl LanguageRegistry {
         find_for_file(&self.state.read().languages, filename, &[path], None, None)
     }
 
-    pub fn to_vec(&self) -> Vec<Arc<Language>> {
-        self.state.read().languages.clone()
-    }
-
     pub fn lsp_adapters(&self, language_name: &LanguageName) -> Vec<Arc<CachedLspAdapter>> {
         self.state.read().lsp_adapters.get(language_name).cloned().unwrap_or_default()
-    }
-
-    pub fn lsp_adapter(
-        &self,
-        language_name: &LanguageName,
-        server_name: &LanguageServerName,
-    ) -> Option<Arc<CachedLspAdapter>> {
-        self.state
-            .read()
-            .lsp_adapters
-            .get(language_name)?
-            .iter()
-            .find(|adapter| adapter.name() == *server_name)
-            .cloned()
     }
 
     pub(crate) fn all_lsp_adapters(&self) -> Vec<Arc<CachedLspAdapter>> {

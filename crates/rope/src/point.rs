@@ -3,7 +3,6 @@ use std::fmt;
 use std::fmt::Debug;
 use std::ops::Add;
 use std::ops::AddAssign;
-use std::ops::Range;
 use std::ops::Sub;
 
 /// A zero-indexed point in a text buffer consisting of a row and column.
@@ -26,21 +25,8 @@ impl Point {
         Point { row, column }
     }
 
-    pub const fn row_range(range: Range<u32>) -> Range<Self> {
-        Point { row: range.start, column: 0 }..Point { row: range.end, column: 0 }
-    }
-
     pub const fn zero() -> Self {
         Point::new(0, 0)
-    }
-
-    pub fn parse_str(s: &str) -> Self {
-        let mut point = Self::zero();
-        for (row, line) in s.split('\n').enumerate() {
-            point.row = row as u32;
-            point.column = line.len() as u32;
-        }
-        point
     }
 
     pub const fn is_zero(&self) -> bool {

@@ -90,13 +90,6 @@ impl Anchor {
         if self.cmp(other, buffer).is_ge() { self } else { other }
     }
 
-    pub fn bias(&self, bias: Bias, buffer: &BufferSnapshot) -> Anchor {
-        match bias {
-            Bias::Left => self.bias_left(buffer),
-            Bias::Right => self.bias_right(buffer),
-        }
-    }
-
     pub fn bias_left(&self, buffer: &BufferSnapshot) -> Anchor {
         match self.bias {
             Bias::Left => *self,
@@ -183,8 +176,6 @@ where
 
 pub trait AnchorRangeExt {
     fn cmp(&self, b: &Range<Anchor>, buffer: &BufferSnapshot) -> Ordering;
-    fn overlaps(&self, b: &Range<Anchor>, buffer: &BufferSnapshot) -> bool;
-    fn contains_anchor(&self, b: Anchor, buffer: &BufferSnapshot) -> bool;
 }
 
 impl AnchorRangeExt for Range<Anchor> {
@@ -193,13 +184,5 @@ impl AnchorRangeExt for Range<Anchor> {
             Ordering::Equal => other.end.cmp(&self.end, buffer),
             ord => ord,
         }
-    }
-
-    fn overlaps(&self, other: &Range<Anchor>, buffer: &BufferSnapshot) -> bool {
-        self.start.cmp(&other.end, buffer).is_lt() && other.start.cmp(&self.end, buffer).is_lt()
-    }
-
-    fn contains_anchor(&self, other: Anchor, buffer: &BufferSnapshot) -> bool {
-        self.start.cmp(&other, buffer).is_le() && self.end.cmp(&other, buffer).is_ge()
     }
 }

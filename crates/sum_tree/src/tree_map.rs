@@ -85,10 +85,6 @@ impl<K: Clone + Ord, V: Clone> TreeMap<K, V> {
         self.0.edit(edits, ());
     }
 
-    pub fn clear(&mut self) {
-        self.0 = SumTree::default();
-    }
-
     pub fn remove(&mut self, key: &K) -> Option<V> {
         let mut removed = None;
         let mut cursor = self.0.cursor::<MapKeyRef<'_, K>>(());
@@ -102,15 +98,6 @@ impl<K: Clone + Ord, V: Clone> TreeMap<K, V> {
         drop(cursor);
         self.0 = new_tree;
         removed
-    }
-
-    /// Returns the key-value pair with the greatest key less than or equal to the given key.
-    pub fn closest(&self, key: &K) -> Option<(&K, &V)> {
-        let mut cursor = self.0.cursor::<MapKeyRef<'_, K>>(());
-        let key = MapKeyRef(Some(key));
-        cursor.seek(&key, Bias::Right);
-        cursor.prev();
-        cursor.item().map(|item| (&item.key, &item.value))
     }
 
     fn iter_from<'a>(&'a self, from: &K) -> impl Iterator<Item = (&'a K, &'a V)> + 'a {
@@ -163,14 +150,6 @@ impl<K: Clone + Ord, V: Clone> TreeMap<K, V> {
 
     pub fn values(&self) -> impl Iterator<Item = &V> + '_ {
         self.0.iter().map(|entry| &entry.value)
-    }
-
-    pub fn first(&self) -> Option<(&K, &V)> {
-        self.0.first().map(|entry| (&entry.key, &entry.value))
-    }
-
-    pub fn last(&self) -> Option<(&K, &V)> {
-        self.0.last().map(|entry| (&entry.key, &entry.value))
     }
 }
 
@@ -266,20 +245,8 @@ impl<K> TreeSet<K>
 where
     K: Clone + Ord,
 {
-    pub fn from_ordered_entries(entries: impl IntoIterator<Item = K>) -> Self {
-        Self(TreeMap::from_ordered_entries(entries.into_iter().map(|key| (key, ()))))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     pub fn insert(&mut self, key: K) {
         self.0.insert(key, ());
-    }
-
-    pub fn remove(&mut self, key: &K) -> bool {
-        self.0.remove(key).is_some()
     }
 
     pub fn extend(&mut self, iter: impl IntoIterator<Item = K>) {
@@ -290,17 +257,13 @@ where
         self.0.get(key).is_some()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &K> + '_ {
-        self.0.iter().map(|(k, ())| k)
-    }
-
     pub fn iter_from<'a>(&'a self, key: &K) -> impl Iterator<Item = &'a K> + 'a {
         self.0.iter_from(key).map(move |(k, ())| k)
     }
 }
 
 #[cfg(test)]
-mod ptr_eq_tests {
+mod tests {
     use super::TreeMap;
 
     #[test]
