@@ -298,11 +298,6 @@ impl Tokens {
         self.embedded[..end].iter().rev().find(|(_, end, _)| offset <= *end as usize).map(|(.., name)| *name)
     }
 
-    /// Whether another grammar lexed any part.
-    pub(crate) fn embedded_names(&self) -> impl Iterator<Item = &'static str> {
-        self.embedded.iter().map(|(.., name)| *name)
-    }
-
     pub(crate) fn headings(&self) -> impl Iterator<Item = Range<usize>> {
         self.headings.iter().map(|&(start, end)| start as usize..end as usize)
     }
@@ -578,7 +573,7 @@ mod tests {
             let mut runs = Runs::new(source, |range: Range<usize>, id| {
                 pushed.push((&source[range], theme.get_capture_name(id).unwrap()));
             });
-            lexer::grammar("rust").unwrap().lex(source, |token| runs.token(&token));
+            lexer::grammar("rust").unwrap().lex_regions(source, &mut |token| runs.token(&token), &mut |_, _, _| {});
             runs.finish();
             pushed
         };
@@ -775,10 +770,10 @@ mod tests {
         assert_eq!(tokens.embedded_at(source.find("fn").unwrap()), Some("rust"));
         assert_eq!(tokens.embedded_at(0), None);
         assert_eq!(tokens.embedded_at(source.len()), None);
-        assert_eq!(tokens.embedded_names().collect::<Vec<_>>(), ["rust"]);
+        assert_eq!(tokens.embedded.iter().map(|(.., name)| *name).collect::<Vec<_>>(), ["rust"]);
         let headings = tokens.headings().map(|range| &source[range]).collect::<Vec<_>>();
         assert_eq!(headings, ["# T", "## U"]);
-        assert!(self::tokens("fn a() {}").embedded_names().next().is_none());
+        assert!(self::tokens("fn a() {}").embedded.is_empty());
     }
 
     #[test]

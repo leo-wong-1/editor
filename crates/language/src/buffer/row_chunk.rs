@@ -57,6 +57,7 @@ impl RowChunks {
         }
     }
 
+    #[expect(clippy::len_without_is_empty, reason = "nothing needs is_empty, and unused_pub rejects it")]
     pub const fn len(&self) -> usize {
         (self.last_row / self.max_rows_per_chunk) as usize + 1
     }

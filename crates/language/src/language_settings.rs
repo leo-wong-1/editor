@@ -258,23 +258,7 @@ pub enum InlayHintKind {
     Parameter,
 }
 
-impl InlayHintKind {
-    /// Returns the [`InlayHintKind`] for `name`, or `None` for an unknown name.
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "type" => Some(Self::Type),
-            "parameter" => Some(Self::Parameter),
-            _ => None,
-        }
-    }
-
-    pub const fn name(&self) -> &'static str {
-        match self {
-            Self::Type => "type",
-            Self::Parameter => "parameter",
-        }
-    }
-}
+impl InlayHintKind {}
 
 /// A rule for rendering LSP semantic tokens, from a language's `config.toml`
 /// (`LanguageConfig::semantic_token_rules`).

@@ -894,19 +894,6 @@ impl Buffer {
         self.history.push_empty_transaction(self.version.clone(), now, &mut self.lamport_clock)
     }
 
-    pub fn edited_ranges_for_transaction_id<D>(
-        &self,
-        transaction_id: TransactionId,
-    ) -> impl '_ + Iterator<Item = Range<D>>
-    where
-        D: TextDimension,
-    {
-        self.history
-            .transaction(transaction_id)
-            .into_iter()
-            .flat_map(|transaction| self.edited_ranges_for_transaction(transaction))
-    }
-
     fn edited_ranges_for_edit_ids<'a, D>(
         &'a self,
         edit_ids: impl IntoIterator<Item = &'a Lamport>,
@@ -1222,10 +1209,6 @@ impl BufferSnapshot {
         self.buffer_id
     }
 
-    pub fn row_count(&self) -> u32 {
-        self.max_point().row + 1
-    }
-
     pub fn len(&self) -> usize {
         self.visible_text.len()
     }
@@ -1435,10 +1418,6 @@ impl BufferSnapshot {
                 Some(indent)
             }
         })
-    }
-
-    pub fn line_indent_for_row(&self, row: u32) -> LineIndent {
-        LineIndent::from_iter(self.chars_at(Point::new(row, 0)))
     }
 
     pub fn is_line_blank(&self, row: u32) -> bool {
@@ -1684,19 +1663,6 @@ impl BufferSnapshot {
         D: TextDimension + Ord,
     {
         self.edits_since_in_range(since, Anchor::min_for_buffer(self.buffer_id)..Anchor::max_for_buffer(self.buffer_id))
-    }
-
-    pub fn anchored_edits_since<'a, D>(
-        &'a self,
-        since: &'a clock::Global,
-    ) -> impl 'a + Iterator<Item = (Edit<D>, Range<Anchor>)>
-    where
-        D: TextDimension + Ord,
-    {
-        self.anchored_edits_since_in_range(
-            since,
-            Anchor::min_for_buffer(self.buffer_id)..Anchor::max_for_buffer(self.buffer_id),
-        )
     }
 
     pub fn edits_since_in_range<'a, D>(

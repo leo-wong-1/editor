@@ -304,7 +304,7 @@ pub struct DisplayMap {
     /// A container for explicitly foldable ranges, which supersede indentation based fold range suggestions.
     crease_map: CreaseMap,
     fold_placeholder: FoldPlaceholder,
-    pub(crate) clip_at_line_ends: bool,
+    clip_at_line_ends: bool,
     pub(crate) diagnostics_max_severity: DiagnosticSeverity,
     companion: Option<(WeakEntity<DisplayMap>, Entity<Companion>)>,
     lsp_folding_crease_ids: FxHashMap<BufferId, Vec<CreaseId>>,
@@ -946,13 +946,6 @@ impl DisplayMap {
     pub(crate) fn text_highlights(&self, key: HighlightKey) -> Option<(HighlightStyle, &[Range<Anchor>])> {
         let highlights = self.text_highlights.get(&key)?;
         Some((highlights.0, &highlights.1))
-    }
-
-    #[allow(clippy::type_complexity)]
-    pub fn all_text_highlights(
-        &self,
-    ) -> impl Iterator<Item = (&HighlightKey, &Arc<(HighlightStyle, Vec<Range<Anchor>>)>)> {
-        self.text_highlights.iter()
     }
 
     pub fn all_semantic_token_highlights(

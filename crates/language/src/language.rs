@@ -63,7 +63,6 @@ pub use char_classifier::CharClassifier;
 pub use char_classifier::CharKind;
 pub use char_classifier::CharScopeContext;
 pub use code_label::CodeLabel;
-pub use code_label::CodeLabelBuilder;
 pub use code_label::Symbol;
 pub use code_label::SymbolKind;
 pub use diagnostic::Diagnostic;
@@ -551,16 +550,8 @@ impl Language {
         &self.config.matcher.path_suffixes
     }
 
-    pub fn should_autoclose_before(&self, c: char) -> bool {
-        c.is_whitespace() || self.config.autoclose_before.contains(c)
-    }
-
     pub fn default_scope(self: &Arc<Self>) -> LanguageScope {
         LanguageScope { language: Arc::clone(self), override_name: None }
-    }
-
-    pub fn lsp_id(&self) -> String {
-        self.config.name.lsp_id()
     }
 
     /// The scope at an offset the lexer found in or at an end of the given
@@ -602,10 +593,6 @@ fn build_highlight_map(capture_names: &[&str]) -> HighlightMap {
 impl LanguageScope {
     pub fn path_suffixes(&self) -> &[SharedString] {
         self.language.path_suffixes()
-    }
-
-    pub fn language_name(&self) -> LanguageName {
-        self.language.config.name.clone()
     }
 
     /// Returns line prefix that is inserted in e.g. line continuations or

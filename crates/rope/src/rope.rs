@@ -805,13 +805,6 @@ impl<'a> Chunks<'a> {
         Some(&chunk.text[slice_range])
     }
 
-    /// Unlike `peek`, this can return bytes starting or ending inside a UTF-8 character.
-    /// The initial offset passed to `new` must still be a character boundary.
-    pub fn peek_bytes(&self) -> Option<&'a [u8]> {
-        let (chunk, slice_range) = self.current_chunk()?;
-        Some(&chunk.text.as_bytes()[slice_range])
-    }
-
     fn current_chunk(&self) -> Option<(&'a Chunk, Range<usize>)> {
         if !self.offset_is_valid() {
             return None;

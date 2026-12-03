@@ -307,7 +307,7 @@ impl LspStore {
             self.semantic_token_config.stylizers.get(&key).is_some_and(|(cached_legend, _)| cached_legend == legend);
         if !up_to_date {
             let legend = legend.clone();
-            let stylizer = SemanticTokenStylizer::new(server_id, &legend, language_rules);
+            let stylizer = SemanticTokenStylizer::new(&legend, language_rules);
             self.semantic_token_config.stylizers.insert(key.clone(), (legend, stylizer));
         }
         self.semantic_token_config.stylizers.get(&key).map(|(_, stylizer)| stylizer)
@@ -380,18 +380,12 @@ pub struct BufferSemanticToken {
 }
 
 pub struct SemanticTokenStylizer {
-    server_id: LanguageServerId,
     rules_by_token_type: FxHashMap<TokenType, Vec<SemanticTokenRule>>,
-    token_type_names: FxHashMap<TokenType, SharedString>,
     modifier_mask: FxHashMap<SharedString, u32>,
 }
 
 impl SemanticTokenStylizer {
-    fn new(
-        server_id: LanguageServerId,
-        legend: &lsp_types::SemanticTokensLegend,
-        language_rules: &[SemanticTokenRule],
-    ) -> Self {
+    fn new(legend: &lsp_types::SemanticTokensLegend, language_rules: &[SemanticTokenRule]) -> Self {
         let token_types: FxHashMap<TokenType, SharedString> = legend
             .token_types
             .iter()
@@ -417,15 +411,7 @@ impl SemanticTokenStylizer {
             })
             .collect();
 
-        SemanticTokenStylizer { server_id, rules_by_token_type, token_type_names: token_types, modifier_mask }
-    }
-
-    pub const fn server_id(&self) -> LanguageServerId {
-        self.server_id
-    }
-
-    pub fn token_type_name(&self, token_type: TokenType) -> Option<&SharedString> {
-        self.token_type_names.get(&token_type)
+        SemanticTokenStylizer { rules_by_token_type, modifier_mask }
     }
 
     pub fn has_modifier(&self, token_modifiers: u32, modifier: &str) -> bool {
@@ -433,16 +419,6 @@ impl SemanticTokenStylizer {
             return false;
         };
         (token_modifiers & mask) != 0
-    }
-
-    pub fn token_modifiers(&self, token_modifiers: u32) -> Option<String> {
-        let modifiers: Vec<&str> = self
-            .modifier_mask
-            .iter()
-            .filter(|(_, mask)| (token_modifiers & *mask) != 0)
-            .map(|(name, _)| name.as_ref())
-            .collect();
-        if modifiers.is_empty() { None } else { Some(modifiers.join(", ")) }
     }
 
     pub fn rules_for_token(&self, token_type: TokenType) -> Option<&[SemanticTokenRule]> {
@@ -648,7 +624,7 @@ mod tests {
             ..Default::default()
         };
         let rules = [rule("function", "first"), rule("function", "second")];
-        let stylizer = SemanticTokenStylizer::new(LanguageServerId(0), &legend, &rules);
+        let stylizer = SemanticTokenStylizer::new(&legend, &rules);
 
         let styles = |token_type| {
             stylizer.rules_for_token(token_type).unwrap().iter().map(|rule| rule.style[0].clone()).collect::<Vec<_>>()

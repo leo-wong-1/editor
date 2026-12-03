@@ -134,15 +134,10 @@ impl Grammar {
         self.name.eq_ignore_ascii_case(name) || self.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(name))
     }
 
-    /// Calls `sink` with the tokens of `source` in order. Code without a
-    /// capture (whitespace, unknown characters) is left out, so a gap between
-    /// tokens is plain code.
-    pub fn lex(&self, source: &str, mut sink: impl FnMut(Token)) {
-        self.lex_regions(source, &mut sink, &mut |_, _, _| {});
-    }
-
-    /// Like [`Self::lex`], and calls `regions` with the start, end and
-    /// grammar of each part another grammar lexed, after that part's tokens.
+    /// Calls `sink` with the tokens of `source` in order, and `regions` with
+    /// the start, end and grammar of each part another grammar lexed, after
+    /// that part's tokens. Code without a capture (whitespace, unknown
+    /// characters) is left out, so a gap between tokens is plain code.
     pub fn lex_regions(
         &self,
         source: &str,
@@ -393,27 +388,35 @@ mod tests {
         rules = [{ word = "ident" }]
     "##;
 
+    fn compile(source: &str) -> anyhow::Result<Grammar> {
+        Ok(compile::compile_all(&[source])?.remove(0))
+    }
+
     fn lexed<'a, 'b>(grammar: &'b Grammar, source: &'a str) -> Vec<(&'a str, &'b str)> {
         let mut tokens = Vec::new();
-        grammar.lex(source, |token| {
-            let capture = token.capture.map_or("", |capture| captures()[usize::from(capture)]);
-            tokens.push((&source[token.start..token.end], capture));
-        });
+        grammar.lex_regions(
+            source,
+            &mut |token| {
+                let capture = token.capture.map_or("", |capture| captures()[usize::from(capture)]);
+                tokens.push((&source[token.start..token.end], capture));
+            },
+            &mut |_, _, _| {},
+        );
         tokens
     }
 
     #[test]
     fn grammar_is_named() {
-        let grammar = compile::compile(GRAMMAR).unwrap();
+        let grammar = compile(GRAMMAR).unwrap();
         assert_eq!(grammar.name(), "Test");
         assert!(grammar.is_named("test") && grammar.is_named("TST") && !grammar.is_named("other"));
         assert!(captures().contains(&"keyword"));
-        compile::compile("name = 1").err().unwrap();
+        compile("name = 1").err().unwrap();
     }
 
     #[test]
     fn lex_follows_modes() {
-        let grammar = compile::compile(GRAMMAR).unwrap();
+        let grammar = compile(GRAMMAR).unwrap();
         assert_eq!(
             lexed(&grammar, "let a == \"x\\n${b}y\" # c\n1"),
             [
@@ -438,9 +441,13 @@ mod tests {
 
     #[test]
     fn lex_reports_class_and_brackets() {
-        let grammar = compile::compile(GRAMMAR).unwrap();
+        let grammar = compile(GRAMMAR).unwrap();
         let mut tokens = Vec::new();
-        grammar.lex("({ \"(\" } # )", |token| tokens.push((token.start, token.class, token.bracket)));
+        grammar.lex_regions(
+            "({ \"(\" } # )",
+            &mut |token| tokens.push((token.start, token.class, token.bracket)),
+            &mut |_, _, _| {},
+        );
         assert_eq!(
             tokens,
             [
@@ -457,7 +464,7 @@ mod tests {
 
     #[test]
     fn balanced_mode_pops_at_its_closing_bracket() {
-        let grammar = compile::compile(GRAMMAR).unwrap();
+        let grammar = compile(GRAMMAR).unwrap();
         // The nested braces stay in the interpolation, and `let` after it is a keyword again.
         assert_eq!(
             lexed(&grammar, "${{let}} let"),
@@ -477,7 +484,7 @@ mod tests {
 
     #[test]
     fn match_at_takes_the_first_matching_candidate() {
-        let grammar = compile::compile(GRAMMAR).unwrap();
+        let grammar = compile(GRAMMAR).unwrap();
         let mode = &grammar.modes[0];
         let candidates = &mode.candidates[usize::from(mode.dispatch[usize::from(b'=')])];
         let (_, end, ..) = grammar.match_at(mode, candidates, b"== 1", 0, Previous::default()).unwrap();
@@ -511,7 +518,7 @@ mod tests {
 
     #[test]
     fn set_replaces_the_mode() {
-        let grammar = compile::compile(HOST).unwrap();
+        let grammar = compile(HOST).unwrap();
         // `;` pops `inner` back to `main`, not to `tag`.
         assert_eq!(
             lexed(&grammar, "<a>b;c<"),
@@ -521,15 +528,15 @@ mod tests {
 
     #[test]
     fn text_between_rules_is_reported_by_class() {
-        let grammar = compile::compile(HOST).unwrap();
+        let grammar = compile(HOST).unwrap();
         let mut classes = Vec::new();
-        grammar.lex("ab<c", |token| classes.push((token.start, token.class)));
+        grammar.lex_regions("ab<c", &mut |token| classes.push((token.start, token.class)), &mut |_, _, _| {});
         assert_eq!(classes, [(0, Class::Text), (2, Class::Code), (3, Class::Code)]);
     }
 
     #[test]
     fn embeds_a_grammar_until_its_end() {
-        let grammar = compile::compile(HOST).unwrap();
+        let grammar = compile(HOST).unwrap();
         let source = "<a!>[true]</x>t";
         let mut regions = Vec::new();
         let mut tokens = Vec::new();
@@ -548,7 +555,7 @@ mod tests {
 
     #[test]
     fn embeds_a_fence_by_its_name() {
-        let grammar = compile::compile(HOST).unwrap();
+        let grammar = compile(HOST).unwrap();
         assert_eq!(
             lexed(&grammar, "a\n```json x\n1\n```\nb"),
             [("a\n", ""), ("```json x", "fence"), ("1", "number"), ("```", "fence"), ("\nb", "")]

@@ -15,7 +15,6 @@ use std::ops::Deref;
 use std::ops::Range;
 use std::rc;
 use std::sync::Arc;
-use std::time::Duration;
 use std::time::Instant;
 use std::vec;
 
@@ -1472,17 +1471,6 @@ impl Buffer {
         }
     }
 
-    /// Manually undoes a specific transaction in the buffer's undo history.
-    pub fn undo_transaction(&mut self, transaction_id: TransactionId, cx: &mut Context<Self>) -> bool {
-        let was_dirty = self.is_dirty();
-        let old_version = self.version.clone();
-        let undone = self.text_mut().undo_transaction(transaction_id);
-        if undone {
-            self.did_edit(&old_version, was_dirty, cx);
-        }
-        undone
-    }
-
     /// Manually undoes all changes after a given transaction in the buffer's undo history.
     pub fn undo_to_transaction(&mut self, transaction_id: TransactionId, cx: &mut Context<Self>) -> bool {
         let was_dirty = self.is_dirty();
@@ -1762,20 +1750,6 @@ impl BufferSnapshot {
     fn embedded_language_at(&self, offset: usize) -> Option<Arc<Language>> {
         let grammar = self.lexer_tokens()?.embedded_at(offset)?;
         self.language_registry.as_ref()?.language_for_grammar(grammar)
-    }
-
-    /// The buffer's language and those embedded in it.
-    pub fn languages(&self) -> Vec<Arc<Language>> {
-        let mut languages = self.language.iter().cloned().collect::<Vec<_>>();
-        if let Some(tokens) = self.lexer_tokens()
-            && let Some(registry) = &self.language_registry
-        {
-            let mut grammars = tokens.embedded_names().collect::<Vec<_>>();
-            grammars.sort_unstable();
-            grammars.dedup();
-            languages.extend(grammars.into_iter().filter_map(|grammar| registry.language_for_grammar(grammar)));
-        }
-        languages
     }
 
     /// Returns the settings for the language at the given location.
@@ -2615,8 +2589,30 @@ fn heading_tree(headings: &[(usize, usize)]) -> Vec<(usize, Option<usize>)> {
 }
 
 #[cfg(test)]
-mod heading_tests {
+mod tests {
+    use std::cmp::Ordering;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use text::Buffer as TextBuffer;
+    use text::BufferId;
+
+    use super::AutoindentRequest;
+    use super::AutoindentRequestEntry;
+    use super::Buffer;
+    use super::BufferSnapshot;
+    use super::Capability;
+    use super::IndentSize;
+    use super::bracket_indent_suggestions;
+    use super::clears_on_file_deletion;
+    use super::for_each_line;
     use super::heading_tree;
+    use crate::Language;
+    use crate::LanguageConfig;
+    use crate::LanguageName;
+    use crate::language_settings::LanguageSettings;
+    use crate::lexer_tokens::LexerTokens;
+    use crate::lexer_tokens::Tokens;
 
     #[test]
     fn heading_tree_nests_by_level_and_ends_before_the_next_not_deeper() {
@@ -2627,12 +2623,6 @@ mod heading_tests {
         assert_eq!(heading_tree(&[(0, 1), (5, 3)]), [(0, None), (1, None)]);
         assert_eq!(heading_tree(&[]), []);
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::autoindents_edits;
-    use super::clears_on_file_deletion;
 
     #[test]
     fn clears_on_file_deletion_works() {
@@ -2644,19 +2634,6 @@ mod tests {
         assert!(!clears_on_file_deletion(false, true, false));
         assert!(!clears_on_file_deletion(true, false, false));
     }
-}
-
-#[cfg(test)]
-mod indent_tests {
-    use std::cmp::Ordering;
-
-    use text::Buffer as TextBuffer;
-    use text::BufferId;
-
-    use super::bracket_indent_suggestions;
-    use super::for_each_line;
-    use crate::LanguageConfig;
-    use crate::lexer_tokens::Tokens;
 
     /// The basis row and change of each row from `first_row` on.
     fn suggestions(grammar: &str, config: &LanguageConfig, source: &str, first_row: u32) -> Vec<(u32, Ordering)> {
@@ -2714,27 +2691,6 @@ mod indent_tests {
         });
         assert_eq!(lines, [(1, "bc".to_owned()), (2, String::new()), (3, String::new())]);
     }
-}
-
-#[cfg(test)]
-mod token_tests {
-    use std::collections::BTreeMap;
-    use std::sync::Arc;
-
-    use text::Buffer as TextBuffer;
-    use text::BufferId;
-
-    use super::AutoindentRequest;
-    use super::AutoindentRequestEntry;
-    use super::Buffer;
-    use super::BufferSnapshot;
-    use super::Capability;
-    use super::IndentSize;
-    use crate::Language;
-    use crate::LanguageConfig;
-    use crate::LanguageName;
-    use crate::language_settings::LanguageSettings;
-    use crate::lexer_tokens::LexerTokens;
 
     fn rust_buffer(text: &str) -> Buffer {
         let language =

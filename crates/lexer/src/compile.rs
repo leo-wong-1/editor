@@ -470,11 +470,6 @@ fn merge(base: &toml::Table, table: &toml::Table) -> toml::Table {
     merged
 }
 
-#[cfg(test)]
-pub(crate) fn compile(source: &str) -> Result<Grammar> {
-    compile_def(toml::from_str(source)?)
-}
-
 fn compile_def(grammar: GrammarDef) -> Result<Grammar> {
     let mut captures = CAPTURES.lock().unwrap_or_else(PoisonError::into_inner);
     let captures = &mut *captures;
@@ -521,6 +516,10 @@ fn compile_def(grammar: GrammarDef) -> Result<Grammar> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn compile(source: &str) -> Result<Grammar> {
+        compile_def(toml::from_str(source)?)
+    }
 
     fn error(source: &str) -> String {
         format!("{:#}", compile(source).err().unwrap())

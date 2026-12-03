@@ -423,7 +423,7 @@ mod tests {
             registry.language_names().iter().map(AsRef::as_ref).collect::<Vec<&str>>(),
             ["Go Mod", "JSON", "JSONC", "Plain Text", "Rust", "Shell Script", "TOML"]
         );
-        assert_eq!(registry.to_vec().len(), 7);
+        assert_eq!(registry.state.read().languages.len(), 7);
         let toml = registry.language_for_name("TOML").unwrap();
         assert_eq!(toml.manifest(), Some(&manifest));
         assert!(Arc::ptr_eq(&toml, &registry.language_for_file_path(Path::new("Cargo.toml")).unwrap()));
@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn find_for_file_uses_the_first_line_and_user_file_types() {
         let registry = registry();
-        let languages = registry.to_vec();
+        let languages = registry.state.read().languages.clone();
         let script = Rope::from("#!/usr/bin/env bash\necho hi\n");
         let find = |path: &str, content: Option<&Rope>, user: Option<&UserFileTypes>| {
             name(find_for_file(
