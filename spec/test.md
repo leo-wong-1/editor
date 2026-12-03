@@ -38,6 +38,9 @@
   to add or change one, edit the source, run
   `LEXER_TEST_UPDATE=1 cargo test -p lexer_test` and review the dump's diff.
   Every bundled grammar must have a test file and at least one case.
+- `test/gpui_test` covers the parts of `gpui` that need the platform under
+  them: `LineLayoutCache` shaping through CoreText (`AppleTextSystem`) with a
+  font macOS ships. A unit test in `gpui` never fakes the platform.
 - `test/task_test` runs each language's runnable scanner (what
   `ContextProvider::find_runnables` calls, e.g. `languages::go::go_runnables`)
   over real fixture files in `assets/` (the folder stands in for the worktree

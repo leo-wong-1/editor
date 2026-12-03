@@ -1334,6 +1334,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpui_test"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui_macos",
+]
+
+[[package]]
 name = "gpui_util"
 version = "0.1.0"
 dependencies = [

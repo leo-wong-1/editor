@@ -17,6 +17,7 @@
 - Wrapped keys include `max_lines` (line clamp); unwrapped keys don't, so one
   shape serves every clamp and width.
 - A font database change clears all three tiers.
+- Tested in `test/gpui_test` against the real shaper.
 
 ## Layout nodes
 

@@ -39,6 +39,7 @@ use objc2::RefEncode;
 use objc2::class;
 use objc2::msg_send;
 pub use platform::MacPlatform;
+pub use text_system::AppleTextSystem;
 pub(crate) use window::MacWindow;
 pub(crate) use window::set_active_window_cursor_style;
 

@@ -337,7 +337,7 @@ impl WrappedLineLayout {
     }
 }
 
-pub(crate) struct LineLayoutCache {
+pub struct LineLayoutCache {
     state: RefCell<LineLayoutCacheState>,
     // lint: expect(module_cycle)
     platform_text_system: Arc<dyn PlatformTextSystem>,
@@ -352,7 +352,7 @@ pub(crate) struct LineLayoutCache {
 /// How many unwrapped lines [`LineLayoutCache`] keeps after they leave both
 /// frames, so scrolling back doesn't reshape them. A count, not a byte budget:
 /// a line holds ~32 bytes per glyph, a few MB for typical code.
-const RECENT_LINES_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+pub const RECENT_LINES_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 struct LineLayoutCacheState {
     previous_frame: FrameCache,
@@ -384,15 +384,15 @@ struct FrameCache {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct LineLayoutIndex {
-    font_generation: usize,
-    lines_index: usize,
-    wrapped_lines_index: usize,
+pub struct LineLayoutIndex {
+    pub font_generation: usize,
+    pub lines_index: usize,
+    pub wrapped_lines_index: usize,
 }
 
 impl LineLayoutCache {
     // lint: expect(module_cycle)
-    pub(crate) fn new(platform_text_system: Arc<dyn PlatformTextSystem>, font_generation: Arc<AtomicUsize>) -> Self {
+    pub fn new(platform_text_system: Arc<dyn PlatformTextSystem>, font_generation: Arc<AtomicUsize>) -> Self {
         let cached_font_generation = font_generation.load(Ordering::Acquire);
         Self {
             state: RefCell::default(),
@@ -403,7 +403,7 @@ impl LineLayoutCache {
         }
     }
 
-    pub(crate) fn layout_index(&self) -> LineLayoutIndex {
+    pub fn layout_index(&self) -> LineLayoutIndex {
         let font_generation = self.clear_if_font_generation_changed();
         let state = self.state.borrow();
         LineLayoutIndex {
@@ -413,7 +413,7 @@ impl LineLayoutCache {
         }
     }
 
-    pub(crate) fn reuse_layouts(&self, range: Range<LineLayoutIndex>) {
+    pub fn reuse_layouts(&self, range: Range<LineLayoutIndex>) {
         let font_generation = self.clear_if_font_generation_changed();
         if range.start.font_generation != font_generation || range.end.font_generation != font_generation {
             return;
@@ -435,7 +435,7 @@ impl LineLayoutCache {
         }
     }
 
-    pub(crate) fn truncate_layouts(&self, index: LineLayoutIndex) {
+    pub fn truncate_layouts(&self, index: LineLayoutIndex) {
         let font_generation = self.clear_if_font_generation_changed();
         if index.font_generation != font_generation {
             return;
@@ -446,11 +446,11 @@ impl LineLayoutCache {
     }
 
     /// Lines shaped by the platform text system so far, i.e. layout cache misses.
-    pub(crate) const fn shaped_line_count(&self) -> usize {
+    pub const fn shaped_line_count(&self) -> usize {
         self.shaped_lines.get()
     }
 
-    pub(crate) fn finish_frame(&self) {
+    pub fn finish_frame(&self) {
         let _font_generation = self.clear_if_font_generation_changed();
         let LineLayoutCacheState { previous_frame, current_frame, recent_lines } = &mut *self.state.borrow_mut();
         // Wrapped hits never touch the unwrapped line, so it may have aged out of
@@ -490,7 +490,7 @@ impl LineLayoutCache {
         current_frame.used_wrapped_lines.clear();
     }
 
-    pub(crate) fn layout_wrapped_line<Text>(
+    pub fn layout_wrapped_line<Text>(
         &self,
         text: Text,
         font_size: Pixels,
@@ -542,7 +542,7 @@ impl LineLayoutCache {
         layout
     }
 
-    pub(crate) fn layout_line<Text>(
+    pub fn layout_line<Text>(
         &self,
         text: Text,
         font_size: Pixels,
@@ -709,363 +709,5 @@ impl<'a> Borrow<dyn AsCacheKeyRef + 'a> for Arc<CacheKey> {
 impl AsCacheKeyRef for CacheKeyRef<'_> {
     fn as_cache_key_ref(&self) -> CacheKeyRef<'_> {
         *self
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Arc;
-    use super::AtomicUsize;
-    use super::FontId;
-    use super::FontRun;
-    use super::LineLayout;
-    use super::LineLayoutCache;
-    use super::Ordering;
-    use super::RECENT_LINES_CAPACITY;
-    use super::WrappedLineLayout;
-    use super::px;
-    use crate::Bounds;
-    use crate::DevicePixels;
-    use crate::Font;
-    use crate::FontMetrics;
-    use crate::GlyphId;
-    use crate::Pixels;
-    use crate::PlatformTextSystem;
-    use crate::Point;
-    use crate::RenderGlyphParams;
-    use crate::ShapedGlyph;
-    use crate::ShapedRun;
-    use crate::Size;
-    use crate::point;
-    use crate::size;
-
-    struct NoopTextSystem;
-
-    impl PlatformTextSystem for NoopTextSystem {
-        fn font_id(&self, _descriptor: &Font) -> anyhow::Result<FontId> {
-            Ok(FontId(1))
-        }
-
-        fn font_metrics(&self, _font_id: FontId) -> FontMetrics {
-            FontMetrics {
-                units_per_em: 1000,
-                ascent: 1025.0,
-                descent: -275.0,
-                line_gap: 0.0,
-                underline_position: -95.0,
-                underline_thickness: 60.0,
-                cap_height: 698.0,
-                x_height: 516.0,
-                bounding_box: Bounds {
-                    origin: Point { x: -260.0, y: -245.0 },
-                    size: Size { width: 1501.0, height: 1364.0 },
-                },
-                em_width: 392.0,
-                em_advance: 600.0,
-                ch_width: 392.0,
-                ch_advance: 600.0,
-            }
-        }
-
-        fn advance(&self, _font_id: FontId, glyph_id: GlyphId) -> anyhow::Result<Size<f32>> {
-            Ok(size(600.0 * glyph_id.0 as f32, 0.0))
-        }
-
-        fn glyph_for_char(&self, _font_id: FontId, ch: char) -> Option<GlyphId> {
-            Some(GlyphId(ch.len_utf16() as u32))
-        }
-
-        fn glyph_raster_bounds(&self, _params: &RenderGlyphParams) -> anyhow::Result<Bounds<DevicePixels>> {
-            Ok(Bounds::default())
-        }
-
-        fn rasterize_glyph(
-            &self,
-            _params: &RenderGlyphParams,
-            raster_bounds: Bounds<DevicePixels>,
-        ) -> anyhow::Result<(Size<DevicePixels>, Vec<u8>)> {
-            Ok((raster_bounds.size, Vec::new()))
-        }
-
-        fn layout_line(&self, text: &str, font_size: Pixels, _runs: &[FontRun]) -> LineLayout {
-            let mut position = px(0.);
-            let metrics = self.font_metrics(FontId(0));
-            let em_width = font_size
-                * self
-                    .advance(FontId(0), self.glyph_for_char(FontId(0), 'm').expect("test font has an 'm' glyph"))
-                    .expect("test font has glyph advances")
-                    .width
-                / metrics.units_per_em as f32;
-            let mut glyphs = Vec::new();
-            for (ix, c) in text.char_indices() {
-                if let Some(glyph) = self.glyph_for_char(FontId(0), c) {
-                    glyphs.push(ShapedGlyph {
-                        id: glyph,
-                        position: point(position, px(0.)),
-                        index: ix,
-                        is_emoji: glyph.0 == 2,
-                    });
-                    if glyph.0 == 2 {
-                        position += em_width * 2.0;
-                    } else {
-                        position += em_width;
-                    }
-                } else {
-                    position += em_width;
-                }
-            }
-            let mut runs = Vec::default();
-            if glyphs.is_empty() {
-                position = px(0.);
-            } else {
-                runs.push(ShapedRun { font_id: FontId(0), glyphs });
-            }
-
-            LineLayout {
-                font_size,
-                width: position,
-                ascent: font_size * (metrics.ascent / metrics.units_per_em as f32),
-                descent: font_size * (metrics.descent / metrics.units_per_em as f32),
-                runs,
-                len: text.len(),
-            }
-        }
-    }
-
-    fn cache() -> (LineLayoutCache, Arc<AtomicUsize>) {
-        let font_generation = Arc::new(AtomicUsize::new(0));
-        (LineLayoutCache::new(Arc::new(NoopTextSystem), Arc::clone(&font_generation)), font_generation)
-    }
-
-    fn layout(cache: &LineLayoutCache, text: &'static str) -> Arc<LineLayout> {
-        cache.layout_line(text, px(16.), &[FontRun { len: text.len(), font_id: FontId(0) }], None)
-    }
-
-    fn wrapped_layout(cache: &LineLayoutCache, text: &'static str) -> Arc<WrappedLineLayout> {
-        clamped_layout(cache, text, None)
-    }
-
-    fn clamped_layout(cache: &LineLayoutCache, text: &'static str, max_lines: Option<usize>) -> Arc<WrappedLineLayout> {
-        cache.layout_wrapped_line(
-            text,
-            px(16.),
-            &[FontRun { len: text.len(), font_id: FontId(0) }],
-            Some(px(50.)),
-            max_lines,
-        )
-    }
-
-    #[test]
-    fn shape_line_shares_its_text_with_the_layout_cache() {
-        use gpui_shared_string::SharedString;
-
-        use crate::TextRun;
-        use crate::TextSystem;
-        use crate::WindowTextSystem;
-        use crate::font;
-
-        let text_system = WindowTextSystem::new(Arc::new(TextSystem::new(Arc::new(NoopTextSystem))));
-        // Long enough to be stored on the heap rather than inline.
-        let text = SharedString::from("let value = compute_something(argument_one, argument_two);");
-        let runs = [TextRun { len: text.len(), font: font(".ZedMono"), ..Default::default() }];
-
-        text_system.shape_line(text.clone(), px(14.), &runs, None);
-        let state = text_system.line_layout_cache.state.borrow();
-        let (key, _) = state.current_frame.lines.iter().next().unwrap();
-        assert_eq!(key.text.as_ptr(), text.as_ptr());
-    }
-
-    #[test]
-    fn layout_line_reuses_current_and_previous_frame() {
-        let (cache, _) = cache();
-        let first = layout(&cache, "hello");
-        assert!(Arc::ptr_eq(&first, &layout(&cache, "hello")));
-
-        cache.finish_frame();
-        assert!(Arc::ptr_eq(&first, &layout(&cache, "hello")));
-        assert_eq!(cache.shaped_line_count(), 1);
-    }
-
-    #[test]
-    fn layout_line_keeps_lines_that_left_both_frames() {
-        let (cache, _) = cache();
-        let first = layout(&cache, "hello");
-        for _ in 0..5 {
-            cache.finish_frame();
-        }
-
-        let index = cache.layout_index();
-        assert!(Arc::ptr_eq(&first, &layout(&cache, "hello")));
-        assert_eq!(cache.shaped_line_count(), 1);
-        // A recent line is used by this frame again, like a frame map hit.
-        assert_eq!(cache.layout_index().lines_index, index.lines_index + 1);
-
-        cache.finish_frame();
-        assert!(Arc::ptr_eq(&first, &layout(&cache, "hello")));
-        assert_eq!(cache.shaped_line_count(), 1);
-    }
-
-    #[test]
-    fn recent_lines_evict_least_recently_used() {
-        let (cache, _) = cache();
-        let oldest = layout(&cache, "oldest");
-        cache.finish_frame();
-        cache.finish_frame();
-
-        let newer: Vec<String> = (0..RECENT_LINES_CAPACITY.get()).map(|ix| format!("line {ix}")).collect();
-        let runs = |text: &str| [FontRun { len: text.len(), font_id: FontId(0) }];
-        let first_newer = cache.layout_line(newer[0].as_str(), px(16.), &runs(&newer[0]), None);
-        for text in &newer[1..] {
-            cache.layout_line(text.as_str(), px(16.), &runs(text), None);
-        }
-        cache.finish_frame();
-        cache.finish_frame();
-        let shaped = cache.shaped_line_count();
-
-        assert!(Arc::ptr_eq(&first_newer, &cache.layout_line(newer[0].as_str(), px(16.), &runs(&newer[0]), None)));
-        assert_eq!(cache.shaped_line_count(), shaped);
-        assert!(!Arc::ptr_eq(&oldest, &layout(&cache, "oldest")));
-        assert_eq!(cache.shaped_line_count(), shaped + 1);
-    }
-
-    #[test]
-    fn shaped_line_count_counts_only_cache_misses() {
-        let (cache, _) = cache();
-        layout(&cache, "hello");
-        layout(&cache, "hello");
-        wrapped_layout(&cache, "world");
-        assert_eq!(cache.shaped_line_count(), 2);
-
-        cache.finish_frame();
-        layout(&cache, "hello");
-        wrapped_layout(&cache, "world");
-        assert_eq!(cache.shaped_line_count(), 2);
-
-        layout(&cache, "new");
-        assert_eq!(cache.shaped_line_count(), 3);
-    }
-
-    #[test]
-    fn layout_wrapped_line_reuses_current_and_previous_frame() {
-        let (cache, _) = cache();
-        let first = wrapped_layout(&cache, "hello world");
-        assert!(Arc::ptr_eq(&first, &wrapped_layout(&cache, "hello world")));
-
-        cache.finish_frame();
-        assert!(Arc::ptr_eq(&first, &wrapped_layout(&cache, "hello world")));
-
-        assert_eq!(cache.shaped_line_count(), 1);
-    }
-
-    #[test]
-    fn layout_wrapped_line_reuses_recent_unwrapped_line() {
-        let (cache, _) = cache();
-        let first = wrapped_layout(&cache, "hello world");
-        for _ in 0..3 {
-            cache.finish_frame();
-        }
-
-        let again = wrapped_layout(&cache, "hello world");
-        assert!(!Arc::ptr_eq(&first, &again));
-        assert!(Arc::ptr_eq(&first.unwrapped_layout, &again.unwrapped_layout));
-        assert_eq!(cache.shaped_line_count(), 1);
-    }
-
-    #[test]
-    fn retired_wrapped_line_keeps_unwrapped_line_recent() {
-        let (cache, _) = cache();
-        let hot = wrapped_layout(&cache, "hot wrapped line");
-        let churn: Vec<String> = (0..=RECENT_LINES_CAPACITY.get()).map(|ix| format!("line {ix}")).collect();
-        for text in &churn {
-            wrapped_layout(&cache, "hot wrapped line");
-            cache.layout_line(text.as_str(), px(16.), &[FontRun { len: text.len(), font_id: FontId(0) }], None);
-            cache.finish_frame();
-        }
-        for _ in 0..3 {
-            cache.finish_frame();
-        }
-        let shaped = cache.shaped_line_count();
-
-        let again = wrapped_layout(&cache, "hot wrapped line");
-        assert!(Arc::ptr_eq(&hot.unwrapped_layout, &again.unwrapped_layout));
-        assert_eq!(cache.shaped_line_count(), shaped);
-    }
-
-    #[test]
-    fn layout_wrapped_line_keys_on_max_lines() {
-        let (cache, _) = cache();
-        let unclamped = clamped_layout(&cache, "a b c d e f g h", None);
-        let clamped = clamped_layout(&cache, "a b c d e f g h", Some(1));
-        assert!(!Arc::ptr_eq(&unclamped, &clamped));
-        assert!(Arc::ptr_eq(&unclamped.unwrapped_layout, &clamped.unwrapped_layout));
-
-        cache.finish_frame();
-        assert!(Arc::ptr_eq(&clamped, &clamped_layout(&cache, "a b c d e f g h", Some(1))));
-        assert!(Arc::ptr_eq(&unclamped, &clamped_layout(&cache, "a b c d e f g h", None)));
-        assert_eq!(cache.shaped_line_count(), 1);
-    }
-
-    #[test]
-    fn reuse_layouts_carries_previous_frame_range() {
-        let (cache, _) = cache();
-        let start = cache.layout_index();
-        let line = layout(&cache, "line");
-        let wrapped = wrapped_layout(&cache, "wrapped line");
-        let end = cache.layout_index();
-        cache.finish_frame();
-
-        cache.reuse_layouts(start..end);
-        let index = cache.layout_index();
-        assert_eq!(index.lines_index, 2);
-        assert_eq!(index.wrapped_lines_index, 1);
-        cache.finish_frame();
-
-        assert!(Arc::ptr_eq(&line, &layout(&cache, "line")));
-        assert!(Arc::ptr_eq(&wrapped, &wrapped_layout(&cache, "wrapped line")));
-    }
-
-    #[test]
-    fn truncate_layouts_forgets_later_entries() {
-        let (cache, _) = cache();
-        layout(&cache, "kept");
-        let index = cache.layout_index();
-        layout(&cache, "dropped");
-        wrapped_layout(&cache, "dropped wrapped");
-
-        cache.truncate_layouts(index);
-        let index = cache.layout_index();
-        assert_eq!(index.lines_index, 1);
-        assert_eq!(index.wrapped_lines_index, 0);
-    }
-
-    #[test]
-    fn font_generation_change_clears_cache() {
-        let (cache, font_generation) = cache();
-        let start = cache.layout_index();
-        let first = layout(&cache, "hello");
-        let end = cache.layout_index();
-
-        font_generation.fetch_add(1, Ordering::Release);
-        let index = cache.layout_index();
-        assert_eq!(index.font_generation, 1);
-        assert_eq!(index.lines_index, 0);
-        assert!(!Arc::ptr_eq(&first, &layout(&cache, "hello")));
-
-        // Indices from the old generation are ignored rather than indexing the new frames.
-        cache.reuse_layouts(start..end.clone());
-        cache.truncate_layouts(end);
-        assert_eq!(cache.layout_index().lines_index, 1);
-    }
-
-    #[test]
-    fn font_generation_change_clears_recent_lines() {
-        let (cache, font_generation) = cache();
-        let first = layout(&cache, "hello");
-        cache.finish_frame();
-        cache.finish_frame();
-
-        font_generation.fetch_add(1, Ordering::Release);
-        assert!(!Arc::ptr_eq(&first, &layout(&cache, "hello")));
-        assert_eq!(cache.shaped_line_count(), 2);
     }
 }
