@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
 use fs::Fs;
-use futures::FutureExt as _;
 use gpui::App;
 use language::ContextProvider;
 use language::LanguageConfig;
 use language::LanguageRegistry;
-use language::LoadedLanguage;
 use language::LspAdapter;
 use language::ManifestName;
 use language::ManifestProvider;
@@ -122,19 +120,7 @@ fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App)
     for adapter in adapters {
         languages.register_lsp_adapter(config.name.clone(), adapter);
     }
-    languages.register_language(
-        config.name.clone(),
-        Arc::clone(&config.matcher),
-        manifest_name.clone(),
-        Arc::new(move || {
-            let loaded = LoadedLanguage {
-                config: config.clone(),
-                context_provider: context.clone(),
-                manifest_name: manifest_name.clone(),
-            };
-            async move { Ok(loaded) }.boxed()
-        }),
-    );
+    languages.register_language(config, context, manifest_name);
 }
 
 #[cfg(test)]

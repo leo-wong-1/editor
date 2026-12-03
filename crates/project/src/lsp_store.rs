@@ -31,7 +31,6 @@ pub mod rust_analyzer_ext;
 mod semantic_tokens;
 mod server_lifecycle;
 mod workspace_edit;
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::VecDeque;
@@ -848,7 +847,6 @@ pub struct LspStore {
     pub language_server_statuses: BTreeMap<LanguageServerId, LanguageServerStatus>,
     active_entry: Option<ProjectEntryId>,
     _maintain_workspace_config: (Task<Result<()>>, watch::Sender<()>),
-    _maintain_buffer_languages: Task<()>,
     diagnostic_summaries:
         FxHashMap<WorktreeId, FxHashMap<Arc<RelPath>, FxHashMap<LanguageServerId, DiagnosticSummary>>>,
     pub lsp_server_capabilities: FxHashMap<LanguageServerId, lsp_types::ServerCapabilities>,
@@ -1150,7 +1148,6 @@ impl LspStore {
             next_hint_id: Arc::default(),
             active_entry: None,
             _maintain_workspace_config,
-            _maintain_buffer_languages: Self::maintain_buffer_languages(languages, cx),
         }
     }
 
@@ -1354,99 +1351,6 @@ impl LspStore {
         handle
     }
 
-    fn maintain_buffer_languages(languages: Arc<LanguageRegistry>, cx: &Context<Self>) -> Task<()> {
-        let mut subscription = languages.subscribe();
-        let mut prev_reload_count = languages.reload_count();
-        cx.spawn(async move |this, cx| {
-            // Run once up front, then on every registry change.
-            let mut initial = true;
-            while mem::take(&mut initial) || subscription.changed().await.is_ok() {
-                if let Some(this) = this.upgrade() {
-                    // If the language registry has been reloaded, then remove and
-                    // re-assign the languages on all open buffers.
-                    let reload_count = languages.reload_count();
-                    if reload_count > prev_reload_count {
-                        prev_reload_count = reload_count;
-                        this.update(cx, |this, cx| {
-                            this.buffer_store.clone().update(cx, |buffer_store, cx| {
-                                for buffer in buffer_store.buffers() {
-                                    if let Some(f) = File::from_dyn(buffer.read(cx).file()).cloned() {
-                                        // Detach before the language is unassigned: the
-                                        // detachment resolves the buffer's servers through
-                                        // its current language, and with the language gone
-                                        // it skips didClose and leaks the per-server state
-                                        // while still dropping the snapshots.
-                                        let local = &mut this.local;
-                                        if local.registered_buffers.contains_key(&buffer.read(cx).buffer_id())
-                                            && let Some(file_url) = file_path_to_lsp_url(&f.abs_path(cx)).log_err()
-                                        {
-                                            local.unregister_buffer_from_language_servers(&buffer, &file_url, cx);
-                                        }
-                                        buffer.update(cx, |buffer, cx| buffer.set_language(None, cx));
-                                    }
-                                }
-                            });
-                        });
-                    }
-
-                    this.update(cx, |this, cx| {
-                        let mut buffers_to_detect = Vec::new();
-                        let mut buffers_with_language = Vec::new();
-                        for handle in this.buffer_store.read(cx).buffers() {
-                            let buffer = handle.read(cx);
-                            if buffer.language().is_none() || buffer.language() == Some(&*language::PLAIN_TEXT) {
-                                buffers_to_detect.push(handle);
-                            } else {
-                                buffers_with_language.push(handle);
-                            }
-                        }
-
-                        // Deprioritize the invisible worktrees so main worktrees' language servers can be started first,
-                        // and reused later in the invisible worktrees.
-                        buffers_to_detect.sort_by_key(|buffer| {
-                            Reverse(
-                                File::from_dyn(buffer.read(cx).file()).map(|file| file.worktree.read(cx).is_visible()),
-                            )
-                        });
-
-                        for buffer in buffers_to_detect {
-                            this.detect_language_for_buffer(&buffer, cx);
-                            {
-                                let local = &mut this.local;
-                                local.initialize_buffer(&buffer, cx);
-                                if local.registered_buffers.contains_key(&buffer.read(cx).buffer_id()) {
-                                    local.register_buffer_with_language_servers(
-                                        &buffer,
-                                        FxHashSet::default(),
-                                        LanguageServerStartMode::Automatic,
-                                        cx,
-                                    );
-                                }
-                            }
-                        }
-
-                        // Also register buffers that already have a language with
-                        // any newly-available language servers (e.g., from extensions
-                        // that finished loading after buffers were restored).
-                        {
-                            let local = &mut this.local;
-                            for buffer in buffers_with_language {
-                                if local.registered_buffers.contains_key(&buffer.read(cx).buffer_id()) {
-                                    local.register_buffer_with_language_servers(
-                                        &buffer,
-                                        FxHashSet::default(),
-                                        LanguageServerStartMode::Automatic,
-                                        cx,
-                                    );
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-        })
-    }
-
     fn detect_language_for_buffer(&mut self, buffer_handle: &Entity<Buffer>, cx: &mut Context<Self>) {
         // If the buffer has a language, set it and start the language server if we haven't already.
         let buffer = buffer_handle.read(cx);
@@ -1454,10 +1358,8 @@ impl LspStore {
             return;
         };
         let content = buffer.as_rope();
-        if let Some(language_id) = self.languages.language_for_file(file, Some(content), cx) {
-            if let Some(Ok(Ok(new_language))) = self.languages.load_language(language_id).now_or_never() {
-                self.set_language_for_buffer(buffer_handle, new_language, cx);
-            }
+        if let Some(new_language) = self.languages.language_for_file(file, Some(content), cx) {
+            self.set_language_for_buffer(buffer_handle, new_language, cx);
         } else {
             cx.emit(LspStoreEvent::LanguageDetected { buffer: buffer_handle.clone(), new_language: None });
         }
@@ -2902,7 +2804,7 @@ async fn populate_labels_for_symbols(
         let Some(file_name) = symbol.path.file_name() else {
             continue;
         };
-        let language = language_registry.load_language_for_file_path(Path::new(file_name)).await.ok().or_else(|| {
+        let language = language_registry.language_for_file_path(Path::new(file_name)).or_else(|| {
             unknown_paths.insert(file_name.into());
             None
         });

@@ -784,7 +784,7 @@ impl<D: PickerDelegate> Picker<D> {
         cx: &mut Context<Self>,
     ) {
         match event {
-            EditorEvent::BufferEdited => {
+            EditorEvent::BufferEdited(_) => {
                 let query = editor.read(cx).text(cx);
                 self.update_matches(query, window, cx);
             }

@@ -20,7 +20,6 @@ use std::time::Instant;
 use std::vec;
 
 use anyhow::Result;
-use async_macos::yield_now;
 pub use bracket_ranges::BracketMatch;
 use file_content::decode_text;
 use fs::MTime;
@@ -111,9 +110,7 @@ pub struct Buffer {
     was_dirty_before_starting_transaction: Option<bool>,
     reload_task: Option<Task<Result<()>>>,
     language: Option<Arc<Language>>,
-    autoindent_requests: Vec<Arc<AutoindentRequest>>,
-    wait_for_autoindent_txs: Vec<oneshot::Sender<Option<clock::Lamport>>>,
-    pending_autoindent: Option<Task<()>>,
+    autoindent_requests: Vec<AutoindentRequest>,
     language_registry: Option<Arc<LanguageRegistry>>,
     non_text_state_update_count: usize,
     diagnostics: TreeMap<LanguageServerId, DiagnosticSet>,
@@ -128,14 +125,16 @@ pub struct Buffer {
     _subscriptions: Vec<gpui::Subscription>,
     settings: Arc<LanguageSettings>,
     syntax_override: Option<&'static str>,
-    lexer_tokens: Option<Arc<LexerTokens>>,
+    /// Reset by [`Self::text_mut`] on every change to the text.
+    lexer_tokens: Option<LexerTokens>,
 }
 
 /// An immutable, cheaply cloneable representation of a fixed
 /// state of a buffer.
+#[derive(Clone)]
 pub struct BufferSnapshot {
     pub text: text::BufferSnapshot,
-    lexer_tokens: Option<Arc<LexerTokens>>,
+    lexer_tokens: Option<LexerTokens>,
     language_registry: Option<Arc<LanguageRegistry>>,
     diagnostics: TreeMap<LanguageServerId, DiagnosticSet>,
     language: Option<Arc<Language>>,
@@ -199,8 +198,6 @@ pub enum BufferEvent {
     /// The buffer's language was changed.
     /// The boolean indicates whether this buffer did not have a language before, but does now.
     LanguageChanged(bool),
-    /// The buffer's syntax trees were updated.
-    Reparsed,
     /// The buffer's resolved language settings were changed.
     SettingsChanged,
     /// The buffer's diagnostics were updated.
@@ -235,7 +232,6 @@ pub enum AutoindentMode {
     },
 }
 
-#[derive(Clone)]
 struct AutoindentRequest {
     before_edit: BufferSnapshot,
     entries: Vec<AutoindentRequestEntry>,
@@ -260,7 +256,6 @@ struct AutoindentRequestEntry {
 struct IndentSuggestion {
     basis_row: u32,
     delta: Ordering,
-    within_error: bool,
     explicit_outdent: bool,
 }
 
@@ -354,7 +349,7 @@ impl Buffer {
         )
     }
 
-    /// Assign a language to the buffer, blocking for up to 1ms to reparse the buffer, returning the buffer.
+    /// Assign a language to the buffer, returning the buffer.
     pub fn with_language(mut self, language: Arc<Language>, cx: &mut Context<Self>) -> Self {
         self.set_language(Some(language), cx);
         self
@@ -377,10 +372,19 @@ impl Buffer {
         capability: Capability,
         cx: &mut Context<Self>,
     ) -> Self {
-        let saved_mtime = file.as_ref().and_then(|file| file.disk_state().mtime());
-        let _snapshot = buffer.snapshot();
-        let mut this = Self {
-            saved_mtime,
+        let mut this = Self::new(buffer, file, capability, all_language_settings(cx).language(None));
+        this.refresh_highlighter(cx);
+        this
+    }
+
+    fn new(
+        buffer: TextBuffer,
+        file: Option<Arc<dyn File>>,
+        capability: Capability,
+        settings: Arc<LanguageSettings>,
+    ) -> Self {
+        Self {
+            saved_mtime: file.as_ref().and_then(|file| file.disk_state().mtime()),
             syntax_override: None,
             lexer_tokens: None,
             saved_version: buffer.version(),
@@ -395,8 +399,6 @@ impl Buffer {
             language_registry: None,
             non_text_state_update_count: 0,
             autoindent_requests: Vec::default(),
-            wait_for_autoindent_txs: Vec::default(),
-            pending_autoindent: Option::default(),
             language: None,
             diagnostics: TreeMap::default(),
             completion_triggers: BTreeSet::default(),
@@ -404,10 +406,8 @@ impl Buffer {
             has_conflict: false,
             changed_buffer_sets: Vec::default(),
             _subscriptions: Vec::new(),
-            settings: all_language_settings(cx).language(None),
-        };
-        this.refresh_highlighter(cx);
-        this
+            settings,
+        }
     }
 
     /// Returns the settings for the buffer's language.
@@ -487,9 +487,11 @@ impl Buffer {
         let old_language = mem::replace(&mut self.language, language);
         self.refresh_highlighter(cx);
         self.refresh_settings(cx);
-        self.syntax_changed(cx);
+        self.non_text_state_update_count += 1;
+        self.was_changed();
         let has_fresh_language = self.language.is_some() && old_language.is_none_or(|old| old == *PLAIN_TEXT);
         cx.emit(BufferEvent::LanguageChanged(has_fresh_language));
+        cx.notify();
     }
 
     /// Highlights this buffer with the lexer grammar of the given name (e.g.
@@ -519,7 +521,7 @@ impl Buffer {
             let file_name = self.file.as_ref().map(|file| file.file_name(cx));
             lexer_tokens::grammar_for_file(file_name, &self.text).map(LexerTokens::for_grammar)
         };
-        // The current tokens, and their cache, stay when the grammar is the same.
+        // The current tokens stay when the grammar is the same.
         let unchanged = match (&self.lexer_tokens, &lexer_tokens) {
             (Some(old), Some(new)) => {
                 std::ptr::eq(old.grammar(), new.grammar()) && old.structural() == new.structural()
@@ -528,7 +530,7 @@ impl Buffer {
             _ => false,
         };
         if !unchanged {
-            self.lexer_tokens = lexer_tokens.map(Arc::new);
+            self.lexer_tokens = lexer_tokens;
         }
     }
 
@@ -707,16 +709,6 @@ impl Buffer {
         self.non_text_state_update_count
     }
 
-    /// Tells what reads the buffer's syntax that it changed, after an edit or a
-    /// change of language, and indents what the edit asked to.
-    fn syntax_changed(&mut self, cx: &mut Context<Self>) {
-        self.non_text_state_update_count += 1;
-        self.was_changed();
-        self.request_autoindent(cx, Some(Duration::from_millis(300)));
-        cx.emit(BufferEvent::Reparsed);
-        cx.notify();
-    }
-
     /// Assign to the buffer a set of diagnostics created by a given language server.
     pub fn update_diagnostics(
         &mut self,
@@ -744,187 +736,146 @@ impl Buffer {
         }
     }
 
-    fn request_autoindent(&mut self, cx: &mut Context<Self>, block_budget: Option<Duration>) {
-        if let Some(indent_sizes) = self.compute_autoindents() {
-            let indent_sizes = cx.background_spawn(indent_sizes);
-            let Some(block_budget) = block_budget else {
-                self.pending_autoindent = Some(cx.spawn(async move |this, cx| {
-                    let indent_sizes = indent_sizes.await;
-                    this.update(cx, |this, cx| {
-                        this.apply_autoindents(indent_sizes, cx);
-                    })
-                    .ok();
-                }));
-                return;
-            };
-            match cx.foreground_executor().block_with_timeout(block_budget, indent_sizes) {
-                Ok(indent_sizes) => self.apply_autoindents(indent_sizes, cx),
-                Err(indent_sizes) => {
-                    self.pending_autoindent = Some(cx.spawn(async move |this, cx| {
-                        let indent_sizes = indent_sizes.await;
-                        this.update(cx, |this, cx| {
-                            this.apply_autoindents(indent_sizes, cx);
-                        })
-                        .ok();
-                    }));
-                }
-            }
-        } else {
-            self.autoindent_requests.clear();
-            for tx in self.wait_for_autoindent_txs.drain(..) {
-                tx.send(None).ok();
-            }
-        }
-    }
-
-    fn compute_autoindents(&self) -> Option<impl Future<Output = BTreeMap<u32, IndentSize>> + use<>> {
-        let max_rows_between_yields = 100;
+    fn compute_autoindents(&self, requests: &[AutoindentRequest]) -> BTreeMap<u32, IndentSize> {
         let snapshot = self.snapshot();
-        if snapshot.lexer_tokens.is_none() || self.autoindent_requests.is_empty() {
-            return None;
+        if snapshot.lexer_tokens.is_none() {
+            return BTreeMap::new();
         }
+        let mut indent_sizes = BTreeMap::<u32, (IndentSize, bool)>::new();
+        for request in requests {
+            // Resolve each edited range to its row in the current buffer and in the
+            // buffer before this batch of edits.
+            let mut row_ranges = Vec::new();
+            let mut old_to_new_rows = BTreeMap::new();
+            let mut language_indent_sizes_by_new_row = Vec::new();
+            for entry in &request.entries {
+                let position = entry.range.start;
+                let new_row = position.to_point(&snapshot).row;
+                let new_end_row = entry.range.end.to_point(&snapshot).row + 1;
+                language_indent_sizes_by_new_row.push((new_row, entry.indent_size));
 
-        let autoindent_requests = self.autoindent_requests.clone();
-        Some(async move {
-            let mut indent_sizes = BTreeMap::<u32, (IndentSize, bool)>::new();
-            for request in autoindent_requests {
-                // Resolve each edited range to its row in the current buffer and in the
-                // buffer before this batch of edits.
-                let mut row_ranges = Vec::new();
-                let mut old_to_new_rows = BTreeMap::new();
-                let mut language_indent_sizes_by_new_row = Vec::new();
-                for entry in &request.entries {
-                    let position = entry.range.start;
-                    let new_row = position.to_point(&snapshot).row;
-                    let new_end_row = entry.range.end.to_point(&snapshot).row + 1;
-                    language_indent_sizes_by_new_row.push((new_row, entry.indent_size));
-
-                    if let Some(old_row) = entry.old_row {
-                        old_to_new_rows.insert(old_row, new_row);
-                    }
-                    row_ranges.push((new_row..new_end_row, entry.original_indent_column, entry.only_explicit_outdents));
+                if let Some(old_row) = entry.old_row {
+                    old_to_new_rows.insert(old_row, new_row);
                 }
+                row_ranges.push((new_row..new_end_row, entry.original_indent_column, entry.only_explicit_outdents));
+            }
 
-                // Build a map containing the suggested indentation for each of the edited lines
-                // with respect to the state of the buffer before these edits. This map is keyed
-                // by the rows for these lines in the current state of the buffer.
-                let mut old_suggestions = BTreeMap::<u32, (IndentSize, bool)>::default();
-                let old_edited_ranges = contiguous_ranges(old_to_new_rows.keys().copied(), max_rows_between_yields);
-                let mut language_indent_sizes = language_indent_sizes_by_new_row.iter().peekable();
-                let mut language_indent_size = IndentSize::default();
-                for old_edited_range in old_edited_ranges {
-                    let suggestions =
-                        request.before_edit.suggest_autoindents(old_edited_range.clone()).into_iter().flatten();
-                    for (old_row, suggestion) in old_edited_range.zip(suggestions) {
-                        if let Some(suggestion) = suggestion {
-                            let new_row = old_to_new_rows[&old_row];
+            // Build a map containing the suggested indentation for each of the edited lines
+            // with respect to the state of the buffer before these edits. This map is keyed
+            // by the rows for these lines in the current state of the buffer.
+            let mut old_suggestions = BTreeMap::<u32, IndentSize>::default();
+            let old_edited_ranges = contiguous_ranges(old_to_new_rows.keys().copied(), usize::MAX);
+            let mut language_indent_sizes = language_indent_sizes_by_new_row.iter().peekable();
+            let mut language_indent_size = IndentSize::default();
+            for old_edited_range in old_edited_ranges {
+                let suggestions =
+                    request.before_edit.suggest_autoindents(old_edited_range.clone()).into_iter().flatten();
+                for (old_row, suggestion) in old_edited_range.zip(suggestions) {
+                    if let Some(suggestion) = suggestion {
+                        let new_row = old_to_new_rows[&old_row];
 
-                            // Find the indent size based on the language for this row.
-                            while let Some((row, size)) = language_indent_sizes.peek() {
-                                if *row > new_row {
-                                    break;
-                                }
-                                language_indent_size = *size;
-                                language_indent_sizes.next();
+                        // Find the indent size based on the language for this row.
+                        while let Some((row, size)) = language_indent_sizes.peek() {
+                            if *row > new_row {
+                                break;
                             }
-
-                            let suggested_indent = old_to_new_rows
-                                .get(&suggestion.basis_row)
-                                .and_then(|from_row| Some(old_suggestions.get(from_row).copied()?.0))
-                                .unwrap_or_else(|| {
-                                    request.before_edit.logical_indent_size_for_line(suggestion.basis_row)
-                                })
-                                .with_delta(suggestion.delta, language_indent_size);
-                            old_suggestions.insert(new_row, (suggested_indent, suggestion.within_error));
+                            language_indent_size = *size;
+                            language_indent_sizes.next();
                         }
+
+                        let suggested_indent = old_to_new_rows
+                            .get(&suggestion.basis_row)
+                            .and_then(|from_row| old_suggestions.get(from_row).copied())
+                            .unwrap_or_else(|| request.before_edit.logical_indent_size_for_line(suggestion.basis_row))
+                            .with_delta(suggestion.delta, language_indent_size);
+                        old_suggestions.insert(new_row, suggested_indent);
                     }
-                    yield_now().await;
-                }
-
-                // Compute new suggestions for each line, but only include them in the result
-                // if they differ from the old suggestion for that line.
-                let mut language_indent_sizes = language_indent_sizes_by_new_row.iter().peekable();
-                let mut language_indent_size = IndentSize::default();
-                for (row_range, original_indent_column, only_explicit_outdents) in row_ranges {
-                    let new_edited_row_range =
-                        if request.is_block_mode { row_range.start..row_range.start + 1 } else { row_range.clone() };
-
-                    let suggestions = snapshot.suggest_autoindents(new_edited_row_range.clone()).into_iter().flatten();
-                    for (new_row, suggestion) in new_edited_row_range.zip(suggestions) {
-                        if let Some(suggestion) = suggestion {
-                            // Find the indent size based on the language for this row.
-                            while let Some((row, size)) = language_indent_sizes.peek() {
-                                if *row > new_row {
-                                    break;
-                                }
-                                language_indent_size = *size;
-                                language_indent_sizes.next();
-                            }
-
-                            let suggested_indent = indent_sizes
-                                .get(&suggestion.basis_row)
-                                .copied()
-                                .map_or_else(|| snapshot.logical_indent_size_for_line(suggestion.basis_row), |e| e.0)
-                                .with_delta(suggestion.delta, language_indent_size);
-
-                            if old_suggestions.get(&new_row).is_none_or(|(old_indentation, was_within_error)| {
-                                suggested_indent != *old_indentation && (!suggestion.within_error || *was_within_error)
-                            }) && (!only_explicit_outdents || suggestion.explicit_outdent)
-                            {
-                                indent_sizes.insert(new_row, (suggested_indent, request.ignore_empty_lines));
-                            }
-                        }
-                    }
-
-                    if let (true, Some(original_indent_column)) = (request.is_block_mode, original_indent_column) {
-                        let new_indent = if let Some((indent, _)) = indent_sizes.get(&row_range.start) {
-                            *indent
-                        } else {
-                            snapshot.indent_size_for_line(row_range.start)
-                        };
-                        let delta = new_indent.len as i64 - original_indent_column as i64;
-                        if delta != 0 {
-                            for row in row_range.skip(1) {
-                                indent_sizes.entry(row).or_insert_with(|| {
-                                    let mut size = snapshot.indent_size_for_line(row);
-                                    // A line with no indentation has an arbitrary
-                                    // indent kind, so it can adopt the new kind.
-                                    if size.len == 0 {
-                                        size.kind = new_indent.kind;
-                                    }
-                                    if size.kind == new_indent.kind {
-                                        match delta.cmp(&0) {
-                                            Ordering::Greater => size.len += delta as u32,
-                                            Ordering::Less => size.len = size.len.saturating_sub(-delta as u32),
-                                            Ordering::Equal => {}
-                                        }
-                                    }
-                                    (size, request.ignore_empty_lines)
-                                });
-                            }
-                        }
-                    }
-
-                    yield_now().await;
                 }
             }
 
-            indent_sizes
-                .into_iter()
-                .filter_map(
-                    |(row, (indent, ignore_empty_lines))| {
-                        if ignore_empty_lines && snapshot.line_len(row) == 0 { None } else { Some((row, indent)) }
-                    },
-                )
-                .collect()
-        })
+            // Compute new suggestions for each line, but only include them in the result
+            // if they differ from the old suggestion for that line.
+            let mut language_indent_sizes = language_indent_sizes_by_new_row.iter().peekable();
+            let mut language_indent_size = IndentSize::default();
+            for (row_range, original_indent_column, only_explicit_outdents) in row_ranges {
+                let new_edited_row_range =
+                    if request.is_block_mode { row_range.start..row_range.start + 1 } else { row_range.clone() };
+
+                let suggestions = snapshot.suggest_autoindents(new_edited_row_range.clone()).into_iter().flatten();
+                for (new_row, suggestion) in new_edited_row_range.zip(suggestions) {
+                    if let Some(suggestion) = suggestion {
+                        // Find the indent size based on the language for this row.
+                        while let Some((row, size)) = language_indent_sizes.peek() {
+                            if *row > new_row {
+                                break;
+                            }
+                            language_indent_size = *size;
+                            language_indent_sizes.next();
+                        }
+
+                        let suggested_indent = indent_sizes
+                            .get(&suggestion.basis_row)
+                            .copied()
+                            .map_or_else(|| snapshot.logical_indent_size_for_line(suggestion.basis_row), |e| e.0)
+                            .with_delta(suggestion.delta, language_indent_size);
+
+                        if old_suggestions.get(&new_row) != Some(&suggested_indent)
+                            && (!only_explicit_outdents || suggestion.explicit_outdent)
+                        {
+                            indent_sizes.insert(new_row, (suggested_indent, request.ignore_empty_lines));
+                        }
+                    }
+                }
+
+                if let (true, Some(original_indent_column)) = (request.is_block_mode, original_indent_column) {
+                    let new_indent = if let Some((indent, _)) = indent_sizes.get(&row_range.start) {
+                        *indent
+                    } else {
+                        snapshot.indent_size_for_line(row_range.start)
+                    };
+                    let delta = new_indent.len as i64 - original_indent_column as i64;
+                    if delta != 0 {
+                        for row in row_range.skip(1) {
+                            indent_sizes.entry(row).or_insert_with(|| {
+                                let mut size = snapshot.indent_size_for_line(row);
+                                // A line with no indentation has an arbitrary
+                                // indent kind, so it can adopt the new kind.
+                                if size.len == 0 {
+                                    size.kind = new_indent.kind;
+                                }
+                                if size.kind == new_indent.kind {
+                                    match delta.cmp(&0) {
+                                        Ordering::Greater => size.len += delta as u32,
+                                        Ordering::Less => size.len = size.len.saturating_sub(-delta as u32),
+                                        Ordering::Equal => {}
+                                    }
+                                }
+                                (size, request.ignore_empty_lines)
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        indent_sizes
+            .into_iter()
+            .filter_map(
+                |(row, (indent, ignore_empty_lines))| {
+                    if ignore_empty_lines && snapshot.line_len(row) == 0 { None } else { Some((row, indent)) }
+                },
+            )
+            .collect()
     }
 
-    fn apply_autoindents(&mut self, indent_sizes: BTreeMap<u32, IndentSize>, cx: &mut Context<Self>) {
-        self.autoindent_requests.clear();
-        let wait_for_autoindent_txs = mem::take(&mut self.wait_for_autoindent_txs);
-
-        let edits: Vec<_> = indent_sizes
+    /// Indents what the edits of the transaction that just ended asked to.
+    fn apply_autoindents(&mut self, cx: &mut Context<Self>) {
+        if self.autoindent_requests.is_empty() {
+            return;
+        }
+        let requests = mem::take(&mut self.autoindent_requests);
+        let edits: Vec<_> = self
+            .compute_autoindents(&requests)
             .into_iter()
             .filter_map(|(row, indent_size)| {
                 let current_size = indent_size_for_line(self, row);
@@ -933,12 +884,9 @@ impl Buffer {
             .collect();
 
         let preserve_preview = self.preserve_preview();
-        let edit_id = self.edit(edits, None, cx);
+        self.edit(edits, None, cx);
         if preserve_preview {
             self.refresh_preview();
-        }
-        for tx in wait_for_autoindent_txs {
-            tx.send(edit_id).ok();
         }
     }
 
@@ -1257,16 +1205,6 @@ impl Buffer {
         self.text.merge_transactions(transaction, destination);
     }
 
-    /// Resolves with the id of the edit that applied the pending autoindent, if it changed anything.
-    pub fn wait_for_autoindent_applied(&mut self) -> Option<oneshot::Receiver<Option<clock::Lamport>>> {
-        if self.autoindent_requests.is_empty() {
-            return None;
-        }
-        let (tx, rx) = oneshot::channel();
-        self.wait_for_autoindent_txs.push(tx);
-        Some(rx)
-    }
-
     /// Replaces the buffer's entire text.
     pub fn set_text<T>(&mut self, text: T, cx: &mut Context<Self>) -> Option<clock::Lamport>
     where
@@ -1288,12 +1226,8 @@ impl Buffer {
     /// delete, and a string of text to insert at that location. Adjacent edits are coalesced.
     /// Inserted text is normalized to LF line endings before being applied.
     ///
-    /// If an [`AutoindentMode`] is provided, then the buffer will enqueue an auto-indent
-    /// request for the edited ranges, which will be processed when the buffer finishes
-    /// parsing.
-    ///
-    /// Parsing takes place at the end of a transaction, and may compute synchronously
-    /// or asynchronously, depending on the changes.
+    /// If an [`AutoindentMode`] is provided, the edited ranges are auto-indented when the
+    /// outermost transaction ends.
     pub fn edit<I, S, T>(
         &mut self,
         edits_iter: I,
@@ -1383,11 +1317,10 @@ impl Buffer {
         }
 
         self.start_transaction();
-        self.pending_autoindent.take();
         let autoindent_request =
             autoindent_mode.filter(|_| self.language.is_some()).map(|mode| (self.snapshot(), mode));
 
-        let edit_id = self.text.edit(edits.iter().cloned());
+        let edit_id = self.text_mut().edit(edits.iter().cloned());
 
         if let Some((before_edit, mode)) = autoindent_request {
             let mut delta = 0_isize;
@@ -1467,18 +1400,27 @@ impl Buffer {
                 .collect();
 
             if !entries.is_empty() {
-                self.autoindent_requests.push(Arc::new(AutoindentRequest {
+                self.autoindent_requests.push(AutoindentRequest {
                     before_edit,
                     entries,
                     is_block_mode: matches!(mode, AutoindentMode::Block { .. }),
                     ignore_empty_lines: false,
-                }));
+                });
             }
         }
 
         self.end_transaction(cx);
         self.was_changed();
         Some(edit_id)
+    }
+
+    /// The text, to change what it says: its tokens are those of one version of
+    /// it, so every such change goes through here.
+    fn text_mut(&mut self) -> &mut TextBuffer {
+        if let Some(tokens) = &mut self.lexer_tokens {
+            tokens.reset();
+        }
+        &mut self.text
     }
 
     fn did_edit(&mut self, old_version: &clock::Global, was_dirty: bool, cx: &mut Context<Self>) {
@@ -1488,8 +1430,7 @@ impl Buffer {
             return;
         }
 
-        self.pending_autoindent.take();
-        self.syntax_changed(cx);
+        self.apply_autoindents(cx);
         cx.emit(BufferEvent::Edited);
         let is_dirty = self.is_dirty();
         if was_dirty != is_dirty {
@@ -1522,13 +1463,13 @@ impl Buffer {
                 only_explicit_outdents: false,
             })
             .collect();
-        self.autoindent_requests.push(Arc::new(AutoindentRequest {
+        self.autoindent_requests.push(AutoindentRequest {
             before_edit,
             entries,
             is_block_mode: false,
             ignore_empty_lines: true,
-        }));
-        self.request_autoindent(cx, Some(Duration::from_micros(300)));
+        });
+        self.apply_autoindents(cx);
     }
 
     /// Undoes the most recent transaction.
@@ -1536,7 +1477,7 @@ impl Buffer {
         let was_dirty = self.is_dirty();
         let old_version = self.version.clone();
 
-        if let Some(transaction_id) = self.text.undo() {
+        if let Some(transaction_id) = self.text_mut().undo() {
             self.did_edit(&old_version, was_dirty, cx);
             Some(transaction_id)
         } else {
@@ -1548,7 +1489,7 @@ impl Buffer {
     pub fn undo_transaction(&mut self, transaction_id: TransactionId, cx: &mut Context<Self>) -> bool {
         let was_dirty = self.is_dirty();
         let old_version = self.version.clone();
-        let undone = self.text.undo_transaction(transaction_id);
+        let undone = self.text_mut().undo_transaction(transaction_id);
         if undone {
             self.did_edit(&old_version, was_dirty, cx);
         }
@@ -1560,7 +1501,7 @@ impl Buffer {
         let was_dirty = self.is_dirty();
         let old_version = self.version.clone();
 
-        let undone = self.text.undo_to_transaction(transaction_id);
+        let undone = self.text_mut().undo_to_transaction(transaction_id);
         if undone {
             self.did_edit(&old_version, was_dirty, cx);
         }
@@ -1572,7 +1513,7 @@ impl Buffer {
         let was_dirty = self.is_dirty();
         let old_version = self.version.clone();
 
-        if let Some(transaction_id) = self.text.redo() {
+        if let Some(transaction_id) = self.text_mut().redo() {
             self.did_edit(&old_version, was_dirty, cx);
             Some(transaction_id)
         } else {
@@ -1585,7 +1526,7 @@ impl Buffer {
         let was_dirty = self.is_dirty();
         let old_version = self.version.clone();
 
-        let redone = self.text.redo_to_transaction(transaction_id);
+        let redone = self.text_mut().redo_to_transaction(transaction_id);
         if redone {
             self.did_edit(&old_version, was_dirty, cx);
         }
@@ -1644,6 +1585,9 @@ impl Buffer {
     {
         let mut snapshot = self.snapshot();
         let new_text = self.text.snapshot_with_edits(edits);
+        if let Some(tokens) = &mut snapshot.lexer_tokens {
+            tokens.reset();
+        }
         cx.background_spawn(async move {
             snapshot.text = new_text.snapshot.clone();
             EditedBufferSnapshot { text: new_text, snapshot }
@@ -1653,7 +1597,7 @@ impl Buffer {
     pub fn fast_forward(&mut self, edited: EditedBufferSnapshot, cx: &mut Context<Self>) {
         let base_version = edited.text.base_version.clone();
         let did_edit = edited.text.did_edit;
-        self.text.fast_forward(edited.text);
+        self.text_mut().fast_forward(edited.text);
         if did_edit {
             self.did_edit(&base_version, false, cx);
         }
@@ -1803,7 +1747,7 @@ impl BufferSnapshot {
     fn suggest_autoindents(&self, row_range: Range<u32>) -> Option<Vec<Option<IndentSuggestion>>> {
         let config = &self.language.as_ref()?.config;
         let tokens = self.lexer_tokens.as_ref()?.tokens(&self.text)?;
-        Some(bracket_indent_suggestions(&self.text, &tokens, config, row_range))
+        Some(bracket_indent_suggestions(&self.text, tokens, config, row_range))
     }
 
     /// Iterates over chunks of text in the given range of the buffer. Text is chunked
@@ -1871,7 +1815,7 @@ impl BufferSnapshot {
     }
 
     /// What the lexer knows about this text, when the grammar is the buffer's language's.
-    fn lexer_tokens(&self) -> Option<Arc<Tokens>> {
+    fn lexer_tokens(&self) -> Option<&Tokens> {
         self.lexer_tokens.as_ref().filter(|tokens| tokens.structural())?.tokens(&self.text)
     }
 
@@ -2187,9 +2131,6 @@ pub struct WordsQuery<'a> {
     pub range: Range<usize>,
 }
 
-/// Whether an edit requesting autoindent gets it. Autoindent compares the
-/// syntax before and after the edit, and a deferred buffer has no tree for the
-/// pre-edit state, so its edits skip autoindent rather than force a parse.
 /// The simple indent rule, for a buffer the lexer knows the brackets of:
 /// a line keeps the indent of the line before, one more inside a bracket
 /// opened there or after a line matching the language's
@@ -2225,67 +2166,36 @@ fn bracket_indent_suggestions(
             indent_change_rows.push((row + 1, Ordering::Greater));
         }
     });
-    indent_suggestions(
-        text,
-        config,
-        row_range,
-        prev_non_blank_row,
-        &indent_ranges,
-        indent_change_rows,
-        &FxHashMap::default(),
-        &[],
-    )
-}
 
-fn indent_suggestions(
-    text: &TextBufferSnapshot,
-    config: &crate::LanguageConfig,
-    row_range: Range<u32>,
-    prev_non_blank_row: Option<u32>,
-    indent_ranges: &[Range<Point>],
-    indent_change_rows: Vec<(u32, Ordering)>,
-    regex_outdent_map: &FxHashMap<u32, u32>,
-    error_ranges: &[Range<Point>],
-) -> Vec<Option<IndentSuggestion>> {
     let mut indent_changes = indent_change_rows.into_iter().peekable();
     let mut prev_row = if config.auto_indent_using_last_non_empty_line {
         prev_non_blank_row.unwrap_or(0)
     } else {
         row_range.start.saturating_sub(1)
     };
-
     let mut prev_row_start = Point::new(prev_row, indent_size_for_line(text, prev_row).len);
     row_range
-        .map(move |row| {
+        .map(|row| {
             let row_start = Point::new(row, indent_size_for_line(text, row).len);
 
             let mut indent_from_prev_row = false;
             let mut outdent_from_prev_row = false;
             let mut outdent_to_row = u32::MAX;
-            let mut from_regex = false;
 
             while let Some((indent_row, delta)) = indent_changes.peek() {
                 match indent_row.cmp(&row) {
                     Ordering::Equal => match delta {
-                        Ordering::Less => {
-                            from_regex = true;
-                            outdent_from_prev_row = true;
-                        }
-                        Ordering::Greater => {
-                            indent_from_prev_row = true;
-                            from_regex = true;
-                        }
+                        Ordering::Less => outdent_from_prev_row = true,
+                        Ordering::Greater => indent_from_prev_row = true,
                         Ordering::Equal => {}
                     },
-
                     Ordering::Greater => break,
                     Ordering::Less => {}
                 }
-
                 indent_changes.next();
             }
 
-            for range in indent_ranges {
+            for range in &indent_ranges {
                 if range.start.row >= row {
                     break;
                 }
@@ -2297,49 +2207,16 @@ fn indent_suggestions(
                 }
             }
 
-            if let Some(basis_row) = regex_outdent_map.get(&row) {
-                indent_from_prev_row = false;
-                outdent_to_row = *basis_row;
-                from_regex = true;
-            }
-
-            let within_error = error_ranges.iter().any(|e| e.start.row < row && e.end > row_start);
-
             let suggestion = if outdent_to_row == prev_row || (outdent_from_prev_row && indent_from_prev_row) {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Equal,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: true,
-                })
+                Some(IndentSuggestion { basis_row: prev_row, delta: Ordering::Equal, explicit_outdent: true })
             } else if indent_from_prev_row {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Greater,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: false,
-                })
+                Some(IndentSuggestion { basis_row: prev_row, delta: Ordering::Greater, explicit_outdent: false })
             } else if outdent_to_row < prev_row {
-                Some(IndentSuggestion {
-                    basis_row: outdent_to_row,
-                    delta: Ordering::Equal,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: true,
-                })
+                Some(IndentSuggestion { basis_row: outdent_to_row, delta: Ordering::Equal, explicit_outdent: true })
             } else if outdent_from_prev_row {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Less,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: true,
-                })
+                Some(IndentSuggestion { basis_row: prev_row, delta: Ordering::Less, explicit_outdent: true })
             } else if config.auto_indent_using_last_non_empty_line || !text.is_line_blank(prev_row) {
-                Some(IndentSuggestion {
-                    basis_row: prev_row,
-                    delta: Ordering::Equal,
-                    within_error: within_error && !from_regex,
-                    explicit_outdent: false,
-                })
+                Some(IndentSuggestion { basis_row: prev_row, delta: Ordering::Equal, explicit_outdent: false })
             } else {
                 None
             };
@@ -2391,22 +2268,6 @@ fn indent_size_for_text(text: impl Iterator<Item = char>) -> IndentSize {
         result.len += 1;
     }
     result
-}
-
-impl Clone for BufferSnapshot {
-    fn clone(&self) -> Self {
-        Self {
-            text: self.text.clone(),
-            file: self.file.clone(),
-            diagnostics: self.diagnostics.clone(),
-            language: self.language.clone(),
-            lexer_tokens: self.lexer_tokens.clone(),
-            language_registry: self.language_registry.clone(),
-            non_text_state_update_count: self.non_text_state_update_count,
-            capability: self.capability,
-            settings: Arc::clone(&self.settings),
-        }
-    }
 }
 
 impl Deref for BufferSnapshot {
@@ -2881,5 +2742,106 @@ mod indent_tests {
             lines.push((row, line.to_owned()));
         });
         assert_eq!(lines, [(1, "bc".to_owned()), (2, String::new()), (3, String::new())]);
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use text::Buffer as TextBuffer;
+    use text::BufferId;
+
+    use super::AutoindentRequest;
+    use super::AutoindentRequestEntry;
+    use super::Buffer;
+    use super::BufferSnapshot;
+    use super::Capability;
+    use super::IndentSize;
+    use crate::Language;
+    use crate::LanguageConfig;
+    use crate::LanguageName;
+    use crate::language_settings::LanguageSettings;
+    use crate::lexer_tokens::LexerTokens;
+
+    fn rust_buffer(text: &str) -> Buffer {
+        let language =
+            Arc::new(Language::new(LanguageConfig { name: LanguageName::new("Rust"), ..Default::default() }));
+        let text = TextBuffer::new(BufferId::new(1).unwrap(), text);
+        let mut buffer = Buffer::new(text, None, Capability::ReadWrite, Arc::new(LanguageSettings::fallback()));
+        buffer.lexer_tokens = LexerTokens::for_language(Some(&language));
+        buffer.language = Some(language);
+        buffer
+    }
+
+    fn pairs(snapshot: &BufferSnapshot) -> Vec<(usize, usize)> {
+        snapshot.lexer_tokens().unwrap().bracket_pairs(0..snapshot.len()).collect()
+    }
+
+    #[test]
+    fn text_mut_gives_each_version_its_own_tokens() {
+        let mut buffer = rust_buffer("(a)");
+        // Not read until the text has changed: still lexed from its own text.
+        let before = buffer.snapshot();
+        buffer.text_mut().edit([(0..0, "[]")]);
+        let edited = buffer.snapshot();
+        assert_eq!(pairs(&edited), [(0, 1), (2, 4)]);
+        assert_eq!(pairs(&before), [(0, 2)]);
+        // Snapshots of one version share the tokens.
+        assert!(std::ptr::eq(edited.lexer_tokens().unwrap(), buffer.snapshot().lexer_tokens().unwrap()));
+        assert!(std::ptr::eq(edited.lexer_tokens().unwrap(), edited.clone().lexer_tokens().unwrap()));
+
+        buffer.text_mut().undo();
+        assert_eq!(pairs(&buffer.snapshot()), [(0, 2)]);
+        buffer.text_mut().redo();
+        assert_eq!(pairs(&buffer.snapshot()), [(0, 1), (2, 4)]);
+        assert_eq!(pairs(&edited), [(0, 1), (2, 4)]);
+    }
+
+    fn request(buffer: &Buffer, before_edit: BufferSnapshot, row: u32, old_row: Option<u32>) -> AutoindentRequest {
+        let start = rope::Point::new(row, 0);
+        let end = rope::Point::new(row, buffer.line_len(row));
+        AutoindentRequest {
+            before_edit,
+            entries: vec![AutoindentRequestEntry {
+                range: buffer.anchor_before(start)..buffer.anchor_after(end),
+                old_row,
+                indent_size: IndentSize::spaces(4),
+                original_indent_column: None,
+                only_explicit_outdents: false,
+            }],
+            is_block_mode: false,
+            ignore_empty_lines: false,
+        }
+    }
+
+    #[test]
+    fn compute_autoindents_compares_with_the_text_before_the_edit() {
+        // A new line inside a bracket is indented.
+        let mut buffer = rust_buffer("fn f() {\n}");
+        let before = buffer.snapshot();
+        buffer.text_mut().edit([(8..8, "\na")]);
+        let new_line = request(&buffer, before, 1, None);
+        assert_eq!(buffer.compute_autoindents(&[new_line]), BTreeMap::from([(1, IndentSize::spaces(4))]));
+
+        // A line whose suggestion the edit did not change keeps the indent it has.
+        let mut buffer = rust_buffer("{\na\n}");
+        let before = buffer.snapshot();
+        buffer.text_mut().edit([(3..3, "b")]);
+        let same = request(&buffer, before, 1, Some(1));
+        assert_eq!(buffer.compute_autoindents(&[same]), BTreeMap::new());
+
+        // Closing the bracket changes it: the line goes back out.
+        let mut buffer = rust_buffer("{\n    a\n    ");
+        let before = buffer.snapshot();
+        buffer.text_mut().edit([(12..12, "}")]);
+        let closed = request(&buffer, before.clone(), 2, Some(2));
+        assert_eq!(buffer.compute_autoindents(&[closed]), BTreeMap::from([(2, IndentSize::spaces(0))]));
+
+        // Nothing without a grammar.
+        buffer.lexer_tokens = None;
+        let closed = request(&buffer, before, 2, Some(2));
+        assert_eq!(buffer.compute_autoindents(&[closed]), BTreeMap::new());
     }
 }

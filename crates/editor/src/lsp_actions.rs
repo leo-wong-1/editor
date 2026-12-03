@@ -190,7 +190,7 @@ impl Editor {
                     cx.subscribe(&rename_editor, |_, _, e: &EditorEvent, cx| match e {
                         EditorEvent::Focused => cx.emit(EditorEvent::FocusedIn),
                         // The inline box is sized to the name.
-                        EditorEvent::BufferEdited => cx.notify(),
+                        EditorEvent::BufferEdited(_) => cx.notify(),
                         // lint: expect(wildcard_match) only two of the many editor events matter here
                         _ => {}
                     })

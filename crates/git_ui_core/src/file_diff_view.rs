@@ -160,9 +160,7 @@ impl FileDiffView {
 
         for buffer in [&old_buffer, &new_buffer] {
             cx.subscribe(buffer, move |this, _, event, _| match event {
-                language::BufferEvent::Edited
-                | language::BufferEvent::LanguageChanged(_)
-                | language::BufferEvent::Reparsed => {
+                language::BufferEvent::Edited | language::BufferEvent::LanguageChanged(_) => {
                     this.buffer_changes_tx.send(()).ok();
                 }
                 // lint: expect(wildcard_match) only some variants matter here

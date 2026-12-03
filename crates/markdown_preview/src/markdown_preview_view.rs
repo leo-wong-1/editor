@@ -292,9 +292,7 @@ impl MarkdownPreviewView {
     }
 
     pub fn is_markdown_path(path: impl AsRef<Path>, languages: &Arc<LanguageRegistry>) -> bool {
-        languages.language_for_file_path(path.as_ref()).is_some_and(|language_id| {
-            languages.available_language_for_name("Markdown").is_some_and(|language| language.id() == language_id)
-        })
+        languages.language_for_file_path(path.as_ref()).is_some_and(|language| language.name().as_ref() == "Markdown")
     }
 
     pub fn open_for_project_path(
@@ -342,7 +340,7 @@ impl MarkdownPreviewView {
         let subscription =
             cx.subscribe_in(&editor, window, |this, editor, event: &EditorEvent, window, cx| match event {
                 EditorEvent::Edited { .. }
-                | EditorEvent::BufferEdited
+                | EditorEvent::BufferEdited(_)
                 | EditorEvent::DirtyChanged
                 | EditorEvent::BuffersEdited { .. } => {
                     this.update_markdown_from_active_editor(true, false, window, cx);
@@ -1537,4 +1535,25 @@ impl SerializableItem for MarkdownPreviewView {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SerializedMarkdownPreview {
     abs_path: PathBuf,
+}
+
+#[cfg(test)]
+mod tests {
+    use language::LanguageConfig;
+
+    use super::*;
+
+    #[test]
+    fn is_markdown_path_goes_by_the_registered_language() {
+        let languages = Arc::new(LanguageRegistry::new());
+        for (name, suffix) in [("Markdown", "md"), ("Rust", "rs")] {
+            let config = format!(
+                "name = \"{name}\"\npath_suffixes = [\"{suffix}\"]\nauto_indent_using_last_non_empty_line = true"
+            );
+            languages.register_language(LanguageConfig::from_toml(&config).unwrap(), None, None);
+        }
+        assert!(MarkdownPreviewView::is_markdown_path("docs/README.md", &languages));
+        assert!(!MarkdownPreviewView::is_markdown_path("src/main.rs", &languages));
+        assert!(!MarkdownPreviewView::is_markdown_path("Makefile", &languages));
+    }
 }

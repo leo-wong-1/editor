@@ -415,8 +415,9 @@
 - Line endings are always LF: new files start as LF and every file is
   converted to LF on format/save. There is no line-ending setting, selector or
   status bar indicator.
-- LSP on-type formatting (e.g. after Enter) waits for pending autoindent: the
-  request position is taken after the indentation is inserted, so the server
+- LSP on-type formatting (e.g. after Enter) is requested inside the edit's
+  transaction, before auto-indent lands at its end: the position is kept as a
+  right-biased anchor and resolved when the request is built, so the server
   sees the indented column. Its edits move cursors like any other edit: text
   inserted at a cursor lands before it (as in VS Code), so a YAML `- ` list
   prefix ends up left of the cursor. A server that wants the cursor elsewhere

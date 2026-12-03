@@ -8,7 +8,6 @@
 use std::fmt;
 use std::fmt::Formatter;
 use std::hash::Hasher;
-mod available_languages;
 mod buffer;
 mod char_classifier;
 mod code_label;
@@ -42,9 +41,6 @@ use std::sync::LazyLock;
 
 use anyhow::Result;
 use async_trait::async_trait;
-pub use available_languages::AvailableLanguage;
-pub use available_languages::LanguageLoader;
-pub use available_languages::LoadedLanguage;
 pub use buffer::AutoIndentExclusion;
 pub use buffer::AutoindentMode;
 pub use buffer::BracketMatch;
@@ -97,7 +93,7 @@ pub use language_config::OrderedListConfig;
 use language_config::Override;
 pub use language_config::TaskListConfig;
 pub use language_config::WrapCharactersConfig;
-pub use language_name::LanguageId;
+use language_name::LanguageId;
 pub use language_name::LanguageName;
 pub use language_registry::LanguageRegistry;
 pub use library::LibraryProvider;
@@ -503,23 +499,15 @@ pub struct Language {
 }
 
 impl Language {
-    pub fn new(config: LanguageConfig) -> Self {
-        Self::new_with_id(LanguageId::new(), config)
-    }
-
-    pub const fn id(&self) -> LanguageId {
-        self.id
-    }
-
     /// Each bracket's `not_in` scopes become the list of brackets its scope's override disables.
-    fn new_with_id(id: LanguageId, mut config: LanguageConfig) -> Self {
+    pub fn new(mut config: LanguageConfig) -> Self {
         let disabled_scopes = mem::take(&mut config.brackets.disabled_scopes_by_bracket_ix);
         for (ix, scopes) in disabled_scopes.into_iter().enumerate() {
             for scope in scopes {
                 config.overrides.entry(scope).or_default().disabled_bracket_ixs.push(ix as u16);
             }
         }
-        Self { id, config, context_provider: None, manifest_name: None }
+        Self { id: LanguageId::new(), config, context_provider: None, manifest_name: None }
     }
 
     pub fn with_context_provider(mut self, provider: Option<Arc<dyn ContextProvider>>) -> Self {
@@ -527,7 +515,7 @@ impl Language {
         self
     }
 
-    fn with_manifest(mut self, name: Option<ManifestName>) -> Self {
+    pub(crate) fn with_manifest(mut self, name: Option<ManifestName>) -> Self {
         self.manifest_name = name;
         self
     }

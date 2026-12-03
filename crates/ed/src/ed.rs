@@ -486,18 +486,14 @@ fn quit(_: &Quit, cx: &mut App) {
 
 fn open_log_file(window: &Window, cx: &Context<Workspace>) {
     const MAX_LINES: usize = 1000;
-    let languages = language::LanguageRegistry::global(cx);
+    let log_language = language::LanguageRegistry::global(cx).language_for_name("log");
     let fs = fs::Fs::global(cx);
     cx.spawn_in(window, async move |workspace, cx| {
         let log = {
-            let result = futures::join!(
-                fs.load(app_paths::old_log_file()),
-                fs.load(app_paths::log_file()),
-                languages.language_for_name("log")
-            );
+            let result = futures::join!(fs.load(app_paths::old_log_file()), fs.load(app_paths::log_file()));
             match result {
-                (Err(_), Err(e), _) => Err(e),
-                (old_log, new_log, lang) => {
+                (Err(_), Err(e)) => Err(e),
+                (old_log, new_log) => {
                     let mut lines = VecDeque::with_capacity(MAX_LINES);
                     for line in
                         old_log.iter().flat_map(|log| log.lines()).chain(new_log.iter().flat_map(|log| log.lines()))
@@ -507,13 +503,13 @@ fn open_log_file(window: &Window, cx: &Context<Workspace>) {
                         }
                         lines.push_back(line);
                     }
-                    Ok((lines.into_iter().flat_map(|line| [line, "\n"]).collect::<String>(), lang.ok()))
+                    Ok(lines.into_iter().flat_map(|line| [line, "\n"]).collect::<String>())
                 }
             }
         };
 
-        let (log, log_language) = match log {
-            Ok((log, log_language)) => (log, log_language),
+        let log = match log {
+            Ok(log) => log,
             Err(e) => {
                 struct OpenLogError;
 
@@ -616,36 +612,29 @@ fn open_bundled_file(
     }
 
     let language = language::LanguageRegistry::global(cx).language_for_name(language);
+    let project = workspace.project().clone();
+    let buffer = project.update(cx, move |project, cx| project.create_buffer(language, false, cx));
     cx.spawn_in(window, async move |workspace, cx| {
-        let language = language.await.log_err();
-        workspace
-            .update_in(cx, move |workspace, window, cx| {
-                let project = workspace.project().clone();
-                let buffer = project.update(cx, move |project, cx| project.create_buffer(language, false, cx));
-                cx.spawn_in(window, async move |workspace, cx| {
-                    let buffer = buffer.await?;
-                    buffer.update(cx, |buffer, cx| {
-                        buffer.set_text(text.into_owned(), cx);
-                        buffer.set_capability(Capability::ReadOnly, cx);
-                    });
-                    let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx).with_title(title.into()));
-                    workspace.update_in(cx, |workspace, window, cx| {
-                        workspace.add_item_to_active_pane(
-                            Box::new(cx.new(|cx| {
-                                let mut editor = Editor::for_multibuffer(buffer, Some(project.clone()), window, cx);
-                                editor.set_read_only(true);
-                                editor.set_should_serialize(false);
-                                editor
-                            })),
-                            None,
-                            true,
-                            window,
-                            cx,
-                        );
-                    })
-                })
-            })?
-            .await
+        let buffer = buffer.await?;
+        buffer.update(cx, |buffer, cx| {
+            buffer.set_text(text.into_owned(), cx);
+            buffer.set_capability(Capability::ReadOnly, cx);
+        });
+        let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx).with_title(title.into()));
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.add_item_to_active_pane(
+                Box::new(cx.new(|cx| {
+                    let mut editor = Editor::for_multibuffer(buffer, Some(project.clone()), window, cx);
+                    editor.set_read_only(true);
+                    editor.set_should_serialize(false);
+                    editor
+                })),
+                None,
+                true,
+                window,
+                cx,
+            );
+        })
     })
     .detach_and_log_err(cx);
 }

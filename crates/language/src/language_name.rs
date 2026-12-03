@@ -9,17 +9,11 @@ use serde::Serialize;
 static NEXT_LANGUAGE_ID: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Clone, Copy)]
-pub struct LanguageId(usize);
+pub(crate) struct LanguageId(usize);
 
 impl LanguageId {
     pub(crate) fn new() -> Self {
         Self(NEXT_LANGUAGE_ID.fetch_add(1, SeqCst))
-    }
-}
-
-impl Default for LanguageId {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

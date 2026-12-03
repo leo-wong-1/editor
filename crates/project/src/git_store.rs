@@ -1899,10 +1899,8 @@ impl Repository {
         cx: &Context<Self>,
     ) -> Task<Result<Entity<Buffer>>> {
         cx.spawn(async move |repository, cx| {
-            let git_commit_language = match language_registry {
-                Some(language_registry) => Some(language_registry.language_for_name("Git Commit").await?),
-                None => None,
-            };
+            let git_commit_language =
+                language_registry.and_then(|language_registry| language_registry.language_for_name("Git Commit"));
             let buffer = buffer_store
                 .update(cx, |buffer_store, cx| buffer_store.create_buffer(git_commit_language, false, cx))
                 .await?;

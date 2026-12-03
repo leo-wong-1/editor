@@ -528,21 +528,13 @@ impl LspLogView {
             self.active_entry_kind = LogKind::Rpc;
             let (editor, editor_subscriptions) = Self::editor_for_logs(rpc_log, window, cx);
             let language = self.project.read(cx).languages().language_for_name("JSON");
-            editor.read(cx).buffer().read(cx).as_singleton().expect("log buffer should be a singleton").update(
-                cx,
-                |_, cx| {
-                    cx.spawn({
-                        let buffer = cx.entity();
-                        async move |_, cx| {
-                            let language = language.await.ok();
-                            buffer.update(cx, |buffer, cx| {
-                                buffer.set_language(language, cx);
-                            });
-                        }
-                    })
-                    .detach();
-                },
-            );
+            editor
+                .read(cx)
+                .buffer()
+                .read(cx)
+                .as_singleton()
+                .expect("log buffer should be a singleton")
+                .update(cx, |buffer, cx| buffer.set_language(language, cx));
 
             self.editor = editor;
             self.editor_subscriptions = editor_subscriptions;

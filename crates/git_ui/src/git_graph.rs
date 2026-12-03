@@ -1403,7 +1403,7 @@ impl GitGraph {
             editor
         });
         cx.subscribe(&search_editor, |this, _, event: &EditorEvent, cx| {
-            if matches!(event, EditorEvent::BufferEdited) {
+            if matches!(event, EditorEvent::BufferEdited(_)) {
                 this.search_query_edited(cx);
             }
         })

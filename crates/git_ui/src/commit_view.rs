@@ -1536,11 +1536,6 @@ pub(crate) async fn build_buffer(
     LineEnding::normalize(&mut text);
     let text = Rope::from(text);
     let language = cx.update(|_, cx| language_registry.language_for_file(&blob, Some(&text), cx))?;
-    let language = if let Some(language_id) = language {
-        language_registry.load_language(language_id).await.ok().and_then(|e| e.log_err())
-    } else {
-        None
-    };
     let buffer = cx.new(|cx| {
         let buffer = TextBuffer::new_normalized(cx.entity_id().as_non_zero_u64().into(), line_ending, text);
         let mut buffer = Buffer::build(buffer, Some(blob), Capability::ReadWrite, cx);

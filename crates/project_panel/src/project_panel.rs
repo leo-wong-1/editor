@@ -776,7 +776,7 @@ impl ProjectPanel {
 
             cx.subscribe_in(&filename_editor, window, |project_panel, _, editor_event, window, cx| {
                 match editor_event {
-                    EditorEvent::BufferEdited => {
+                    EditorEvent::BufferEdited(_) => {
                         project_panel.populate_validation_error(cx);
                         project_panel.autoscroll(cx);
                     }

@@ -157,8 +157,8 @@ mod tests {
         LspAdapterDelegate::new(
             root.into(),
             EntityId::from(1),
-            Fs::new(executor.clone()),
-            Arc::new(LanguageRegistry::new(executor)),
+            Fs::new(executor),
+            Arc::new(LanguageRegistry::new()),
             Task::ready(env).shared(),
         )
     }

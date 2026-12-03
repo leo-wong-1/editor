@@ -1111,7 +1111,9 @@ impl LspStore {
         let position = {
             let buffer = buffer.read(cx);
             let position = position.to_point_utf16(buffer);
-            buffer.anchor_before(position)
+            // Auto-indent lands when the caller's transaction ends, before the request is
+            // built: whitespace it inserts exactly here goes before the position.
+            buffer.anchor_after(position)
         };
         Some(self.on_type_format_impl(buffer, position, trigger, push_to_history, cx))
     }
@@ -1124,25 +1126,10 @@ impl LspStore {
         push_to_history: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Transaction>>> {
-        let autoindent_applied = buffer.update(cx, |buffer, _| buffer.wait_for_autoindent_applied());
         let options = buffer.update(cx, |buffer, cx| lsp_formatting_options(buffer.settings_at(position, cx).as_ref()));
 
         cx.spawn(async move |this, cx| {
-            // The trigger position predates autoindent; if autoindent inserted whitespace exactly
-            // there, the cursor ends up after it.
-            let autoindent_edit_id = match autoindent_applied {
-                Some(waiter) => waiter.await?,
-                None => None,
-            };
-            let position = buffer.read_with(cx, |buffer, _| {
-                let offset = position.to_offset(buffer);
-                let offset = autoindent_edit_id
-                    .and_then(|edit_id| {
-                        buffer.edited_ranges_for_edit_ids::<usize>([&edit_id]).find(|range| range.start == offset)
-                    })
-                    .map_or(offset, |range| range.end);
-                offset.to_point_utf16(buffer)
-            });
+            let position = buffer.read_with(cx, |buffer, _| position.to_point_utf16(buffer));
             cx.update(|cx| {
                 this.update(cx, |this, cx| {
                     this.request_lsp(

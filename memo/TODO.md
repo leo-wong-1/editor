@@ -10,8 +10,7 @@
 - select multiple revision, merge the file change into one?
 
 # language
-- support text objects and select?
-- e2e test semantic tokens? 
+- support text objects and select? (seems not useful in agent era)
 - performance test highlighting? or needed?
 - merge lsp and lsp_types?
 

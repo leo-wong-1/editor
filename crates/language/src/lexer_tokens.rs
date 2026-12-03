@@ -5,12 +5,12 @@
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::sync::OnceLock;
 
-use clock::Global;
 use lexer::Bracket;
 use lexer::Class;
-use parking_lot::Mutex;
 use rope::Point;
+use smallvec::SmallVec;
 use text::BufferSnapshot as TextBufferSnapshot;
 
 use crate::HighlightId;
@@ -146,6 +146,22 @@ const fn closing_bracket(open: u8) -> u8 {
     }
 }
 
+const NO_PARENT: u32 = u32::MAX;
+
+/// For each of `pairs`, which are ordered by opening bracket and never cross,
+/// the index of the innermost pair around it.
+fn pair_parents(pairs: &[(u32, u32)]) -> Vec<u32> {
+    let mut parents = Vec::with_capacity(pairs.len());
+    // The pairs still open at the current one, innermost last.
+    let mut around = Vec::<u32>::new();
+    for (ix, &(open, _)) in pairs.iter().enumerate() {
+        while around.pop_if(|outer| pairs[*outer as usize].1 < open).is_some() {}
+        parents.push(around.last().copied().unwrap_or(NO_PARENT));
+        around.push(ix as u32);
+    }
+    parents
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Tokens {
     /// Highlighted ranges in order.
@@ -156,6 +172,8 @@ pub(crate) struct Tokens {
     prose: Vec<(u32, u32)>,
     /// Offsets of matched brackets, ordered by the opening one. Each is one byte.
     pairs: Vec<(u32, u32)>,
+    /// For each of `pairs`, the index of the innermost pair around it, or [`NO_PARENT`].
+    pair_parents: Vec<u32>,
     /// Offsets of the opening brackets nothing closes before the end, in order.
     unclosed: Vec<u32>,
     /// The parts another grammar lexed, with that grammar's name, ordered by start.
@@ -225,6 +243,7 @@ impl Tokens {
         tokens.unclosed = open.into_iter().map(|(_, start)| start).collect();
         tokens.runs = highlighted;
         tokens.pairs.sort_unstable();
+        tokens.pair_parents = pair_parents(&tokens.pairs);
         tokens
     }
 
@@ -392,26 +411,39 @@ impl Tokens {
         unclosed
     }
 
-    /// The offsets of each bracket pair whose span, brackets included, overlaps `range`.
+    /// The offsets of each bracket pair whose span, brackets included,
+    /// overlaps `range`, ordered by the opening bracket: the pairs around
+    /// `range.start`, then those opening in the range.
     pub(crate) fn bracket_pairs(&self, range: Range<usize>) -> impl Iterator<Item = (usize, usize)> {
-        let end = self.pairs.partition_point(|(open, _)| (*open as usize) < range.end);
-        self.pairs[..end]
-            .iter()
-            .filter(move |(_, close)| *close as usize + 1 > range.start)
-            .map(|&(open, close)| (open as usize, close as usize))
+        let first = self.pairs.partition_point(|(open, _)| (*open as usize) < range.start);
+        let end = first + self.pairs[first..].partition_point(|(open, _)| (*open as usize) < range.end);
+        // Only the pair opening last before the range and the pairs around it can reach into the range.
+        let mut around = SmallVec::<[(u32, u32); 8]>::new();
+        let mut ix = first.checked_sub(1).map_or(NO_PARENT, |ix| ix as u32);
+        while ix != NO_PARENT {
+            let pair = self.pairs[ix as usize];
+            if pair.1 as usize + 1 > range.start {
+                around.push(pair);
+            }
+            ix = self.pair_parents[ix as usize];
+        }
+        around
+            .into_iter()
+            .rev()
+            .chain(self.pairs[first..end].iter().copied())
+            .map(|(open, close)| (open as usize, close as usize))
     }
 }
 
-type Versioned = (Global, Arc<Tokens>);
-
+/// A buffer's grammar and the tokens of one version of its text: lexed on the
+/// first read and shared by every snapshot of that version.
+#[derive(Clone)]
 pub(crate) struct LexerTokens {
     grammar: &'static lexer::Grammar,
     /// Whether the tokens also answer for scopes, spell check and brackets,
     /// or only for highlights.
     structural: bool,
-    /// The tokens of the last two versions asked about, newest first: auto-indent
-    /// reads the buffer before and after an edit.
-    cache: Mutex<[Option<Versioned>; 2]>,
+    tokens: Arc<OnceLock<Option<Tokens>>>,
 }
 
 impl LexerTokens {
@@ -419,12 +451,12 @@ impl LexerTokens {
     pub(crate) fn for_language(language: Option<&Language>) -> Option<Self> {
         let language = language?;
         let grammar = lexer::grammar(language.name().as_ref())?;
-        Some(Self { grammar, structural: true, cache: Mutex::default() })
+        Some(Self { grammar, structural: true, tokens: Arc::default() })
     }
 
     /// Highlights only, for a buffer whose language is not this grammar's.
     pub(crate) fn for_grammar(grammar: &'static lexer::Grammar) -> Self {
-        Self { grammar, structural: false, cache: Mutex::default() }
+        Self { grammar, structural: false, tokens: Arc::default() }
     }
 
     pub(crate) const fn grammar(&self) -> &'static lexer::Grammar {
@@ -435,21 +467,22 @@ impl LexerTokens {
         self.structural
     }
 
-    /// `None` for a buffer too large to lex on every edit.
-    pub(crate) fn tokens(&self, text: &TextBufferSnapshot) -> Option<Arc<Tokens>> {
-        if text.len() > MAX_BUFFER_LEN {
-            return None;
-        }
-        let mut cache = self.cache.lock();
-        let cached = cache.iter().flatten().find(|(version, _)| version == text.version());
-        if let Some((_, tokens)) = cached {
-            return Some(Arc::clone(tokens));
-        }
-        let source = text.text_for_range(0..text.len()).collect::<String>();
-        let tokens = Arc::new(Tokens::new(self.grammar, &source));
-        cache.swap(0, 1);
-        cache[0] = Some((text.version().clone(), Arc::clone(&tokens)));
-        Some(tokens)
+    /// Forgets the tokens, as the text changed. Clones keep those of the text they were made for.
+    pub(crate) fn reset(&mut self) {
+        self.tokens = Arc::default();
+    }
+
+    /// The tokens of `text`, which is the text of every call since the last
+    /// reset. `None` for a buffer too large to lex on every edit.
+    pub(crate) fn tokens(&self, text: &TextBufferSnapshot) -> Option<&Tokens> {
+        self.tokens
+            .get_or_init(|| {
+                (text.len() <= MAX_BUFFER_LEN).then(|| {
+                    let source = text.text_for_range(0..text.len()).collect::<String>();
+                    Tokens::new(self.grammar, &source)
+                })
+            })
+            .as_ref()
     }
 }
 
@@ -644,6 +677,79 @@ mod tests {
         assert_eq!(pairs(5..6), [(0, 6)]);
         assert_eq!(pairs(7..8), []);
         assert_eq!(pairs(7..9), [(8, 9)]);
+        assert_eq!(pairs(4..4), [(0, 6), (2, 4)]);
+        assert_eq!(pairs(7..7), []);
+
+        // Siblings closed before the range are left out, however deep they are.
+        // `(` 0, `[` 1, `{` 2, `}` 3, `]` 4, `(` 5, `)` 6, `{` 8, `[` 9, `]` 11, `}` 12, `)` 13.
+        let nested = self::tokens("([{}]() {[ ]})");
+        let pairs = |range| nested.bracket_pairs(range).collect::<Vec<_>>();
+        assert_eq!(nested.pair_parents, [NO_PARENT, 0, 1, 0, 0, 4]);
+        assert_eq!(pairs(7..8), [(0, 13)]);
+        assert_eq!(pairs(10..11), [(0, 13), (8, 12), (9, 11)]);
+        assert_eq!(pairs(6..9), [(0, 13), (5, 6), (8, 12)]);
+        assert_eq!(pairs(3..4), [(0, 13), (1, 4), (2, 3)]);
+
+        let depth = 200;
+        let deep = "(".repeat(depth) + "x" + &")".repeat(depth) + " []";
+        let deep_tokens = self::tokens(&deep);
+        assert_eq!(deep_tokens.bracket_pairs(depth..depth + 1).count(), depth);
+        // Past the ten innermost closing brackets, only the pairs still open remain.
+        let outer = deep_tokens.bracket_pairs(depth + 10..depth + 11).collect::<Vec<_>>();
+        assert_eq!(outer.len(), depth - 9);
+        assert_eq!((outer[0], outer[outer.len() - 1]), ((0, 2 * depth), (depth - 10, depth + 10)));
+        assert_eq!(
+            deep_tokens.bracket_pairs(2 * depth + 1..deep.len()).collect::<Vec<_>>(),
+            [(2 * depth + 2, 2 * depth + 3)]
+        );
+    }
+
+    #[test]
+    fn bracket_pairs_match_a_linear_scan() {
+        let linear = |tokens: &Tokens, range: Range<usize>| {
+            tokens
+                .pairs
+                .iter()
+                .filter(|(open, close)| (*open as usize) < range.end && *close as usize + 1 > range.start)
+                .map(|&(open, close)| (open as usize, close as usize))
+                .collect::<Vec<_>>()
+        };
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut random = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        let mut sources = vec![
+            String::new(),
+            "f(a[0], \")\") { // }\n}".to_owned(),
+            "( [ ) ] } {".to_owned(),
+            "fn a() { b(c[1], [d, (e)]); }\nfn f() { g({ h }) }".to_owned(),
+        ];
+        for _ in 0..40 {
+            let len = random(48);
+            sources.push(std::iter::repeat_with(|| char::from(b"(([[{{)]} a"[random(11)])).take(len).collect());
+        }
+        for source in sources {
+            let tokens = tokens(&source);
+            assert_eq!(tokens.pair_parents.len(), tokens.pairs.len());
+            for start in 0..=source.len() {
+                for end in start..=source.len() {
+                    let found = tokens.bracket_pairs(start..end).collect::<Vec<_>>();
+                    assert_eq!(found, linear(&tokens, start..end), "{source:?} {start}..{end}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pair_parents_are_the_innermost_pairs_around() {
+        assert!(pair_parents(&[]).is_empty());
+        assert_eq!(
+            pair_parents(&[(0, 9), (1, 2), (3, 8), (4, 5), (6, 7), (10, 11)]),
+            [NO_PARENT, 0, 0, 2, 2, NO_PARENT]
+        );
     }
 
     #[test]
@@ -740,26 +846,27 @@ mod tests {
     }
 
     #[test]
-    fn tokens_follow_the_buffer_version() {
-        let lexer_tokens = LexerTokens::for_language(Some(&language("Rust"))).unwrap();
+    fn tokens_are_lexed_once_per_reset() {
+        let mut lexer_tokens = LexerTokens::for_language(Some(&language("Rust"))).unwrap();
         let mut buffer = TextBuffer::new(BufferId::new(1).unwrap(), "(a)");
-        let first = lexer_tokens.tokens(buffer.snapshot()).unwrap();
+        let old_text = buffer.snapshot().clone();
+        let old = lexer_tokens.clone();
+        // A clone shares the tokens, whichever of the two reads first.
+        let first = old.tokens(&old_text).unwrap();
         assert_eq!(first.pairs, [(0, 2)]);
-        assert!(Arc::ptr_eq(&first, &lexer_tokens.tokens(buffer.snapshot()).unwrap()));
+        assert!(std::ptr::eq(first, lexer_tokens.tokens(&old_text).unwrap()));
 
-        let old = buffer.snapshot().clone();
         buffer.edit([(0..0, "// ")]);
+        lexer_tokens.reset();
         let edited = lexer_tokens.tokens(buffer.snapshot()).unwrap();
         assert_eq!(edited.pairs, []);
         assert_eq!(edited.regions, [(0, 6, Class::Comment)]);
-        // The version before is kept too; one older than that is lexed again.
-        assert!(Arc::ptr_eq(&first, &lexer_tokens.tokens(&old).unwrap()));
-        assert!(Arc::ptr_eq(&edited, &lexer_tokens.tokens(buffer.snapshot()).unwrap()));
-        buffer.edit([(0..0, "x")]);
-        lexer_tokens.tokens(buffer.snapshot()).unwrap();
-        assert!(!Arc::ptr_eq(&first, &lexer_tokens.tokens(&old).unwrap()));
+        assert!(std::ptr::eq(edited, lexer_tokens.tokens(buffer.snapshot()).unwrap()));
+        // The clone made before the edit still has the tokens of its text.
+        assert!(std::ptr::eq(first, old.tokens(&old_text).unwrap()));
 
         buffer.edit([(0..0, " ".repeat(MAX_BUFFER_LEN))]);
+        lexer_tokens.reset();
         assert!(lexer_tokens.tokens(buffer.snapshot()).is_none());
     }
 }

@@ -53,10 +53,12 @@ impl Editor {
                         self.update_lsp_data(Some(buffer_id), window, cx);
                         self.refresh_inlay_hints(InlayHintRefreshReason::BufferEdited(buffer_id), cx);
                     }
+                    self.refresh_runnables(Some(buffer_id), window, cx);
+                    self.refresh_selected_text_highlights(&snapshot.display_snapshot, true, window, cx);
                 }
 
                 self.inlay_hint_visibility_changed(cx);
-                cx.emit(EditorEvent::BufferEdited);
+                cx.emit(EditorEvent::BufferEdited(edited_buffer.as_ref().map(|buffer| buffer.read(cx).buffer_id())));
                 cx.emit(SearchEvent::MatchesInvalidated);
             }
             multi_buffer::Event::BufferRangesUpdated { buffer, ranges, path_key } => {
@@ -117,16 +119,6 @@ impl Editor {
                 self.inlay_hint_visibility_changed(cx);
                 cx.emit(EditorEvent::BuffersEdited { buffer_ids: buffer_ids.clone() });
             }
-            multi_buffer::Event::Reparsed(buffer_id) => {
-                self.refresh_runnables(Some(*buffer_id), window, cx);
-                self.refresh_selected_text_highlights(&self.display_snapshot(cx), true, window, cx);
-                self.refresh_spell_check(cx);
-                if let Some(buffer) = multibuffer.read(cx).buffer(*buffer_id) {
-                    jsx_tag_auto_close::refresh_enabled_for_buffer(self, &buffer, cx);
-                }
-
-                cx.emit(EditorEvent::Reparsed(*buffer_id));
-            }
             multi_buffer::Event::DiffHunksToggled => {
                 self.refresh_runnables(None, window, cx);
             }
@@ -149,9 +141,10 @@ impl Editor {
                 if let Some(buffer) = multibuffer.read(cx).buffer(*buffer_id) {
                     jsx_tag_auto_close::refresh_enabled_for_buffer(self, &buffer, cx);
                 }
+                self.refresh_runnables(Some(*buffer_id), window, cx);
+                self.refresh_selected_text_highlights(&self.display_snapshot(cx), true, window, cx);
                 self.refresh_spell_check(cx);
-                cx.emit(EditorEvent::Reparsed(*buffer_id));
-                cx.emit(EditorEvent::LanguageChanged);
+                cx.emit(EditorEvent::LanguageChanged(*buffer_id));
 
                 cx.notify();
             }

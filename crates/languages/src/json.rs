@@ -207,8 +207,8 @@ impl LspAdapter for JsonLspAdapter {
 /// Globs matching every JSONC file: the language's path suffixes plus `file_types` overrides.
 fn jsonc_globs(languages: &Arc<LanguageRegistry>, cx: &App) -> Vec<SharedString> {
     let extension_globs = languages
-        .available_language_for_name("JSONC")
-        .map(|language| language.matcher().path_suffixes.clone())
+        .language_for_name("JSONC")
+        .map(|language| language.path_suffixes().to_vec())
         .into_iter()
         .flatten()
         // Path suffixes can be entire file names or just their extensions.

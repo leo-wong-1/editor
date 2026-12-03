@@ -3553,15 +3553,15 @@ pub enum EditorEvent {
         split: bool,
     },
     /// Emitted when an underlying buffer changes, including edits made through another editor.
-    BufferEdited,
+    /// `None` when the excerpts changed rather than a buffer's text.
+    BufferEdited(Option<BufferId>),
     /// Emitted when this editor creates, undoes, or redoes an edit transaction.
     Edited {
         /// The transaction that changed the editor's buffer.
         transaction_id: clock::Lamport,
     },
-    Reparsed(BufferId),
     /// A buffer's language changed, e.g. once a newly opened file is detected.
-    LanguageChanged,
+    LanguageChanged(BufferId),
     Focused,
     FocusedIn,
     Blurred,

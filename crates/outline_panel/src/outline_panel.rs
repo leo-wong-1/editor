@@ -1006,7 +1006,7 @@ impl OutlinePanel {
             });
             let filter_update_subscription =
                 cx.subscribe_in(&filter_editor, window, |outline_panel: &mut Self, _, event, window, cx| {
-                    if matches!(event, EditorEvent::BufferEdited) {
+                    if matches!(event, EditorEvent::BufferEdited(_)) {
                         outline_panel.update_cached_entries(Some(UPDATE_DEBOUNCE), window, cx);
                     }
                 });
@@ -4468,10 +4468,6 @@ fn subscribe_for_editor_events(
                 outline_panel.invalidate_outlines(&[buffer.read(cx).buffer_id()]);
                 outline_panel.update_fs_entries(editor.clone(), debounce, window, cx);
             }
-            EditorEvent::BuffersEdited { buffer_ids } => {
-                outline_panel.invalidate_outlines(buffer_ids);
-                outline_panel.update_contents(debounce, window, cx);
-            }
             EditorEvent::BufferFoldToggled { ids, .. } => {
                 outline_panel.invalidate_outlines(ids);
                 let mut latest_unfolded_buffer_id = None;
@@ -4517,7 +4513,7 @@ fn subscribe_for_editor_events(
 
                 outline_panel.update_fs_entries(editor.clone(), debounce, window, cx);
             }
-            EditorEvent::Reparsed(buffer_id) => {
+            EditorEvent::BufferEdited(Some(buffer_id)) | EditorEvent::LanguageChanged(buffer_id) => {
                 outline_panel.invalidate_outlines(&[*buffer_id]);
                 outline_panel.update_contents(debounce, window, cx);
             }

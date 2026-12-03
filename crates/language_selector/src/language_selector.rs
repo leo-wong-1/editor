@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use active_buffer_language::ActiveBufferLanguage;
-use anyhow::Context as _;
 use editor::Editor;
 use fuzzy::StringMatch;
 use fuzzy::StringMatchCandidate;
@@ -21,7 +20,6 @@ use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::Render;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
@@ -169,8 +167,8 @@ impl LanguageSelectorDelegate {
             let language_name = LanguageName::new(mat.string.as_str());
             let icon = self
                 .language_registry
-                .available_language_for_name(language_name.as_ref())
-                .and_then(|available_language| self.language_icon(available_language.matcher(), cx));
+                .language_for_name(language_name.as_ref())
+                .and_then(|language| self.language_icon(&language.config().matcher, cx));
             (label, icon)
         }
     }
@@ -199,19 +197,9 @@ impl PickerDelegate for LanguageSelectorDelegate {
     fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<Picker<Self>>) {
         if let Some(mat) = self.matches.get(self.selected_index) {
             let language_name = &self.candidates[mat.candidate_id].string;
-            let language = self.language_registry.language_for_name(language_name);
-            let project = self.project.downgrade();
-            let buffer = self.buffer.downgrade();
-            cx.spawn_in(window, async move |_, cx| {
-                let language = language.await?;
-                let project = project.upgrade().context("project was dropped")?;
-                let buffer = buffer.upgrade().context("buffer was dropped")?;
-                project.update(cx, |project, cx| {
-                    project.set_language_for_buffer(&buffer, language, cx);
-                });
-                anyhow::Ok(())
-            })
-            .detach_and_log_err(cx);
+            if let Some(language) = self.language_registry.language_for_name(language_name) {
+                self.project.update(cx, |project, cx| project.set_language_for_buffer(&self.buffer, language, cx));
+            }
         }
         self.dismissed(window, cx);
     }

@@ -4,7 +4,7 @@
   `char_classifier`, `text_diff`, `language_settings`, `task_context`,
   `language_config`, `language_name`, `code_label`, `highlight_map`,
   `server_status`) →
-  `available_languages` → `language_registry` → `lexer_tokens` → `buffer`.
+  `language_registry` → `lexer_tokens` → `buffer`.
   There is no `language_core` crate: nothing used it without `language`.
   Settings are data and know nothing about
   buffers: a buffer caches its language's settings, refreshed when the
@@ -30,9 +30,8 @@
   - Runnables are found by each language scanning the text (`tasks.md`).
   - Embedded languages are those the lexer embeds (Markdown fences, HTML
     `<script>`/`<style>`): `language_at`, `language_scope_at` and
-    `settings_at` resolve them through the registry by grammar name. The
-    first ask for a language not loaded yet starts loading it and answers
-    with the buffer's language. Injections by query (SQL or regex in a Go/JS
+    `settings_at` resolve them through the registry by grammar name.
+    Injections by query (SQL or regex in a Go/JS
     string, SQL comments in Python, Markdown inline) are gone, and with them
     the Markdown-Inline language.
   - The `edctl syntax-tree` and `highlights` commands are removed.
@@ -100,6 +99,18 @@
   (`LanguageRegistry::global(cx)`), like `Fs::global(cx)`. There is no
   `AppState`: nothing threads the registry or the fs through workspace
   constructors or open functions.
+  - Nothing is loaded lazily: `languages::init` parses every config and
+    registers every language and LSP adapter once at startup, before any
+    project or buffer exists. The registry holds built `Arc<Language>`s and
+    every lookup (`language_for_name`, `language_for_name_or_extension`,
+    `language_for_file`, `language_for_file_path`) is synchronous and
+    returns `Option<Arc<Language>>`. File matching (longest path suffix, user
+    `file_types` globs first, then the first line) runs over the languages
+    themselves.
+  - A buffer gets its language in the turn it is added to the buffer store
+    (`LspStore::on_buffer_added`), so it is never shown unhighlighted first.
+  - Registering after startup is not supported: there is no registry
+    version, change subscription or re-detection of open buffers' languages.
 - Outlines use LSP document symbols by default
   (`lsp_document_symbols: true`); Markdown sets it to `false` because there is
   no Markdown language server, and its `#` headings make up the outline
@@ -202,8 +213,11 @@
 - Nothing is parsed when a buffer loads: it is lexed the first time something
   asks about its syntax (drawing it, a scope lookup, an edit's auto-indent),
   so bulk loads that are never shown (project search, multi-file diffs) cost
-  nothing. `BufferEvent::Reparsed` is kept as the "syntax may have changed"
-  event and fires on every edit and language change.
+  nothing. There is no "reparsed" event: syntax changes with the text
+  (`Edited`) or the language (`LanguageChanged`), and whatever follows syntax
+  listens to those two. `non_text_state_update_count` counts only what the
+  text version does not (language, syntax override, settings, diagnostics,
+  capability, file), so its readers compare the text version too.
 - Comment keyword: a `TODO` that opens a comment (`// TODO`, `# TODO(me)`,
   `<!-- TODO`: only the comment marker and spaces before it, whole word, upper
   case) is highlighted as `comment.todo` in every language. A `TODO` later in
@@ -227,6 +241,8 @@
     text without escape sequences, and names after a `defines` word (`spellcheck.md`).
   - bracket pairs: the grammar's `brackets`, paired
     by nesting over the whole buffer, never inside strings or comments.
+    Pairs never cross and each stores its parent, so the pairs overlapping a
+    range are found in O(log pairs + nesting depth + matches).
     Not pairs any more: `<` `>`, Rust's closure `|` `|`, and quotes.
   - auto-indent: a line keeps the indent of the
     line before, one more inside a bracket opened on it (closed or not) or
@@ -235,10 +251,17 @@
     pattern goes one level out. Nothing else indents (`lexer.md`).
   - embedded parts, Markdown headings and tag names (for the items above the
     list: embedded languages, the heading outline, JSX auto-close).
-  - The tokens of the last two buffer versions asked about are kept
-    (auto-indent reads the text before and after an edit); any other version
-    is lexed again (no incremental state). Buffers over 1 MiB are not lexed:
+  - The tokens live in a cell the buffer shares with its snapshots, filled
+    on the first read. Every change to the text (`Buffer::text_mut`: edit,
+    undo, redo, fast-forward) or to the grammar gives the buffer an empty
+    cell, so a snapshot keeps the tokens of its own version (auto-indent
+    reads the text before and after an edit) and nothing compares versions.
+    No incremental state. Buffers over 1 MiB are not lexed:
     no highlights, scopes, brackets or auto-indent.
+  - Auto-indent is computed and applied synchronously when the outermost
+    transaction of an edit ends, before `Edited` is emitted; there is no
+    pending indent to wait for. Accepted cost: a very large each-line paste
+    indents on the main thread without a time bound.
   - A grammar forced with `Buffer::set_syntax`, or picked by file name for a
     buffer without a language, only highlights.
 - Highlighting without a language: a buffer whose language has no grammar by

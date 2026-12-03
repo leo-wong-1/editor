@@ -666,7 +666,7 @@ impl RefPickerModal {
 
         let _editor_subscription =
             cx.subscribe_in(&editor, window, |this, _editor, event: &editor::EditorEvent, window, cx| {
-                if matches!(event, editor::EditorEvent::BufferEdited) {
+                if matches!(event, editor::EditorEvent::BufferEdited(_)) {
                     this.lookup_commit_details(window, cx);
                 }
             });

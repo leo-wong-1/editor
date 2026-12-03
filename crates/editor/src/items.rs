@@ -434,11 +434,11 @@ impl Item for Editor {
             }
 
             // The tab bar's preview button depends on the language.
-            EditorEvent::DirtyChanged | EditorEvent::CapabilityChanged | EditorEvent::LanguageChanged => {
+            EditorEvent::DirtyChanged | EditorEvent::CapabilityChanged | EditorEvent::LanguageChanged(_) => {
                 f(ItemEvent::UpdateTab);
             }
 
-            EditorEvent::BufferEdited => {
+            EditorEvent::BufferEdited(_) => {
                 f(ItemEvent::Edit);
             }
 

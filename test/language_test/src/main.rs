@@ -232,7 +232,7 @@ fn main() {
     Application::with_platform(Rc::new(gpui_macos::MacPlatform::new(false))).run(move |cx: &mut App| {
         let fs = Fs::new(cx.background_executor().clone());
         Fs::set_global(Arc::clone(&fs), cx);
-        let languages = Arc::new(LanguageRegistry::new(cx.background_executor().clone()));
+        let languages = Arc::new(LanguageRegistry::new());
         languages::init(Arc::clone(&languages), fs, cx);
         LanguageRegistry::set_global(languages, cx);
         let mut workspace_actions = WorkspaceActions::default();

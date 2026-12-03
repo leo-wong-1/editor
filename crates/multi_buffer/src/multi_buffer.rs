@@ -156,7 +156,6 @@ pub enum Event {
     CapabilityChanged,
     LanguageChanged(BufferId, bool),
     SettingsChanged,
-    Reparsed(BufferId),
     Saved,
     FileHandleChanged,
     DirtyChanged,
@@ -1271,7 +1270,6 @@ impl MultiBuffer {
             BufferEvent::Reloaded => Event::Reloaded,
             BufferEvent::LanguageChanged(has_language) => Event::LanguageChanged(buffer_id, *has_language),
             BufferEvent::SettingsChanged => Event::SettingsChanged,
-            BufferEvent::Reparsed => Event::Reparsed(buffer_id),
             BufferEvent::DiagnosticsUpdated => Event::DiagnosticsUpdated,
             BufferEvent::CapabilityChanged => {
                 if self.singleton {

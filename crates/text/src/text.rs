@@ -951,7 +951,7 @@ impl Buffer {
             .flat_map(|transaction| self.edited_ranges_for_transaction(transaction))
     }
 
-    pub fn edited_ranges_for_edit_ids<'a, D>(
+    fn edited_ranges_for_edit_ids<'a, D>(
         &'a self,
         edit_ids: impl IntoIterator<Item = &'a Lamport>,
     ) -> impl 'a + Iterator<Item = Range<D>>

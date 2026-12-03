@@ -199,7 +199,7 @@ fn main() {
 
         OpenListener::set_global(cx, open_listener.clone());
 
-        let languages = Arc::new(LanguageRegistry::new(cx.background_executor().clone()));
+        let languages = Arc::new(LanguageRegistry::new());
 
         languages::init(Arc::clone(&languages), Arc::clone(&fs), cx);
 

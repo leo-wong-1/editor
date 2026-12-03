@@ -615,25 +615,23 @@ impl Markdown {
             let mut fallback_code_block_language = None;
             if let Some(registry) = language_registry.as_ref() {
                 for name in language_names {
-                    let mut language = registry.language_for_name_or_extension(&name).await;
-                    if language.is_err()
-                        && let Some((first_word, _)) = name.split_once(char::is_whitespace)
-                    {
-                        language = registry.language_for_name_or_extension(first_word).await;
-                    }
-                    if let Ok(language) = language {
+                    let language = registry.language_for_name_or_extension(&name).or_else(|| {
+                        let (first_word, _) = name.split_once(char::is_whitespace)?;
+                        registry.language_for_name_or_extension(first_word)
+                    });
+                    if let Some(language) = language {
                         languages_by_name.insert(name, language);
                     }
                 }
 
                 for path in paths {
-                    if let Ok(language) = registry.load_language_for_file_path(Path::new(path.as_ref())).await {
+                    if let Some(language) = registry.language_for_file_path(Path::new(path.as_ref())) {
                         languages_by_path.insert(path, language);
                     }
                 }
 
                 if has_untagged_code_block && let Some(fallback) = &fallback {
-                    fallback_code_block_language = registry.language_for_name(fallback.as_ref()).await.ok();
+                    fallback_code_block_language = registry.language_for_name(fallback.as_ref());
                 }
             }
 
