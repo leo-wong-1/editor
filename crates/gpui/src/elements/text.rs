@@ -676,7 +676,6 @@ impl TextLayout {
     }
 
     /// The UTF-8 length of the underlying text.
-    #[expect(clippy::len_without_is_empty, reason = "nothing needs is_empty, and unused_pub rejects it")]
     pub fn len(&self) -> usize {
         self.0.borrow().as_ref().expect("text layout is measured").len
     }
