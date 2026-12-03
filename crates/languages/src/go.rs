@@ -431,14 +431,18 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
         LanguageDef {
             adapters: vec![Arc::clone(&adapter)],
             context: Some(Arc::clone(&context)),
-            ..LanguageDef::new("go", settings())
+            ..LanguageDef::new(include_str!("../config/go.toml"), settings())
         },
         LanguageDef {
             adapters: vec![Arc::clone(&adapter)],
             context: Some(Arc::clone(&context)),
-            ..LanguageDef::new("gomod", mod_settings())
+            ..LanguageDef::new(include_str!("../config/gomod.toml"), mod_settings())
         },
-        LanguageDef { adapters: vec![adapter], context: Some(context), ..LanguageDef::new("gowork", mod_settings()) },
+        LanguageDef {
+            adapters: vec![adapter],
+            context: Some(context),
+            ..LanguageDef::new(include_str!("../config/gowork.toml"), mod_settings())
+        },
     ]
 }
 

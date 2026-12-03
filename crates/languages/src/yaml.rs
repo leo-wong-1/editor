@@ -86,7 +86,10 @@ pub(crate) fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef { adapters: vec![Arc::new(YamlLspAdapter)], ..LanguageDef::new("yaml", settings()) }]
+    vec![LanguageDef {
+        adapters: vec![Arc::new(YamlLspAdapter)],
+        ..LanguageDef::new(include_str!("../config/yaml.toml"), settings())
+    }]
 }
 
 #[cfg(test)]

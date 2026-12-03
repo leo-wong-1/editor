@@ -29,16 +29,14 @@ fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef::new("fish", settings())]
+    vec![LanguageDef::new(include_str!("../config/fish.toml"), settings())]
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::load_config;
-
     #[test]
     fn fish_indents_after_block_openers() {
-        let config = load_config("fish");
+        let config = super::languages()[0].parse_config();
         let increase = config.increase_indent_pattern.unwrap();
         for line in
             ["function f --argument a", "    if test -n $x", "else if true", "switch $x", "case '*.rs'", "begin"]

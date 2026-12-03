@@ -29,5 +29,5 @@ pub(crate) fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef::new("gitcommit", settings())]
+    vec![LanguageDef::new(include_str!("../config/gitcommit.toml"), settings())]
 }

@@ -72,8 +72,14 @@ pub(crate) fn settings() -> LanguageSettings {
 pub(crate) fn languages() -> Vec<LanguageDef> {
     let adapter: Arc<dyn LspAdapter> = Arc::new(TerraformLspAdapter);
     vec![
-        LanguageDef { adapters: vec![Arc::clone(&adapter)], ..LanguageDef::new("terraform", settings()) },
-        LanguageDef { adapters: vec![adapter], ..LanguageDef::new("terraform-vars", settings()) },
+        LanguageDef {
+            adapters: vec![Arc::clone(&adapter)],
+            ..LanguageDef::new(include_str!("../config/terraform.toml"), settings())
+        },
+        LanguageDef {
+            adapters: vec![adapter],
+            ..LanguageDef::new(include_str!("../config/terraform-vars.toml"), settings())
+        },
     ]
 }
 
@@ -97,10 +103,11 @@ mod tests {
 
     #[test]
     fn languages_match_terraform_files() {
-        for (name, suffix) in [("terraform", "tf"), ("terraform-vars", "tfvars")] {
-            let config = crate::load_config(name);
-            assert_eq!(config.matcher.path_suffixes, [suffix]);
+        let languages = languages();
+        for (language, suffix) in languages.iter().zip(["tf", "tfvars"]) {
+            assert_eq!(language.parse_config().matcher.path_suffixes, [suffix]);
         }
-        assert!(languages().iter().all(|language| language.adapters.len() == 1));
+        assert_eq!(languages.len(), 2);
+        assert!(languages.iter().all(|language| language.adapters.len() == 1));
     }
 }

@@ -29,5 +29,5 @@ pub(crate) fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef::new("diff", settings())]
+    vec![LanguageDef::new(include_str!("../config/diff.toml"), settings())]
 }

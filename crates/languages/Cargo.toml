@@ -26,7 +26,6 @@ lsp.workspace = true
 lsp_types.workspace = true
 project.workspace = true
 regex.workspace = true
-rust-embed.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true

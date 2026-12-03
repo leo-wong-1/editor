@@ -1377,7 +1377,7 @@ fn hide_popovers(editor: &mut Editor, cx: &mut Context<Editor>) -> bool {
 }
 
 #[cfg(test)]
-mod parse_file_link_tests {
+mod tests {
     use std::path::PathBuf;
 
     use super::parse_file_link;

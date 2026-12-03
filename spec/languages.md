@@ -80,8 +80,9 @@
   `crates/languages/src`. Its module (`rust.rs`) has a `languages()` function
   returning its `LanguageDef`s: LSP adapters, task
   context, manifest name, settings and extra file globs.
-  Next to it, its directory (`rust/`) holds `config.toml`, embedded and
-  looked up by directory name. `languages::init` is the
+  Its data lives in `crates/languages/config/{lang}.toml` (`rust.toml`),
+  compiled in with `include_str!`, so a missing file
+  is a build error and no build script or embed crate is needed. `languages::init` is the
   single place that lists the modules and registers every definition.
   - Modules that cover several languages return them all (Go/Go Mod/Go Work,
     JSON/JSONC, Terraform/Terraform Vars, TSX/TypeScript/JavaScript).

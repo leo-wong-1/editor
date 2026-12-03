@@ -1954,7 +1954,6 @@ dependencies = [
  "project",
  "regex",
  "rope",
- "rust-embed",
  "rustc-hash",
  "serde",
  "serde_json",

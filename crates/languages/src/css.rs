@@ -87,5 +87,8 @@ fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages(biome: Arc<dyn LspAdapter>) -> Vec<LanguageDef> {
-    vec![LanguageDef { adapters: vec![Arc::new(CssLspAdapter), biome], ..LanguageDef::new("css", settings()) }]
+    vec![LanguageDef {
+        adapters: vec![Arc::new(CssLspAdapter), biome],
+        ..LanguageDef::new(include_str!("../config/css.toml"), settings())
+    }]
 }

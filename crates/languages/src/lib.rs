@@ -1,4 +1,3 @@
-use std::str;
 use std::sync::Arc;
 
 use fs::Fs;
@@ -18,7 +17,6 @@ use project::library::LibraryProviders;
 use python::PyprojectTomlManifestProvider;
 use rust::CargoLibraryProvider;
 use rust::CargoManifestProvider;
-use rust_embed::RustEmbed;
 
 pub mod bash;
 mod biome;
@@ -95,8 +93,8 @@ pub(crate) fn leading_word(text: &str) -> &str {
 
 /// Everything that defines a language; each language module builds its own.
 pub(crate) struct LanguageDef {
-    /// Directory under `src/` holding the language's `config.toml`.
-    dir: &'static str,
+    /// Source of the language's `config/{lang}.toml`, via `include_str!`.
+    config: &'static str,
     /// Language servers in start order; the first is the primary server.
     adapters: Vec<Arc<dyn LspAdapter>>,
     context: Option<Arc<dyn ContextProvider>>,
@@ -108,14 +106,18 @@ pub(crate) struct LanguageDef {
 
 impl LanguageDef {
     /// A language with no servers or tasks.
-    pub(crate) const fn new(dir: &'static str, settings: LanguageSettings) -> Self {
-        Self { dir, adapters: Vec::new(), context: None, manifest_name: None, settings, file_types: &[] }
+    pub(crate) const fn new(config: &'static str, settings: LanguageSettings) -> Self {
+        Self { config, adapters: Vec::new(), context: None, manifest_name: None, settings, file_types: &[] }
+    }
+
+    fn parse_config(&self) -> LanguageConfig {
+        LanguageConfig::from_toml(self.config).unwrap_or_else(|error| panic!("invalid language config: {error:#}"))
     }
 }
 
 fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App) {
-    let LanguageDef { dir, adapters, context, manifest_name, settings, file_types } = definition;
-    let config = load_config(dir);
+    let config = definition.parse_config();
+    let LanguageDef { adapters, context, manifest_name, settings, file_types, .. } = definition;
     AllLanguageSettings::register(config.name.clone(), settings, file_types, cx);
     for adapter in adapters {
         languages.register_lsp_adapter(config.name.clone(), adapter);
@@ -135,26 +137,30 @@ fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App)
     );
 }
 
-/// Each language's `config.toml`, by directory.
-#[derive(RustEmbed)]
-#[folder = "src/"]
-#[exclude = "*.rs"]
-struct LanguageDir;
-
-fn load_config(dir: &str) -> LanguageConfig {
-    let file = LanguageDir::get(&format!("{dir}/config.toml")).unwrap_or_else(|| panic!("missing {dir}/config.toml"));
-    LanguageConfig::from_toml(str::from_utf8(&file.data).expect("bundled config is utf-8"))
-        .unwrap_or_else(|error| panic!("invalid {dir}/config.toml: {error:#}"))
-}
-
 #[cfg(test)]
 mod tests {
     use language::language_settings::Formatter;
     use language::language_settings::RewrapBehavior;
     use language::language_settings::WordsCompletionMode;
-    use rustc_hash::FxHashSet;
 
     use super::*;
+
+    /// Every `config/{lang}.toml` name, read from disk so tests see files no language registers.
+    fn config_langs() -> Vec<String> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/config");
+        let mut langs: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|entry| Some(entry.ok()?.file_name().to_str()?.strip_suffix(".toml")?.to_owned()))
+            .collect();
+        langs.sort_unstable();
+        langs
+    }
+
+    fn load_config(lang: &str) -> LanguageConfig {
+        let path = format!("{}/config/{lang}.toml", env!("CARGO_MANIFEST_DIR"));
+        LanguageConfig::from_toml(&std::fs::read_to_string(&path).unwrap())
+            .unwrap_or_else(|error| panic!("{path}: {error:#}"))
+    }
 
     #[test]
     fn lines_carry_their_offsets_and_leading_word_stops_at_punctuation() {
@@ -164,25 +170,22 @@ mod tests {
     }
 
     #[test]
-    fn every_language_dir_has_a_loadable_config() {
-        let dirs: FxHashSet<_> =
-            LanguageDir::iter().filter_map(|path| Some(path.split_once('/')?.0.to_owned())).collect();
-        assert!(dirs.len() > 20);
-        for dir in dirs {
-            assert!(!load_config(&dir).name.as_ref().is_empty());
+    fn every_config_file_loads() {
+        let langs = config_langs();
+        assert!(langs.len() > 20);
+        for lang in langs {
+            assert!(!load_config(&lang).name.as_ref().is_empty());
         }
     }
 
     #[test]
     fn languages_have_a_lexer_grammar_except_the_plain_ones() {
-        let dirs: FxHashSet<_> =
-            LanguageDir::iter().filter_map(|path| Some(path.split_once('/')?.0.to_owned())).collect();
-        let mut without = dirs
+        let langs = config_langs();
+        let without = langs
             .iter()
-            .filter(|dir| lexer::grammar(load_config(dir).name.as_ref()).is_none())
+            .filter(|lang| lexer::grammar(load_config(lang).name.as_ref()).is_none())
             .map(String::as_str)
             .collect::<Vec<_>>();
-        without.sort_unstable();
         assert_eq!(without, ["gitcommit", "gomod", "gowork"]);
     }
 

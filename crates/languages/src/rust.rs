@@ -590,7 +590,7 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
         adapters: vec![Arc::new(RustLspAdapter)],
         context: Some(Arc::new(RustContextProvider)),
         manifest_name: Some(SharedString::new_static("Cargo.toml").into()),
-        ..LanguageDef::new("rust", settings())
+        ..LanguageDef::new(include_str!("../config/rust.toml"), settings())
     }]
 }
 
@@ -598,7 +598,7 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
 mod tests {
     #[test]
     fn semantic_token_rules_map_to_theme_styles() {
-        let rules = crate::load_config("rust").semantic_token_rules;
+        let rules = super::languages()[0].parse_config().semantic_token_rules;
         let first_style = |token_type: &str| {
             rules
                 .iter()

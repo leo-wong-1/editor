@@ -58,5 +58,8 @@ fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef { adapters: vec![Arc::new(TombiLspAdapter)], ..LanguageDef::new("toml", settings()) }]
+    vec![LanguageDef {
+        adapters: vec![Arc::new(TombiLspAdapter)],
+        ..LanguageDef::new(include_str!("../config/toml.toml"), settings())
+    }]
 }

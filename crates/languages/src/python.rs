@@ -346,7 +346,7 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
         adapters: vec![Arc::new(TyLspAdapter), Arc::new(RuffLspAdapter)],
         context: Some(Arc::new(PythonContextProvider)),
         manifest_name: Some(SharedString::new_static("pyproject.toml").into()),
-        ..LanguageDef::new("python", settings())
+        ..LanguageDef::new(include_str!("../config/python.toml"), settings())
     }]
 }
 

@@ -1305,7 +1305,7 @@ pub(crate) fn handle_lsp_show_document(
 }
 
 #[cfg(test)]
-mod show_document_tests {
+mod tests {
     use super::rows_on_screen;
 
     #[test]

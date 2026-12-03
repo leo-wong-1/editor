@@ -29,5 +29,5 @@ fn settings() -> LanguageSettings {
 }
 
 pub(crate) fn languages() -> Vec<LanguageDef> {
-    vec![LanguageDef { file_types: &[".env.*"], ..LanguageDef::new("env", settings()) }]
+    vec![LanguageDef { file_types: &[".env.*"], ..LanguageDef::new(include_str!("../config/env.toml"), settings()) }]
 }

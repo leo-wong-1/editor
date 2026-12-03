@@ -95,7 +95,7 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
     vec![LanguageDef {
         adapters: vec![Arc::new(BashLspAdapter)],
         context: Some(Arc::new(BashContextProvider)),
-        ..LanguageDef::new("bash", settings())
+        ..LanguageDef::new(include_str!("../config/bash.toml"), settings())
     }]
 }
 

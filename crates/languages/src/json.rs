@@ -280,13 +280,13 @@ pub(crate) fn languages(registry: Arc<LanguageRegistry>, biome: Arc<dyn LspAdapt
         LanguageDef {
             adapters: vec![Arc::clone(&adapter), Arc::clone(&biome)],
             context: Some(Arc::clone(&context)),
-            ..LanguageDef::new("json", settings())
+            ..LanguageDef::new(include_str!("../config/json.toml"), settings())
         },
         LanguageDef {
             adapters: vec![adapter, biome],
             context: Some(context),
             file_types: &["tsconfig*.json"],
-            ..LanguageDef::new("jsonc", settings())
+            ..LanguageDef::new(include_str!("../config/jsonc.toml"), settings())
         },
     ]
 }

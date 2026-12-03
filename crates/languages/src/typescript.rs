@@ -249,14 +249,23 @@ pub(crate) fn settings() -> LanguageSettings {
 pub(crate) fn languages(fs: Arc<Fs>, biome: Arc<dyn LspAdapter>) -> Vec<LanguageDef> {
     let tsgo: Arc<dyn LspAdapter> = Arc::new(TsgoLspAdapter::new(Arc::clone(&fs)));
     let context: Arc<dyn ContextProvider> = Arc::new(TypeScriptContextProvider::new(fs));
-    ["tsx", "typescript", "javascript"]
-        .into_iter()
-        .map(|dir| LanguageDef {
+    vec![
+        LanguageDef {
             adapters: vec![Arc::clone(&tsgo), Arc::clone(&biome)],
             context: Some(Arc::clone(&context)),
-            ..LanguageDef::new(dir, settings())
-        })
-        .collect()
+            ..LanguageDef::new(include_str!("../config/tsx.toml"), settings())
+        },
+        LanguageDef {
+            adapters: vec![Arc::clone(&tsgo), Arc::clone(&biome)],
+            context: Some(Arc::clone(&context)),
+            ..LanguageDef::new(include_str!("../config/typescript.toml"), settings())
+        },
+        LanguageDef {
+            adapters: vec![tsgo, biome],
+            context: Some(context),
+            ..LanguageDef::new(include_str!("../config/javascript.toml"), settings())
+        },
+    ]
 }
 
 #[cfg(test)]
@@ -265,6 +274,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
+    use language::LanguageConfig;
     use language::RunContext;
 
     use super::replace_test_name_parameters;
@@ -309,10 +319,14 @@ mod tests {
 
     #[test]
     fn semantic_token_rules_cover_only_what_beats_the_lexer() {
-        let rules = crate::load_config("typescript").semantic_token_rules;
-        for dir in ["tsx", "javascript"] {
-            assert_eq!(crate::load_config(dir).semantic_token_rules, rules, "{dir}");
-        }
+        let [rules, typescript, javascript] = [
+            include_str!("../config/tsx.toml"),
+            include_str!("../config/typescript.toml"),
+            include_str!("../config/javascript.toml"),
+        ]
+        .map(|config| LanguageConfig::from_toml(config).unwrap().semantic_token_rules);
+        assert_eq!(typescript, rules);
+        assert_eq!(javascript, rules);
         let style = |token_type: &str| {
             rules.iter().find(|rule| rule.token_type.as_deref() == Some(token_type)).map(|rule| rule.style.clone())
         };

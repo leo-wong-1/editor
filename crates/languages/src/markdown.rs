@@ -114,7 +114,7 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
     vec![LanguageDef {
         context: Some(Arc::new(MarkdownContextProvider)),
         file_types: &[".rules", ".cursorrules", ".windsurfrules", ".clinerules"],
-        ..LanguageDef::new("markdown", settings())
+        ..LanguageDef::new(include_str!("../config/markdown.toml"), settings())
     }]
 }
 
