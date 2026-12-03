@@ -259,19 +259,6 @@ impl<M> TaffyLayoutEngine<M> {
         self.request_node(scope, style, rem_size, scale_factor, children, NodeMeasure::None)
     }
 
-    /// A measure function can measure anything, so the sizes Taffy cached from
-    /// the node's previous one are dropped.
-    pub(crate) fn request_measured_layout(
-        &mut self,
-        scope: u64,
-        style: &Style,
-        rem_size: Pixels,
-        scale_factor: f32,
-        measure: M,
-    ) -> LayoutId {
-        self.request_node(scope, style, rem_size, scale_factor, &[], NodeMeasure::Replace(measure, None))
-    }
-
     /// Keeps the node's measure function, and the sizes cached from it, when
     /// `retain` accepts the state it was requested with last frame. Otherwise
     /// the node gets the state and measure function from `new`. A function
@@ -1035,6 +1022,7 @@ mod tests {
     use super::LayoutId;
     use super::LayoutStyle;
     use super::MeasureState;
+    use super::NodeMeasure;
     use super::TaffyLayoutEngine;
     use super::UNREQUESTED_FRAMES;
     use crate::AlignItems;
@@ -1170,7 +1158,8 @@ mod tests {
                 }
                 Kind::Measured(measured) => {
                     let measured = *measured;
-                    self.engine.request_measured_layout(
+                    request_measured_layout(
+                        &mut self.engine,
                         scope,
                         &spec.style,
                         rem_size,
@@ -1524,7 +1513,7 @@ mod tests {
             let held = Rc::clone(&held);
             Box::new(move |_, _| size(px(Rc::strong_count(&held) as f32), px(1.)))
         };
-        let id = harness.engine.request_measured_layout(7, &style, REM, 1., measure);
+        let id = request_measured_layout(&mut harness.engine, 7, &style, REM, 1., measure);
         harness.compute(id, AvailableSpace::min_size());
         harness.engine.clear();
         assert_eq!(Rc::strong_count(&held), 2);
@@ -1536,6 +1525,18 @@ mod tests {
         harness.compute(id, AvailableSpace::min_size());
         assert_eq!(harness.engine.layout_bounds(id, 1.).size, size(px(0.), px(0.)));
         assert_eq!(harness.engine.taffy.total_node_count(), 1);
+    }
+
+    // Production only requests measure functions with retained state; plain ones are kept for tests.
+    fn request_measured_layout<M>(
+        engine: &mut TaffyLayoutEngine<M>,
+        scope: u64,
+        style: &Style,
+        rem_size: Pixels,
+        scale_factor: f32,
+        measure: M,
+    ) -> LayoutId {
+        engine.request_node(scope, style, rem_size, scale_factor, &[], NodeMeasure::Replace(measure, None))
     }
 
     struct Rng(u64);

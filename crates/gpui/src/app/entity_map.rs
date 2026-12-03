@@ -33,7 +33,6 @@ use slotmap::SlotMap;
 use super::Context;
 use crate::App;
 use crate::AppContext;
-use crate::GpuiBorrow;
 use crate::VisualContext;
 // lint: expect(module_cycle)
 use crate::Window;
@@ -297,12 +296,6 @@ impl AnyEntity {
         self.entity_id
     }
 
-    /// Returns the [TypeId] associated with this entity.
-    #[inline]
-    pub const fn entity_type(&self) -> TypeId {
-        self.entity_type
-    }
-
     /// Converts this entity handle into a weak variant, which does not prevent it from being released.
     pub(crate) fn downgrade(&self) -> AnyWeakEntity {
         AnyWeakEntity {
@@ -449,12 +442,6 @@ impl<T: 'static> Entity<T> {
     // lint: expect(module_cycle) an entity is updated through its context
     pub fn update<R, C: AppContext>(&self, cx: &mut C, update: impl FnOnce(&mut T, &mut Context<T>) -> R) -> R {
         cx.update_entity(self, update)
-    }
-
-    /// Updates the entity referenced by this handle with the given function.
-    #[inline]
-    pub fn as_mut<'a, C: AppContext>(&self, cx: &'a mut C) -> GpuiBorrow<'a, T> {
-        cx.as_mut(self)
     }
 
     /// Updates the entity referenced by this handle with the given function.

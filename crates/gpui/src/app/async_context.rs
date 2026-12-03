@@ -5,7 +5,6 @@ use anyhow::Context as _;
 use anyhow::bail;
 use derive_more::Deref;
 use derive_more::DerefMut;
-use futures::channel::oneshot;
 
 use super::Context;
 use super::WeakEntity;
@@ -17,22 +16,16 @@ use crate::App;
 use crate::AppCell;
 use crate::AppContext;
 use crate::BackgroundExecutor;
-use crate::BorrowAppContext as _;
 use crate::Entity;
 use crate::EntityId;
-use crate::EventEmitter;
 // lint: expect(module_cycle)
-use crate::Focusable;
 use crate::ForegroundExecutor;
 use crate::Global;
 use crate::GpuiBorrow;
-use crate::PromptButton;
-use crate::PromptLevel;
 // lint: expect(module_cycle)
 use crate::Render;
 use crate::Reservation;
 use crate::Result;
-use crate::Subscription;
 use crate::Task;
 use crate::VisualContext;
 // lint: expect(module_cycle)
@@ -58,15 +51,6 @@ impl AsyncApp {
         self.app.upgrade().expect("app was released before async operation completed")
     }
 
-    /// Schedules all windows in the application to be redrawn.
-    pub fn refresh(&self) {
-        let app = self.app();
-        let mut lock = app.borrow_mut();
-        // A direct call would leave the refresh effect queued, which cannot wake
-        // a platform render loop that has already parked.
-        lock.update(App::refresh_windows);
-    }
-
     /// Get an executor which can be used to spawn futures in the background.
     pub const fn background_executor(&self) -> &BackgroundExecutor {
         &self.background_executor
@@ -83,22 +67,6 @@ impl AsyncApp {
         let app = self.app();
         let mut lock = app.borrow_mut();
         lock.update(f)
-    }
-
-    /// Arrange for the given callback to be invoked whenever the given entity emits an event of a given type.
-    /// The callback is provided a handle to the emitting entity and a reference to the emitted event.
-    pub fn subscribe<T, Event>(
-        &mut self,
-        entity: &Entity<T>,
-        on_event: impl FnMut(Entity<T>, &Event, &mut App) + 'static,
-    ) -> Subscription
-    where
-        T: 'static + EventEmitter<Event>,
-        Event: 'static,
-    {
-        let app = self.app();
-        let mut lock = app.borrow_mut();
-        lock.subscribe(entity, on_event)
     }
 
     /// Open a window with the given options based on the root view returned by the given function.
@@ -133,13 +101,6 @@ impl AsyncApp {
         self.foreground_executor.spawn(async move { f(&mut cx).await })
     }
 
-    /// Determine whether global state of the specified type has been assigned.
-    pub fn has_global<G: Global>(&self) -> bool {
-        let app = self.app();
-        let app = app.borrow_mut();
-        app.has_global::<G>()
-    }
-
     /// Reads the global state of the specified type, passing it to the given callback.
     ///
     /// Panics if no global state of the specified type has been assigned.
@@ -148,14 +109,6 @@ impl AsyncApp {
         let app = self.app();
         let app = app.borrow_mut();
         read(app.global(), &app)
-    }
-
-    /// A convenience method for [`App::update_global`](BorrowAppContext::update_global)
-    /// for updating the global state of the specified type.
-    pub fn update_global<G: Global, R>(&self, update: impl FnOnce(&mut G, &mut App) -> R) -> R {
-        let app = self.app();
-        let mut app = app.borrow_mut();
-        app.update(|cx| cx.update_global(update))
     }
 
     /// Run something using this entity and cx, when the returned struct is dropped.
@@ -309,29 +262,6 @@ impl AsyncWindowContext {
         self.app.update_window(self.window, |_, window, cx| update(window, cx))
     }
 
-    /// A convenience method for [`Window::on_next_frame`].
-    // lint: expect(module_cycle)
-    pub fn on_next_frame(&mut self, f: impl FnOnce(&mut Window, &mut App) + 'static) {
-        // lint: expect(module_cycle)
-        self.app.update_window(self.window, |_, window, _| window.on_next_frame(f)).ok();
-    }
-
-    /// A convenience method for [`App::global`].
-    // lint: expect(module_cycle)
-    pub fn read_global<G: Global, R>(&mut self, read: impl FnOnce(&G, &Window, &App) -> R) -> Result<R> {
-        self.app.update_window(self.window, |_, window, cx| read(cx.global(), window, cx))
-    }
-
-    /// A convenience method for [`App::update_global`](BorrowAppContext::update_global).
-    /// for updating the global state of the specified type.
-    // lint: expect(module_cycle)
-    pub fn update_global<G, R>(&mut self, update: impl FnOnce(&mut G, &mut Window, &mut App) -> R) -> Result<R>
-    where
-        G: Global,
-    {
-        self.app.update_window(self.window, |_, window, cx| cx.update_global(|global, cx| update(global, window, cx)))
-    }
-
     /// Schedule a future to be executed on the main thread. This is used for collecting
     /// the results of background tasks and updating the UI.
     #[track_caller]
@@ -343,25 +273,6 @@ impl AsyncWindowContext {
     {
         let mut cx = self.clone();
         self.foreground_executor.spawn(async move { f(&mut cx).await })
-    }
-
-    /// Present a platform dialog.
-    /// The provided message will be presented, along with buttons for each answer.
-    /// When a button is clicked, the returned Receiver will receive the index of the clicked button.
-    pub fn prompt<T>(
-        &mut self,
-        level: PromptLevel,
-        message: &str,
-        detail: Option<&str>,
-        answers: &[T],
-    ) -> oneshot::Receiver<usize>
-    where
-        T: Clone + Into<PromptButton>,
-    {
-        self.app
-            // lint: expect(module_cycle)
-            .update_window(self.window, |_, window, _| window.prompt(level, message, detail, answers))
-            .unwrap_or_else(|_| oneshot::channel().1)
     }
 }
 
@@ -469,11 +380,6 @@ impl AppContext for AsyncWindowContext {
 impl VisualContext for AsyncWindowContext {
     type Result<T> = Result<T>;
 
-    // lint: expect(module_cycle)
-    fn window_handle(&self) -> AnyWindowHandle {
-        self.window
-    }
-
     fn new_window_entity<T: 'static>(
         &mut self,
         // lint: expect(module_cycle)
@@ -492,26 +398,5 @@ impl VisualContext for AsyncWindowContext {
         self.app
             .with_window(view.entity_id(), |window, app| view.update(app, |entity, cx| update(entity, window, cx)))
             .context("entity has no current window")
-    }
-
-    // lint: expect(module_cycle)
-    fn replace_root_view<V>(&mut self, build_view: impl FnOnce(&mut Window, &mut Context<V>) -> V) -> Result<Entity<V>>
-    where
-        // lint: expect(module_cycle)
-        V: 'static + Render,
-    {
-        // lint: expect(module_cycle)
-        self.app.update_window(self.window, |_, window, cx| window.replace_root(cx, build_view))
-    }
-
-    fn focus<V>(&mut self, view: &Entity<V>) -> Result<()>
-    where
-        // lint: expect(module_cycle)
-        V: Focusable,
-    {
-        self.app.update_window(self.window, |_, window, cx| {
-            // lint: expect(module_cycle)
-            view.read(cx).focus_handle(cx).focus(window, cx);
-        })
     }
 }

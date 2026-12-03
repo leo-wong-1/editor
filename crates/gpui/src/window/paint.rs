@@ -735,21 +735,6 @@ impl PaintQuad {
     pub fn corner_radii(self, corner_radii: impl Into<Corners<Pixels>>) -> Self {
         PaintQuad { corner_radii: corner_radii.into(), ..self }
     }
-
-    /// Sets the border widths of the quad.
-    pub fn border_widths(self, border_widths: impl Into<Edges<Pixels>>) -> Self {
-        PaintQuad { border_widths: border_widths.into(), ..self }
-    }
-
-    /// Sets the border color of the quad.
-    pub fn border_color(self, border_color: impl Into<Hsla>) -> Self {
-        PaintQuad { border_color: border_color.into(), ..self }
-    }
-
-    /// Sets the background color of the quad.
-    pub fn background(self, background: impl Into<Background>) -> Self {
-        PaintQuad { background: background.into(), ..self }
-    }
 }
 
 /// Creates a quad with the given parameters.

@@ -18,29 +18,30 @@ use crate::Asset;
 use crate::AssetLogger;
 use crate::Bounds;
 use crate::DefiniteLength;
+use crate::DevicePixels;
 use crate::Element;
 use crate::ElementId;
-use crate::Entity;
 use crate::GlobalElementId;
 use crate::Hitbox;
 use crate::Image;
 use crate::ImageAssetLoader;
-use crate::ImageCache;
 use crate::ImageCacheError;
 use crate::InteractiveElement;
 use crate::Interactivity;
 use crate::IntoElement;
 use crate::LayoutId;
 use crate::Length;
-use crate::ObjectFit;
 use crate::Pixels;
 use crate::RenderImage;
 use crate::Resource;
+use crate::Size;
 use crate::StyleRefinement;
 use crate::Styled;
 use crate::Task;
 use crate::Window;
+use crate::point;
 use crate::px;
+use crate::size;
 
 /// The delay before showing the loading state.
 const LOADING_DELAY: Duration = Duration::from_millis(200);
@@ -104,17 +105,11 @@ where
 }
 
 /// The style of an image element.
+#[derive(Default)]
 pub struct ImageStyle {
     grayscale: bool,
-    object_fit: ObjectFit,
     loading: Option<Box<dyn Fn() -> AnyElement>>,
     fallback: Option<Box<dyn Fn() -> AnyElement>>,
-}
-
-impl Default for ImageStyle {
-    fn default() -> Self {
-        Self { grayscale: false, object_fit: ObjectFit::Contain, loading: None, fallback: None }
-    }
 }
 
 /// Style an image element.
@@ -122,29 +117,10 @@ pub trait StyledImage: Sized {
     /// Get a mutable [ImageStyle] from the element.
     fn image_style(&mut self) -> &mut ImageStyle;
 
-    /// Set the image to be displayed in grayscale.
-    fn grayscale(mut self, grayscale: bool) -> Self {
-        self.image_style().grayscale = grayscale;
-        self
-    }
-
-    /// Set the object fit for the image.
-    fn object_fit(mut self, object_fit: ObjectFit) -> Self {
-        self.image_style().object_fit = object_fit;
-        self
-    }
-
     /// Set a fallback function that will be invoked to render an error view should
     /// the image fail to load.
     fn with_fallback(mut self, fallback: impl Fn() -> AnyElement + 'static) -> Self {
         self.image_style().fallback = Some(Box::new(fallback));
-        self
-    }
-
-    /// Set a fallback function that will be invoked to render a view while the image
-    /// is still being loaded.
-    fn with_loading(mut self, loading: impl Fn() -> AnyElement + 'static) -> Self {
-        self.image_style().loading = Some(Box::new(loading));
         self
     }
 }
@@ -184,20 +160,6 @@ impl Img {
     pub const fn extensions() -> &'static [&'static str] {
         // The `image` crate is built with only these decoders enabled, plus `svg` via resvg
         &["jpg", "jpeg", "png", "gif", "webp", "svg"]
-    }
-
-    /// Sets the image cache for the current node.
-    ///
-    /// If the `image_cache` is not explicitly provided, the function will determine the image cache by:
-    ///
-    /// 1. Checking if any ancestor node of the current node contains an `ImageCacheElement`, If such a node exists, the image cache specified by that ancestor will be used.
-    /// 2. If no ancestor node contains an `ImageCacheElement`, the global image cache will be used as a fallback.
-    ///
-    /// This mechanism provides a flexible way to manage image caching, allowing precise control when needed,
-    /// while ensuring a default behavior when no cache is explicitly specified.
-    #[inline]
-    pub fn image_cache<I: ImageCache>(self, image_cache: &Entity<I>) -> Self {
-        Self { image_cache: Some(image_cache.clone().into()), ..self }
     }
 }
 
@@ -407,7 +369,7 @@ impl Element for Img {
                 if data.frame_count() == 0 {
                     return;
                 }
-                let new_bounds = self.style.object_fit.get_bounds(bounds, data.size(layout_state.frame_index));
+                let new_bounds = contain_bounds(bounds, data.size(layout_state.frame_index));
                 let corner_radii = style.corner_radii.to_pixels(window.rem_size());
                 window
                     .paint_image(bounds, new_bounds, corner_radii, data, layout_state.frame_index, self.style.grayscale)
@@ -504,5 +466,24 @@ impl Asset for ImageDecoder {
     fn load(source: Self::Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let renderer = cx.svg_renderer();
         async move { source.to_image_data(renderer).map_err(Into::into) }
+    }
+}
+
+/// Scales the image to fit within `bounds`, keeping its aspect ratio, centered.
+fn contain_bounds(bounds: Bounds<Pixels>, image_size: Size<DevicePixels>) -> Bounds<Pixels> {
+    let image_size = image_size.map(|dimension| Pixels::from(u32::from(dimension)));
+    let image_ratio = image_size.width / image_size.height;
+    let bounds_ratio = bounds.size.width / bounds.size.height;
+    let new_size = if bounds_ratio > image_ratio {
+        size(image_size.width * (bounds.size.height / image_size.height), bounds.size.height)
+    } else {
+        size(bounds.size.width, image_size.height * (bounds.size.width / image_size.width))
+    };
+    Bounds {
+        origin: point(
+            bounds.origin.x + (bounds.size.width - new_size.width) / 2.0,
+            bounds.origin.y + (bounds.size.height - new_size.height) / 2.0,
+        ),
+        size: new_size,
     }
 }

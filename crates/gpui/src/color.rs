@@ -20,12 +20,6 @@ pub fn rgb(hex: u32) -> Rgba {
     Rgba { r, g, b, a: 1.0 }
 }
 
-/// Convert an RGBA hex color code number to [`Rgba`].
-pub fn rgba(hex: u32) -> Rgba {
-    let [r, g, b, a] = hex.to_be_bytes().map(|b| (b as f32) / 255.0);
-    Rgba { r, g, b, a }
-}
-
 /// Swap from RGBA with premultiplied alpha to BGRA.
 pub fn swap_rgba_pa_to_bgra(color: &mut [u8]) {
     color.swap(0, 2);
@@ -72,18 +66,6 @@ impl Rgba {
                 a: self.a,
             }
         }
-    }
-
-    /// Returns a new RGBA color with the same red, green and blue channels, but
-    /// with a new alpha value.
-    pub const fn alpha(&self, a: f32) -> Self {
-        Rgba { r: self.r, g: self.g, b: self.b, a: a.clamp(0., 1.) }
-    }
-
-    /// Returns a new RGBA color with the same red, green, and blue channels,
-    /// but with the alpha channel multiplied by the given factor.
-    pub fn opacity(&self, factor: f32) -> Self {
-        Rgba { r: self.r, g: self.g, b: self.b, a: self.a * factor.clamp(0., 1.) }
     }
 }
 
@@ -334,45 +316,10 @@ pub const fn white() -> Hsla {
     Hsla { h: 0., s: 0., l: 1., a: 1. }
 }
 
-/// The color red in [`Hsla`].
-pub const fn red() -> Hsla {
-    Hsla { h: 0., s: 1., l: 0.5, a: 1. }
-}
-
-/// The color blue in [`Hsla`].
-pub const fn blue() -> Hsla {
-    Hsla { h: 0.666_666_7, s: 1., l: 0.5, a: 1. }
-}
-
-/// The color green in [`Hsla`].
-const fn green() -> Hsla {
-    Hsla { h: 0.333_333_34, s: 1., l: 0.25, a: 1. }
-}
-
-/// The color yellow in [`Hsla`].
-pub const fn yellow() -> Hsla {
-    Hsla { h: 0.166_666_67, s: 1., l: 0.5, a: 1. }
-}
-
 impl Hsla {
     /// Converts this HSLA color to an RGBA color.
     pub fn to_rgb(self) -> Rgba {
         self.into()
-    }
-
-    /// The color red.
-    pub const fn red() -> Self {
-        red()
-    }
-
-    /// The color green.
-    pub const fn green() -> Self {
-        green()
-    }
-
-    /// The color blue.
-    pub const fn blue() -> Self {
-        blue()
     }
 
     /// The color black.
@@ -424,11 +371,6 @@ impl Hsla {
             let blended_rgb = converted_self.blend(converted_other);
             Hsla::from(blended_rgb)
         }
-    }
-
-    /// Returns a new HSLA color with the same hue, and lightness, but with no saturation.
-    pub const fn grayscale(&self) -> Self {
-        Hsla { h: self.h, s: 0., l: self.l, a: self.a }
     }
 
     /// Fade out the color by a given factor. This factor should be between 0.0 and 1.0.
@@ -520,7 +462,7 @@ pub(crate) enum BackgroundTag {
 /// - <https://www.w3.org/TR/css-color-4/#typedef-color-space>
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[repr(C)]
-pub enum ColorSpace {
+enum ColorSpace {
     #[default]
     /// The sRGB color space.
     Srgb = 0,
@@ -655,14 +597,6 @@ impl LinearColorStop {
 }
 
 impl Background {
-    /// Use specified color space for color interpolation.
-    ///
-    /// <https://developer.mozilla.org/en-US/docs/Web/CSS/color-interpolation-method>.
-    pub const fn color_space(mut self, color_space: ColorSpace) -> Self {
-        self.color_space = color_space;
-        self
-    }
-
     /// Returns a new background color with the same hue, saturation, and lightness, but with a modified alpha value.
     pub(crate) fn opacity(&self, factor: f32) -> Self {
         let mut background = *self;
@@ -698,39 +632,10 @@ impl From<Rgba> for Background {
 mod tests {
 
     use super::hsla;
-    use super::rgba;
-
-    #[test]
-    fn rgba_alpha() {
-        let color = rgba(0xFF0000FF);
-        let faded = color.alpha(0.25);
-        assert_eq!(faded.a, 0.25);
-    }
-
-    #[test]
-    fn rgba_alpha_2() {
-        let color = rgba(0x3399FFCC);
-        let transparent = color.alpha(0.0);
-        assert_eq!(transparent.a, 0.0);
-    }
-
-    #[test]
-    fn rgba_opacity() {
-        let color = rgba(0xFF0000FF); // Fully opaque red
-        let faded = color.opacity(0.5);
-        assert_eq!(faded.a, 0.5);
-    }
-
-    #[test]
-    fn rgba_opacity_2() {
-        let color = rgba(0x3399FFCC); // A light blue with 80% opacity
-        let faded = color.opacity(0.5);
-        assert!((faded.a - 0.4).abs() < 1e-6);
-    }
 
     #[test]
     fn hsla_opacity() {
-        let color = crate::red();
+        let color = hsla(0., 1., 0.5, 1.);
         let faded_color = color.opacity(0.5);
         assert_eq!(faded_color.a, 0.5);
     }
@@ -744,7 +649,7 @@ mod tests {
 
     #[test]
     fn hsla_alpha() {
-        let color = crate::red();
+        let color = hsla(0., 1., 0.5, 1.);
         let red_color = color.alpha(0.25);
         assert_eq!(red_color.a, 0.25);
     }

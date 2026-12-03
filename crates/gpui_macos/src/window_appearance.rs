@@ -14,12 +14,6 @@ fn is_dark_appearance_name(name: &str) -> bool {
     name.contains("Dark")
 }
 
-#[link(name = "AppKit", kind = "framework")]
-unsafe extern "C" {
-    pub(crate) static NSAppearanceNameAqua: id;
-    pub(crate) static NSAppearanceNameDarkAqua: id;
-}
-
 #[cfg(test)]
 mod tests {
     use super::is_dark_appearance_name;

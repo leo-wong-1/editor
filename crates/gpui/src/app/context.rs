@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use futures::FutureExt as _;
-use gpui_util::Deferred;
 
 use super::App;
 // lint: expect(module_cycle) spawned futures get the async form of this context
@@ -258,15 +257,6 @@ impl<'a, T: 'static> Context<'a, T> {
         let view = self.entity();
         // lint: expect(module_cycle)
         move |e: E, window: &mut Window, cx: &mut App| view.update(cx, |view, cx| f(view, e, window, cx))
-    }
-
-    /// Run something using this entity and cx, when the returned struct is dropped.
-    pub fn on_drop(&self, f: impl FnOnce(&mut T, &mut Context<T>) + 'static) -> Deferred<impl FnOnce()> {
-        let this = self.weak_entity();
-        let mut cx = self.to_async();
-        gpui_util::defer(move || {
-            this.update(&mut cx, f).ok();
-        })
     }
 
     /// Sets a given callback to be run on the next frame.

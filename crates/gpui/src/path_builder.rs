@@ -1,6 +1,5 @@
 use anyhow::Error;
 use etagere::euclid::Point2D;
-use etagere::euclid::Vector2D;
 use lyon::algorithms::measure::PathMeasurements;
 use lyon::algorithms::measure::SampleType;
 use lyon::geom::Angle;
@@ -105,24 +104,6 @@ impl PathBuilder {
         Self::default()
     }
 
-    /// Sets the dash array of the [`PathBuilder`].
-    ///
-    /// [MDN](https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Attribute/stroke-dasharray).
-    pub fn dash_array(mut self, dash_array: &[Pixels]) -> Self {
-        // If an odd number of values is provided, then the list of values is repeated to yield an even number of values.
-        // Thus, 5,3,2 is equivalent to 5,3,2,5,3,2.
-        let array = if dash_array.len() % 2 == 1 {
-            let mut new_dash_array = dash_array.to_vec();
-            new_dash_array.extend_from_slice(dash_array);
-            new_dash_array
-        } else {
-            dash_array.to_vec()
-        };
-
-        self.dash_array = Some(array);
-        self
-    }
-
     /// Move the current point to the given point.
     #[inline]
     pub fn move_to(&mut self, to: Point<Pixels>) {
@@ -163,45 +144,6 @@ impl PathBuilder {
     #[inline]
     pub fn close(&mut self) {
         self.raw.close();
-    }
-
-    /// Applies a transform to the path.
-    #[inline]
-    pub const fn transform(&mut self, transform: Transform) {
-        self.transform = Some(transform);
-    }
-
-    /// Applies a translation to the path.
-    #[inline]
-    pub fn translate(&mut self, to: Point<Pixels>) {
-        if let Some(transform) = self.transform {
-            self.transform = Some(transform.then_translate(Vector2D::new(to.x.0, to.y.0)));
-        } else {
-            self.transform = Some(Transform::translation(to.x.0, to.y.0));
-        }
-    }
-
-    /// Applies a scale to the path.
-    #[inline]
-    pub fn scale(&mut self, scale: f32) {
-        if let Some(transform) = self.transform {
-            self.transform = Some(transform.then_scale(scale, scale));
-        } else {
-            self.transform = Some(Transform::scale(scale, scale));
-        }
-    }
-
-    /// Applies a rotation to the path.
-    ///
-    /// The `angle` is in degrees value in the range 0.0 to 360.0.
-    #[inline]
-    pub fn rotate(&mut self, angle: f32) {
-        let radians = angle.to_radians();
-        if let Some(transform) = self.transform {
-            self.transform = Some(transform.then_rotate(Angle::radians(radians)));
-        } else {
-            self.transform = Some(Transform::rotation(Angle::radians(radians)));
-        }
     }
 
     /// Builds into a [`Path`].

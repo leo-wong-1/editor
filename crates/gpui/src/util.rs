@@ -39,13 +39,6 @@ pub trait FluentBuilder {
     {
         self.map(|this| if let Some(value) = option { then(this, value) } else { this })
     }
-    /// Conditionally unwrap and modify self with the given closure, if the given option is None.
-    fn when_none<T>(self, option: &Option<T>, then: impl FnOnce(Self) -> Self) -> Self
-    where
-        Self: Sized,
-    {
-        self.map(|this| if option.is_some() { this } else { then(this) })
-    }
 }
 
 /// Increment the given atomic counter if it is not zero.

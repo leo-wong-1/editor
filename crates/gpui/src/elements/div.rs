@@ -19,7 +19,6 @@ use std::any::Any;
 use std::any::TypeId;
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::cmp::Ordering;
 use std::fmt;
 use std::fmt::Debug;
 use std::marker::PhantomData;
@@ -162,42 +161,6 @@ impl Interactivity {
         }));
     }
 
-    /// Bind the given callback to the mouse down event for any button, during the bubble phase.
-    /// The imperative API equivalent to [`InteractiveElement::on_any_mouse_down`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_any_mouse_down(&mut self, listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) {
-        self.mouse_down_listeners.push(Box::new(move |event, phase, hitbox, window, cx| {
-            if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) {
-                (listener)(event, window, cx);
-            }
-        }));
-    }
-
-    /// Bind the given callback to the mouse pressure event, during the bubble phase
-    /// the imperative API equivalent to [`InteractiveElement::on_mouse_pressure`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_mouse_pressure(&mut self, listener: impl Fn(&MousePressureEvent, &mut Window, &mut App) + 'static) {
-        self.mouse_pressure_listeners.push(Box::new(move |event, phase, hitbox, window, cx| {
-            if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) {
-                (listener)(event, window, cx);
-            }
-        }));
-    }
-
-    /// Bind the given callback to the mouse pressure event, during the capture phase
-    /// the imperative API equivalent to [`InteractiveElement::on_mouse_pressure`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn capture_mouse_pressure(&mut self, listener: impl Fn(&MousePressureEvent, &mut Window, &mut App) + 'static) {
-        self.mouse_pressure_listeners.push(Box::new(move |event, phase, hitbox, window, cx| {
-            if phase == DispatchPhase::Capture && hitbox.is_hovered(window) {
-                (listener)(event, window, cx);
-            }
-        }));
-    }
-
     /// Bind the given callback to the mouse up event for the given button, during the bubble phase.
     /// The imperative API equivalent to [`InteractiveElement::on_mouse_up`].
     ///
@@ -234,23 +197,6 @@ impl Interactivity {
     fn on_mouse_down_out(&mut self, listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) {
         self.mouse_down_listeners.push(Box::new(move |event, phase, hitbox, window, cx| {
             if phase == DispatchPhase::Capture && !hitbox.contains(&window.mouse_position()) {
-                (listener)(event, window, cx);
-            }
-        }));
-    }
-
-    /// Bind the given callback to the mouse up event, for the given button, during the capture phase,
-    /// when the mouse is outside of the bounds of this element.
-    /// The imperative API equivalent to [`InteractiveElement::on_mouse_up_out`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_mouse_up_out(
-        &mut self,
-        button: MouseButton,
-        listener: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
-    ) {
-        self.mouse_up_listeners.push(Box::new(move |event, phase, hitbox, window, cx| {
-            if phase == DispatchPhase::Capture && event.button == button && !hitbox.is_hovered(window) {
                 (listener)(event, window, cx);
             }
         }));
@@ -333,19 +279,6 @@ impl Interactivity {
         }));
     }
 
-    /// Bind the given callback to pinch gesture events during the capture phase.
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn capture_pinch(&mut self, listener: impl Fn(&PinchEvent, &mut Window, &mut App) + 'static) {
-        self.pinch_listeners.push(Box::new(move |event, phase, _hitbox, window, cx| {
-            if phase == DispatchPhase::Capture {
-                (listener)(event, window, cx);
-            } else {
-                cx.propagate();
-            }
-        }));
-    }
-
     /// Attach `table`, with `entity` as the view its handlers run on.
     /// The imperative API equivalent to [`InteractiveElement::action_table`].
     fn action_table<V: 'static>(&mut self, entity: &Entity<V>, table: &'static ActionTable<V>) {
@@ -370,30 +303,6 @@ impl Interactivity {
     /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
     fn capture_key_down(&mut self, listener: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static) {
         self.key_down_listeners.push(Box::new(move |event, phase, window, cx| {
-            if phase == DispatchPhase::Capture {
-                listener(event, window, cx);
-            }
-        }));
-    }
-
-    /// Bind the given callback to key up events during the bubble phase.
-    /// The imperative API equivalent to [`InteractiveElement::on_key_up`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_key_up(&mut self, listener: impl Fn(&KeyUpEvent, &mut Window, &mut App) + 'static) {
-        self.key_up_listeners.push(Box::new(move |event, phase, window, cx| {
-            if phase == DispatchPhase::Bubble {
-                listener(event, window, cx);
-            }
-        }));
-    }
-
-    /// Bind the given callback to key up events during the capture phase.
-    /// The imperative API equivalent to [`InteractiveElement::on_key_up`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn capture_key_up(&mut self, listener: impl Fn(&KeyUpEvent, &mut Window, &mut App) + 'static) {
-        self.key_up_listeners.push(Box::new(move |event, phase, window, cx| {
             if phase == DispatchPhase::Capture {
                 listener(event, window, cx);
             }
@@ -477,9 +386,7 @@ impl Interactivity {
     /// passed to the callback is true when the hover starts and false when it ends.
     /// Transitions caused by layout changes under a stationary mouse also invoke the callback.
     ///
-    /// By default, keyboard input suppresses hover until the next mouse move or mouse down. Set
-    /// [`HoverListenerMode::InputModalityIndependent`] with [`Self::hover_listener_mode`] to
-    /// continue hit-testing hover after keyboard input.
+    /// Keyboard input suppresses hover until the next mouse move or mouse down.
     /// The imperative API equivalent to [`StatefulInteractiveElement::on_hover`].
     ///
     /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
@@ -488,16 +395,6 @@ impl Interactivity {
         Self: Sized,
     {
         self.hover_listener = Some(Box::new(listener));
-    }
-
-    /// Sets how [`Self::on_hover`] responds to key presses while the mouse is stationary.
-    /// This affects only the hover listener, not hover styles or tooltips. The imperative API
-    /// equivalent to [`StatefulInteractiveElement::hover_listener_mode`].
-    const fn hover_listener_mode(&mut self, mode: HoverListenerMode)
-    where
-        Self: Sized,
-    {
-        self.hover_listener_mode = mode;
     }
 
     /// Constructs a tooltip when the element is hovered or long-pressed.
@@ -1189,10 +1086,9 @@ impl Interactivity {
                         hover_listener(&is_hovered, window, cx);
                     }
                 };
-                let hover_listener_mode = self.hover_listener_mode;
 
                 if has_mouse_down.borrow().is_none() {
-                    let is_hovered = !cx.has_active_drag() && hover_listener_mode.is_hovered(hitbox, window);
+                    let is_hovered = !cx.has_active_drag() && hitbox.is_hovered(window);
                     if is_hovered != *was_hovered.borrow() {
                         let update_hover = update_hover.clone();
                         window.defer(cx, move |window, cx| {
@@ -1206,9 +1102,8 @@ impl Interactivity {
                     let hitbox = hitbox.clone();
                     move |_: &MouseMoveEvent, phase, window, cx| {
                         if phase == DispatchPhase::Bubble {
-                            let is_hovered = has_mouse_down.borrow().is_none()
-                                && !cx.has_active_drag()
-                                && hover_listener_mode.is_hovered(&hitbox, window);
+                            let is_hovered =
+                                has_mouse_down.borrow().is_none() && !cx.has_active_drag() && hitbox.is_hovered(window);
                             update_hover(is_hovered, window, cx);
                         }
                     }
@@ -1633,15 +1528,6 @@ pub trait InteractiveElement: Sized {
         self
     }
 
-    /// Bind the given callback to the mouse down event for any button, during the capture phase.
-    /// The fluent API equivalent to [`Interactivity::on_any_mouse_down`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_any_mouse_down(mut self, listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.interactivity().on_any_mouse_down(listener);
-        self
-    }
-
     /// Bind the given callback to the mouse up event for the given button, during the bubble phase.
     /// The fluent API equivalent to [`Interactivity::on_mouse_up`].
     ///
@@ -1664,27 +1550,6 @@ pub trait InteractiveElement: Sized {
         self
     }
 
-    /// Bind the given callback to the mouse pressure event, during the bubble phase
-    /// the fluent API equivalent to [`Interactivity::on_mouse_pressure`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_mouse_pressure(mut self, listener: impl Fn(&MousePressureEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.interactivity().on_mouse_pressure(listener);
-        self
-    }
-
-    /// Bind the given callback to the mouse pressure event, during the capture phase
-    /// the fluent API equivalent to [`Interactivity::on_mouse_pressure`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn capture_mouse_pressure(
-        mut self,
-        listener: impl Fn(&MousePressureEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.interactivity().capture_mouse_pressure(listener);
-        self
-    }
-
     /// Bind the given callback to the mouse down event, on any button, during the capture phase,
     /// when the mouse is outside of the bounds of this element.
     /// The fluent API equivalent to [`Interactivity::on_mouse_down_out`].
@@ -1692,20 +1557,6 @@ pub trait InteractiveElement: Sized {
     /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
     fn on_mouse_down_out(mut self, listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> Self {
         self.interactivity().on_mouse_down_out(listener);
-        self
-    }
-
-    /// Bind the given callback to the mouse up event, for the given button, during the capture phase,
-    /// when the mouse is outside of the bounds of this element.
-    /// The fluent API equivalent to [`Interactivity::on_mouse_up_out`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_mouse_up_out(
-        mut self,
-        button: MouseButton,
-        listener: impl Fn(&MouseUpEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.interactivity().on_mouse_up_out(button, listener);
         self
     }
 
@@ -1760,14 +1611,6 @@ pub trait InteractiveElement: Sized {
         self
     }
 
-    /// Bind the given callback to pinch gesture events during the capture phase.
-    /// The fluent API equivalent to [`Interactivity::capture_pinch`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn capture_pinch(mut self, listener: impl Fn(&PinchEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.interactivity().capture_pinch(listener);
-        self
-    }
     /// Attach a view's action table: its handlers are built once, and attaching costs one push
     /// per frame. This is how a view handles actions.
     /// The fluent API equivalent to [`Interactivity::action_table`].
@@ -1791,24 +1634,6 @@ pub trait InteractiveElement: Sized {
     /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
     fn capture_key_down(mut self, listener: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static) -> Self {
         self.interactivity().capture_key_down(listener);
-        self
-    }
-
-    /// Bind the given callback to key up events during the bubble phase.
-    /// The fluent API equivalent to [`Interactivity::on_key_up`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn on_key_up(mut self, listener: impl Fn(&KeyUpEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.interactivity().on_key_up(listener);
-        self
-    }
-
-    /// Bind the given callback to key up events during the capture phase.
-    /// The fluent API equivalent to [`Interactivity::capture_key_up`].
-    ///
-    /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
-    fn capture_key_up(mut self, listener: impl Fn(&KeyUpEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.interactivity().capture_key_up(listener);
         self
     }
 
@@ -1897,20 +1722,6 @@ pub trait InteractiveElement: Sized {
         self
     }
 
-    /// Set the given styles to be applied when this element, specifically, is focused.
-    /// Requires that the element is focusable. Elements can be made focusable using [`InteractiveElement::track_focus`].
-    fn focus(mut self, f: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self {
-        self.interactivity().focus_style = Some(Box::new(f(StyleRefinement::default())));
-        self
-    }
-
-    /// Set the given styles to be applied when this element is inside another element that is focused.
-    /// Requires that the element is focusable. Elements can be made focusable using [`InteractiveElement::track_focus`].
-    fn in_focus(mut self, f: impl FnOnce(StyleRefinement) -> StyleRefinement) -> Self {
-        self.interactivity().in_focus_style = Some(Box::new(f(StyleRefinement::default())));
-        self
-    }
-
     /// Set the given styles to be applied when this element is focused via keyboard navigation.
     /// This is similar to CSS's `:focus-visible` pseudo-class - it only applies when the element
     /// is focused AND the user is navigating via keyboard (not mouse clicks).
@@ -1924,12 +1735,6 @@ pub trait InteractiveElement: Sized {
 /// A trait for elements that want to use the standard GPUI interactivity features
 /// that require state.
 pub trait StatefulInteractiveElement: InteractiveElement {
-    /// Set this element to focusable.
-    fn focusable(mut self) -> Self {
-        self.interactivity().focusable = true;
-        self
-    }
-
     /// Set the overflow x and y to scroll.
     fn overflow_scroll(mut self) -> Self {
         self.interactivity().base_style.overflow.x = Some(Overflow::Scroll);
@@ -1969,20 +1774,6 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         Self: Sized,
     {
         self.interactivity().active_style = Some(Box::new(f(StyleRefinement::default())));
-        self
-    }
-
-    /// Set the given styles to be applied when this element's group is active.
-    fn group_active(
-        mut self,
-        group_name: impl Into<SharedString>,
-        f: impl FnOnce(StyleRefinement) -> StyleRefinement,
-    ) -> Self
-    where
-        Self: Sized,
-    {
-        self.interactivity().group_active_style =
-            Some(GroupStyle { group: group_name.into(), style: Box::new(f(StyleRefinement::default())) });
         self
     }
 
@@ -2036,9 +1827,7 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// passed to the callback is true when the hover starts and false when it ends.
     /// Transitions caused by layout changes under a stationary mouse also invoke the callback.
     ///
-    /// By default, keyboard input suppresses hover until the next mouse move or mouse down. Set
-    /// [`HoverListenerMode::InputModalityIndependent`] with [`Self::hover_listener_mode`] to
-    /// continue hit-testing hover after keyboard input.
+    /// Keyboard input suppresses hover until the next mouse move or mouse down.
     /// The fluent API equivalent to [`Interactivity::on_hover`].
     ///
     /// See [`Context::listener`](crate::Context::listener) to get access to a view's state from this callback.
@@ -2047,17 +1836,6 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         Self: Sized,
     {
         self.interactivity().on_hover(listener);
-        self
-    }
-
-    /// Sets how [`Self::on_hover`] responds to key presses while the mouse is stationary.
-    /// This affects only the hover listener, not hover styles or tooltips. The fluent API
-    /// equivalent to [`Interactivity::hover_listener_mode`].
-    fn hover_listener_mode(mut self, mode: HoverListenerMode) -> Self
-    where
-        Self: Sized,
-    {
-        self.interactivity().hover_listener_mode(mode);
         self
     }
 
@@ -2110,29 +1888,6 @@ pub(crate) type ScrollWheelListener =
 pub(crate) type PinchListener = Box<dyn Fn(&PinchEvent, DispatchPhase, &Hitbox, &mut Window, &mut App) + 'static>;
 
 pub(crate) type ClickListener = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-
-/// Controls how [`StatefulInteractiveElement::on_hover`] responds to key presses while the mouse
-/// is stationary.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum HoverListenerMode {
-    /// Use input-modality-aware hit testing. Keyboard input suppresses hover until the mouse moves
-    /// again, unless pointer capture or an active mouse-down interaction keeps the listener hovered.
-    #[default]
-    InputModalityAware,
-    /// Use hit testing even when the last input was from the keyboard. This changes only
-    /// keyboard-modality filtering; all other [`StatefulInteractiveElement::on_hover`] behavior
-    /// remains unchanged.
-    InputModalityIndependent,
-}
-
-impl HoverListenerMode {
-    fn is_hovered(self, hitbox: &Hitbox, window: &Window) -> bool {
-        match self {
-            Self::InputModalityAware => hitbox.is_hovered(window),
-            Self::InputModalityIndependent => hitbox.id.is_hovered_ignoring_last_input(window),
-        }
-    }
-}
 
 pub(crate) struct DragListener {
     value: Arc<dyn Any>,
@@ -2472,7 +2227,6 @@ pub struct Interactivity {
     pub(crate) aux_click_listeners: Vec<ClickListener>,
     pub(crate) drag_listener: Option<DragListener>,
     pub(crate) hover_listener: Option<Box<dyn Fn(&bool, &mut Window, &mut App)>>,
-    pub(crate) hover_listener_mode: HoverListenerMode,
     pub(crate) tooltip_builder: Option<TooltipBuilder>,
     pub(crate) tooltip_show_delay: Option<Duration>,
     pub(crate) window_control: Option<WindowControlArea>,
@@ -2999,33 +2753,9 @@ impl ScrollHandle {
         self.0.borrow().max_offset
     }
 
-    /// Get the top child that's scrolled into view.
-    fn top_item(&self) -> usize {
-        let state = self.0.borrow();
-        let top = state.bounds.top() - state.offset.borrow().y;
-
-        match state.child_bounds.binary_search_by(|bounds| {
-            if top < bounds.top() {
-                Ordering::Greater
-            } else if top > bounds.bottom() {
-                Ordering::Less
-            } else {
-                Ordering::Equal
-            }
-        }) {
-            Ok(ix) => ix,
-            Err(ix) => ix.min(state.child_bounds.len().saturating_sub(1)),
-        }
-    }
-
     /// Return the bounds into which this child is painted.
     pub fn bounds(&self) -> Bounds<Pixels> {
         self.0.borrow().bounds
-    }
-
-    /// Get the bounds for a specific child.
-    pub fn bounds_for_item(&self, ix: usize) -> Option<Bounds<Pixels>> {
-        self.0.borrow().child_bounds.get(ix).copied()
     }
 
     /// Update the active item for scrolling to in prepaint.
@@ -3093,12 +2823,6 @@ impl ScrollHandle {
         state.active_item = active_item;
     }
 
-    /// Scrolls to the bottom.
-    pub fn scroll_to_bottom(&self) {
-        let mut state = self.0.borrow_mut();
-        state.scroll_to_bottom = true;
-    }
-
     /// Set the offset explicitly. The offset is the distance from the top left of the
     /// parent container to the top left of the first child.
     /// As you scroll further down the offset becomes more negative.
@@ -3106,53 +2830,11 @@ impl ScrollHandle {
         let state = self.0.borrow();
         *state.offset.borrow_mut() = position;
     }
-
-    /// Get the logical scroll top, based on a child index and a pixel offset.
-    pub fn logical_scroll_top(&self) -> (usize, Pixels) {
-        let ix = self.top_item();
-        let state = self.0.borrow();
-
-        if let Some(child_bounds) = state.child_bounds.get(ix) {
-            (ix, child_bounds.top() + state.offset.borrow().y - state.bounds.top())
-        } else {
-            (ix, px(0.))
-        }
-    }
-
-    /// Get the count of children for scrollable item.
-    pub fn children_count(&self) -> usize {
-        self.0.borrow().child_bounds.len()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::InteractivityBox;
-    use super::Overflow;
-    use super::ScrollHandle;
-    use crate::Bounds;
-    use crate::point;
-    use crate::px;
-    use crate::size;
-
-    #[test]
-    fn begin_frame_scrolls_to_an_item_requested_before_the_first_frame() {
-        // Never drawn: the handle knows neither its bounds nor that it scrolls.
-        let scroll_handle = ScrollHandle::new();
-        scroll_handle.scroll_to_item(4);
-        scroll_handle.scroll_to_bottom();
-        scroll_handle.0.borrow_mut().child_bounds =
-            (0..5).map(|ix| Bounds::new(point(px(40. * ix as f32), px(0.)), size(px(40.), px(20.)))).collect();
-
-        let overflow = point(Overflow::Scroll, Overflow::Visible);
-        let bounds = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(20.)));
-        assert!(scroll_handle.begin_frame(overflow, bounds));
-
-        // Five 40px items in a 100px strip: the last one ends at 200px.
-        assert_eq!(scroll_handle.offset().x, px(-100.));
-        assert_eq!(scroll_handle.bounds(), bounds);
-        assert!(!scroll_handle.begin_frame(overflow, bounds));
-    }
 
     #[test]
     fn interactivity_is_heap_allocated_outside_a_draw() {

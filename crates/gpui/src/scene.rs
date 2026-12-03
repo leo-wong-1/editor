@@ -26,7 +26,6 @@ use crate::Size;
 // lint: expect(module_cycle)
 use crate::Transformation;
 use crate::bounds_tree::BoundsTree;
-use crate::point;
 
 pub(crate) type DrawOrder = u32;
 
@@ -104,10 +103,6 @@ impl Scene {
 
     pub(crate) const fn len(&self) -> usize {
         self.paint_operations.len()
-    }
-
-    pub const fn is_empty(&self) -> bool {
-        self.paint_operations.is_empty()
     }
 
     pub(crate) fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
@@ -403,23 +398,6 @@ pub enum PrimitiveBatch {
     PolychromeSprites { texture_id: AtlasTextureId, range: Range<usize> },
 }
 
-impl PrimitiveBatch {
-    pub fn label(&self) -> String {
-        match self {
-            Self::Shadows(range) => format!("shadows ({})", range.len()),
-            Self::Quads(range) => format!("quads ({})", range.len()),
-            Self::Paths(range) => format!("paths ({})", range.len()),
-            Self::Underlines(range) => format!("underlines ({})", range.len()),
-            Self::MonochromeSprites { texture_id, range } => {
-                format!("monochrome sprites ({}) on atlas {}", range.len(), texture_id.index)
-            }
-            Self::PolychromeSprites { texture_id, range } => {
-                format!("polychrome sprites ({}) on atlas {}", range.len(), texture_id.index)
-            }
-        }
-    }
-}
-
 #[derive(Default, Debug, Copy, Clone)]
 #[repr(C)]
 pub struct Quad {
@@ -682,33 +660,6 @@ impl Path<Pixels> {
             contour_count: self.contour_count,
             color: self.color,
         }
-    }
-
-    /// Move the start, current point to the given point.
-    pub const fn move_to(&mut self, to: Point<Pixels>) {
-        self.contour_count += 1;
-        self.start = to;
-        self.current = to;
-    }
-
-    /// Draw a straight line from the current point to the given point.
-    pub fn line_to(&mut self, to: Point<Pixels>) {
-        self.contour_count += 1;
-        if self.contour_count > 1 {
-            self.push_triangle((self.start, self.current, to), (point(0., 1.), point(0., 1.), point(0., 1.)));
-        }
-        self.current = to;
-    }
-
-    /// Draw a curve from the current point to the given point, using the given control point.
-    pub fn curve_to(&mut self, to: Point<Pixels>, ctrl: Point<Pixels>) {
-        self.contour_count += 1;
-        if self.contour_count > 1 {
-            self.push_triangle((self.start, self.current, to), (point(0., 1.), point(0., 1.), point(0., 1.)));
-        }
-
-        self.push_triangle((self.current, ctrl, to), (point(0., 0.), point(0.5, 0.), point(1., 1.)));
-        self.current = to;
     }
 
     /// Push a triangle to the Path.

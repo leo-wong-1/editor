@@ -175,7 +175,7 @@ impl BackgroundExecutor {
     where
         F: FnOnce(&mut Scope<'scope>),
     {
-        let mut scope = Scope::new(self.clone(), Priority::default());
+        let mut scope = Scope::new(Priority::default());
         (scheduler)(&mut scope);
         let spawned = mem::take(&mut scope.futures)
             .into_iter()
@@ -195,7 +195,7 @@ impl BackgroundExecutor {
     where
         F: FnOnce(&mut Scope<'scope>),
     {
-        let mut scope = Scope::new(self.clone(), priority);
+        let mut scope = Scope::new(priority);
         (scheduler)(&mut scope);
         let spawned = mem::take(&mut scope.futures)
             .into_iter()
@@ -391,7 +391,6 @@ where
 
 /// Scope manages a set of tasks that are enqueued and waited on together. See [`BackgroundExecutor::scoped`].
 pub struct Scope<'a> {
-    executor: BackgroundExecutor,
     priority: Priority,
     futures: Vec<Pin<Box<dyn Future<Output = ()> + Send + 'static>>>,
     tx: Option<mpsc::Sender<()>>,
@@ -400,14 +399,9 @@ pub struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    fn new(executor: BackgroundExecutor, priority: Priority) -> Self {
+    fn new(priority: Priority) -> Self {
         let (tx, rx) = mpsc::channel(1);
-        Self { executor, priority, tx: Some(tx), rx, futures: Vec::default(), lifetime: PhantomData }
-    }
-
-    /// How many CPUs are available to the dispatcher.
-    pub fn num_cpus(&self) -> usize {
-        self.executor.num_cpus()
+        Self { priority, tx: Some(tx), rx, futures: Vec::default(), lifetime: PhantomData }
     }
 
     /// Spawn a future into this scope.

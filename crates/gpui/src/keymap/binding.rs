@@ -32,13 +32,6 @@ impl Clone for KeyBinding {
 }
 
 impl KeyBinding {
-    /// Construct a new keybinding from the given data. Panics on parse error.
-    pub fn new<A: Action>(keystrokes: &str, action: A, context: Option<&str>) -> Self {
-        let context_predicate = context
-            .map(|context| KeyBindingContextPredicate::parse(context).expect("invalid keybinding context").into());
-        Self::load(keystrokes, Box::new(action), context_predicate).expect("invalid keybinding keystrokes")
-    }
-
     /// Load a keybinding from the given raw data.
     pub fn load(
         keystrokes: &str,
@@ -51,12 +44,6 @@ impl KeyBinding {
             .collect::<Result<_, _>>()?;
 
         Ok(Self { keystrokes, action, context_predicate, meta: None })
-    }
-
-    /// Set the metadata for this binding.
-    pub const fn with_meta(mut self, meta: KeyBindingMetaIndex) -> Self {
-        self.meta = Some(meta);
-        self
     }
 
     /// Check if the given keystrokes match this binding.
@@ -88,11 +75,6 @@ impl KeyBinding {
     pub fn predicate(&self) -> Option<Rc<KeyBindingContextPredicate>> {
         self.context_predicate.as_ref().map(Clone::clone)
     }
-
-    /// Get the metadata for this binding.
-    pub const fn meta(&self) -> Option<KeyBindingMetaIndex> {
-        self.meta
-    }
 }
 
 impl Debug for KeyBinding {
@@ -109,7 +91,7 @@ impl Debug for KeyBinding {
 /// Intended to be used as an index or key into a user-defined store of metadata
 /// associated with the binding, such as the source of the binding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct KeyBindingMetaIndex(pub(crate) u32);
+pub(crate) struct KeyBindingMetaIndex(pub(crate) u32);
 
 #[cfg(test)]
 mod tests {
@@ -120,8 +102,8 @@ mod tests {
     #[test]
     fn load_parses_each_keystroke_unmapped() {
         let binding = KeyBinding::load("cmd-k  ctrl-]", Box::new(First), None).unwrap();
-        let keystrokes: Vec<_> = binding.keystrokes().iter().map(|k| k.inner().clone()).collect();
-        assert_eq!(keystrokes, [Keystroke::parse("cmd-k").unwrap(), Keystroke::parse("ctrl-]").unwrap()]);
+        let parse = |source| KeybindingKeystroke::from_keystroke(Keystroke::parse(source).unwrap());
+        assert_eq!(binding.keystrokes(), [parse("cmd-k"), parse("ctrl-]")]);
         assert!(binding.action().partial_eq(&First));
     }
 

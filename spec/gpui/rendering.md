@@ -55,9 +55,8 @@
   nothing finer is attempted.
 - A window root stretched to the viewport is only given a new style when the
   stretched style differs, so it stays valid from frame to frame.
-- Measured nodes: `Window::request_measured_layout` replaces the measure
-  function and invalidates the node (and its ancestors) every frame.
-  `request_retained_measured_layout` keeps last frame's function when the
+- Measured nodes: every measure function comes with a state.
+  `Window::request_retained_measured_layout` keeps last frame's function when the
   element says it measures the same (`retain` compares a `MeasureState`).
   Text compares text, runs, text style, font size and line height; `list`
   and `uniform_list` compare what they are sized from. The auto-height

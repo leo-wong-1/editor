@@ -139,62 +139,6 @@ impl LineLayout {
         None
     }
 
-    /// Split this layout at a byte index, returning `(prefix, suffix)`.
-    ///
-    /// - `prefix` contains glyphs for bytes `[0, byte_index)` with original positions.
-    ///   Its width equals the x-advance up to the split point.
-    /// - `suffix` contains glyphs for bytes `[byte_index, len)` with positions
-    ///   shifted left so the first glyph starts at x=0, and byte indices rebased to 0.
-    /// - `font_size`, `ascent`, and `descent` are copied to both halves.
-    pub(crate) fn split_at(&self, byte_index: usize) -> (LineLayout, LineLayout) {
-        let x_offset = self.x_for_index(byte_index);
-
-        // Partition glyph runs. A single run may contribute glyphs to both halves.
-        let mut left_runs = Vec::new();
-        let mut right_runs = Vec::new();
-
-        for run in &self.runs {
-            let split_pos = run.glyphs.partition_point(|g| g.index < byte_index);
-
-            if split_pos > 0 {
-                left_runs.push(ShapedRun { font_id: run.font_id, glyphs: run.glyphs[..split_pos].to_vec() });
-            }
-
-            if split_pos < run.glyphs.len() {
-                let right_glyphs = run.glyphs[split_pos..]
-                    .iter()
-                    .map(|g| ShapedGlyph {
-                        id: g.id,
-                        position: point(g.position.x - x_offset, g.position.y),
-                        index: g.index - byte_index,
-                        is_emoji: g.is_emoji,
-                    })
-                    .collect();
-                right_runs.push(ShapedRun { font_id: run.font_id, glyphs: right_glyphs });
-            }
-        }
-
-        let left = LineLayout {
-            font_size: self.font_size,
-            width: x_offset,
-            ascent: self.ascent,
-            descent: self.descent,
-            runs: left_runs,
-            len: byte_index,
-        };
-
-        let right = LineLayout {
-            font_size: self.font_size,
-            width: self.width - x_offset,
-            ascent: self.ascent,
-            descent: self.descent,
-            runs: right_runs,
-            len: self.len - byte_index,
-        };
-
-        (left, right)
-    }
-
     fn compute_wrap_boundaries(
         &self,
         text: &str,
@@ -308,29 +252,9 @@ impl WrappedLineLayout {
         Size { width: self.width(), height: line_height * (self.wrap_boundaries.len() + 1) }
     }
 
-    /// The ascent of a line in this layout.
-    pub fn ascent(&self) -> Pixels {
-        self.unwrapped_layout.ascent
-    }
-
-    /// The descent of a line in this layout.
-    pub fn descent(&self) -> Pixels {
-        self.unwrapped_layout.descent
-    }
-
     /// The wrap boundaries in this layout.
     pub fn wrap_boundaries(&self) -> &[WrapBoundary] {
         &self.wrap_boundaries
-    }
-
-    /// The font size of this layout.
-    pub fn font_size(&self) -> Pixels {
-        self.unwrapped_layout.font_size
-    }
-
-    /// The runs in this layout, sans wrapping.
-    pub fn runs(&self) -> &[ShapedRun] {
-        &self.unwrapped_layout.runs
     }
 
     /// The index corresponding to a given position in this layout for the given line height.
@@ -801,7 +725,113 @@ mod tests {
     use super::RECENT_LINES_CAPACITY;
     use super::WrappedLineLayout;
     use super::px;
-    use crate::NoopTextSystem;
+    use crate::Bounds;
+    use crate::DevicePixels;
+    use crate::Font;
+    use crate::FontMetrics;
+    use crate::GlyphId;
+    use crate::Pixels;
+    use crate::PlatformTextSystem;
+    use crate::Point;
+    use crate::RenderGlyphParams;
+    use crate::ShapedGlyph;
+    use crate::ShapedRun;
+    use crate::Size;
+    use crate::point;
+    use crate::size;
+
+    struct NoopTextSystem;
+
+    impl PlatformTextSystem for NoopTextSystem {
+        fn font_id(&self, _descriptor: &Font) -> anyhow::Result<FontId> {
+            Ok(FontId(1))
+        }
+
+        fn font_metrics(&self, _font_id: FontId) -> FontMetrics {
+            FontMetrics {
+                units_per_em: 1000,
+                ascent: 1025.0,
+                descent: -275.0,
+                line_gap: 0.0,
+                underline_position: -95.0,
+                underline_thickness: 60.0,
+                cap_height: 698.0,
+                x_height: 516.0,
+                bounding_box: Bounds {
+                    origin: Point { x: -260.0, y: -245.0 },
+                    size: Size { width: 1501.0, height: 1364.0 },
+                },
+                em_width: 392.0,
+                em_advance: 600.0,
+                ch_width: 392.0,
+                ch_advance: 600.0,
+            }
+        }
+
+        fn advance(&self, _font_id: FontId, glyph_id: GlyphId) -> anyhow::Result<Size<f32>> {
+            Ok(size(600.0 * glyph_id.0 as f32, 0.0))
+        }
+
+        fn glyph_for_char(&self, _font_id: FontId, ch: char) -> Option<GlyphId> {
+            Some(GlyphId(ch.len_utf16() as u32))
+        }
+
+        fn glyph_raster_bounds(&self, _params: &RenderGlyphParams) -> anyhow::Result<Bounds<DevicePixels>> {
+            Ok(Bounds::default())
+        }
+
+        fn rasterize_glyph(
+            &self,
+            _params: &RenderGlyphParams,
+            raster_bounds: Bounds<DevicePixels>,
+        ) -> anyhow::Result<(Size<DevicePixels>, Vec<u8>)> {
+            Ok((raster_bounds.size, Vec::new()))
+        }
+
+        fn layout_line(&self, text: &str, font_size: Pixels, _runs: &[FontRun]) -> LineLayout {
+            let mut position = px(0.);
+            let metrics = self.font_metrics(FontId(0));
+            let em_width = font_size
+                * self
+                    .advance(FontId(0), self.glyph_for_char(FontId(0), 'm').expect("test font has an 'm' glyph"))
+                    .expect("test font has glyph advances")
+                    .width
+                / metrics.units_per_em as f32;
+            let mut glyphs = Vec::new();
+            for (ix, c) in text.char_indices() {
+                if let Some(glyph) = self.glyph_for_char(FontId(0), c) {
+                    glyphs.push(ShapedGlyph {
+                        id: glyph,
+                        position: point(position, px(0.)),
+                        index: ix,
+                        is_emoji: glyph.0 == 2,
+                    });
+                    if glyph.0 == 2 {
+                        position += em_width * 2.0;
+                    } else {
+                        position += em_width;
+                    }
+                } else {
+                    position += em_width;
+                }
+            }
+            let mut runs = Vec::default();
+            if glyphs.is_empty() {
+                position = px(0.);
+            } else {
+                runs.push(ShapedRun { font_id: FontId(0), glyphs });
+            }
+
+            LineLayout {
+                font_size,
+                width: position,
+                ascent: font_size * (metrics.ascent / metrics.units_per_em as f32),
+                descent: font_size * (metrics.descent / metrics.units_per_em as f32),
+                runs,
+                len: text.len(),
+            }
+        }
+    }
 
     fn cache() -> (LineLayoutCache, Arc<AtomicUsize>) {
         let font_generation = Arc::new(AtomicUsize::new(0));

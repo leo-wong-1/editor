@@ -62,7 +62,7 @@ migrator, or Vim/Helix mode.
   `App::main_display`: on macOS the screen under the mouse cursor, since at
   launch `NSScreen.mainScreen` is the menu bar's screen, i.e. the primary
   display unless displays have separate Spaces)), dock layout for new
-  windows, native (macOS) window state, the Text Finder's last query and
+  windows, the Text Finder's last query and
   filters, git panel commit drafts/signoff/commit-editor collapse, outline panel
   state, and the registry of git worktrees ed created.
 - There is no restricted mode or worktree trust: every opened project is

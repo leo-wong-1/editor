@@ -16,7 +16,7 @@
 //!
 //! In GPUI, keybindings are not limited to just single keystrokes, you can define
 //! sequences by separating the keys with a space, e.g.
-//! `KeyBinding::new("cmd-k left", pane::SplitLeft, Some("Pane"))`.
+//! `"cmd-k left": "pane::SplitLeft"`.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -344,22 +344,6 @@ impl DispatchTree {
         })
     }
 
-    /// Returns key bindings that invoke an action on the currently focused element. Bindings are
-    /// returned in the order they were added. For display, the last binding should take precedence.
-    ///
-    /// Bindings are only included if they are the highest precedence match for their keystrokes, so
-    /// shadowed bindings are not included.
-    pub(crate) fn bindings_for_action(&self, action: &dyn Action, context_stack: &[KeyContext]) -> Vec<KeyBinding> {
-        // Ideally this would return a `DoubleEndedIterator` to avoid `highest_precedence_*`
-        // methods, but this can't be done very cleanly since keymap must be borrowed.
-        let keymap = self.keymap.borrow();
-        keymap
-            .bindings_for_action(action)
-            .filter(|binding| Self::binding_matches_predicate_and_not_shadowed(&keymap, binding, context_stack))
-            .cloned()
-            .collect()
-    }
-
     /// Returns the highest precedence binding for the given action and context stack. This is the
     /// same as the last result of `bindings_for_action`, but more efficient than getting all bindings.
     pub(crate) fn highest_precedence_binding_for_action(
@@ -529,7 +513,7 @@ mod tests {
     use super::*;
     use crate::ActionTable;
     use crate::Context;
-    use crate::EntityMap;
+    use crate::app::EntityMap;
     actions!(dispatch_test, [Tabled, Conditional, Unhandled]);
 
     fn noop<A: Action>(_: &mut (), _: &A, _: &mut Window, _: &mut Context<()>) {}

@@ -35,7 +35,7 @@ use crate::underline_y_offset;
 
 /// Set the text decoration for a run of text.
 #[derive(Debug, Clone)]
-pub struct DecorationRun {
+pub(crate) struct DecorationRun {
     /// The length of the run in utf-8 bytes.
     pub(crate) len: u32,
 
@@ -70,14 +70,6 @@ impl ShapedLine {
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.layout.len
-    }
-
-    /// The width of the shaped line in pixels.
-    ///
-    /// This is the glyph advance width computed by the text shaping system and is useful for
-    /// incrementally advancing a "pen" when painting multiple fragments on the same row.
-    pub fn width(&self) -> Pixels {
-        self.layout.width
     }
 
     /// Override the len, useful if you're rendering text a
@@ -230,121 +222,6 @@ impl ShapedLine {
         )?;
 
         Ok(())
-    }
-
-    /// Split this shaped line at a byte index, returning `(prefix, suffix)`.
-    ///
-    /// - `prefix` contains glyphs for bytes `[0, byte_index)` with original positions.
-    ///   Its width equals the x-advance up to the split point.
-    /// - `suffix` contains glyphs for bytes `[byte_index, len)` with positions
-    ///   shifted left so the first glyph starts at x=0, and byte indices rebased to 0.
-    /// - Decoration runs are partitioned at the boundary; a run that straddles it is
-    ///   split into two with adjusted lengths.
-    /// - `font_size`, `ascent`, and `descent` are copied to both halves.
-    pub fn split_at(&self, byte_index: usize) -> (ShapedLine, ShapedLine) {
-        let (left_layout, right_layout) = self.layout.split_at(byte_index);
-
-        // Partition decoration runs. A run straddling the boundary is split into two.
-        let mut left_decorations = SmallVec::new();
-        let mut right_decorations = SmallVec::new();
-        let mut decoration_offset = 0_u32;
-        let split_point = byte_index as u32;
-
-        for decoration in &self.decoration_runs {
-            let run_end = decoration_offset + decoration.len;
-
-            if run_end <= split_point {
-                left_decorations.push(decoration.clone());
-            } else if decoration_offset >= split_point {
-                right_decorations.push(decoration.clone());
-            } else {
-                let left_len = split_point - decoration_offset;
-                let right_len = run_end - split_point;
-                left_decorations.push(DecorationRun {
-                    len: left_len,
-                    color: decoration.color,
-                    background_color: decoration.background_color,
-                    underline: decoration.underline,
-                    strikethrough: decoration.strikethrough,
-                });
-                right_decorations.push(DecorationRun {
-                    len: right_len,
-                    color: decoration.color,
-                    background_color: decoration.background_color,
-                    underline: decoration.underline,
-                    strikethrough: decoration.strikethrough,
-                });
-            }
-
-            decoration_offset = run_end;
-        }
-
-        // Split text
-        let left_text =
-            if byte_index == self.text.len() { self.text.clone() } else { SharedString::new(&self.text[..byte_index]) };
-        let right_text = if byte_index == 0 { self.text.clone() } else { SharedString::new(&self.text[byte_index..]) };
-
-        let left = ShapedLine { layout: Arc::new(left_layout), text: left_text, decoration_runs: left_decorations };
-
-        let right = ShapedLine { layout: Arc::new(right_layout), text: right_text, decoration_runs: right_decorations };
-
-        (left, right)
-    }
-}
-
-impl LineLayout {
-    /// Paint this layout to the window, using the given decoration runs to color
-    /// glyphs and draw underlines and strikethroughs.
-    ///
-    /// This is a lower-level alternative to [`ShapedLine::paint`] for callers that
-    /// hold a bare layout and track decorations themselves.
-    pub fn paint(
-        &self,
-        origin: Point<Pixels>,
-        line_height: Pixels,
-        // lint: expect(module_cycle)
-        align: TextAlign,
-        align_width: Option<Pixels>,
-        decoration_runs: &[DecorationRun],
-        // lint: expect(module_cycle)
-        window: &mut Window,
-        // lint: expect(module_cycle)
-        cx: &mut App,
-    ) -> Result<()> {
-        paint_line(
-            origin,
-            self,
-            line_height,
-            align,
-            align_width,
-            decoration_runs,
-            &[],
-            window,
-            cx,
-            // lint: expect(module_cycle)
-            &mut |_, origin, width, style, window| window.paint_underline(origin, width, style),
-        )
-    }
-
-    /// Paint the background of this layout to the window, using the given
-    /// decoration runs to determine background colors.
-    ///
-    /// This is a lower-level alternative to [`ShapedLine::paint_background`] for
-    /// callers that hold a bare layout and track decorations themselves.
-    pub fn paint_background(
-        &self,
-        origin: Point<Pixels>,
-        line_height: Pixels,
-        // lint: expect(module_cycle)
-        align: TextAlign,
-        align_width: Option<Pixels>,
-        decoration_runs: &[DecorationRun],
-        // lint: expect(module_cycle)
-        window: &mut Window,
-        // lint: expect(module_cycle)
-        cx: &mut App,
-    ) -> Result<()> {
-        paint_line_background(origin, self, line_height, align, align_width, decoration_runs, &[], window, cx)
     }
 }
 
@@ -942,9 +819,12 @@ mod tests {
     use crate::Pixels;
     use crate::ShapedRun;
     use crate::px;
-    use crate::red;
     use crate::text_system::monospace_glyphs;
     use crate::white;
+
+    fn red() -> Hsla {
+        crate::hsla(0., 1., 0.5, 1.)
+    }
 
     #[test]
     fn has_background_only_when_a_run_has_one() {

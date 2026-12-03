@@ -84,7 +84,7 @@ pub(crate) fn family_fonts(family_name: &str) -> Result<Vec<CFRetained<CTFont>>>
     if fonts.is_empty() { Err(anyhow!("no font family named {family_name:?}")) } else { Ok(fonts) }
 }
 
-pub(crate) fn matching_descriptors(collection: &CTFontCollection) -> Option<CFRetained<CFArray<CTFontDescriptor>>> {
+fn matching_descriptors(collection: &CTFontCollection) -> Option<CFRetained<CFArray<CTFontDescriptor>>> {
     let descriptors = unsafe { collection.matching_font_descriptors() }?;
     // SAFETY: Core Text documents the array as holding font descriptors.
     Some(unsafe { CFRetained::cast_unchecked(descriptors) })
@@ -145,7 +145,7 @@ pub(crate) fn metrics(font: &CTFont) -> FontMetrics {
     }
 }
 
-pub(crate) fn typographic_bounds(font: &CTFont, glyph_id: u32) -> Bounds<f32> {
+fn typographic_bounds(font: &CTFont, glyph_id: u32) -> Bounds<f32> {
     bounds_from_rect(glyph_rect_in_units(font, glyph_id))
 }
 

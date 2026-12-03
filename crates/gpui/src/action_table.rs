@@ -100,16 +100,6 @@ impl<V: 'static> ActionTable<V> {
             },
         );
     }
-
-    /// The handled action types, sorted, one per handler.
-    pub fn action_types(&self) -> &[TypeId] {
-        &self.types
-    }
-
-    /// Whether each handler carries a condition, in the order of [`Self::action_types`].
-    pub fn conditional(&self) -> impl Iterator<Item = bool> + '_ {
-        self.entries.iter().map(|entry| entry.condition.is_some())
-    }
 }
 
 trait AnyActionTable {
@@ -207,34 +197,6 @@ mod tests {
         let mut entities = EntityMap::new();
         let slot = entities.reserve::<()>();
         DispatchActionTable::new(&entities.insert(slot, ()), Box::leak(Box::new(table)))
-    }
-
-    #[test]
-    fn add_keeps_types_sorted() {
-        let mut table = ActionTable::default();
-        table.add(noop::<First>);
-        table.add(noop::<Second>);
-        table.add(noop::<Third>);
-
-        assert_eq!(table.action_types().len(), 3);
-        assert!(table.action_types().is_sorted());
-        assert!(table.action_types().contains(&TypeId::of::<Second>()));
-    }
-
-    #[test]
-    fn handlers_for_the_same_type_keep_registration_order() {
-        let mut table = ActionTable::default();
-        table.add(noop::<First>);
-        table.add_if(|(), _| false, noop::<First>);
-        table.add(noop::<Second>);
-        table.add(noop::<First>);
-        let conditional: Vec<bool> = table.conditional().collect();
-        let attached = attach(table);
-
-        let handlers = attached.handlers_for(TypeId::of::<First>());
-        assert_eq!(handlers.len(), 3);
-        assert_eq!(conditional[handlers], [false, true, false]);
-        assert_eq!(attached.handlers_for(TypeId::of::<Second>()).len(), 1);
     }
 
     #[test]

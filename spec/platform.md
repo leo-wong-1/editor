@@ -322,7 +322,7 @@ from the installed app only resolve the panic location itself.
   `()` for non-void methods) and guard receivers that may be nil.
 - Text uses Core Text directly (`gpui_macos`); `font-kit` is not a dependency
   and text rendering is not behind a cargo feature. Fonts come from the system
-  font collection, plus any registered with `add_fonts`. Face selection within a
+  font collection. Face selection within a
   family follows CSS font matching (stretch, then style, then weight), with
   Core Text's normalized weights mapped to CSS weights as font-kit did, so the
   same face is chosen for a given weight and style.

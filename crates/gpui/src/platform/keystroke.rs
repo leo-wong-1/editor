@@ -180,11 +180,6 @@ impl Keystroke {
         Ok(Keystroke { modifiers, key, key_char })
     }
 
-    /// Produces a representation of this key that Parse can understand.
-    pub fn unparse(&self) -> String {
-        unparse(self.modifiers, &self.key)
-    }
-
     /// Returns a new keystroke with the key_char filled.
     /// This is used for dispatch_keystroke where we want users to
     /// be able to simulate typing "space", etc.
@@ -224,11 +219,6 @@ impl KeybindingKeystroke {
         KeybindingKeystroke { inner: keystroke }
     }
 
-    /// Returns the GPUI representation of the keystroke.
-    pub const fn inner(&self) -> &Keystroke {
-        &self.inner
-    }
-
     /// Returns the modifiers.
     pub const fn modifiers(&self) -> &Modifiers {
         &self.inner.modifiers
@@ -237,11 +227,6 @@ impl KeybindingKeystroke {
     /// Returns the key.
     pub fn key(&self) -> &str {
         &self.inner.key
-    }
-
-    /// Produces a representation of this key that Parse can understand.
-    pub fn unparse(&self) -> String {
-        unparse(self.inner.modifiers, &self.inner.key)
     }
 }
 
@@ -361,34 +346,9 @@ impl Modifiers {
         Modifiers::default()
     }
 
-    /// Returns [`Modifiers`] with just the command key.
-    pub fn command() -> Modifiers {
-        Modifiers { platform: true, ..Default::default() }
-    }
-
-    /// A Returns [`Modifiers`] with just the secondary key pressed.
-    pub fn secondary_key() -> Modifiers {
-        Modifiers { platform: true, ..Default::default() }
-    }
-
-    /// Returns [`Modifiers`] with just the windows key.
-    pub fn windows() -> Modifiers {
-        Modifiers { platform: true, ..Default::default() }
-    }
-
-    /// Returns [`Modifiers`] with just control.
-    pub fn control() -> Modifiers {
-        Modifiers { control: true, ..Default::default() }
-    }
-
     /// Returns [`Modifiers`] with just alt.
     pub fn alt() -> Modifiers {
         Modifiers { alt: true, ..Default::default() }
-    }
-
-    /// Returns [`Modifiers`] with just shift.
-    pub fn shift() -> Modifiers {
-        Modifiers { shift: true, ..Default::default() }
     }
 
     /// Returns [`Modifiers`] with just function.
@@ -512,28 +472,6 @@ fn display_key(key: &str, f: &mut Formatter<'_>) -> fmt::Result {
         key => return f.write_str(key),
     };
     f.write_char(key)
-}
-
-#[inline]
-fn unparse(modifiers: Modifiers, key: &str) -> String {
-    let mut result = String::new();
-    if modifiers.function {
-        result.push_str("fn-");
-    }
-    if modifiers.control {
-        result.push_str("ctrl-");
-    }
-    if modifiers.alt {
-        result.push_str("alt-");
-    }
-    if modifiers.platform {
-        result.push_str("cmd-");
-    }
-    if modifiers.shift {
-        result.push_str("shift-");
-    }
-    result.push_str(key);
-    result
 }
 
 #[cfg(test)]

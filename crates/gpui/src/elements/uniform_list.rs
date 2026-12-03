@@ -230,11 +230,6 @@ impl UniformListScrollHandle {
         let offset = state.base_handle.offset();
         Some(-offset.y >= max_offset.y)
     }
-
-    /// Scroll to the bottom of the list.
-    pub fn scroll_to_bottom(&self) {
-        self.scroll_to_item(usize::MAX, ScrollStrategy::Bottom);
-    }
 }
 
 /// What a list sized by its content is measured from.
@@ -606,29 +601,6 @@ impl UniformList {
     pub fn track_scroll(mut self, handle: &UniformListScrollHandle) -> Self {
         self.interactivity.tracked_scroll_handle = Some(handle.0.borrow().base_handle.clone());
         self.scroll_handle = Some(handle.clone());
-        self
-    }
-
-    /// Sets whether the list is flipped vertically, such that item 0 appears at the bottom.
-    pub fn y_flipped(self, y_flipped: bool) -> Self {
-        if let Some(ref scroll_handle) = self.scroll_handle {
-            let mut scroll_state = scroll_handle.0.borrow_mut();
-            let base_handle = &scroll_state.base_handle;
-            let offset = base_handle.offset();
-            match scroll_state.last_item_size {
-                Some(last_size) if scroll_state.y_flipped != y_flipped => {
-                    let new_y_offset = -(offset.y + last_size.contents.height - last_size.item.height);
-                    base_handle.set_offset(point(offset.x, new_y_offset));
-                    scroll_state.y_flipped = y_flipped;
-                }
-                // Handle case where list is initially flipped.
-                None if y_flipped => {
-                    base_handle.set_offset(point(offset.x, Pixels::MIN));
-                    scroll_state.y_flipped = y_flipped;
-                }
-                _ => {}
-            }
-        }
         self
     }
 }

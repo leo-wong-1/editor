@@ -6,7 +6,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::ptr;
 use std::rc::Rc;
-use std::slice;
 use std::str;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -73,7 +72,6 @@ use crate::MacDisplay;
 use crate::MacWindow;
 use crate::events::key_to_menu_equivalent;
 use crate::ns::NSInteger;
-use crate::ns::NSUInteger;
 use crate::ns::array_iter;
 use crate::ns::autorelease_pool;
 use crate::ns::drain;
@@ -84,11 +82,6 @@ use crate::pasteboard::Pasteboard;
 use crate::renderer;
 use crate::set_active_window_cursor_style;
 use crate::window_appearance;
-use crate::window_appearance::NSAppearanceNameAqua;
-use crate::window_appearance::NSAppearanceNameDarkAqua;
-
-#[allow(non_upper_case_globals)]
-const NSUTF8StringEncoding: NSUInteger = 4;
 
 /// Instance variables of `GPUIApplication` and `GPUIApplicationDelegate`.
 ///
@@ -566,19 +559,6 @@ impl Platform for MacPlatform {
         }
     }
 
-    fn set_activation_policy(&self, policy: ActivationPolicy) {
-        let mut state = self.0.lock();
-        state.activation_policy = policy;
-        let should_apply = state.application_created && !state.headless;
-        drop(state);
-        if should_apply {
-            unsafe {
-                let app: id = msg_send![GPUIApplication::class(), sharedApplication];
-                let _: bool = msg_send![app, setActivationPolicy: native_activation_policy(policy)];
-            }
-        }
-    }
-
     fn hide(&self) {
         unsafe {
             let app = shared_application();
@@ -649,25 +629,6 @@ impl Platform for MacPlatform {
             let app = shared_application();
             let appearance: id = msg_send![app, effectiveAppearance];
             window_appearance::window_appearance_from_native(appearance)
-        }
-    }
-
-    fn set_window_appearance(&self, appearance: Option<WindowAppearance>) {
-        unsafe {
-            let app: id = msg_send![GPUIApplication::class(), sharedApplication];
-            // `None` clears the override by setting a nil appearance, so the app
-            // falls back to tracking the system-wide light/dark setting.
-            let ns_appearance: id = match appearance {
-                None => nil,
-                Some(appearance) => {
-                    let name: id = match appearance {
-                        WindowAppearance::Light => NSAppearanceNameAqua,
-                        WindowAppearance::Dark => NSAppearanceNameDarkAqua,
-                    };
-                    msg_send![class!(NSAppearance), appearanceNamed: name]
-                }
-            };
-            let _: () = msg_send![app, setAppearance: ns_appearance];
         }
     }
 
@@ -847,14 +808,6 @@ impl Platform for MacPlatform {
         self.ensure_system_power_observers();
     }
 
-    fn app_path(&self) -> Result<PathBuf> {
-        unsafe {
-            let bundle: id = msg_send![class!(NSBundle), mainBundle];
-            anyhow::ensure!(!bundle.is_null(), "app is not running inside a bundle");
-            Ok(path_from_objc(msg_send![bundle, bundlePath]))
-        }
-    }
-
     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap) {
         unsafe {
             let app: id = msg_send![GPUIApplication::class(), sharedApplication];
@@ -936,14 +889,6 @@ impl Platform for MacPlatform {
             pasteboard.write(item);
         }
     }
-}
-
-unsafe fn path_from_objc(path: id) -> PathBuf {
-    let len: NSUInteger = unsafe { msg_send![path, lengthOfBytesUsingEncoding: NSUTF8StringEncoding] };
-    let bytes: *const c_char = unsafe { msg_send![path, UTF8String] };
-    let path =
-        str::from_utf8(unsafe { slice::from_raw_parts(bytes.cast::<u8>(), len) }).expect("NSString path is utf-8");
-    PathBuf::from(path)
 }
 
 /// Returns the platform ivar of a `GPUIApplication` or `GPUIApplicationDelegate`.

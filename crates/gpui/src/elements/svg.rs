@@ -163,22 +163,6 @@ impl Default for Transformation {
 }
 
 impl Transformation {
-    /// Create a new Transformation with the specified scale along each axis.
-    pub const fn scale(scale: Size<f32>) -> Self {
-        Self { scale, translate: point(px(0.0), px(0.0)), rotate: radians(0.0) }
-    }
-
-    /// Create a new Transformation with the specified translation.
-    pub const fn translate(translate: Point<Pixels>) -> Self {
-        Self { scale: size(1.0, 1.0), translate, rotate: radians(0.0) }
-    }
-
-    /// Create a new Transformation with the specified rotation in radians.
-    pub fn rotate(rotate: impl Into<Radians>) -> Self {
-        let rotate = rotate.into();
-        Self { scale: size(1.0, 1.0), translate: point(px(0.0), px(0.0)), rotate }
-    }
-
     /// This transformation turned clockwise by as much of a full turn as `elapsed` is into `period`.
     pub(crate) fn turned(self, period: Duration, elapsed: Duration) -> Self {
         // Reduce modulo the period before f32 conversion, which loses sub-second precision at scale.
@@ -194,27 +178,5 @@ impl Transformation {
             .rotate(self.rotate)
             .scale(self.scale)
             .translate(center.scale(-scale_factor))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::f32::consts::FRAC_PI_2;
-    use std::f32::consts::PI;
-    use std::time::Duration;
-
-    use super::Transformation;
-    use crate::radians;
-
-    #[test]
-    fn turned_adds_the_elapsed_fraction_of_a_turn() {
-        let period = Duration::from_secs(2);
-        let base = Transformation::rotate(radians(FRAC_PI_2));
-        let rotation = |elapsed_ms| base.turned(period, Duration::from_millis(elapsed_ms)).rotate.0;
-
-        assert!((rotation(0) - FRAC_PI_2).abs() < 1e-5);
-        assert!((rotation(500) - PI).abs() < 1e-5);
-        // Whole periods don't accumulate, however long the clock has run.
-        assert!((rotation(3_600_000_500) - PI).abs() < 1e-5);
     }
 }

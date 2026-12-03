@@ -51,7 +51,6 @@ use smallvec::SmallVec;
 
 use crate::Action;
 use crate::ActionRegistry;
-use crate::ActivationPolicy;
 use crate::Any;
 // lint: expect(module_cycle)
 use crate::AnyView;
@@ -175,16 +174,6 @@ impl Application {
     pub fn background_executor(&self) -> BackgroundExecutor {
         self.0.borrow().background_executor.clone()
     }
-
-    /// Returns a handle to the [`ForegroundExecutor`] associated with this app, which can be used to spawn futures in the foreground.
-    pub fn foreground_executor(&self) -> ForegroundExecutor {
-        self.0.borrow().foreground_executor.clone()
-    }
-
-    /// Returns a reference to the [`TextSystem`] associated with this app.
-    pub fn text_system(&self) -> Arc<TextSystem> {
-        Arc::clone(&self.0.borrow().text_system)
-    }
 }
 
 type Handler = Box<dyn FnMut(&mut App) -> bool + 'static>;
@@ -232,8 +221,8 @@ pub struct App {
     displays: FxHashMap<DisplayId, Option<Duration>>,
     system_sleep_observers: SingleSubscriberSet<Handler>,
     system_wake_observers: SingleSubscriberSet<Handler>,
-    pub(crate) release_listeners: SubscriberSet<EntityId, ReleaseListener>,
-    pub(crate) global_observers: SubscriberSet<TypeId, Handler>,
+    release_listeners: SubscriberSet<EntityId, ReleaseListener>,
+    global_observers: SubscriberSet<TypeId, Handler>,
     quit_observers: SingleSubscriberSet<QuitHandler>,
 
     /// Per-App element arena. This isolates element allocations between different
@@ -534,7 +523,7 @@ impl App {
         self.tracked_entities.insert(window_handle.id, tracked_entities);
     }
 
-    pub(crate) fn new_observer(&mut self, key: EntityId, value: Handler) -> Subscription {
+    fn new_observer(&mut self, key: EntityId, value: Handler) -> Subscription {
         let (subscription, activate) = self.observers.insert_pending(key, value);
         self.defer(move |_| activate());
         subscription
@@ -709,20 +698,6 @@ impl App {
         self.displays().iter().find(|display| display.id() == id).cloned()
     }
 
-    /// Invokes a handler when the system is about to sleep.
-    ///
-    /// The platform gives the process only a short time before suspending, so
-    /// handlers should record state or cancel work rather than start it.
-    pub fn on_system_sleep<F>(&self, mut callback: F) -> Subscription
-    where
-        F: 'static + FnMut(&mut App),
-    {
-        self.system_sleep_observers.insert(Box::new(move |cx| {
-            callback(cx);
-            true
-        }))
-    }
-
     pub(crate) fn displays_changed(&mut self) {
         self.displays = read_displays(self.platform.as_ref());
     }
@@ -731,40 +706,9 @@ impl App {
         self.displays.contains_key(&id)
     }
 
-    /// The refresh interval of a connected display, as of the platform's last
-    /// display change notification.
-    pub(crate) fn display_refresh_interval(&self, id: DisplayId) -> Option<Duration> {
-        *self.displays.get(&id)?
-    }
-
-    /// Invokes a handler when the system wakes from sleep.
-    pub fn on_system_wake<F>(&self, mut callback: F) -> Subscription
-    where
-        F: 'static + FnMut(&mut App),
-    {
-        self.system_wake_observers.insert(Box::new(move |cx| {
-            callback(cx);
-            true
-        }))
-    }
-
     /// Returns the appearance of the application's windows.
     pub fn window_appearance(&self) -> WindowAppearance {
         self.platform.window_appearance()
-    }
-
-    /// Overrides the appearance (light/dark) applied to the app's windows, independent of
-    /// the OS-wide setting. Pass `None` to clear the override and follow the system again.
-    /// The current value is reported by [`App::window_appearance`].
-    ///
-    /// On macOS this sets the underlying `NSApplication.appearance`, which controls the
-    /// native window chrome (the window border and titlebar) of every window. Use this
-    /// when the app uses a dark theme while the system is in light mode (or vice versa)
-    /// so the window edges render to match the theme. While an appearance is forced,
-    /// windows stop tracking system light/dark changes; pass `None` to resume following
-    /// the system. On other platforms this is a no-op.
-    pub fn set_window_appearance(&self, appearance: Option<WindowAppearance>) {
-        self.platform.set_window_appearance(appearance);
     }
 
     /// Reads data from the platform clipboard.
@@ -798,13 +742,6 @@ impl App {
     /// Directs the platform's default browser to open the given URL.
     pub fn open_url(&self, url: &str) {
         self.platform.open_url(url);
-    }
-
-    /// Returns the full pathname of the current app bundle.
-    ///
-    /// Returns an error if the app is not being run from a bundle.
-    pub fn app_path(&self) -> Result<PathBuf> {
-        self.platform.app_path()
     }
 
     /// Displays a platform modal for selecting paths.
@@ -841,15 +778,6 @@ impl App {
     /// Returns whether the user has configured scrollbars to auto-hide at the platform level.
     pub fn should_auto_hide_scrollbars(&self) -> bool {
         self.platform.should_auto_hide_scrollbars()
-    }
-
-    /// Sets whether the application participates in the system's foreground UI.
-    ///
-    /// Use this for an accessory app that shows windows, such as a menu bar utility. After switching to [`ActivationPolicy::Regular`], activate the app yourself
-    /// with [`Self::activate`]; otherwise its menu bar may not appear until the app is
-    /// reactivated.
-    pub fn set_activation_policy(&mut self, policy: ActivationPolicy) {
-        self.platform.set_activation_policy(policy);
     }
 
     /// Returns the SVG renderer used by the application.
@@ -1166,19 +1094,6 @@ impl App {
             .unwrap_or_else(|| panic!("no global added for {}", type_name::<G>()))
             .downcast()
             .expect("globals are keyed by their type id")
-    }
-
-    /// Register a callback to be invoked when a global of the given type is updated.
-    pub fn observe_global<G: Global>(&mut self, mut f: impl FnMut(&mut Self) + 'static) -> Subscription {
-        let (subscription, activate) = self.global_observers.insert_pending(
-            TypeId::of::<G>(),
-            Box::new(move |cx| {
-                f(cx);
-                true
-            }),
-        );
-        self.defer(move |_| activate());
-        subscription
     }
 
     /// Move the global of the given type to the stack.

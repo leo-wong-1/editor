@@ -676,39 +676,14 @@ impl TextLayout {
     }
 
     /// The UTF-8 length of the underlying text.
+    #[expect(clippy::len_without_is_empty, reason = "nothing needs is_empty, and unused_pub rejects it")]
     pub fn len(&self) -> usize {
         self.0.borrow().as_ref().expect("text layout is measured").len
-    }
-
-    /// Whether the underlying text is empty.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     /// The text for this layout.
     pub fn text(&self) -> String {
         self.0.borrow().as_ref().expect("text layout is measured").lines.iter().map(|s| &s.text).join("\n")
-    }
-
-    /// The text for this layout (with soft-wraps as newlines).
-    pub fn wrapped_text(&self) -> String {
-        let mut accumulator = String::new();
-
-        for wrapped in &self.0.borrow().as_ref().expect("text layout is measured").lines {
-            let mut seen = 0;
-            for boundary in &wrapped.layout.wrap_boundaries {
-                let index = wrapped.layout.unwrapped_layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix].index;
-
-                accumulator.push_str(&wrapped.text[seen..index]);
-                accumulator.push('\n');
-                seen = index;
-            }
-            accumulator.push_str(&wrapped.text[seen..]);
-            accumulator.push('\n');
-        }
-        // Remove trailing newline
-        accumulator.pop();
-        accumulator
     }
 }
 

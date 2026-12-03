@@ -21,7 +21,7 @@ use crate::is_unbind;
 /// An opaque identifier of which version of the keymap is currently active.
 /// The keymap's version is changed whenever bindings are added or removed.
 #[derive(Copy, Clone, Eq, PartialEq, Default)]
-pub struct KeymapVersion(usize);
+struct KeymapVersion(usize);
 
 /// A collection of key bindings for the user's application.
 #[derive(Default)]
@@ -54,18 +54,6 @@ fn binding_is_unbound(disabled_binding: &KeyBinding, binding: &KeyBinding) -> bo
 }
 
 impl Keymap {
-    /// Create a new keymap with the given bindings.
-    pub fn new(bindings: Vec<KeyBinding>) -> Self {
-        let mut this = Self::default();
-        this.add_bindings(bindings);
-        this
-    }
-
-    /// Get the current version of the keymap.
-    pub const fn version(&self) -> KeymapVersion {
-        self.version
-    }
-
     /// Add more bindings to the keymap.
     pub(crate) fn add_bindings<T: IntoIterator<Item = KeyBinding>>(&mut self, bindings: T) {
         for binding in bindings {
@@ -78,14 +66,6 @@ impl Keymap {
             self.bindings.push(binding);
         }
 
-        self.version.0 += 1;
-    }
-
-    /// Reset this keymap to its initial state.
-    pub fn clear(&mut self) {
-        self.bindings.clear();
-        self.binding_indices_by_action_id.clear();
-        self.disabled_binding_indices.clear();
         self.version.0 += 1;
     }
 
@@ -272,10 +252,12 @@ mod tests {
 
     #[test]
     fn bindings_for_input_requires_both_keystrokes_and_context() {
-        let keymap = Keymap::new(vec![
-            KeyBinding::new("cmd-a", First, Some("Editor")),
-            KeyBinding::new("cmd-b", Second, Some("Pane")),
-        ]);
+        let binding = |keystrokes, action: Box<dyn Action>, context| {
+            KeyBinding::load(keystrokes, action, Some(KeyBindingContextPredicate::parse(context).unwrap().into()))
+                .unwrap()
+        };
+        let mut keymap = Keymap::default();
+        keymap.add_bindings([binding("cmd-a", Box::new(First), "Editor"), binding("cmd-b", Box::new(Second), "Pane")]);
         let input = [Keystroke::parse("cmd-a").unwrap()];
 
         let (bindings, pending) = keymap.bindings_for_input(&input, &[KeyContext::parse("Editor").unwrap()]);

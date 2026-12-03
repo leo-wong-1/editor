@@ -386,18 +386,6 @@ impl<T> Size<T>
 where
     T: PartialOrd + Clone + Debug + Default + PartialEq,
 {
-    /// Returns a new `Size` with the maximum width and height from `self` and `other`.
-    ///
-    /// # Arguments
-    ///
-    /// * `other` - A reference to another `Size` to compare with `self`.
-    pub fn max(&self, other: &Self) -> Self {
-        Size {
-            width: if self.width >= other.width { self.width.clone() } else { other.width.clone() },
-            height: if self.height >= other.height { self.height.clone() } else { other.height.clone() },
-        }
-    }
-
     /// Returns a new `Size` with the minimum width and height from `self` and `other`.
     ///
     /// # Arguments
@@ -511,11 +499,6 @@ pub struct Bounds<T: Clone + Debug + Default + PartialEq> {
     pub size: Size<T>,
 }
 
-/// Create a bounds with the given origin and size.
-pub const fn bounds<T: Clone + Debug + Default + PartialEq>(origin: Point<T>, size: Size<T>) -> Bounds<T> {
-    Bounds { origin, size }
-}
-
 impl Bounds<Pixels> {
     /// Generate a centered bounds for the given display or main display if none is provided.
     // lint: expect(module_cycle)
@@ -530,19 +513,6 @@ impl Bounds<Pixels> {
                 let visible_bounds = display.visible_bounds();
                 Bounds::centered_at(visible_bounds.center(), size.min(&visible_bounds.size))
             },
-        )
-    }
-
-    /// Generate maximized bounds for the given display or main display if none is provided.
-    // lint: expect(module_cycle)
-    pub fn maximized(display_id: Option<DisplayId>, cx: &App) -> Self {
-        // lint: expect(module_cycle)
-        let display = display_id.and_then(|id| cx.find_display(id)).or_else(|| cx.main_display());
-
-        display.map_or_else(
-            || Bounds { origin: point(px(0.), px(0.)), size: size(px(1024.), px(768.)) },
-            // lint: expect(module_cycle)
-            |display| display.bounds(),
         )
     }
 
@@ -562,17 +532,6 @@ impl Bounds<Pixels> {
     /// Returns a new `Bounds<ScaledPixels>` that represents the scaled bounds.
     pub(crate) fn scale(&self, factor: f32) -> Bounds<ScaledPixels> {
         Bounds { origin: self.origin.scale(factor), size: self.size.scale(factor) }
-    }
-
-    /// Convert the bounds from logical pixels to physical pixels.
-    pub fn to_device_pixels(self, factor: f32) -> Bounds<DevicePixels> {
-        Bounds {
-            origin: point(
-                DevicePixels((self.origin.x.0 * factor).round() as i32),
-                DevicePixels((self.origin.y.0 * factor).round() as i32),
-            ),
-            size: self.size.to_device_pixels(factor),
-        }
     }
 }
 
@@ -928,16 +887,9 @@ where
     }
 }
 
-impl<T> Bounds<T>
-where
-    T: Add<T, Output = T> + Sub<T, Output = T> + Neg<Output = T> + Clone + Debug + Default + PartialEq,
+impl<T> Bounds<T> where
+    T: Add<T, Output = T> + Sub<T, Output = T> + Neg<Output = T> + Clone + Debug + Default + PartialEq
 {
-    /// Inset the bounds by a specified amount. Equivalent to `dilate` with the amount negated.
-    ///
-    /// Note that this may panic if T does not support negative values.
-    pub fn inset(&self, amount: T) -> Self {
-        self.dilate(-amount)
-    }
 }
 
 impl<T: PartialOrd + Add<T, Output = T> + Sub<Output = T> + Clone + Debug + Default + PartialEq> Bounds<T> {
@@ -1065,23 +1017,6 @@ impl<T: PartialOrd + Clone + Debug + Default + PartialEq> Bounds<T> {
 impl<T: Clone + Debug + Default + PartialEq + Display + Add<T, Output = T>> Display for Bounds<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} - {} (size {})", self.origin, self.bottom_right(), self.size)
-    }
-}
-
-impl Size<DevicePixels> {
-    /// Converts the size from physical to logical pixels.
-    fn to_pixels(self, scale_factor: f32) -> Size<Pixels> {
-        size(px(self.width.0 as f32 / scale_factor), px(self.height.0 as f32 / scale_factor))
-    }
-}
-
-impl Bounds<DevicePixels> {
-    /// Convert the bounds from physical pixels to logical pixels.
-    pub fn to_pixels(self, scale_factor: f32) -> Bounds<Pixels> {
-        Bounds {
-            origin: point(px(self.origin.x.0 as f32 / scale_factor), px(self.origin.y.0 as f32 / scale_factor)),
-            size: self.size.to_pixels(scale_factor),
-        }
     }
 }
 
@@ -1283,36 +1218,7 @@ impl Edges<AbsoluteLength> {
     }
 }
 
-impl Edges<Pixels> {
-    /// Scales the `Edges<Pixels>` by a given factor, returning `Edges<ScaledPixels>`.
-    ///
-    /// This method is typically used for adjusting the edge sizes for different display densities or scaling factors.
-    ///
-    /// # Arguments
-    ///
-    /// * `factor` - The scaling factor to apply to each edge.
-    ///
-    /// # Returns
-    ///
-    /// Returns a new `Edges<ScaledPixels>` where each edge is the result of scaling the original edge by the given factor.
-    pub fn scale(&self, factor: f32) -> Edges<ScaledPixels> {
-        Edges {
-            top: self.top.scale(factor),
-            right: self.right.scale(factor),
-            bottom: self.bottom.scale(factor),
-            left: self.left.scale(factor),
-        }
-    }
-
-    /// Returns the maximum value of any edge.
-    ///
-    /// # Returns
-    ///
-    /// The maximum `Pixels` value among all four edges.
-    pub fn max(&self) -> Pixels {
-        self.top.max(self.right).max(self.bottom).max(self.left)
-    }
-}
+impl Edges<Pixels> {}
 
 impl From<f32> for Edges<Pixels> {
     fn from(val: f32) -> Self {
@@ -1349,21 +1255,6 @@ pub enum Anchor {
 }
 
 impl Anchor {
-    /// Returns the directly opposite corner.
-    #[must_use]
-    pub const fn opposite(self) -> Self {
-        match self {
-            Anchor::TopLeft => Anchor::BottomRight,
-            Anchor::TopRight => Anchor::BottomLeft,
-            Anchor::BottomLeft => Anchor::TopRight,
-            Anchor::BottomRight => Anchor::TopLeft,
-            Anchor::TopCenter => Anchor::BottomCenter,
-            Anchor::BottomCenter => Anchor::TopCenter,
-            Anchor::LeftCenter => Anchor::RightCenter,
-            Anchor::RightCenter => Anchor::LeftCenter,
-        }
-    }
-
     /// Returns the corner across from this corner, moving along the specified axis.
     #[must_use]
     pub(crate) const fn other_side_along(self, axis: Axis) -> Self {
@@ -1435,31 +1326,6 @@ where
     pub fn all(value: T) -> Self {
         Self { top_left: value.clone(), top_right: value.clone(), bottom_right: value.clone(), bottom_left: value }
     }
-
-    /// Returns the requested corner value, supporting all eight corner positions.
-    ///
-    /// For the four basic corners (TopLeft, TopRight, BottomLeft, BottomRight),
-    /// this returns the corresponding field value directly.
-    ///
-    /// For the center positions (TopCenter, BottomCenter, LeftCenter, RightCenter),
-    /// this calculates the average of the two adjacent corners.
-    ///
-    /// # Returns
-    ///
-    /// A value of type `T` representing the corner requested by the parameter.
-    #[must_use]
-    pub fn corner(&self, corner: Anchor) -> T {
-        match corner {
-            Anchor::TopLeft => self.top_left.clone(),
-            Anchor::TopRight => self.top_right.clone(),
-            Anchor::BottomLeft => self.bottom_left.clone(),
-            Anchor::BottomRight => self.bottom_right.clone(),
-            Anchor::TopCenter => (self.top_left.clone() + self.top_right.clone()).half(),
-            Anchor::BottomCenter => (self.bottom_left.clone() + self.bottom_right.clone()).half(),
-            Anchor::LeftCenter => (self.top_left.clone() + self.bottom_left.clone()).half(),
-            Anchor::RightCenter => (self.top_right.clone() + self.bottom_right.clone()).half(),
-        }
-    }
 }
 
 impl Corners<AbsoluteLength> {
@@ -1503,16 +1369,6 @@ impl Corners<Pixels> {
             bottom_left: self.bottom_left.scale(factor),
         }
     }
-
-    /// Returns the maximum value of any corner.
-    ///
-    /// # Returns
-    ///
-    /// The maximum `Pixels` value among all four corners.
-    #[must_use]
-    pub fn max(&self) -> Pixels {
-        self.top_left.max(self.top_right).max(self.bottom_right).max(self.bottom_left)
-    }
 }
 
 impl<T: Div<f32, Output = T> + Ord + Clone + Debug + Default + PartialEq> Corners<T> {
@@ -1537,33 +1393,7 @@ impl<T: Div<f32, Output = T> + Ord + Clone + Debug + Default + PartialEq> Corner
     }
 }
 
-impl<T: Clone + Debug + Default + PartialEq> Corners<T> {
-    /// Applies a function to each field of the `Corners`, producing a new `Corners<U>`.
-    ///
-    /// This method allows for converting a `Corners<T>` to a `Corners<U>` by specifying a closure
-    /// that defines how to convert between the two types. The closure is applied to each field
-    /// (`top_left`, `top_right`, `bottom_right`, `bottom_left`), resulting in new corners of the desired type.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - A closure that takes a reference to a value of type `T` and returns a value of type `U`.
-    ///
-    /// # Returns
-    ///
-    /// Returns a new `Corners<U>` with each field mapped by the provided function.
-    #[must_use]
-    pub fn map<U>(&self, f: impl Fn(&T) -> U) -> Corners<U>
-    where
-        U: Clone + Debug + Default + PartialEq,
-    {
-        Corners {
-            top_left: f(&self.top_left),
-            top_right: f(&self.top_right),
-            bottom_right: f(&self.bottom_right),
-            bottom_left: f(&self.bottom_left),
-        }
-    }
-}
+impl<T: Clone + Debug + Default + PartialEq> Corners<T> {}
 
 impl<T> Mul for Corners<T>
 where
@@ -1613,7 +1443,7 @@ impl From<Pixels> for Corners<Pixels> {
     Clone, Copy, Default, Add, AddAssign, Sub, SubAssign, Neg, Div, DivAssign, PartialEq, Serialize, Deserialize, Debug,
 )]
 #[repr(transparent)]
-pub struct Radians(pub(crate) f32);
+pub(crate) struct Radians(pub(crate) f32);
 
 /// Create a `Radian` from a raw value.
 pub(crate) const fn radians(value: f32) -> Radians {
@@ -1625,12 +1455,7 @@ pub(crate) const fn radians(value: f32) -> Radians {
     Clone, Copy, Default, Add, AddAssign, Sub, SubAssign, Neg, Div, DivAssign, PartialEq, Serialize, Deserialize, Debug,
 )]
 #[repr(transparent)]
-pub struct Percentage(f32);
-
-/// Generate a `Radian` from a percentage of a full circle.
-pub const fn percentage(value: f32) -> Percentage {
-    Percentage(value)
-}
+struct Percentage(f32);
 
 impl From<Percentage> for Radians {
     fn from(value: Percentage) -> Self {
@@ -1758,8 +1583,6 @@ impl Pixels {
     pub const ZERO: Pixels = Pixels(0.0);
     /// The maximum value that can be represented by `Pixels`.
     pub const MAX: Pixels = Pixels(f32::MAX);
-    /// The minimum value that can be represented by `Pixels`.
-    pub(crate) const MIN: Pixels = Pixels(f32::MIN);
 
     /// Returns the raw `f32` value of this `Pixels`.
     pub const fn as_f32(self) -> f32 {
@@ -2041,29 +1864,6 @@ impl From<usize> for DevicePixels {
 pub struct ScaledPixels(pub f32);
 
 impl ScaledPixels {
-    /// Returns the raw `f32` value of this `ScaledPixels`.
-    pub const fn as_f32(self) -> f32 {
-        self.0
-    }
-
-    /// Floors the `ScaledPixels` value to the nearest whole number.
-    ///
-    /// # Returns
-    ///
-    /// Returns a new `ScaledPixels` instance with the floored value.
-    pub const fn floor(&self) -> Self {
-        Self(self.0.floor())
-    }
-
-    /// Rounds the `ScaledPixels` value to the nearest whole number.
-    ///
-    /// # Returns
-    ///
-    /// Returns a new `ScaledPixels` instance with the rounded value.
-    pub const fn round(&self) -> Self {
-        Self(self.0.round())
-    }
-
     /// Ceils the `ScaledPixels` value to the nearest whole number.
     ///
     /// # Returns
@@ -2206,8 +2006,6 @@ impl MulAssign<f32> for ScaledPixels {
 pub struct Rems(pub f32);
 
 impl Rems {
-    /// A length of zero.
-    pub const ZERO: Self = Self(0.0);
     /// Convert this Rem value to pixels.
     pub fn to_pixels(self, rem_size: Pixels) -> Pixels {
         self * rem_size
@@ -2976,14 +2774,6 @@ mod tests {
     }
 
     #[test]
-    fn size_max() {
-        let size1 = Size { width: 30, height: 40 };
-        let size2 = Size { width: 50, height: 20 };
-        let max_size = size1.max(&size2);
-        assert_eq!(max_size, Size { width: 50, height: 40 });
-    }
-
-    #[test]
     fn size_min() {
         let size1 = Size { width: 30, height: 40 };
         let size2 = Size { width: 50, height: 20 };
@@ -3257,26 +3047,6 @@ mod tests {
     }
 
     #[test]
-    fn edges_scale() {
-        let edges = Edges {
-            top: Pixels::from(10.0),
-            right: Pixels::from(20.0),
-            bottom: Pixels::from(30.0),
-            left: Pixels::from(40.0),
-        };
-        let scaled_edges = edges.scale(2.0);
-        assert_eq!(scaled_edges.top, ScaledPixels::from(20.0));
-        assert_eq!(scaled_edges.right, ScaledPixels::from(40.0));
-        assert_eq!(scaled_edges.bottom, ScaledPixels::from(60.0));
-        assert_eq!(scaled_edges.left, ScaledPixels::from(80.0));
-    }
-
-    #[test]
-    fn anchor_opposite() {
-        assert_eq!(Anchor::TopLeft.opposite(), Anchor::BottomRight);
-    }
-
-    #[test]
     fn anchor_other_side_along() {
         let result = Anchor::TopLeft.other_side_along(Axis::Horizontal);
         assert_eq!(result, Anchor::TopRight);
@@ -3289,22 +3059,6 @@ mod tests {
         assert_eq!(uniform_corners.top_right, 5.0);
         assert_eq!(uniform_corners.bottom_right, 5.0);
         assert_eq!(uniform_corners.bottom_left, 5.0);
-    }
-
-    #[test]
-    fn corners_corner() {
-        let corners = Corners { top_left: 10, top_right: 20, bottom_left: 30, bottom_right: 40 };
-        assert_eq!(corners.corner(Anchor::TopLeft), 10);
-        assert_eq!(corners.corner(Anchor::BottomRight), 40);
-    }
-
-    #[test]
-    fn corners_corner_2() {
-        let corners = Corners { top_left: 10, top_right: 20, bottom_left: 30, bottom_right: 40 };
-        assert_eq!(corners.corner(Anchor::TopCenter), 15);
-        assert_eq!(corners.corner(Anchor::BottomCenter), 35);
-        assert_eq!(corners.corner(Anchor::LeftCenter), 20);
-        assert_eq!(corners.corner(Anchor::RightCenter), 30);
     }
 
     #[test]
@@ -3337,21 +3091,6 @@ mod tests {
         assert_eq!(scaled_corners.top_right, ScaledPixels::from(40.0));
         assert_eq!(scaled_corners.bottom_right, ScaledPixels::from(60.0));
         assert_eq!(scaled_corners.bottom_left, ScaledPixels::from(80.0));
-    }
-
-    #[test]
-    fn corners_map() {
-        let corners = Corners {
-            top_left: Pixels::from(10.0),
-            top_right: Pixels::from(20.0),
-            bottom_right: Pixels::from(30.0),
-            bottom_left: Pixels::from(40.0),
-        };
-        let corners_in_rems = corners.map(|&px| Rems(f32::from(px) / 16.0));
-        assert_eq!(
-            corners_in_rems,
-            Corners { top_left: Rems(0.625), top_right: Rems(1.25), bottom_right: Rems(1.875), bottom_left: Rems(2.5) }
-        );
     }
 
     #[test]

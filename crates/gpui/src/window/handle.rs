@@ -7,7 +7,6 @@ use std::hash::Hash;
 use std::hash::Hasher;
 use std::marker::PhantomData;
 
-use anyhow::Context as _;
 use anyhow::Result;
 use anyhow::anyhow;
 use derive_more::Deref;
@@ -89,34 +88,6 @@ impl<V: 'static + Render> WindowHandle<V> {
         })?
     }
 
-    /// Read the root view out of this window.
-    ///
-    /// This will fail if the window is closed or if the root view's type does not match `V`.
-    pub fn read<'a>(&self, cx: &'a App) -> Result<&'a V> {
-        #[expect(clippy::map_err_ignore, reason = "the error is the unmatched view itself")]
-        let x = cx
-            .windows
-            .get(self.id)
-            .and_then(|window| {
-                // lint: expect(module_cycle)
-                window.as_deref().and_then(|window| window.root.clone()).map(|view| view.downcast::<V>())
-            })
-            .context("window not found")?
-            .map_err(|_| anyhow!("the type of the window's root view has changed"))?;
-
-        Ok(x.read(cx))
-    }
-
-    /// Read the root view out of this window, with a callback.
-    ///
-    /// This will fail if the window is closed or if the root view's type does not match `V`.
-    pub fn read_with<C, R>(&self, cx: &C, read_with: impl FnOnce(&V, &App) -> R) -> Result<R>
-    where
-        C: AppContext,
-    {
-        cx.read_window(self, |root_view, cx| read_with(root_view.read(cx), cx))
-    }
-
     /// Read the root view pointer off of this window.
     ///
     /// This will fail if the window is closed or if the root view's type does not match `V`.
@@ -193,18 +164,5 @@ impl AnyWindowHandle {
         C: AppContext,
     {
         cx.update_window(self, update)
-    }
-
-    /// Read the state of the root view of this window.
-    ///
-    /// This will fail if the window has been closed.
-    pub fn read<T, C, R>(self, cx: &C, read: impl FnOnce(Entity<T>, &App) -> R) -> Result<R>
-    where
-        C: AppContext,
-        T: 'static,
-    {
-        let view = self.downcast::<T>().context("the type of the window's root view has changed")?;
-
-        cx.read_window(&view, read)
     }
 }

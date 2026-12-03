@@ -4,7 +4,6 @@ mod line_layout;
 mod line_wrapper;
 
 use core::fmt;
-use std::borrow::Cow;
 use std::cell::Cell;
 use std::cmp;
 use std::fmt::Debug;
@@ -17,7 +16,6 @@ use std::ops::DerefMut;
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
 
 use anyhow::Context as _;
 use anyhow::anyhow;
@@ -117,29 +115,6 @@ impl TextSystem {
         }
     }
 
-    /// Get sorted, unique font family names available to the platform text system.
-    ///
-    /// Includes fonts registered with [`Self::add_fonts`].
-    pub fn all_font_names(&self) -> Vec<String> {
-        // lint: expect(module_cycle)
-        let mut names = self.platform_text_system.all_font_names();
-        names.sort_unstable();
-        names.dedup();
-        names
-    }
-
-    /// Add a font's data to the text system.
-    ///
-    /// Cached font resolution and line layouts are invalidated after installation.
-    /// Layouts already in progress may complete against the previous font set.
-    pub fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        // lint: expect(module_cycle)
-        self.platform_text_system.add_fonts(fonts)?;
-        self.font_ids_by_font.write().clear();
-        self.font_generation.fetch_add(1, Ordering::Release);
-        Ok(())
-    }
-
     /// Get the FontId for the configure font family and style.
     fn font_id(&self, font: &Font) -> Result<FontId> {
         fn clone_font_id_result(font_id: &Result<FontId>) -> Result<FontId> {
@@ -199,18 +174,6 @@ impl TextSystem {
         self.read_metrics(font_id, |metrics| metrics.bounding_box(font_size))
     }
 
-    /// Get the typographic bounds for the given character, in the given font and size.
-    pub fn typographic_bounds(&self, font_id: FontId, font_size: Pixels, character: char) -> Result<Bounds<Pixels>> {
-        let glyph_id = self
-            .platform_text_system
-            // lint: expect(module_cycle)
-            .glyph_for_char(font_id, character)
-            .with_context(|| format!("glyph not found for character '{character}'"))?;
-        // lint: expect(module_cycle)
-        let bounds = self.platform_text_system.typographic_bounds(font_id, glyph_id)?;
-        Ok(self.read_metrics(font_id, |metrics| (bounds / metrics.units_per_em as f32 * font_size.0).map(px)))
-    }
-
     /// Get the advance width for the given character, in the given font and size.
     pub fn advance(&self, font_id: FontId, font_size: Pixels, ch: char) -> Result<Size<Pixels>> {
         let glyph_id = self
@@ -268,16 +231,6 @@ impl TextSystem {
         self.read_metrics(font_id, |metrics| metrics.units_per_em)
     }
 
-    /// Get the height of a capital letter in the given font and size.
-    pub fn cap_height(&self, font_id: FontId, font_size: Pixels) -> Pixels {
-        self.read_metrics(font_id, |metrics| metrics.cap_height(font_size))
-    }
-
-    /// Get the height of the x character in the given font and size.
-    pub fn x_height(&self, font_id: FontId, font_size: Pixels) -> Pixels {
-        self.read_metrics(font_id, |metrics| metrics.x_height(font_size))
-    }
-
     /// Get the recommended distance from the baseline for the given font.
     pub fn ascent(&self, font_id: FontId, font_size: Pixels) -> Pixels {
         self.read_metrics(font_id, |metrics| metrics.ascent(font_size))
@@ -287,14 +240,6 @@ impl TextSystem {
     /// in single spaced text.
     pub fn descent(&self, font_id: FontId, font_size: Pixels) -> Pixels {
         self.read_metrics(font_id, |metrics| metrics.descent(font_size))
-    }
-
-    /// Get the recommended baseline offset for the given font and line height.
-    pub fn baseline_offset(&self, font_id: FontId, font_size: Pixels, line_height: Pixels) -> Pixels {
-        let ascent = self.ascent(font_id, font_size);
-        let descent = self.descent(font_id, font_size);
-        let padding_top = (line_height - ascent - descent) / 2.;
-        padding_top + ascent
     }
 
     fn read_metrics<T>(&self, font_id: FontId, read: impl FnOnce(&FontMetrics) -> T) -> T {
@@ -710,12 +655,6 @@ impl Hash for FontWeight {
 impl Eq for FontWeight {}
 
 impl FontWeight {
-    /// Thin weight (100), the thinnest value.
-    const THIN: FontWeight = FontWeight(100.0);
-    /// Extra light weight (200).
-    const EXTRA_LIGHT: FontWeight = FontWeight(200.0);
-    /// Light weight (300).
-    const LIGHT: FontWeight = FontWeight(300.0);
     /// Normal (400).
     pub const NORMAL: FontWeight = FontWeight(400.0);
     /// Medium weight (500, higher than normal).
@@ -724,23 +663,8 @@ impl FontWeight {
     pub const SEMIBOLD: FontWeight = FontWeight(600.0);
     /// Bold weight (700).
     pub const BOLD: FontWeight = FontWeight(700.0);
-    /// Extra-bold weight (800).
-    const EXTRA_BOLD: FontWeight = FontWeight(800.0);
     /// Black weight (900), the thickest value.
     pub const BLACK: FontWeight = FontWeight(900.0);
-
-    /// All of the font weights, in order from thinnest to thickest.
-    pub const ALL: [FontWeight; 9] = [
-        Self::THIN,
-        Self::EXTRA_LIGHT,
-        Self::LIGHT,
-        Self::NORMAL,
-        Self::MEDIUM,
-        Self::SEMIBOLD,
-        Self::BOLD,
-        Self::EXTRA_BOLD,
-        Self::BLACK,
-    ];
 }
 
 /// Allows italic or oblique faces to be selected.
@@ -849,20 +773,6 @@ pub fn font(family: impl Into<SharedString>) -> Font {
     }
 }
 
-impl Font {
-    /// Set this Font to be bold.
-    pub const fn bold(mut self) -> Self {
-        self.weight = FontWeight::BOLD;
-        self
-    }
-
-    /// Set this Font to be italic.
-    pub const fn italic(mut self) -> Self {
-        self.style = FontStyle::Italic;
-        self
-    }
-}
-
 /// A struct for storing font metrics.
 /// It is used to define the measurements of a typeface.
 #[derive(Clone, Copy, Debug)]
@@ -920,11 +830,6 @@ impl FontMetrics {
         Pixels((self.descent / self.units_per_em as f32) * font_size.0)
     }
 
-    /// Returns the recommended additional space to add between lines of type in pixels.
-    pub fn line_gap(&self, font_size: Pixels) -> Pixels {
-        Pixels((self.line_gap / self.units_per_em as f32) * font_size.0)
-    }
-
     /// Returns the typographic width of `m` in pixels.
     fn em_width(&self, font_size: Pixels) -> Pixels {
         Pixels((self.em_width / self.units_per_em as f32) * font_size.0)
@@ -945,26 +850,6 @@ impl FontMetrics {
         Pixels((self.ch_advance / self.units_per_em as f32) * font_size.0)
     }
 
-    /// Returns the suggested position of the underline in pixels.
-    pub fn underline_position(&self, font_size: Pixels) -> Pixels {
-        Pixels((self.underline_position / self.units_per_em as f32) * font_size.0)
-    }
-
-    /// Returns the suggested thickness of the underline in pixels.
-    pub fn underline_thickness(&self, font_size: Pixels) -> Pixels {
-        Pixels((self.underline_thickness / self.units_per_em as f32) * font_size.0)
-    }
-
-    /// Returns the height of a capital letter measured from the baseline of the font in pixels.
-    fn cap_height(&self, font_size: Pixels) -> Pixels {
-        Pixels((self.cap_height / self.units_per_em as f32) * font_size.0)
-    }
-
-    /// Returns the height of a lowercase x in pixels.
-    fn x_height(&self, font_size: Pixels) -> Pixels {
-        Pixels((self.x_height / self.units_per_em as f32) * font_size.0)
-    }
-
     /// Returns the outer limits of the area that the font covers in pixels.
     fn bounding_box(&self, font_size: Pixels) -> Bounds<Pixels> {
         (self.bounding_box / self.units_per_em as f32 * font_size.0).map(px)
@@ -982,11 +867,7 @@ pub fn font_name_with_fallbacks<'a>(name: &'a str, system: &'a str) -> &'a str {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::FontId;
-    use super::TextSystem;
-    use crate::NoopTextSystem;
     use crate::px;
 
     #[test]
@@ -1008,21 +889,5 @@ mod tests {
             assert!(positive == negated);
             assert_eq!(hasher.hash_one(&positive), hasher.hash_one(&negated));
         }
-    }
-
-    #[test]
-    fn em_and_ch_metrics_match_glyph_queries_at_any_size() {
-        let text_system = TextSystem::new(Arc::new(NoopTextSystem));
-        let font_id = FontId(1);
-        for font_size in [px(13.), px(16.), px(40.)] {
-            let bounds = |character| text_system.typographic_bounds(font_id, font_size, character).unwrap().size.width;
-            let advance = |character| text_system.advance(font_id, font_size, character).unwrap().width;
-            assert_eq!(text_system.em_width(font_id, font_size), bounds('m'));
-            assert_eq!(text_system.em_advance(font_id, font_size), advance('m'));
-            assert_eq!(text_system.ch_width(font_id, font_size), bounds('0'));
-            assert_eq!(text_system.ch_advance(font_id, font_size), advance('0'));
-        }
-        // 600 units of a 1000 unit em.
-        assert_eq!(text_system.em_advance(font_id, px(10.)), px(6.));
     }
 }

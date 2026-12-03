@@ -83,8 +83,6 @@ use crate::RenderImageParams;
 use crate::RenderSvgParams;
 // lint: expect(module_cycle)
 use crate::Scene;
-use crate::ShapedGlyph;
-use crate::ShapedRun;
 use crate::Size;
 use crate::SvgRenderer;
 // lint: expect(module_cycle)
@@ -94,7 +92,6 @@ use crate::WindowControlArea;
 use crate::hash;
 use crate::point;
 use crate::px;
-use crate::size;
 
 /// Whether the platform is presenting a window's frames.
 ///
@@ -112,13 +109,6 @@ pub enum WindowVisibility {
     /// No part of the window is being presented. The platform will not
     /// request frames for it until it becomes visible again.
     Hidden,
-}
-
-impl WindowVisibility {
-    /// Whether frames drawn for the window will be shown.
-    pub(crate) fn is_visible(self) -> bool {
-        self == Self::Visible
-    }
 }
 
 /// Converts a refresh rate in hertz to the time between refreshes, rejecting
@@ -148,8 +138,6 @@ pub trait Platform: 'static {
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>);
     fn quit(&self);
     fn activate(&self, ignoring_other_apps: bool);
-    /// Sets the initial or current activation policy. Has no effect outside macOS.
-    fn set_activation_policy(&self, _policy: ActivationPolicy) {}
     fn hide(&self);
     fn hide_other_apps(&self);
     fn unhide_other_apps(&self);
@@ -176,16 +164,6 @@ pub trait Platform: 'static {
     /// Returns the appearance of the application's windows.
     fn window_appearance(&self) -> WindowAppearance;
 
-    /// Overrides the appearance (light/dark) applied to the app's windows, independent
-    /// of the OS-wide setting. Pass `None` to clear the override and follow the system
-    /// again. The override is reflected by [`Platform::window_appearance`].
-    ///
-    /// Currently only implemented on macOS, where it sets `NSApplication.appearance` so
-    /// the native window chrome (the window border and titlebar) of every window matches
-    /// a dark app theme even when the system is in light mode (or vice versa). A no-op on
-    /// other platforms.
-    fn set_window_appearance(&self, _appearance: Option<WindowAppearance>) {}
-
     fn open_url(&self, url: &str);
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>);
 
@@ -211,8 +189,6 @@ pub trait Platform: 'static {
     fn set_dock_menu(&self, menu: Vec<MenuItem>, keymap: &Keymap);
     fn on_app_menu_action(&self, callback: Box<dyn FnMut(&dyn Action)>);
     fn on_validate_app_menu_command(&self, callback: Box<dyn FnMut(&dyn Action) -> bool>);
-
-    fn app_path(&self) -> Result<PathBuf>;
 
     fn set_cursor_style(&self, style: CursorStyle);
 
@@ -311,7 +287,6 @@ pub struct RequestFrameOptions {
 
 pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn bounds(&self) -> Bounds<Pixels>;
-    fn is_maximized(&self) -> bool;
     fn window_bounds(&self) -> WindowBounds;
     fn content_size(&self) -> Size<Pixels>;
     fn resize(&mut self, size: Size<Pixels>);
@@ -331,13 +306,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
         answers: &[PromptButton],
     ) -> oneshot::Receiver<usize>;
     fn activate(&self);
-    /// Requests that the operating system draw attention to this window.
-    fn request_attention(&self) {}
     fn is_active(&self) -> bool;
     /// The current [`WindowVisibility`]. Read once when the window is created;
     /// afterwards changes arrive through [`Self::on_visibility_change`].
     fn visibility(&self) -> WindowVisibility;
-    fn background_appearance(&self) -> WindowBackgroundAppearance;
     fn set_title(&mut self, title: &str);
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance);
     fn minimize(&self);
@@ -381,24 +353,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     fn set_edited(&mut self, _edited: bool) {}
     fn set_document_path(&self, _path: Option<&Path>) {}
-    fn toggle_simple_fullscreen(&self) {}
-    fn is_simple_fullscreen(&self) -> bool {
-        false
-    }
 
-    fn set_traffic_light_position(&self, _position: Point<Pixels>) {}
     fn show_character_palette(&self) {}
     fn titlebar_double_click(&self, _is_resizable: bool, _is_minimizable: bool) {}
 
-    fn native_window_state(&self) -> Option<Vec<u8>> {
-        None
-    }
-    fn restore_native_window_state(&self, _state: &[u8]) {}
-
     fn start_window_move(&self) {}
     fn update_ime_position(&self, _bounds: Bounds<Pixels>);
-
-    fn play_system_bell(&self) {}
 }
 
 pub type RunnableVariant = Runnable;
@@ -412,15 +372,10 @@ pub trait PlatformDispatcher: Send + Sync {
 }
 
 pub trait PlatformTextSystem: Send + Sync {
-    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()>;
-    /// Get all available font names.
-    fn all_font_names(&self) -> Vec<String>;
     /// Get the font ID for a font descriptor.
     fn font_id(&self, descriptor: &Font) -> Result<FontId>;
     /// Get metrics for a font.
     fn font_metrics(&self, font_id: FontId) -> FontMetrics;
-    /// Get typographic bounds for a glyph.
-    fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Bounds<f32>>;
     /// Get the advance width for a glyph.
     fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>>;
     /// Get the glyph ID for a character.
@@ -438,112 +393,6 @@ pub trait PlatformTextSystem: Send + Sync {
     /// Returns the dilation level to use for a glyph painted in the given color.
     fn glyph_dilation_for_color(&self, _color: Hsla) -> u8 {
         0
-    }
-}
-
-#[derive(Default)]
-pub struct NoopTextSystem;
-
-impl PlatformTextSystem for NoopTextSystem {
-    fn add_fonts(&self, _fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        Ok(())
-    }
-
-    fn all_font_names(&self) -> Vec<String> {
-        Vec::new()
-    }
-
-    fn font_id(&self, _descriptor: &Font) -> Result<FontId> {
-        Ok(FontId(1))
-    }
-
-    fn font_metrics(&self, _font_id: FontId) -> FontMetrics {
-        FontMetrics {
-            units_per_em: 1000,
-            ascent: 1025.0,
-            descent: -275.0,
-            line_gap: 0.0,
-            underline_position: -95.0,
-            underline_thickness: 60.0,
-            cap_height: 698.0,
-            x_height: 516.0,
-            bounding_box: Bounds {
-                origin: Point { x: -260.0, y: -245.0 },
-                size: Size { width: 1501.0, height: 1364.0 },
-            },
-            em_width: 392.0,
-            em_advance: 600.0,
-            ch_width: 392.0,
-            ch_advance: 600.0,
-        }
-    }
-
-    fn typographic_bounds(&self, _font_id: FontId, _glyph_id: GlyphId) -> Result<Bounds<f32>> {
-        Ok(Bounds { origin: Point { x: 54.0, y: 0.0 }, size: size(392.0, 528.0) })
-    }
-
-    fn advance(&self, _font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>> {
-        Ok(size(600.0 * glyph_id.0 as f32, 0.0))
-    }
-
-    fn glyph_for_char(&self, _font_id: FontId, ch: char) -> Option<GlyphId> {
-        Some(GlyphId(ch.len_utf16() as u32))
-    }
-
-    fn glyph_raster_bounds(&self, _params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
-        Ok(Bounds::default())
-    }
-
-    fn rasterize_glyph(
-        &self,
-        _params: &RenderGlyphParams,
-        raster_bounds: Bounds<DevicePixels>,
-    ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
-        Ok((raster_bounds.size, Vec::new()))
-    }
-
-    fn layout_line(&self, text: &str, font_size: Pixels, _runs: &[FontRun]) -> LineLayout {
-        let mut position = px(0.);
-        let metrics = self.font_metrics(FontId(0));
-        let em_width = font_size
-            * self
-                .advance(FontId(0), self.glyph_for_char(FontId(0), 'm').expect("test font has an 'm' glyph"))
-                .expect("test font has glyph advances")
-                .width
-            / metrics.units_per_em as f32;
-        let mut glyphs = Vec::new();
-        for (ix, c) in text.char_indices() {
-            if let Some(glyph) = self.glyph_for_char(FontId(0), c) {
-                glyphs.push(ShapedGlyph {
-                    id: glyph,
-                    position: point(position, px(0.)),
-                    index: ix,
-                    is_emoji: glyph.0 == 2,
-                });
-                if glyph.0 == 2 {
-                    position += em_width * 2.0;
-                } else {
-                    position += em_width;
-                }
-            } else {
-                position += em_width;
-            }
-        }
-        let mut runs = Vec::default();
-        if glyphs.is_empty() {
-            position = px(0.);
-        } else {
-            runs.push(ShapedRun { font_id: FontId(0), glyphs });
-        }
-
-        LineLayout {
-            font_size,
-            width: position,
-            ascent: font_size * (metrics.ascent / metrics.units_per_em as f32),
-            descent: font_size * (metrics.descent / metrics.units_per_em as f32),
-            runs,
-            len: text.len(),
-        }
     }
 }
 
@@ -615,15 +464,6 @@ pub struct AtlasState<Backend> {
 impl<Backend> AtlasState<Backend> {
     pub fn new(backend: Backend) -> Self {
         Self { tiles_by_key: FxHashMap::default(), backend }
-    }
-
-    pub fn contains(&self, key: &AtlasKey) -> bool {
-        self.tiles_by_key.contains_key(key)
-    }
-
-    pub fn clear(&mut self, reset_backend: impl FnOnce(&mut Backend)) {
-        self.tiles_by_key.clear();
-        reset_backend(&mut self.backend);
     }
 }
 
@@ -1126,12 +966,6 @@ impl WindowBounds {
             WindowBounds::Fullscreen(bounds) => *bounds,
         }
     }
-
-    /// Creates a new window bounds that centers the window on the screen.
-    // lint: expect(module_cycle)
-    pub fn centered(size: Size<Pixels>, cx: &App) -> Self {
-        WindowBounds::Windowed(Bounds::centered(None, size, cx))
-    }
 }
 
 impl Default for WindowOptions {
@@ -1631,11 +1465,6 @@ impl Hash for Image {
 }
 
 impl Image {
-    /// An empty image containing no data.
-    pub fn empty() -> Self {
-        Self::from_bytes(ImageFormat::Png, Vec::new())
-    }
-
     /// Create an image from a format and bytes.
     pub fn from_bytes(format: ImageFormat, bytes: Vec<u8>) -> Self {
         Self { id: hash(&bytes), format, bytes }
@@ -1680,16 +1509,6 @@ impl Image {
         };
 
         Ok(Arc::new(RenderImage::new(frames)))
-    }
-
-    /// Get the format of the clipboard image.
-    pub const fn format(&self) -> ImageFormat {
-        self.format
-    }
-
-    /// Get the raw bytes of the clipboard image.
-    pub const fn bytes(&self) -> &[u8] {
-        self.bytes.as_slice()
     }
 }
 
@@ -1744,23 +1563,22 @@ impl From<String> for ClipboardString {
 }
 
 #[cfg(test)]
-mod image_tests {
+mod tests {
     use std::time::Duration;
 
     use crate::ClipboardString;
-
-    #[test]
-    fn clipboard_text_hash_is_deterministic() {
-        assert_eq!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hello"));
-        assert_ne!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hellO"));
-    }
-
     use crate::Image;
     use crate::ImageFormat;
     use crate::SvgRenderer;
     use crate::decode_gif_image;
     use crate::decode_webp_image;
     use crate::size;
+
+    #[test]
+    fn clipboard_text_hash_is_deterministic() {
+        assert_eq!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hello"));
+        assert_ne!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hellO"));
+    }
 
     // 1x1 2-frame animated WebP (frame 0: red, frame 1: blue, 100ms delay each).
     const ANIMATED_WEBP: &[u8] = &[

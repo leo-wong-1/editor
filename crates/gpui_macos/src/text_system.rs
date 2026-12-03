@@ -32,7 +32,6 @@ use gpui::px;
 use gpui::swap_rgba_pa_to_bgra;
 use gpui_shared_string::SharedString;
 use objc2_core_foundation::CFArray;
-use objc2_core_foundation::CFData;
 use objc2_core_foundation::CFDictionary;
 use objc2_core_foundation::CFMutableAttributedString;
 use objc2_core_foundation::CFNumber;
@@ -47,18 +46,13 @@ use objc2_core_foundation::kCFPreferencesCurrentApplication;
 use objc2_core_graphics::CGBitmapContextCreate;
 use objc2_core_graphics::CGColorSpace;
 use objc2_core_graphics::CGContext;
-use objc2_core_graphics::CGDataProvider;
-use objc2_core_graphics::CGFont;
 use objc2_core_graphics::CGGlyph;
 use objc2_core_graphics::CGImageAlphaInfo;
 use objc2_core_graphics::CGTextDrawingMode;
 use objc2_core_text::CTFont;
-use objc2_core_text::CTFontCollection;
-use objc2_core_text::CTFontDescriptor;
 use objc2_core_text::CTLine;
 use objc2_core_text::CTRun;
 use objc2_core_text::kCTFontAttributeName;
-use objc2_core_text::kCTFontFamilyNameAttribute;
 use parking_lot::RwLock;
 use parking_lot::RwLockUpgradableReadGuard;
 use rustc_hash::FxHashMap;
@@ -108,20 +102,6 @@ impl Default for AppleTextSystem {
 }
 
 impl PlatformTextSystem for AppleTextSystem {
-    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        self.0.write().add_fonts(fonts)
-    }
-
-    fn all_font_names(&self) -> Vec<String> {
-        let mut names = Vec::new();
-        let collection = unsafe { CTFontCollection::from_available_fonts(None) };
-        if let Some(descriptors) = font::matching_descriptors(&collection) {
-            names.extend(descriptors.iter().filter_map(|descriptor| family_name(&descriptor)));
-        }
-        names.extend(self.0.read().memory_fonts.iter().map(|font| unsafe { font.family_name() }.to_string()));
-        names
-    }
-
     fn font_id(&self, font: &Font) -> Result<FontId> {
         let lock = self.0.upgradable_read();
         if let Some(font_id) = lock.font_selections.get(font) {
@@ -155,10 +135,6 @@ impl PlatformTextSystem for AppleTextSystem {
 
     fn font_metrics(&self, font_id: FontId) -> FontMetrics {
         font::metrics(&self.0.read().fonts[font_id.0])
-    }
-
-    fn typographic_bounds(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Bounds<f32>> {
-        Ok(font::typographic_bounds(&self.0.read().fonts[font_id.0], glyph_id.0))
     }
 
     fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>> {
@@ -215,20 +191,6 @@ fn font_smoothing_allowed_by_user() -> bool {
 }
 
 impl AppleTextSystemState {
-    fn add_fonts(&mut self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        for bytes in fonts {
-            let data = match bytes {
-                Cow::Borrowed(embedded_font) => CFData::from_static_bytes(embedded_font),
-                Cow::Owned(bytes) => CFData::from_bytes(&bytes),
-            };
-            let font = CGDataProvider::with_cf_data(Some(&data))
-                .and_then(|data_provider| CGFont::with_data_provider(&data_provider))
-                .ok_or_else(|| anyhow!("Could not load a font."))?;
-            self.memory_fonts.push(SyncFont(font::from_core_graphics_font(&font)));
-        }
-        Ok(())
-    }
-
     fn load_family(&mut self, name: &str, features: &FontFeatures) -> Result<SmallVec<[FontId; 4]>> {
         let name = gpui::font_name_with_fallbacks(name, ".AppleSystemUIFont");
 
@@ -569,35 +531,5 @@ unsafe fn run_values<T: Copy + Default>(
     Cow::Owned(values)
 }
 
-fn family_name(descriptor: &CTFontDescriptor) -> Option<String> {
-    let value = unsafe { descriptor.attribute(kCTFontFamilyNameAttribute) }?;
-    Some(value.downcast::<CFString>().ok()?.to_string())
-}
-
 #[cfg(test)]
-mod tests {
-    use gpui::PlatformTextSystem as _;
-    use gpui::font;
-
-    use super::AppleTextSystem;
-
-    #[test]
-    fn font_metrics_carry_em_and_ch_measures() {
-        let text_system = AppleTextSystem::new();
-        let font_id = text_system.font_id(&font("Menlo")).unwrap();
-        let metrics = text_system.font_metrics(font_id);
-        let width = |character| {
-            let glyph_id = text_system.glyph_for_char(font_id, character).unwrap();
-            text_system.typographic_bounds(font_id, glyph_id).unwrap().size.width
-        };
-        let advance = |character| {
-            let glyph_id = text_system.glyph_for_char(font_id, character).unwrap();
-            text_system.advance(font_id, glyph_id).unwrap().width
-        };
-        assert!(metrics.em_advance > 0.);
-        assert_eq!(metrics.em_width, width('m'));
-        assert_eq!(metrics.em_advance, advance('m'));
-        assert_eq!(metrics.ch_width, width('0'));
-        assert_eq!(metrics.ch_advance, advance('0'));
-    }
-}
+mod tests {}

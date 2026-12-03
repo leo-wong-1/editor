@@ -70,10 +70,6 @@ macro_rules! action {
                 $name
             }
 
-            fn name_for_type() -> &'static str {
-                $name
-            }
-
             fn partial_eq(&self, action: &dyn $crate::Action) -> bool {
                 action.as_any().downcast_ref::<Self>().is_some_and(|action| self == action)
             }
@@ -100,11 +96,6 @@ pub trait Action: Any + Send {
 
     /// Get the name of this action, for displaying in UI.
     fn name(&self) -> &'static str;
-
-    /// Get the name of this action type (static).
-    fn name_for_type() -> &'static str
-    where
-        Self: Sized;
 }
 
 impl Debug for dyn Action {
@@ -278,7 +269,7 @@ mod tests {
     #[test]
     fn no_register_action_is_not_named_in_registry() {
         let registry = ActionRegistry::default();
-        assert_eq!(Unregistered::name_for_type(), "action_test::Unregistered");
+        assert_eq!(Unregistered(1).name(), "action_test::Unregistered");
         assert!(!registry.all_action_names().contains(&"action_test::Unregistered"));
         assert!(Unregistered(1).partial_eq(&Unregistered(1)));
         assert!(!Unregistered(1).partial_eq(&Unregistered(2)));

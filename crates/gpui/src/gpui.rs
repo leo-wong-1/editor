@@ -69,8 +69,6 @@ pub use app::Context;
 pub(crate) use app::Effect;
 pub use app::Entity;
 pub use app::EntityId;
-#[cfg(test)]
-pub(crate) use app::EntityMap;
 pub use app::GpuiBorrow;
 pub(crate) use app::InputPreference;
 pub(crate) use app::Slot;
@@ -89,21 +87,17 @@ pub(crate) use color::BackgroundTag;
 pub use color::Hsla;
 pub use color::Rgba;
 pub use color::black;
-pub use color::blue;
 pub use color::checkerboard;
 pub use color::hsla;
 pub use color::linear_color_stop;
 pub use color::linear_gradient;
 pub use color::pattern_slash;
-pub use color::red;
 pub use color::rgb;
-pub use color::rgba;
 pub use color::solid_background;
 pub use color::swap_rgba_pa_to_bgra;
 pub use color::transparent_black;
 pub use color::transparent_white;
 pub use color::white;
-pub use color::yellow;
 pub use element::AnyElement;
 pub(crate) use element::EMPTY_PATH_HASH;
 pub use element::Element;
@@ -125,7 +119,6 @@ pub use elements::Div;
 pub use elements::DivFrameState;
 pub use elements::DragMoveEvent;
 pub(crate) use elements::ImageAssetLoader;
-pub(crate) use elements::ImageCache;
 pub use elements::ImageCacheError;
 pub use elements::ImageCacheProvider;
 pub use elements::ImageSource;
@@ -157,7 +150,6 @@ pub use elements::deferred;
 pub use elements::div;
 pub use elements::ease_in_out;
 pub use elements::ease_out_quint;
-pub use elements::image_cache;
 pub use elements::img;
 pub use elements::list;
 pub use elements::pulsating_between;
@@ -197,8 +189,6 @@ pub use geometry::ScaledPixels;
 pub use geometry::Size;
 pub use geometry::SizeRefinement;
 pub use geometry::auto;
-pub use geometry::bounds;
-pub use geometry::percentage;
 pub(crate) use geometry::phi;
 pub use geometry::point;
 pub use geometry::px;
@@ -272,7 +262,6 @@ pub use platform::Keystroke;
 pub use platform::Menu;
 pub use platform::MenuItem;
 pub use platform::Modifiers;
-pub use platform::NoopTextSystem;
 pub use platform::OsAction;
 pub use platform::OsMenu;
 pub use platform::PathPromptOptions;
@@ -331,7 +320,6 @@ pub use style::GridTemplate;
 pub(crate) use style::GridTemplateMinSize;
 pub use style::HighlightStyle;
 pub use style::JustifyContent;
-pub use style::ObjectFit;
 pub use style::Overflow;
 pub use style::Position;
 pub use style::StrikethroughStyle;
@@ -509,9 +497,6 @@ pub trait VisualContext: AppContext {
     /// The result type for window operations.
     type Result<T>;
 
-    /// Returns the handle of the window associated with this context.
-    fn window_handle(&self) -> AnyWindowHandle;
-
     /// Update a view with the given callback.
     fn update_window_entity<T: 'static, R>(
         &mut self,
@@ -524,19 +509,6 @@ pub trait VisualContext: AppContext {
         &mut self,
         build_entity: impl FnOnce(&mut Window, &mut Context<T>) -> T,
     ) -> Self::Result<Entity<T>>;
-
-    /// Replace the root view of a window with a new view.
-    fn replace_root_view<V>(
-        &mut self,
-        build_view: impl FnOnce(&mut Window, &mut Context<V>) -> V,
-    ) -> Self::Result<Entity<V>>
-    where
-        V: 'static + Render;
-
-    /// Focus a entity in the window, if it implements the [`Focusable`] trait.
-    fn focus<V>(&mut self, entity: &Entity<V>) -> Self::Result<()>
-    where
-        V: Focusable;
 }
 
 /// A trait for tying together the types of a GPUI entity and the events it can
@@ -552,10 +524,6 @@ pub trait BorrowAppContext {
     fn update_global<G, R>(&mut self, f: impl FnOnce(&mut G, &mut Self) -> R) -> R
     where
         G: Global;
-    /// Updates the global state of the given type, creating a default if it didn't exist before.
-    fn update_default_global<G, R>(&mut self, f: impl FnOnce(&mut G, &mut Self) -> R) -> R
-    where
-        G: Global + Default;
 }
 
 impl<C> BorrowAppContext for C
@@ -575,13 +543,5 @@ where
         let result = f(&mut global, self);
         self.borrow_mut().end_global_lease(global);
         result
-    }
-
-    fn update_default_global<G, R>(&mut self, f: impl FnOnce(&mut G, &mut Self) -> R) -> R
-    where
-        G: Global + Default,
-    {
-        self.borrow_mut().default_global::<G>();
-        self.update_global(f)
     }
 }

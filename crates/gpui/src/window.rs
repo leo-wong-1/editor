@@ -61,7 +61,6 @@ use crate::Entity;
 use crate::EntityId;
 use crate::EventEmitter;
 use crate::FrameStats;
-use crate::Global;
 // lint: expect(module_cycle)
 use crate::GlobalElementId;
 use crate::InputHandler;
@@ -103,7 +102,6 @@ use crate::UiElement;
 // lint: expect(module_cycle)
 use crate::UiText;
 use crate::WindowAppearance;
-use crate::WindowBackgroundAppearance;
 use crate::WindowBounds;
 use crate::WindowOptions;
 use crate::WindowParams;
@@ -1194,21 +1192,6 @@ impl Window {
         }
     }
 
-    /// Whether the platform is presenting this window's frames (see
-    /// [`WindowVisibility`]).
-    pub const fn visibility(&self) -> WindowVisibility {
-        self.visibility
-    }
-
-    /// Whether frames drawn for this window will be shown.
-    ///
-    /// This is not the window's shown/hidden state: a shown window that is
-    /// fully behind another window, minimized, or on a sleeping display is not
-    /// visible here.
-    pub fn is_visible(&self) -> bool {
-        self.visibility.is_visible()
-    }
-
     /// Replaces the root entity of the window with a new one.
     pub fn replace_root<E>(
         &mut self,
@@ -1331,27 +1314,10 @@ impl Window {
         style
     }
 
-    /// Check if the platform window is maximized.
-    pub fn is_maximized(&self) -> bool {
-        self.platform_window.is_maximized()
-    }
-
     /// Return the `WindowBounds` to indicate that how a window should be opened
     /// after it has been closed.
     fn window_bounds(&self) -> WindowBounds {
         self.platform_window.window_bounds()
-    }
-
-    /// Encode the window's native restorable state into an opaque blob.
-    /// Returns `None` on platforms without native state restoration or if encoding fails.
-    pub fn native_window_state(&self) -> Option<Vec<u8>> {
-        self.platform_window.native_window_state()
-    }
-
-    /// Restore the window's native state from a blob previously produced
-    /// by [`Window::native_window_state`]. A no-op on platforms without native state restoration.
-    pub fn restore_native_window_state(&self, state: &[u8]) {
-        self.platform_window.restore_native_window_state(state);
     }
 
     /// Dispatch the given action on the currently focused element.
@@ -1376,35 +1342,6 @@ impl Window {
         cx.defer(move |cx| {
             handle.update(cx, |_, window, cx| f(window, cx)).ok();
         });
-    }
-
-    /// Subscribe to events emitted by a entity.
-    /// The entity to which you're subscribing must implement the [`EventEmitter`] trait.
-    /// The callback will be invoked a handle to the emitting entity, the event, and a window context for the current window.
-    pub fn observe<T: 'static>(
-        &mut self,
-        observed: &Entity<T>,
-        cx: &mut App,
-        mut on_notify: impl FnMut(Entity<T>, &mut Window, &mut App) + 'static,
-    ) -> Subscription {
-        let entity_id = observed.entity_id();
-        let observed = observed.downgrade();
-        let window_handle = self.handle;
-        cx.new_observer(
-            entity_id,
-            Box::new(move |cx| {
-                window_handle
-                    .update(cx, |_, window, cx| {
-                        if let Some(handle) = observed.upgrade() {
-                            on_notify(handle, window, cx);
-                            true
-                        } else {
-                            false
-                        }
-                    })
-                    .unwrap_or(false)
-            }),
-        )
     }
 
     /// Subscribe to events emitted by a entity.
@@ -1441,27 +1378,6 @@ impl Window {
                         .unwrap_or(false)
                 }),
             ),
-        )
-    }
-
-    /// Register a callback to be invoked when the given `Entity` is released.
-    pub fn observe_release<T>(
-        &self,
-        entity: &Entity<T>,
-        cx: &mut App,
-        on_release: impl FnOnce(&mut T, &mut Window, &mut App) + 'static,
-    ) -> Subscription
-    where
-        T: 'static,
-    {
-        let entity_id = entity.entity_id();
-        let window_handle = self.handle;
-        cx.release_listeners.insert(
-            entity_id,
-            Box::new(move |entity, cx| {
-                let entity = entity.downcast_mut().expect("invalid entity type");
-                window_handle.update(cx, |_, window, cx| on_release(entity, window, cx)).ok();
-            }),
         )
     }
 
@@ -1549,14 +1465,6 @@ impl Window {
         }
     }
 
-    /// The time between refreshes of the display the window is on, as of the
-    /// platform's last display change notification. Variable refresh rate
-    /// displays report their maximum rate. Returns `None` when the platform
-    /// doesn't report it.
-    pub fn refresh_interval(&self, cx: &App) -> Option<Duration> {
-        cx.display_refresh_interval(self.display_id?)
-    }
-
     /// Returns the bounds of the current window in the global coordinate space, which could span across multiple displays.
     pub fn bounds(&self) -> Bounds<Pixels> {
         self.platform_window.bounds()
@@ -1570,13 +1478,6 @@ impl Window {
     /// Returns whether or not the window is currently fullscreen.
     pub fn is_fullscreen(&self) -> bool {
         self.platform_window.is_fullscreen()
-    }
-
-    /// Returns whether the window is currently in simple (borderless) fullscreen,
-    /// where it covers the entire screen including the menu bar and notch area.
-    /// Always `false` on platforms other than macOS.
-    pub fn is_simple_fullscreen(&self) -> bool {
-        self.platform_window.is_simple_fullscreen()
     }
 
     pub(crate) fn appearance_changed(&mut self, cx: &mut App) {
@@ -1622,29 +1523,9 @@ impl Window {
         self.platform_window.start_window_move();
     }
 
-    /// Returns whether this window is resizable.
-    pub const fn is_resizable(&self) -> bool {
-        self.is_resizable
-    }
-
-    /// Returns whether this window is minimizable.
-    pub const fn is_minimizable(&self) -> bool {
-        self.is_minimizable
-    }
-
     /// Updates the window's title at the platform level.
     pub fn set_window_title(&mut self, title: &str) {
         self.platform_window.set_title(title);
-    }
-
-    /// Sets the position of the macOS traffic light buttons.
-    pub fn set_traffic_light_position(&self, position: Point<Pixels>) {
-        self.platform_window.set_traffic_light_position(position);
-    }
-
-    /// Sets the window background appearance.
-    pub fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
-        self.platform_window.set_background_appearance(background_appearance);
     }
 
     /// Mark the window as dirty at the platform level.
@@ -1763,11 +1644,6 @@ impl Window {
     /// This is used for focus-visible styling to show focus indicators only for keyboard navigation.
     pub(crate) fn last_input_was_keyboard(&self) -> bool {
         self.last_input_modality == InputModality::Keyboard
-    }
-
-    /// The current state of the keyboard's capslock.
-    pub const fn capslock(&self) -> Capslock {
-        self.capslock
     }
 
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
@@ -2615,33 +2491,7 @@ impl Window {
         )
     }
 
-    /// Add a node to the layout tree for the current frame. Instead of taking a `Style` and children,
-    /// this variant takes a function that is invoked during layout so you can use arbitrary logic to
-    /// determine the element's size.
-    ///
-    /// The given closure is invoked at layout time with the known dimensions and available space and
-    /// returns a `Size`. It is taken to measure differently from the one the element passed last
-    /// frame, so the node and its ancestors are laid out again every frame; see
-    /// [`Self::request_retained_measured_layout`] for the alternative.
-    ///
-    /// This method should only be called as part of the request_layout or prepaint phase of element drawing.
-    pub fn request_measured_layout<F>(&mut self, style: Style, measure: F) -> LayoutId
-    where
-        F: Fn(Size<Option<Pixels>>, Size<AvailableSpace>, &mut Window, &mut App) -> Size<Pixels> + 'static,
-    {
-        let rem_size = self.rem_size();
-        let scale_factor = self.scale_factor();
-        let scope = self.element_id_stack.hash();
-        self.layout_engine.as_mut().expect("layout engine is present outside compute_layout").request_measured_layout(
-            scope,
-            &style,
-            rem_size,
-            scale_factor,
-            Box::new(measure),
-        )
-    }
-
-    /// Like [`Self::request_measured_layout`], for a measure function that can be kept between frames.
+    /// Requests a layout sized by a measure function that can be kept between frames.
     ///
     /// `new` returns the measure function along with a state describing what it measures. When the
     /// element in this position passed a state of the same type last frame and `retain` accepts
@@ -2848,50 +2698,6 @@ impl Window {
         ));
     }
 
-    /// Register a listener to be called when the given focus handle or one of its descendants receives focus.
-    /// This does not fire if the given focus handle - or one of its descendants - was previously focused.
-    /// Returns a subscription and persists until the subscription is dropped.
-    pub fn on_focus_in(
-        &mut self,
-        handle: &FocusHandle,
-        cx: &mut App,
-        mut listener: impl FnMut(&mut Window, &mut App) + 'static,
-    ) -> Subscription {
-        let focus_id = handle.id;
-        let (subscription, activate) = self.new_focus_listener(Box::new(move |event, window, cx| {
-            if event.is_focus_in(focus_id) {
-                listener(window, cx);
-            }
-            true
-        }));
-        cx.defer(move |_| activate());
-        subscription
-    }
-
-    /// Register a listener to be called when the given focus handle or one of its descendants loses focus.
-    /// Returns a subscription and persists until the subscription is dropped.
-    pub fn on_focus_out(
-        &mut self,
-        handle: &FocusHandle,
-        cx: &mut App,
-        mut listener: impl FnMut(FocusOutEvent, &mut Window, &mut App) + 'static,
-    ) -> Subscription {
-        let focus_id = handle.id;
-        let (subscription, activate) = self.new_focus_listener(Box::new(move |event, window, cx| {
-            if let Some(blurred_id) = event.previous_focus_path.last().copied()
-                && event.is_focus_out(focus_id)
-            {
-                let event = FocusOutEvent {
-                    blurred: WeakFocusHandle { id: blurred_id, handles: Arc::downgrade(&cx.focus_handles) },
-                };
-                listener(event, window, cx);
-            }
-            true
-        }));
-        cx.defer(move |_| activate());
-        subscription
-    }
-
     fn reset_cursor_style(&self, cx: &App) {
         // Set the cursor only if we're the active window.
         if self.is_window_active() {
@@ -2904,30 +2710,9 @@ impl Window {
         }
     }
 
-    /// Register the given handler to be invoked whenever the global of the given type
-    /// is updated.
-    pub fn observe_global<G: Global>(
-        &mut self,
-        cx: &mut App,
-        f: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Subscription {
-        let window_handle = self.handle;
-        let (subscription, activate) = cx.global_observers.insert_pending(
-            TypeId::of::<G>(),
-            Box::new(move |cx| window_handle.update(cx, |_, window, cx| f(window, cx)).is_ok()),
-        );
-        cx.defer(move |_| activate());
-        subscription
-    }
-
     /// Focus the current window and bring it to the foreground at the platform level.
     pub fn activate_window(&self) {
         self.platform_window.activate();
-    }
-
-    /// Requests that the operating system draw attention to this window.
-    pub fn request_attention(&self) {
-        self.platform_window.request_attention();
     }
 
     /// Minimize the current window at the platform level.
@@ -2938,14 +2723,6 @@ impl Window {
     /// Toggle full screen status on the current window at the platform level.
     pub fn toggle_fullscreen(&self) {
         self.platform_window.toggle_fullscreen();
-    }
-
-    /// Toggle simple (borderless) fullscreen, where the window covers the entire
-    /// screen including the menu bar and, on notched displays, the area around the
-    /// notch. Unlike [`Window::toggle_fullscreen`], this does not move the window
-    /// into its own Mission Control space. Only has an effect on macOS.
-    pub fn toggle_simple_fullscreen(&self) {
-        self.platform_window.toggle_simple_fullscreen();
     }
 
     /// Updates the IME panel position suggestions for languages like japanese, chinese.
@@ -3029,12 +2806,6 @@ impl Window {
     /// This is macOS specific.
     pub fn window_title(&self) -> String {
         self.platform_window.get_title()
-    }
-
-    /// Request the OS to play an alert sound. On some platforms this is associated
-    /// with the window, for others it's just a simple global function call.
-    pub fn play_system_bell(&self) {
-        self.platform_window.play_system_bell();
     }
 
     #[inline(never)]

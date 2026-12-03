@@ -14,10 +14,7 @@ use crate::Point;
 use crate::point;
 
 /// An event from a platform input source.
-pub trait InputEvent: 'static {
-    /// Convert this event into the platform input enum.
-    fn to_platform_input(self) -> PlatformInput;
-}
+pub trait InputEvent: 'static {}
 
 /// A key event from the platform.
 pub trait KeyEvent: InputEvent {}
@@ -39,11 +36,7 @@ pub struct KeyDownEvent {
     pub prefer_character_input: bool,
 }
 
-impl InputEvent for KeyDownEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::KeyDown(self)
-    }
-}
+impl InputEvent for KeyDownEvent {}
 
 impl KeyEvent for KeyDownEvent {}
 
@@ -54,11 +47,7 @@ pub struct KeyUpEvent {
     pub keystroke: Keystroke,
 }
 
-impl InputEvent for KeyUpEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::KeyUp(self)
-    }
-}
+impl InputEvent for KeyUpEvent {}
 
 impl KeyEvent for KeyUpEvent {}
 
@@ -71,11 +60,7 @@ pub struct ModifiersChangedEvent {
     pub capslock: Capslock,
 }
 
-impl InputEvent for ModifiersChangedEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::ModifiersChanged(self)
-    }
-}
+impl InputEvent for ModifiersChangedEvent {}
 
 impl KeyEvent for ModifiersChangedEvent {}
 
@@ -120,11 +105,7 @@ pub struct MouseDownEvent {
     pub first_mouse: bool,
 }
 
-impl InputEvent for MouseDownEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::MouseDown(self)
-    }
-}
+impl InputEvent for MouseDownEvent {}
 
 impl MouseEvent for MouseDownEvent {}
 
@@ -144,11 +125,7 @@ pub struct MouseUpEvent {
     pub click_count: usize,
 }
 
-impl InputEvent for MouseUpEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::MouseUp(self)
-    }
-}
+impl InputEvent for MouseUpEvent {}
 
 impl MouseEvent for MouseUpEvent {}
 
@@ -188,11 +165,7 @@ pub struct MousePressureEvent {
     pub modifiers: Modifiers,
 }
 
-impl InputEvent for MousePressureEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::MousePressure(self)
-    }
-}
+impl InputEvent for MousePressureEvent {}
 
 impl MouseEvent for MousePressureEvent {}
 
@@ -343,19 +316,6 @@ pub enum MouseButton {
     Navigate(NavigationDirection),
 }
 
-impl MouseButton {
-    /// Get all the mouse buttons in a list.
-    pub fn all() -> Vec<Self> {
-        vec![
-            MouseButton::Left,
-            MouseButton::Right,
-            MouseButton::Middle,
-            MouseButton::Navigate(NavigationDirection::Back),
-            MouseButton::Navigate(NavigationDirection::Forward),
-        ]
-    }
-}
-
 /// A navigation direction, such as back or forward.
 #[derive(Hash, Default, PartialEq, Eq, Copy, Clone, Debug)]
 pub enum NavigationDirection {
@@ -380,11 +340,7 @@ pub struct MouseMoveEvent {
     pub modifiers: Modifiers,
 }
 
-impl InputEvent for MouseMoveEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::MouseMove(self)
-    }
-}
+impl InputEvent for MouseMoveEvent {}
 
 impl MouseEvent for MouseMoveEvent {}
 
@@ -411,11 +367,7 @@ pub struct ScrollWheelEvent {
     pub touch_phase: TouchPhase,
 }
 
-impl InputEvent for ScrollWheelEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::ScrollWheel(self)
-    }
-}
+impl InputEvent for ScrollWheelEvent {}
 
 impl MouseEvent for ScrollWheelEvent {}
 
@@ -462,11 +414,7 @@ pub struct PinchEvent {
     pub phase: TouchPhase,
 }
 
-impl InputEvent for PinchEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::Pinch(self)
-    }
-}
+impl InputEvent for PinchEvent {}
 
 impl MouseEvent for PinchEvent {}
 
@@ -533,11 +481,7 @@ pub struct MouseExitEvent {
     pub modifiers: Modifiers,
 }
 
-impl InputEvent for MouseExitEvent {
-    fn to_platform_input(self) -> PlatformInput {
-        PlatformInput::MouseExited(self)
-    }
-}
+impl InputEvent for MouseExitEvent {}
 
 impl MouseEvent for MouseExitEvent {}
 

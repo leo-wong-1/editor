@@ -73,24 +73,6 @@ pub trait AnimationExt {
             animations: smallvec::smallvec![animation],
         }
     }
-
-    /// Render this component or element with a chain of animations.
-    fn with_animations(
-        self,
-        id: impl Into<ElementId>,
-        animations: Vec<Animation>,
-        animator: impl Fn(Self, usize, f32) -> Self + 'static,
-    ) -> AnimationElement<Self>
-    where
-        Self: Sized,
-    {
-        AnimationElement {
-            id: id.into(),
-            element: Some(self),
-            animator: Box::new(animator),
-            animations: animations.into(),
-        }
-    }
 }
 
 impl<E: IntoElement + 'static> AnimationExt for E {}

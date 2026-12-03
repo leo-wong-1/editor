@@ -17,25 +17,6 @@ pub struct Menu {
     pub disabled: bool,
 }
 
-impl Menu {
-    /// Create a new Menu with the given name.
-    pub fn new(name: impl Into<SharedString>) -> Self {
-        Self { name: name.into(), items: vec![], disabled: false }
-    }
-
-    /// Set items to be in this menu.
-    pub fn items(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
-        self.items = items.into_iter().collect();
-        self
-    }
-
-    /// Set whether this menu is disabled.
-    pub const fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
 /// OS menus are menus that are recognized by the operating system
 /// This allows the operating system to provide specialized items for
 /// these menus.
@@ -114,55 +95,6 @@ impl MenuItem {
             os_action: Some(os_action),
             checked: false,
             disabled: false,
-        }
-    }
-
-    /// Set whether this menu item is checked.
-    ///
-    /// Only for [`MenuItem::Action`], otherwise, will be ignored.
-    pub const fn checked(mut self, checked: bool) -> Self {
-        if let MenuItem::Action { checked: old, .. } = &mut self {
-            *old = checked;
-        }
-        self
-    }
-
-    /// Returns whether this menu item is checked.
-    ///
-    /// Only for [`MenuItem::Action`], otherwise, returns false.
-    #[inline]
-    pub const fn is_checked(&self) -> bool {
-        match self {
-            MenuItem::Action { checked, .. } => *checked,
-            // lint: expect(wildcard_match) naming the rest makes rustc reject the const fn (E0493)
-            _ => false,
-        }
-    }
-
-    /// Set whether this menu item is disabled.
-    pub const fn disabled(mut self, disabled: bool) -> Self {
-        match &mut self {
-            MenuItem::Action { disabled: old, .. } => {
-                *old = disabled;
-            }
-            MenuItem::Submenu(submenu) => {
-                submenu.disabled = disabled;
-            }
-            // lint: expect(wildcard_match) naming the rest makes rustc reject the const fn (E0493)
-            _ => {}
-        }
-        self
-    }
-
-    /// Returns whether this menu item is disabled.
-    ///
-    /// Only for [`MenuItem::Action`] and [`MenuItem::Submenu`], otherwise, returns false.
-    #[inline]
-    pub const fn is_disabled(&self) -> bool {
-        match self {
-            MenuItem::Action { disabled, .. } => *disabled,
-            MenuItem::Submenu(submenu) => submenu.disabled,
-            &MenuItem::Separator | &MenuItem::SystemMenu(_) => false,
         }
     }
 }
