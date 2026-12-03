@@ -1,0 +1,10 @@
+# Makes `sample.rs` a crate of its own, so rust-analyzer analyses it (semantic tokens).
+[package]
+name = "sample"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "sample.rs"
+
+[workspace]

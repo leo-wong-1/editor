@@ -57,11 +57,25 @@
   `assets/` and opens the selected one in a real editor;
   `cargo run -p language_test -- <sample> <file.png>` saves a screenshot of one
   sample and exits. Samples are opened through a real project, so the language
-  comes from the registry and the file name as in the app, and the header
-  names the language and the lexer grammar that highlights it. A screenshot
-  waits up to 3 s for the sample's language to load. No language server runs
-  (no semantic tokens) and no keymap is loaded. Add a file to `assets/` to
-  cover another language; run it before and after a highlighting change.
+  comes from the registry and the file name as in the app. `assets/` is the
+  project's worktree and the editor has the project, so each sample's language
+  servers start as in the app (found through the login shell's environment,
+  which is why the binary answers `--printenv` like `ed`), and semantic
+  tokens, diagnostics and inlay hints show. The header names the language, the
+  lexer grammar that highlights it, the running servers, and "semantic tokens"
+  once a server's tokens are applied; a server that is not installed is simply
+  missing there. No keymap is loaded.
+  - Checked with servers: Rust (rust-analyzer) and TypeScript (tsgo, biome).
+    `assets/Cargo.toml` makes `sample.rs` a crate of its own (rust-analyzer
+    sends no semantic tokens for a file outside a crate); its `Cargo.lock` is
+    committed and its `target/` ignored. Other samples start their servers
+    too when installed, but are loose files with no project around them.
+  - A screenshot is taken once the sample is settled for 1 s: the language is
+    loaded and, for a language with semantic token rules, the tokens are in
+    and no server reports work in progress. It gives up waiting after 60 s
+    and takes the screenshot anyway (missing server, no tokens, no language).
+  - Add a file to `assets/` to cover another language; run it before and
+    after a highlighting change.
 - Name packages `<topic>_test`. Members are picked up by `test/*`.
 
 ## Running

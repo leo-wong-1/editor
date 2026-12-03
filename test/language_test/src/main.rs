@@ -1,4 +1,5 @@
-//! Opens the sample files in `assets/` in a real editor, to check syntax highlighting by eye:
+//! Opens the sample files in `assets/` in a real editor with their language servers, to check
+//! syntax and semantic highlighting by eye:
 //! `cargo run -p language_test`, or `cargo run -p language_test -- <sample> <file.png>` to
 //! save a screenshot of one sample and exit.
 
@@ -32,10 +33,18 @@ use gpui::div;
 use gpui::px;
 use gpui::size;
 use gpui_shared_string::SharedString;
+use language::Buffer;
 use language::LanguageRegistry;
 use project::Project;
 use ui::font::ui_font;
 use workspace::WorkspaceActions;
+
+const SETTLE_POLL: Duration = Duration::from_millis(100);
+/// A screenshot is taken once the sample stayed settled for this many polls.
+const SETTLED_POLLS: u32 = 10;
+/// A screenshot gives up waiting after this many polls. A language server can take a while:
+/// the first run downloads it (`npx`), and rust-analyzer indexes the standard library.
+const SETTLE_POLLS_MAX: u32 = 600;
 
 struct LanguageTest {
     project: Entity<Project>,
@@ -60,14 +69,21 @@ impl LanguageTest {
             return;
         };
         self.selected = index;
-        let buffer = self.project.update(cx, |project, cx| project.open_local_buffer(path, cx));
+        // The assets folder is a visible worktree: language servers start only for those.
+        let worktree =
+            self.project.update(cx, |project, cx| project.find_or_create_worktree(samples::assets(), true, cx));
+        let project = self.project.clone();
+        let path = path.clone();
         self.opening = cx.spawn_in(window, async move |this, cx| {
+            if worktree.await.is_err() {
+                return;
+            }
+            let buffer = project.update(cx, |project, cx| project.open_local_buffer(&path, cx));
             let Ok(buffer) = buffer.await else {
                 return;
             };
             this.update_in(cx, |this, window, cx| {
-                // No project: language servers are not started, so this shows parsing only.
-                this.editor = Some(cx.new(|cx| Editor::for_buffer(buffer, None, window, cx)));
+                this.editor = Some(cx.new(|cx| Editor::for_buffer(buffer, Some(this.project.clone()), window, cx)));
                 cx.notify();
             })
             .ok();
@@ -75,21 +91,69 @@ impl LanguageTest {
         cx.notify();
     }
 
-    /// Whether the open sample's language is loaded.
-    fn has_language(&self, cx: &App) -> bool {
-        let buffer = self.editor.as_ref().and_then(|editor| editor.read(cx).buffer().read(cx).as_singleton());
-        buffer.is_some_and(|buffer| buffer.read(cx).language().is_some())
+    /// The language servers running for the open sample, by name.
+    fn servers(&self, cx: &App) -> Vec<String> {
+        let Some(language) =
+            self.buffer(cx).and_then(|buffer| buffer.read(cx).language().map(|language| language.name()))
+        else {
+            return Vec::new();
+        };
+        let project = self.project.read(cx);
+        let mut servers = project
+            .language_server_statuses(cx)
+            .filter(|(_, status)| status.language_name.as_ref() == Some(&language))
+            .map(|(_, status)| status.name.0.to_string())
+            .collect::<Vec<_>>();
+        servers.sort();
+        servers
+    }
+
+    /// Whether a language server's semantic tokens are applied to the open sample.
+    fn has_semantic_tokens(&self, cx: &App) -> bool {
+        self.editor.as_ref().is_some_and(|editor| {
+            editor
+                .read(cx)
+                .display_map
+                .read(cx)
+                .all_semantic_token_highlights()
+                .any(|(_, (tokens, _))| !tokens.is_empty())
+        })
+    }
+
+    /// Whether the open sample shows its final highlighting: a language without semantic
+    /// token rules is done once loaded, the others once the tokens are in and no server is
+    /// still working (rust-analyzer sends tokens again when it finishes indexing).
+    fn is_settled(&self, cx: &App) -> bool {
+        let Some(language) = self.buffer(cx).and_then(|buffer| buffer.read(cx).language()) else {
+            return false;
+        };
+        if language.config().semantic_token_rules.is_empty() {
+            return true;
+        }
+        let working =
+            self.project.read(cx).language_server_statuses(cx).any(|(_, status)| !status.pending_work.is_empty());
+        self.has_semantic_tokens(cx) && !working
+    }
+
+    fn buffer(&self, cx: &App) -> Option<Entity<Buffer>> {
+        let editor = self.editor.as_ref()?;
+        editor.read(cx).buffer().read(cx).as_singleton()
     }
 
     /// The language of the open sample and what highlights it.
     fn status(&self, cx: &App) -> SharedString {
-        let buffer = self.editor.as_ref().and_then(|editor| editor.read(cx).buffer().read(cx).as_singleton());
-        let Some(buffer) = buffer else {
+        let Some(buffer) = self.buffer(cx) else {
             return "".into();
         };
         let buffer = buffer.read(cx);
         let language = buffer.language().map(|language| language.name());
-        samples::status(language.as_ref().map(AsRef::as_ref), buffer.syntax_name()).into()
+        samples::status(
+            language.as_ref().map(AsRef::as_ref),
+            buffer.syntax_name(),
+            &self.servers(cx),
+            self.has_semantic_tokens(cx),
+        )
+        .into()
     }
 }
 
@@ -134,6 +198,12 @@ impl Render for LanguageTest {
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let sample = args.next();
+    // Language servers are found through the login shell's environment, which the project
+    // captures by running this binary with `--printenv` (as `ed` does).
+    if sample.as_deref() == Some("--printenv".as_ref()) {
+        util::shell_env::print_env();
+        return;
+    }
     let screenshot = args.next().map(PathBuf::from);
     let samples = samples::list();
     let selected = match &sample {
@@ -178,15 +248,17 @@ fn main() {
         };
         cx.spawn(async move |cx| {
             // Let the sample load. A language takes a moment to load, and until then the file
-            // name picks the grammar. A sample without a language waits it out.
-            cx.background_executor().timer(Duration::from_millis(500)).await;
-            for _ in 0..30 {
-                if window.update(cx, |this, _, cx| this.has_language(cx)).unwrap_or(true) {
+            // name picks the grammar. A sample without a language waits it out, and so does one
+            // whose language server is missing or sends no tokens.
+            let mut settled = 0;
+            for _ in 0..SETTLE_POLLS_MAX {
+                cx.background_executor().timer(SETTLE_POLL).await;
+                let is_settled = window.update(cx, |this, _, cx| this.is_settled(cx)).unwrap_or(true);
+                settled = if is_settled { settled + 1 } else { 0 };
+                if settled == SETTLED_POLLS {
                     break;
                 }
-                cx.background_executor().timer(Duration::from_millis(100)).await;
             }
-            cx.background_executor().timer(Duration::from_millis(100)).await;
             let image = cx.update_window(window.into(), |_, window, cx| {
                 window.draw_if_dirty(cx);
                 window.capture_image()

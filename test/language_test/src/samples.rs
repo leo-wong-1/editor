@@ -3,10 +3,13 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+pub(crate) fn assets() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")
+}
+
 /// The files in `assets/`, by name.
 pub(crate) fn list() -> Vec<PathBuf> {
-    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    let mut samples = std::fs::read_dir(assets)
+    let mut samples = std::fs::read_dir(assets())
         .into_iter()
         .flatten()
         .filter_map(|entry| Some(entry.ok()?.path()))
@@ -20,13 +23,25 @@ pub(crate) fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// The buffer's language and the lexer grammar that highlights it.
-pub(crate) fn status(language: Option<&str>, syntax: Option<&str>) -> String {
+/// The buffer's language and what highlights it: the lexer grammar, then the running
+/// language servers and whether their semantic tokens are applied.
+pub(crate) fn status(
+    language: Option<&str>,
+    syntax: Option<&str>,
+    servers: &[String],
+    semantic_tokens: bool,
+) -> String {
     let language = language.unwrap_or("no language");
+    let mut parts = Vec::new();
     match syntax {
-        Some(syntax) => format!("{language} ({syntax} grammar)"),
-        None => format!("{language} (not highlighted)"),
+        Some(syntax) => parts.push(format!("{syntax} grammar")),
+        None => parts.push("not highlighted".to_owned()),
     }
+    parts.extend(servers.iter().cloned());
+    if semantic_tokens {
+        parts.push("semantic tokens".to_owned());
+    }
+    format!("{language} ({})", parts.join(", "))
 }
 
 #[cfg(test)]
@@ -43,9 +58,27 @@ mod tests {
     }
 
     #[test]
+    fn assets_holds_the_samples() {
+        assert!(list().iter().all(|path| path.parent() == Some(assets().as_path())));
+    }
+
+    #[test]
     fn status_names_the_grammar() {
-        assert_eq!(status(Some("Rust"), Some("rust")), "Rust (rust grammar)");
-        assert_eq!(status(None, Some("c")), "no language (c grammar)");
-        assert_eq!(status(Some("Plain Text"), None), "Plain Text (not highlighted)");
+        assert_eq!(status(Some("Rust"), Some("rust"), &[], false), "Rust (rust grammar)");
+        assert_eq!(status(None, Some("c"), &[], false), "no language (c grammar)");
+        assert_eq!(status(Some("Plain Text"), None, &[], false), "Plain Text (not highlighted)");
+    }
+
+    #[test]
+    fn status_names_the_servers_and_semantic_tokens() {
+        let servers = ["biome".to_owned(), "tsgo".to_owned()];
+        assert_eq!(
+            status(Some("TypeScript"), Some("typescript"), &servers, false),
+            "TypeScript (typescript grammar, biome, tsgo)"
+        );
+        assert_eq!(
+            status(Some("Rust"), Some("rust"), &["rust-analyzer".to_owned()], true),
+            "Rust (rust grammar, rust-analyzer, semantic tokens)"
+        );
     }
 }

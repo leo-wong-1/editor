@@ -1,3 +1,4 @@
 /target
 .ed/
 .DS_Store
+/test/language_test/assets/target
