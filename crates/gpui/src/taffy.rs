@@ -75,7 +75,7 @@ enum NodeMeasure<M> {
     None,
     /// The node keeps the measure function it has, and the sizes cached from it.
     Keep,
-    Replace(M, Option<RetainedMeasure>),
+    Replace(M, RetainedMeasure),
 }
 
 /// Layout nodes are kept from one frame to the next, so Taffy's layout cache
@@ -125,7 +125,7 @@ const UNREQUESTED_FRAMES: u64 = 240;
 struct Node<M> {
     /// What the node's Taffy style was converted from, compared before converting again.
     style: LayoutStyle,
-    measure: Option<(M, Option<RetainedMeasure>)>,
+    measure: Option<(M, RetainedMeasure)>,
     /// Whether the Taffy style has `stretch_auto_size_to_fill` applied on top of `style`.
     stretched: bool,
     /// Whether the measure function was kept this frame with the state earlier frames left in it.
@@ -208,25 +208,12 @@ impl<M> TaffyLayoutEngine<M> {
 
         let frame = self.frame;
         let free_nodes = &mut self.free_nodes;
-        let nodes = &mut self.nodes;
-        let taffy = &mut self.taffy;
         self.scopes.retain(|_, scope| {
             let requested = mem::take(&mut scope.requested);
             if requested > 0 {
                 scope.requested_frame = frame;
                 free_nodes.extend(scope.nodes.drain(requested..));
                 return true;
-            }
-            if scope.requested_frame + 1 == frame {
-                // A measure function can hold on to anything, so one that
-                // isn't kept on purpose is dropped as soon as it is unused.
-                for &id in &scope.nodes {
-                    let node = &mut nodes[node_key(id)];
-                    if matches!(node.measure, Some((_, None))) {
-                        node.measure = None;
-                        taffy.mark_dirty(id).expect(EXPECT_MESSAGE);
-                    }
-                }
             }
             if scope.requested_frame + UNREQUESTED_FRAMES >= frame {
                 return true;
@@ -284,7 +271,7 @@ impl<M> TaffyLayoutEngine<M> {
             state: Rc::clone(&state) as Rc<dyn Any>,
             reset: S::RESETS.then_some(reset_measure_state::<S> as fn(&dyn Any)),
         };
-        let measure = NodeMeasure::Replace(measure, Some(retained));
+        let measure = NodeMeasure::Replace(measure, retained);
         (self.request_node(scope, style, rem_size, scale_factor, &[], measure), state)
     }
 
@@ -293,7 +280,7 @@ impl<M> TaffyLayoutEngine<M> {
         let scope = self.scopes.get(&scope)?;
         let id = *scope.nodes.get(scope.requested)?;
         let (_, retained) = self.nodes[node_key(id)].measure.as_ref()?;
-        Some(&retained.as_ref()?.state)
+        Some(&retained.state)
     }
 
     fn request_node(
@@ -384,7 +371,7 @@ impl<M> TaffyLayoutEngine<M> {
                 taffy.mark_dirty(id).expect(EXPECT_MESSAGE);
             }
             NodeMeasure::Keep => {
-                if let Some((_, Some(RetainedMeasure { state, reset: Some(reset) }))) = &node.measure {
+                if let Some((_, RetainedMeasure { state, reset: Some(reset) })) = &node.measure {
                     // A node Taffy has nothing cached for is measured again this frame.
                     if taffy.dirty(id).expect(EXPECT_MESSAGE) {
                         reset(&**state);
@@ -495,7 +482,7 @@ impl<M> TaffyLayoutEngine<M> {
             while let Some(id) = stack.pop() {
                 let node = &mut self.nodes[node_key(id)];
                 if mem::take(&mut node.measure_kept) {
-                    if let Some((_, Some(RetainedMeasure { state, reset: Some(reset) }))) = &node.measure {
+                    if let Some((_, RetainedMeasure { state, reset: Some(reset) })) = &node.measure {
                         reset(&**state);
                     }
                     self.taffy.mark_dirty(id).expect(EXPECT_MESSAGE);
@@ -1022,7 +1009,6 @@ mod tests {
     use super::LayoutId;
     use super::LayoutStyle;
     use super::MeasureState;
-    use super::NodeMeasure;
     use super::TaffyLayoutEngine;
     use super::UNREQUESTED_FRAMES;
     use crate::AlignItems;
@@ -1088,7 +1074,6 @@ mod tests {
     #[derive(Clone)]
     enum Kind {
         Container(Vec<Spec>),
-        Measured(Size<Pixels>),
         Text(f32),
     }
 
@@ -1155,17 +1140,6 @@ mod tests {
                     let children: Vec<_> =
                         children.iter().map(|child| self.request(child, this, rem_size, requested)).collect();
                     self.engine.request_layout(scope, &spec.style, rem_size, 1., &children)
-                }
-                Kind::Measured(measured) => {
-                    let measured = *measured;
-                    request_measured_layout(
-                        &mut self.engine,
-                        scope,
-                        &spec.style,
-                        rem_size,
-                        1.,
-                        Box::new(move |_, _| measured),
-                    )
                 }
                 Kind::Text(width) => {
                     let calls = &self.calls;
@@ -1297,19 +1271,6 @@ mod tests {
             frame(Some(80.)),
             frame(None),
         ]);
-    }
-
-    #[test]
-    fn plain_measure_function_is_called_every_frame() {
-        let frame = |height| {
-            let measured = Spec { id: None, style: Style::default(), kind: Kind::Measured(size(px(30.), px(height))) };
-            container(column(), vec![measured])
-        };
-        let mut harness = Harness::new();
-        assert_eq!(harness.draw(&frame(12.)).bounds[0].size.height, px(12.));
-        assert_eq!(harness.draw(&frame(12.)).bounds[0].size.height, px(12.));
-        // Nothing says the new function measures as the old one did.
-        assert_eq!(harness.draw(&frame(20.)).bounds[0].size.height, px(20.));
     }
 
     #[test]
@@ -1504,41 +1465,6 @@ mod tests {
         assert_eq!(harness.frame(&roots, space, REM), Harness::new().frame(&roots, space, REM));
     }
 
-    #[test]
-    fn plain_measure_function_is_dropped_when_its_path_goes_unrequested() {
-        let held = Rc::new(());
-        let style = Style::default();
-        let mut harness = Harness::new();
-        let measure = {
-            let held = Rc::clone(&held);
-            Box::new(move |_, _| size(px(Rc::strong_count(&held) as f32), px(1.)))
-        };
-        let id = request_measured_layout(&mut harness.engine, 7, &style, REM, 1., measure);
-        harness.compute(id, AvailableSpace::min_size());
-        harness.engine.clear();
-        assert_eq!(Rc::strong_count(&held), 2);
-        harness.engine.clear();
-        assert_eq!(Rc::strong_count(&held), 1);
-
-        // The node is still there, and no longer sized by the function.
-        let id = harness.engine.request_layout(7, &style, REM, 1., &[]);
-        harness.compute(id, AvailableSpace::min_size());
-        assert_eq!(harness.engine.layout_bounds(id, 1.).size, size(px(0.), px(0.)));
-        assert_eq!(harness.engine.taffy.total_node_count(), 1);
-    }
-
-    // Production only requests measure functions with retained state; plain ones are kept for tests.
-    fn request_measured_layout<M>(
-        engine: &mut TaffyLayoutEngine<M>,
-        scope: u64,
-        style: &Style,
-        rem_size: Pixels,
-        scale_factor: f32,
-        measure: M,
-    ) -> LayoutId {
-        engine.request_node(scope, style, rem_size, scale_factor, &[], NodeMeasure::Replace(measure, None))
-    }
-
     struct Rng(u64);
 
     impl Rng {
@@ -1618,15 +1544,13 @@ mod tests {
         }
 
         fn spec(&mut self, depth: u32) -> Spec {
-            let kind = match self.below(if depth >= 4 { 2 } else { 5 }) {
-                0 => Kind::Text((20 + self.below(26) * 10) as f32),
-                1 => Kind::Measured(size(self.pixels(90), self.pixels(40))),
-                _ => {
-                    let children = self.below(4) as usize;
-                    Kind::Container(std::iter::repeat_with(|| self.spec(depth + 1)).take(children).collect())
-                }
+            let kind = if depth >= 4 || self.below(4) == 0 {
+                Kind::Text((20 + self.below(26) * 10) as f32)
+            } else {
+                let children = self.below(4) as usize;
+                Kind::Container(std::iter::repeat_with(|| self.spec(depth + 1)).take(children).collect())
             };
-            // Text and measured leaves are styled like the elements that request them.
+            // Text is styled like the element that requests it.
             let style = if matches!(kind, Kind::Container(_)) { self.style() } else { Style::default() };
             Spec { id: self.chance(30).then(|| self.below(6)), style, kind }
         }
@@ -1657,11 +1581,6 @@ mod tests {
                     }
                     for child in children {
                         self.mutate(child, depth + 1);
-                    }
-                }
-                Kind::Measured(measured) => {
-                    if self.chance(8) {
-                        *measured = size(self.pixels(90), self.pixels(40));
                     }
                 }
                 Kind::Text(width) => {

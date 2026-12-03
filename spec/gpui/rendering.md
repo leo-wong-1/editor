@@ -38,10 +38,9 @@
   frames they re-render in while typing. A cached view's placeholder node is
   requested under an id path of its own (`cached-view`) so that it doesn't
   count as a request under the view's path.
-- A plain measure function is dropped in the first frame its path goes
-  unrequested, since it can hold on to anything. Retained ones stay with
-  their nodes, so they must not capture handles whose lifetime matters (the
-  auto-height editor's holds its entity weakly).
+- A measure function stays with its node until the node is evicted, so it
+  must not capture handles whose lifetime matters (the auto-height editor's
+  holds its entity weakly).
 - A tree is skipped whole when its root was laid out as a root the last time
   it was requested, in the same available space and no other in that frame,
   and nothing under it was invalidated since. This is the common case: a
