@@ -498,7 +498,7 @@ mod tests {
             source_language_server_id: LanguageServerId(0),
             path: SymbolLocation::InProject(ProjectPath {
                 worktree_id: WorktreeId::from_usize(1),
-                path: RelPath::new_test(path).into_arc(),
+                path: RelPath::new(path.as_ref()).unwrap().into_arc(),
             }),
             label: CodeLabel::plain(name.to_owned(), None),
             name: name.to_owned(),
@@ -521,14 +521,18 @@ mod tests {
     #[test]
     fn exact_symbol_matches_works() {
         let symbols = || vec![symbol("open", "a.rs"), symbol("open_all", "b.rs"), symbol("open", "c.rs")];
-        let live_path =
-            ProjectPath { worktree_id: WorktreeId::from_usize(1), path: RelPath::new_test("c.rs").into_arc() };
+        let live_path = ProjectPath {
+            worktree_id: WorktreeId::from_usize(1),
+            path: RelPath::new("c.rs".as_ref()).unwrap().into_arc(),
+        };
         // Fuzzy matches are dropped.
         assert_eq!(paths(&exact_symbol_matches(symbols(), "open", None)), ["a.rs", "c.rs"]);
         // The revision's own file wins when it defines the name.
         assert_eq!(paths(&exact_symbol_matches(symbols(), "open", Some(&live_path))), ["c.rs"]);
-        let other_path =
-            ProjectPath { worktree_id: WorktreeId::from_usize(1), path: RelPath::new_test("d.rs").into_arc() };
+        let other_path = ProjectPath {
+            worktree_id: WorktreeId::from_usize(1),
+            path: RelPath::new("d.rs".as_ref()).unwrap().into_arc(),
+        };
         assert_eq!(paths(&exact_symbol_matches(symbols(), "open", Some(&other_path))), ["a.rs", "c.rs"]);
         assert!(exact_symbol_matches(symbols(), "close", None).is_empty());
     }

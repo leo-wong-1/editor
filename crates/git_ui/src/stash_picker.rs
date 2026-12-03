@@ -4,7 +4,6 @@ use std::sync::atomic::AtomicBool;
 
 use actions::menu;
 use fuzzy::StringMatchCandidate;
-use git::ViewStash;
 use git::stash::StashEntry;
 use gpui::Action as _;
 use gpui::AnyElement;
@@ -33,7 +32,6 @@ use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
-use gpui::rems;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 use picker::Picker;
@@ -77,12 +75,6 @@ actions!(
     ]
 );
 
-pub fn open(workspace: &mut Workspace, _: &ViewStash, window: &mut Window, cx: &mut Context<Workspace>) {
-    let repository = workspace.project().read(cx).active_repository(cx);
-    let weak_workspace = workspace.weak_handle();
-    workspace.toggle_modal(window, cx, |window, cx| StashList::new(repository, weak_workspace, rems(34.), window, cx));
-}
-
 pub(crate) fn create_embedded(
     repository: Option<Entity<Repository>>,
     workspace: WeakEntity<Workspace>,
@@ -102,20 +94,6 @@ pub(crate) struct StashList {
 }
 
 impl StashList {
-    fn new(
-        repository: Option<Entity<Repository>>,
-        workspace: WeakEntity<Workspace>,
-        width: Rems,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut this = Self::new_inner(repository, workspace, width, false, window, cx);
-        this._subscriptions.push(cx.subscribe(&this.picker, |_, _, _, cx| {
-            cx.emit(DismissEvent);
-        }));
-        this
-    }
-
     fn new_inner(
         repository: Option<Entity<Repository>>,
         workspace: WeakEntity<Workspace>,

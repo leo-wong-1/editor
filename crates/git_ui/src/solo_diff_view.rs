@@ -247,7 +247,7 @@ impl SoloDiffView {
             editor.rhs_editor().update(cx, |editor, cx| {
                 editor.set_should_serialize(false);
                 editor.set_allow_git_diff_scrollbar_markers(true, cx);
-                let snapshot = editor.snapshot(window, cx);
+                let snapshot = editor.snapshot(cx);
                 editor.go_to_hunk_before_or_after_position(
                     &snapshot,
                     Point::new(0, 0),

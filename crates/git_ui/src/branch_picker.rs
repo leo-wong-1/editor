@@ -103,36 +103,6 @@ actions!(
     ]
 );
 
-pub fn switch(workspace: &mut Workspace, _: &git::Switch, window: &mut Window, cx: &mut Context<Workspace>) {
-    open(workspace, &git::Branch, window, cx);
-}
-
-fn open(workspace: &mut Workspace, _: &git::Branch, window: &mut Window, cx: &mut Context<Workspace>) {
-    let workspace_handle = workspace.weak_handle();
-    let repository = workspace.project().read(cx).active_repository(cx);
-
-    workspace.toggle_modal(window, cx, |window, cx| {
-        BranchList::new(workspace_handle, repository, BranchListStyle::Modal, rems(34.), window, cx)
-    });
-}
-
-pub fn popover(
-    workspace: WeakEntity<Workspace>,
-    modal_style: bool,
-    repository: Option<Entity<Repository>>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<BranchList> {
-    let (style, width) =
-        if modal_style { (BranchListStyle::Modal, rems(34.)) } else { (BranchListStyle::Popover, rems(20.)) };
-
-    cx.new(|cx| {
-        let list = BranchList::new(workspace, repository, style, width, window, cx);
-        list.focus_handle(cx).focus(window, cx);
-        list
-    })
-}
-
 pub(crate) fn select_popover(
     workspace: WeakEntity<Workspace>,
     repository: Option<Entity<Repository>>,
@@ -198,7 +168,7 @@ enum BranchListStyle {
     Popover,
 }
 
-pub struct BranchList {
+pub(crate) struct BranchList {
     picker: Entity<Picker<BranchListDelegate>>,
     picker_focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -207,23 +177,6 @@ pub struct BranchList {
 }
 
 impl BranchList {
-    fn new(
-        workspace: WeakEntity<Workspace>,
-        repository: Option<Entity<Repository>>,
-        style: BranchListStyle,
-        width: Rems,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut this = Self::new_inner(workspace, repository, style, width, false, window, cx);
-        this._subscriptions.push(cx.subscribe(&this.picker, |this, _, _, cx| {
-            if !this.branch_filter_menu_open(cx) {
-                cx.emit(DismissEvent);
-            }
-        }));
-        this
-    }
-
     fn new_inner(
         workspace: WeakEntity<Workspace>,
         repository: Option<Entity<Repository>>,

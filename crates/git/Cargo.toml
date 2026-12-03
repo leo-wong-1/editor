@@ -29,7 +29,6 @@ tempfile.workspace = true
 text.workspace = true
 thiserror.workspace = true
 time.workspace = true
-url.workspace = true
 util.workspace = true
 
 [lints]

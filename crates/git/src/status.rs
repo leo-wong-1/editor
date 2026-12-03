@@ -100,10 +100,6 @@ impl StageStatus {
 }
 
 impl FileStatus {
-    pub const fn worktree(worktree_status: StatusCode) -> Self {
-        FileStatus::Tracked(TrackedStatus { index_status: StatusCode::Unmodified, worktree_status })
-    }
-
     const fn index(index_status: StatusCode) -> Self {
         FileStatus::Tracked(TrackedStatus { worktree_status: StatusCode::Unmodified, index_status })
     }
@@ -154,10 +150,6 @@ impl FileStatus {
 
     pub const fn is_conflicted(self) -> bool {
         matches!(self, FileStatus::Unmerged { .. })
-    }
-
-    pub const fn is_ignored(self) -> bool {
-        matches!(self, FileStatus::Ignored)
     }
 
     pub fn has_changes(&self) -> bool {
@@ -237,14 +229,6 @@ impl StatusCode {
             StatusCode::Renamed | StatusCode::Copied | StatusCode::Unmodified => TrackedSummary::UNCHANGED,
         }
     }
-
-    pub const fn index(self) -> FileStatus {
-        FileStatus::Tracked(TrackedStatus { index_status: self, worktree_status: StatusCode::Unmodified })
-    }
-
-    pub const fn worktree(self) -> FileStatus {
-        FileStatus::Tracked(TrackedStatus { index_status: StatusCode::Unmodified, worktree_status: self })
-    }
 }
 
 impl UnmergedStatusCode {
@@ -267,8 +251,6 @@ pub struct TrackedSummary {
 
 impl TrackedSummary {
     pub const UNCHANGED: Self = Self { added: 0, modified: 0, deleted: 0 };
-
-    pub const DELETED: Self = Self { added: 0, modified: 0, deleted: 1 };
 }
 
 impl AddAssign for TrackedSummary {

@@ -1,5 +1,4 @@
 use std::borrow::Cow;
-use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::env;
 use std::ffi::OsStr;
@@ -13,7 +12,6 @@ use std::path::PathBuf;
 use std::process::Output;
 use std::str::FromStr as _;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 use anyhow::Context as _;
 use anyhow::Result;
@@ -93,16 +91,6 @@ const GRAPH_CHUNK_SIZE: usize = 1000;
 /// because there is no working-tree root to resolve to in that case.
 fn original_repo_path_from_common_dir(common_dir: &Path) -> Option<PathBuf> {
     if common_dir.file_name() == Some(OsStr::new(".git")) { common_dir.parent().map(|x| x.to_path_buf()) } else { None }
-}
-
-fn linked_worktree_git_dir(worktree_path: &Path) -> Result<PathBuf> {
-    let dot_git_path = worktree_path.join(".git");
-    // A FIFO here would block the repository's job queue.
-    anyhow::ensure!(dot_git_path.is_file(), "{dot_git_path:?} is not a file");
-    let git_file =
-        fs::read_to_string(&dot_git_path).with_context(|| format!("failed to read {}", dot_git_path.display()))?;
-    let git_dir = git_file.strip_prefix("gitdir:").context("worktree .git file missing gitdir pointer")?.trim();
-    Ok(worktree_path.join(git_dir))
 }
 
 fn normalize_git_metadata_path(path: PathBuf) -> Result<PathBuf> {
@@ -410,25 +398,10 @@ impl From<UpstreamTrackingStatus> for UpstreamTracking {
     }
 }
 
-impl UpstreamTracking {
-    pub const fn status(&self) -> Option<UpstreamTrackingStatus> {
-        match self {
-            UpstreamTracking::Gone => None,
-            UpstreamTracking::Tracked(status) => Some(*status),
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct RemoteCommandOutput {
     pub stdout: String,
     pub stderr: String,
-}
-
-impl RemoteCommandOutput {
-    pub const fn is_empty(&self) -> bool {
-        self.stdout.is_empty() && self.stderr.is_empty()
-    }
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -462,11 +435,6 @@ pub struct CommitDiff {
     pub is_shallow_boundary: bool,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct FileHistoryChangedFileSets {
-    file_sets: Vec<Vec<RepoPath>>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CommitFileStatus {
     Added,
@@ -480,22 +448,6 @@ pub struct CommitFile {
     pub old_content: Option<Vec<u8>>,
     pub new_content: Option<Vec<u8>>,
     pub is_binary: bool,
-}
-
-impl CommitFile {
-    pub const fn status(&self) -> CommitFileStatus {
-        match (&self.old_content, &self.new_content) {
-            (None, Some(_)) => CommitFileStatus::Added,
-            (Some(_), None) => CommitFileStatus::Deleted,
-            _ => CommitFileStatus::Modified,
-        }
-    }
-}
-
-impl CommitDetails {
-    pub fn short_sha(&self) -> SharedString {
-        self.sha[..SHORT_SHA_LENGTH].to_string().into()
-    }
 }
 
 pub fn is_binary_content(content: &[u8]) -> bool {
@@ -696,21 +648,6 @@ pub const fn delete_branch_flag(is_remote_tracking_ref: bool, force: bool) -> &'
 }
 
 pub trait GitRepository: Send + Sync {
-    /// Returns the contents of an entry in the repository's index, or None if there is no entry for the given path.
-    ///
-    /// Also returns `None` for symlinks.
-    fn load_index_text(&self, path: RepoPath) -> BoxFuture<'_, Option<Vec<u8>>> {
-        let future = self.load_revisions(vec![format!(":{}", path.as_unix_str())]);
-        async move { future.await.ok()?.pop()? }.boxed()
-    }
-
-    /// Returns the contents of an entry in the repository's HEAD, or None if HEAD does not exist or has no entry for the given path.
-    ///
-    /// Also returns `None` for symlinks.
-    fn load_committed_text(&self, path: RepoPath) -> BoxFuture<'_, Option<Vec<u8>>> {
-        let future = self.load_revisions(vec![format!("HEAD:{}", path.as_unix_str())]);
-        async move { future.await.ok()?.pop()? }.boxed()
-    }
     fn load_blob_content(&self, oid: Oid) -> BoxFuture<'_, Result<Vec<u8>>>;
 
     fn set_index_text(
@@ -721,13 +658,6 @@ pub trait GitRepository: Send + Sync {
         is_executable: bool,
     ) -> BoxFuture<'_, Result<()>>;
 
-    /// Returns the URL of the remote with the given name.
-    fn remote_url(&self, name: &str) -> BoxFuture<'_, Option<String>> {
-        let name = name.to_owned();
-        let fut = self.remote_urls();
-        async move { fut.await.remove(&name) }.boxed()
-    }
-
     /// Returns the URL of all remotes.
     fn remote_urls(&self) -> BoxFuture<'_, FxHashMap<String, String>>;
 
@@ -735,11 +665,6 @@ pub trait GitRepository: Send + Sync {
     fn revparse_batch(&self, revs: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<String>>>>;
 
     fn load_revisions(&self, revisions: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<Vec<u8>>>>>;
-
-    fn head_sha(&self) -> BoxFuture<'_, Option<String>> {
-        async move { self.revparse_batch(vec!["HEAD".into()]).await.unwrap_or_default().into_iter().next().flatten() }
-            .boxed()
-    }
 
     fn merge_message(&self) -> BoxFuture<'_, Option<String>>;
 
@@ -762,33 +687,9 @@ pub trait GitRepository: Send + Sync {
 
     fn worktrees(&self) -> BoxFuture<'_, Result<Vec<Worktree>>>;
 
-    /// Returns the creation time of a linked worktree's git metadata
-    /// directory (`.git/worktrees/<name>/`), resolved via the worktree's
-    /// `.git` file.
-    ///
-    /// The metadata directory is created by `git worktree add` and removed
-    /// by `git worktree remove`, so its creation time identifies a
-    /// particular incarnation of the worktree: if the worktree is removed
-    /// and recreated at the same path, the creation time changes.
-    ///
-    /// Returns `Ok(None)` when the worktree directory does not exist at
-    /// all, and an error when the directory exists but the time cannot be
-    /// determined (e.g. on filesystems without birthtime support); callers
-    /// should fail safe in the error case.
-    fn worktree_created_at(&self, worktree_path: PathBuf) -> BoxFuture<'_, Result<Option<SystemTime>>>;
-
     fn create_worktree(&self, target: CreateWorktreeTarget, path: PathBuf) -> BoxFuture<'_, Result<()>>;
 
-    fn checkout_branch_in_worktree(
-        &self,
-        branch_name: String,
-        worktree_path: PathBuf,
-        create: bool,
-    ) -> BoxFuture<'_, Result<()>>;
-
     fn remove_worktree(&self, path: PathBuf, force: bool) -> BoxFuture<'_, Result<()>>;
-
-    fn rename_worktree(&self, old_path: PathBuf, new_path: PathBuf) -> BoxFuture<'_, Result<()>>;
 
     fn reset(&self, commit: String, mode: ResetMode, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
 
@@ -814,8 +715,6 @@ pub trait GitRepository: Send + Sync {
     /// Returns the absolute path to the repository. For worktrees, this will be the path to the
     /// worktree's gitdir within the main repository (typically `.git/worktrees/<name>`).
     fn path(&self) -> PathBuf;
-
-    fn main_repository_path(&self) -> PathBuf;
 
     /// Updates the index to match the worktree at the given paths.
     ///
@@ -891,15 +790,10 @@ pub trait GitRepository: Send + Sync {
 
     fn get_all_remotes(&self) -> BoxFuture<'_, Result<Vec<Remote>>>;
 
-    fn remove_remote(&self, name: String) -> BoxFuture<'_, Result<()>>;
-
     fn create_remote(&self, name: String, url: String) -> BoxFuture<'_, Result<()>>;
 
     /// returns a list of remote branches that contain HEAD.
     fn check_for_pushed_commit(&self) -> BoxFuture<'_, Result<Vec<SharedString>>>;
-
-    /// Run git diff.
-    fn diff(&self, diff: DiffType) -> BoxFuture<'_, Result<String>>;
 
     /// Line stats of the working tree against HEAD.
     fn diff_stat(&self, path_prefixes: &[RepoPath]) -> BoxFuture<'static, Result<GitDiffStat>>;
@@ -924,26 +818,11 @@ pub trait GitRepository: Send + Sync {
         request_tx: Sender<Oid>,
     ) -> BoxFuture<'_, Result<()>>;
 
-    fn file_history_changed_files(
-        &self,
-        paths: Vec<RepoPath>,
-        commit_limit: usize,
-    ) -> BoxFuture<'_, Result<Vec<FileHistoryChangedFileSets>>>;
-
     fn commit_data_reader(&self) -> Result<CommitDataReader>;
 
     fn create_ref(&self, ref_name: String, commit: String) -> BoxFuture<'_, Result<()>>;
-    fn update_ref(&self, ref_name: String, commit: String) -> BoxFuture<'_, Result<()>>;
 
     fn delete_ref(&self, ref_name: String) -> BoxFuture<'_, Result<()>>;
-
-    fn repair_worktrees(&self) -> BoxFuture<'_, Result<()>>;
-}
-
-pub enum DiffType {
-    HeadToIndex,
-    HeadToWorktree,
-    MergeBase { base_ref: SharedString },
 }
 
 /// The flags of a `git push`. `tags` also pushes every local tag the remote
@@ -970,7 +849,6 @@ pub struct RealGitRepository {
 #[derive(Debug)]
 enum RefEdit {
     Create { ref_name: String, commit: String },
-    Update { ref_name: String, commit: String },
     Delete { ref_name: String },
 }
 
@@ -979,9 +857,6 @@ impl RefEdit {
         match self {
             Self::Create { ref_name, commit } => {
                 vec!["update-ref".into(), ref_name.into(), commit.into(), "".into()]
-            }
-            Self::Update { ref_name, commit } => {
-                vec!["update-ref".into(), ref_name.into(), commit.into()]
             }
             Self::Delete { ref_name } => {
                 vec!["update-ref".into(), "-d".into(), ref_name.into()]
@@ -1076,10 +951,6 @@ fn parse_remote_urls(stdout: &str) -> FxHashMap<String, String> {
 impl GitRepository for RealGitRepository {
     fn path(&self) -> PathBuf {
         self.git_dir.clone()
-    }
-
-    fn main_repository_path(&self) -> PathBuf {
-        self.common_dir.clone()
     }
 
     fn show(&self, commit: String) -> BoxFuture<'_, Result<CommitDetails>> {
@@ -1786,29 +1657,6 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn worktree_created_at(&self, worktree_path: PathBuf) -> BoxFuture<'_, Result<Option<SystemTime>>> {
-        self.executor
-            .spawn(async move {
-                match fs::metadata(&worktree_path) {
-                    Err(error) if error.kind() == ErrorKind::NotFound => {
-                        return Ok(None);
-                    }
-                    Err(error) => {
-                        return Err(error).with_context(|| format!("failed to stat {}", worktree_path.display()));
-                    }
-                    Ok(_) => {}
-                }
-                let git_dir = linked_worktree_git_dir(&worktree_path)?;
-                let metadata =
-                    fs::metadata(&git_dir).with_context(|| format!("failed to stat {}", git_dir.display()))?;
-                let created_at = metadata
-                    .created()
-                    .with_context(|| format!("creation time unavailable for {}", git_dir.display()))?;
-                Ok(Some(created_at))
-            })
-            .boxed()
-    }
-
     fn create_worktree(&self, target: CreateWorktreeTarget, path: PathBuf) -> BoxFuture<'_, Result<()>> {
         let git = self.git_binary();
         let mut args = vec![OsString::from("worktree"), OsString::from("add")];
@@ -1860,44 +1708,6 @@ impl GitRepository for RealGitRepository {
                 args.push("--".into());
                 args.push(path.as_os_str().into());
                 git.run(&args).await?;
-                anyhow::Ok(())
-            })
-            .boxed()
-    }
-
-    fn rename_worktree(&self, old_path: PathBuf, new_path: PathBuf) -> BoxFuture<'_, Result<()>> {
-        let git = self.git_binary();
-
-        self.executor
-            .spawn(async move {
-                let args: Vec<OsString> = vec![
-                    "worktree".into(),
-                    "move".into(),
-                    "--".into(),
-                    old_path.as_os_str().into(),
-                    new_path.as_os_str().into(),
-                ];
-                git.run(&args).await?;
-                anyhow::Ok(())
-            })
-            .boxed()
-    }
-
-    fn checkout_branch_in_worktree(
-        &self,
-        branch_name: String,
-        worktree_path: PathBuf,
-        create: bool,
-    ) -> BoxFuture<'_, Result<()>> {
-        let git_binary = GitBinary::new(self.git_binary_path.clone(), worktree_path);
-
-        self.executor
-            .spawn(async move {
-                if create {
-                    git_binary.run(&["checkout", "-b", &branch_name]).await?;
-                } else {
-                    git_binary.run(&["checkout", &branch_name]).await?;
-                }
                 anyhow::Ok(())
             })
             .boxed()
@@ -1999,29 +1809,6 @@ impl GitRepository for RealGitRepository {
             .spawn(async move {
                 let git = git?;
                 Blame::for_path_at_revision(&git, &path, revision).await
-            })
-            .boxed()
-    }
-
-    fn diff(&self, diff: DiffType) -> BoxFuture<'_, Result<String>> {
-        let git = self.git_binary_in_worktree();
-        self.executor
-            .spawn(async move {
-                let git = git?;
-                let output = match diff {
-                    DiffType::HeadToIndex => git.build_command(&["diff", "--staged"]).output().await?,
-                    DiffType::HeadToWorktree => git.build_command(&["diff"]).output().await?,
-                    DiffType::MergeBase { base_ref } => {
-                        git.build_command(&["diff", "--merge-base", base_ref.as_ref(), "--"]).output().await?
-                    }
-                };
-
-                anyhow::ensure!(
-                    output.status.success(),
-                    "Failed to run git diff:\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                Ok(String::from_utf8_lossy(&output.stdout).to_string())
             })
             .boxed()
     }
@@ -2230,23 +2017,8 @@ impl GitRepository for RealGitRepository {
         self.edit_ref(RefEdit::Create { ref_name, commit })
     }
 
-    fn update_ref(&self, ref_name: String, commit: String) -> BoxFuture<'_, Result<()>> {
-        self.edit_ref(RefEdit::Update { ref_name, commit })
-    }
-
     fn delete_ref(&self, ref_name: String) -> BoxFuture<'_, Result<()>> {
         self.edit_ref(RefEdit::Delete { ref_name })
-    }
-
-    fn repair_worktrees(&self) -> BoxFuture<'_, Result<()>> {
-        let git = self.git_binary();
-        self.executor
-            .spawn(async move {
-                let args: Vec<OsString> = vec!["worktree".into(), "repair".into()];
-                git.run(&args).await?;
-                Ok(())
-            })
-            .boxed()
     }
 
     fn push(
@@ -2396,16 +2168,6 @@ impl GitRepository for RealGitRepository {
                     .collect();
 
                 Ok(remote_names.into_iter().collect())
-            })
-            .boxed()
-    }
-
-    fn remove_remote(&self, name: String) -> BoxFuture<'_, Result<()>> {
-        let git_binary = self.git_binary();
-        self.executor
-            .spawn(async move {
-                git_binary.run(&["remote", "remove", &name]).await?;
-                Ok(())
             })
             .boxed()
     }
@@ -2620,51 +2382,6 @@ impl GitRepository for RealGitRepository {
         .boxed()
     }
 
-    fn file_history_changed_files(
-        &self,
-        paths: Vec<RepoPath>,
-        commit_limit: usize,
-    ) -> BoxFuture<'_, Result<Vec<FileHistoryChangedFileSets>>> {
-        let git = self.git_binary();
-        let shallow_file_path = self.common_dir.join("shallow");
-
-        async move {
-            if paths.is_empty() {
-                return Ok(Vec::new());
-            }
-
-            if commit_limit == 0 {
-                return Ok(vec![FileHistoryChangedFileSets::default(); paths.len()]);
-            }
-
-            let max_count_arg = format!("--max-count={commit_limit}");
-            let mut args = [
-                "log",
-                max_count_arg.as_str(),
-                "--full-diff",
-                "--no-renames",
-                "--name-only",
-                "-z",
-                "--format=%x1e%H",
-                "--",
-            ]
-            .map(OsString::from)
-            .to_vec();
-            args.extend(paths.iter().map(|path| OsString::from(path.as_unix_str())));
-
-            let output = git.build_command(&args).output().await?;
-            anyhow::ensure!(output.status.success(), "git log failed:\n{}", String::from_utf8_lossy(&output.stderr));
-
-            let shallow_boundary_oids = read_shallow_file(&shallow_file_path)
-                .await?
-                .map_or_default(|contents| contents.lines().map(|line| line.trim().to_owned()).collect::<HashSet<_>>());
-
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            Ok(parse_file_history_changed_files_output(&stdout, &paths, &shallow_boundary_oids))
-        }
-        .boxed()
-    }
-
     fn commit_data_reader(&self) -> Result<CommitDataReader> {
         let git_binary = self.git_binary();
 
@@ -2751,44 +2468,6 @@ async fn read_single_commit_response<R: AsyncBufRead + Unpin>(stdout: &mut R, sh
 
     let content_str = String::from_utf8_lossy(&content);
     Ok(parse_cat_file_commit(*sha, &content_str))
-}
-
-fn parse_file_history_changed_files_output(
-    output: &str,
-    queried_paths: &[RepoPath],
-    shallow_boundary_oids: &HashSet<String>,
-) -> Vec<FileHistoryChangedFileSets> {
-    let mut histories = vec![FileHistoryChangedFileSets::default(); queried_paths.len()];
-
-    for record in output.split('\x1e') {
-        let mut fields = record.split('\0');
-        let sha = fields.next().unwrap_or_default().trim();
-        if shallow_boundary_oids.contains(sha) {
-            continue;
-        }
-        let changed_files = fields
-            .filter_map(|field| {
-                let path = field.trim_start_matches('\n');
-                if path.is_empty() {
-                    return None;
-                }
-                RepoPath::new(path).ok()
-            })
-            .collect::<BTreeSet<_>>();
-
-        if changed_files.is_empty() {
-            continue;
-        }
-
-        let file_set = changed_files.iter().cloned().collect::<Vec<_>>();
-        for (index, queried_path) in queried_paths.iter().enumerate() {
-            if changed_files.contains(queried_path) {
-                histories[index].file_sets.push(file_set.clone());
-            }
-        }
-    }
-
-    histories
 }
 
 fn parse_initial_graph_output<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<Arc<InitialGraphCommitData>> {
@@ -3034,51 +2713,19 @@ fn access_from_failed_rev_parse(error: GitBinaryCommandError) -> Result<GitAcces
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
-    use std::path::PathBuf;
     use std::process::ExitStatus;
 
     use super::GitAccess;
-    use super::GitBinary;
     use super::GitBinaryCommandError;
-    use super::PULL_ARGS;
     use super::RebaseAction;
     use super::access_from_failed_rev_parse;
     use super::push_flags;
-
-    fn command_args(args: &[&str]) -> Vec<String> {
-        let git = GitBinary::new(PathBuf::from("git"), PathBuf::from("/repo"));
-        let command = git.build_command(args);
-        command.get_args().map(OsStr::to_string_lossy).map(String::from).collect()
-    }
 
     #[test]
     fn diff_stat_args_compare_worktree_with_head() {
         assert_eq!(super::diff_stat_args(&[]), ["diff", "--numstat", "--no-renames", "HEAD"]);
         let paths = [super::RepoPath::new("src/a.rs").unwrap(), super::RepoPath::new("b").unwrap()];
         assert_eq!(super::diff_stat_args(&paths), ["diff", "--numstat", "--no-renames", "HEAD", "--", "src/a.rs", "b"]);
-    }
-
-    #[test]
-    fn linked_worktree_git_dir_reads_only_regular_files() {
-        let dir = tempfile::TempDir::new().unwrap();
-        super::linked_worktree_git_dir(dir.path()).unwrap_err();
-        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
-        super::linked_worktree_git_dir(dir.path()).unwrap_err();
-        std::fs::remove_dir(dir.path().join(".git")).unwrap();
-        std::fs::write(dir.path().join(".git"), "gitdir: ../main/.git/worktrees/a\n").unwrap();
-        assert_eq!(super::linked_worktree_git_dir(dir.path()).unwrap(), dir.path().join("../main/.git/worktrees/a"));
-    }
-
-    #[test]
-    fn build_command_keeps_user_git_config() {
-        let args = command_args(&["commit", "-m", "msg"]);
-        assert!(!args.iter().any(|arg| arg.starts_with("core.hooksPath") || arg.starts_with("credential.helper")));
-        assert_eq!(args[args.len() - 3..], ["commit", "-m", "msg"]);
-
-        let args = command_args(&["diff", "HEAD"]);
-        assert!(!args.iter().any(|arg| arg == "--no-ext-diff"));
-        assert_eq!(args[args.len() - 2..], ["diff", "HEAD"]);
     }
 
     #[test]
@@ -3126,11 +2773,5 @@ mod tests {
         assert_eq!(flags(false, true), ["--tags"]);
         assert_eq!(flags(true, false), ["--set-upstream"]);
         assert_eq!(flags(true, true), ["--set-upstream", "--tags"]);
-    }
-
-    #[test]
-    fn pull_rebases_with_autostash() {
-        let args = command_args(PULL_ARGS);
-        assert_eq!(args[args.len() - 3..], ["pull", "--rebase", "--autostash"]);
     }
 }

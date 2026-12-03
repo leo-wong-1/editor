@@ -1,10 +1,7 @@
-use std::result;
-
 use serde::de;
 mod binary;
 pub mod blame;
 pub mod commit;
-mod remote;
 mod repo_path;
 pub mod repository;
 pub mod stash;
@@ -15,14 +12,11 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use anyhow::Result;
 use gpui::actions;
 pub use repo_path::RepoPath;
 pub use repository::RemoteCommandOutput;
 use serde::Deserialize;
 use serde::Serialize;
-
-pub use crate::remote::RemoteUrl;
 
 pub const DOT_GIT: &str = ".git";
 pub const GITIGNORE: &str = ".gitignore";
@@ -247,22 +241,6 @@ impl OidFormat {
 }
 
 impl Oid {
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let format = match bytes.len() {
-            SHA1_BYTE_LENGTH => OidFormat::Sha1,
-            SHA256_BYTE_LENGTH => OidFormat::Sha256,
-            len => {
-                anyhow::bail!(
-                    "invalid git oid byte length: expected {SHA1_BYTE_LENGTH} for SHA-1 or {SHA256_BYTE_LENGTH} for SHA-256, got {len}"
-                );
-            }
-        };
-
-        let mut oid_bytes = [0_u8; SHA256_BYTE_LENGTH];
-        oid_bytes[..bytes.len()].copy_from_slice(bytes);
-        Ok(Self { bytes: oid_bytes, format })
-    }
-
     fn as_bytes(&self) -> &[u8] {
         &self.bytes[..self.format.byte_len()]
     }
@@ -302,7 +280,7 @@ impl Oid {
 impl TryFrom<&str> for Oid {
     type Error = anyhow::Error;
 
-    fn try_from(value: &str) -> result::Result<Self, Self::Error> {
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         Oid::from_str(value)
     }
 }
@@ -310,7 +288,7 @@ impl TryFrom<&str> for Oid {
 impl FromStr for Oid {
     type Err = anyhow::Error;
 
-    fn from_str(s: &str) -> result::Result<Self, Self::Err> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         let format = match s.len() {
             1..=SHA1_HEX_LENGTH => OidFormat::Sha1,
             SHA256_HEX_LENGTH => OidFormat::Sha256,
@@ -358,7 +336,7 @@ impl fmt::Display for Oid {
 }
 
 impl Serialize for Oid {
-    fn serialize<S>(&self, serializer: S) -> result::Result<S::Ok, S::Error>
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
@@ -367,7 +345,7 @@ impl Serialize for Oid {
 }
 
 impl<'de> Deserialize<'de> for Oid {
-    fn deserialize<D>(deserializer: D) -> result::Result<Self, D::Error>
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {

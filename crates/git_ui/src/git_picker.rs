@@ -497,26 +497,3 @@ pub(crate) fn register(workspace_actions: &mut WorkspaceActions) {
         open_with_tab(workspace, GitPickerTab::Stashes, window, cx);
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use std::any::TypeId;
-
-    use super::*;
-
-    fn conditional<V: 'static>(table: &gpui::ActionTable<V>) -> Vec<TypeId> {
-        let types = table.action_types().iter().zip(table.conditional());
-        types.filter_map(|(action_type, conditional)| conditional.then_some(*action_type)).collect()
-    }
-
-    #[test]
-    fn tab_specific_actions_are_conditional() {
-        let conditional = conditional(&GIT_PICKER_ACTIONS);
-
-        assert_eq!(conditional.len(), 8);
-        assert!(conditional.contains(&TypeId::of::<DeleteBranch>()));
-        assert!(conditional.contains(&TypeId::of::<DropStashItem>()));
-        assert!(!conditional.contains(&TypeId::of::<ActivateStashTab>()));
-        assert!(GIT_PICKER_ACTIONS.action_types().is_sorted_by(|a, b| a < b), "action handled twice");
-    }
-}

@@ -367,7 +367,6 @@ fn shallow_boundary_notice(
 
 #[cfg(test)]
 mod tests {
-    use git::Oid;
     use git::RepoPath;
     use git::blame::BlameEntry;
 
@@ -375,7 +374,7 @@ mod tests {
 
     fn blame_entry(filename: &str) -> BlameEntry {
         BlameEntry {
-            sha: Oid::from_bytes(&[0; 20]).unwrap(),
+            sha: "0000000000000000000000000000000000000000".parse().unwrap(),
             range: 0..1,
             original_line_number: 1,
             author: None,

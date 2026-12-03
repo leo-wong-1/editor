@@ -3637,7 +3637,7 @@ mod tests {
     #[test]
     fn search_text_style_is_the_buffer_font_in_the_given_color() {
         let font = ui::font::buffer_font();
-        let red = gpui::red();
+        let red = gpui::hsla(0., 1., 0.5, 1.);
         let style = search_text_style(Some(red));
         assert_eq!(style.color, Some(red));
         assert_eq!(style.font_family.as_ref(), Some(&font.family));
