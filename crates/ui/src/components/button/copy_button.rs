@@ -65,16 +65,6 @@ impl CopyButton {
         }
     }
 
-    pub const fn icon_size(mut self, icon_size: IconSize) -> Self {
-        self.icon_size = icon_size;
-        self
-    }
-
-    pub const fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
     pub fn tooltip_label(mut self, tooltip_label: impl Into<SharedString>) -> Self {
         self.tooltip_label = tooltip_label.into();
         self

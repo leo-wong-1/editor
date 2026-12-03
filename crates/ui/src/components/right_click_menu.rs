@@ -68,19 +68,6 @@ impl<M: ManagedView> RightClickMenu<M> {
         self
     }
 
-    /// anchor defines which corner of the menu to anchor to the attachment point
-    /// (by default the cursor position, but see attach).
-    pub const fn anchor(mut self, anchor: Anchor) -> Self {
-        self.anchor = Some(anchor);
-        self
-    }
-
-    /// attach defines which corner of the handle to attach the menu's anchor to.
-    pub const fn attach(mut self, attach: Anchor) -> Self {
-        self.attach = Some(attach);
-        self
-    }
-
     fn with_element_state<R>(
         &mut self,
         global_id: &GlobalElementId,

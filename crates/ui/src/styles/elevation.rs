@@ -69,17 +69,6 @@ impl ElevationIndex {
         }
     }
 
-    /// Returns the background color for the given elevation index.
-    pub fn bg(&self) -> Hsla {
-        match self {
-            ElevationIndex::Background => theme::theme().colors().background,
-            ElevationIndex::Surface => theme::theme().colors().surface_background,
-            ElevationIndex::EditorSurface => theme::theme().colors().editor_background,
-            ElevationIndex::ElevatedSurface => theme::theme().colors().elevated_surface_background,
-            ElevationIndex::ModalSurface => theme::theme().colors().elevated_surface_background,
-        }
-    }
-
     /// Returns a color that is appropriate a filled element on this elevation.
     pub(crate) fn on_elevation_bg(self) -> Hsla {
         match self {

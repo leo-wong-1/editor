@@ -154,10 +154,6 @@ impl Tooltip {
         .into()
     }
 
-    pub fn new(title: impl Into<SharedString>) -> Self {
-        Self { title: title.into().into(), meta: None, key_binding: None }
-    }
-
     pub fn element(
         title: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
     ) -> impl Fn(&mut Window, &mut App) -> AnyView {
@@ -166,16 +162,6 @@ impl Tooltip {
             let title = title.clone();
             cx.new(|_| Self { title, meta: None, key_binding: None }).into()
         }
-    }
-
-    pub fn meta(mut self, meta: impl Into<SharedString>) -> Self {
-        self.meta = Some(meta.into());
-        self
-    }
-
-    pub fn key_binding(mut self, key_binding: impl Into<Option<KeyBinding>>) -> Self {
-        self.key_binding = key_binding.into();
-        self
     }
 }
 

@@ -1,17 +1,14 @@
 use gpui::App;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
-use gpui::Pixels;
 use gpui::Rems;
 use gpui::RenderOnce;
 use gpui::Styled;
 use gpui::Window;
 use gpui::div;
-use gpui::px;
 use gpui::rems;
 use gpui_shared_string::SharedString;
 
-use crate::Color;
 use crate::font;
 use crate::rems_from_px;
 
@@ -25,11 +22,6 @@ pub trait StyledTypography: Styled + Sized {
     /// Sets the font family to the UI font.
     fn font_ui(self) -> Self {
         self.font_family(font::ui_font().family.clone())
-    }
-
-    /// Sets the text size using a [`TextSize`].
-    fn text_ui_size(self, size: TextSize, cx: &App) -> Self {
-        self.text_size(size.rems(cx))
     }
 
     /// The large size for UI text.
@@ -74,14 +66,6 @@ pub trait StyledTypography: Styled + Sized {
     /// Use `text_ui` for regular-sized text.
     fn text_ui_xs(self, cx: &App) -> Self {
         self.text_size(TextSize::XSmall.rems(cx))
-    }
-
-    /// The font size for buffer text.
-    ///
-    /// This should only be used for text that is displayed in a buffer,
-    /// or other places that text needs to match the buffer font size.
-    fn text_buffer(self, cx: &App) -> Self {
-        self.text_size(font::buffer_font_size(cx))
     }
 }
 
@@ -136,17 +120,6 @@ impl TextSize {
             Self::Editor => rems_from_px(font::buffer_font_size(cx)),
         }
     }
-
-    pub fn pixels(self, cx: &App) -> Pixels {
-        match self {
-            Self::Large => px(16.),
-            Self::Default => px(14.),
-            Self::Small => px(12.),
-            Self::XSmall => px(10.),
-            Self::Ui => font::ui_font_size(cx),
-            Self::Editor => font::buffer_font_size(cx),
-        }
-    }
 }
 
 /// The size of a [`Headline`] element.
@@ -197,7 +170,6 @@ impl HeadlineSize {
 pub struct Headline {
     size: HeadlineSize,
     text: SharedString,
-    color: Color,
 }
 
 impl RenderOnce for Headline {
@@ -216,18 +188,12 @@ impl RenderOnce for Headline {
 impl Headline {
     /// Create a new headline element.
     pub fn new(text: impl Into<SharedString>) -> Self {
-        Self { size: HeadlineSize::default(), text: text.into(), color: Color::default() }
+        Self { size: HeadlineSize::default(), text: text.into() }
     }
 
     /// Set the size of the headline.
     pub const fn size(mut self, size: HeadlineSize) -> Self {
         self.size = size;
-        self
-    }
-
-    /// Set the color of the headline.
-    pub const fn color(mut self, color: Color) -> Self {
-        self.color = color;
         self
     }
 }

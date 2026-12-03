@@ -110,10 +110,6 @@ impl RedistributableColumnsState {
         }
     }
 
-    pub const fn cols(&self) -> usize {
-        self.committed_widths.cols()
-    }
-
     const fn resize_behavior(&self) -> &TableRow<TableResizeBehavior> {
         &self.resize_behavior
     }

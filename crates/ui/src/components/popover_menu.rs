@@ -182,11 +182,6 @@ impl<M: ManagedView> PopoverMenu<M> {
         }
     }
 
-    pub const fn full_width(mut self, full_width: bool) -> Self {
-        self.full_width = full_width;
-        self
-    }
-
     pub fn menu(mut self, f: impl Fn(&mut Window, &mut App) -> Option<Entity<M>> + 'static) -> Self {
         self.menu_builder = Some(Rc::new(f));
         self

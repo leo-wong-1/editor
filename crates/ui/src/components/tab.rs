@@ -122,10 +122,6 @@ impl Tab {
         }
     }
 
-    pub fn content_height(cx: &App) -> Pixels {
-        Tab::container_height(cx) - px(1.)
-    }
-
     pub fn container_height(cx: &App) -> Pixels {
         DynamicSpacing::Base32.px(cx) + DynamicSpacing::Base04.px(cx)
     }
@@ -275,7 +271,7 @@ mod tests {
 
     #[test]
     fn base_flare_works() {
-        let (tab_bg, chrome_bg) = (gpui::red(), gpui::blue());
+        let (tab_bg, chrome_bg) = (gpui::hsla(0., 1., 0.5, 1.), gpui::hsla(0.66, 1., 0.5, 1.));
         let offset = Some(Length::from(-FOLDER_TAB_RADIUS));
 
         let mut start = base_flare(true, tab_bg, chrome_bg);

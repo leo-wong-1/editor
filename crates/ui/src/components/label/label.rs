@@ -9,7 +9,6 @@ use gpui::RenderOnce;
 use gpui::StyleRefinement;
 use gpui::Styled as _;
 use gpui::StyledText;
-use gpui::TextAlign;
 use gpui::Window;
 use gpui_shared_string::SharedString;
 
@@ -38,11 +37,6 @@ impl Label {
         Self { base: LabelLike::new(), label: label.into(), render_code_spans: false }
     }
 
-    /// Sets the text of the [`Label`].
-    pub fn set_text(&mut self, text: impl Into<SharedString>) {
-        self.label = text.into();
-    }
-
     /// Truncates the label from the start, keeping the end visible.
     pub fn truncate_start(mut self) -> Self {
         self.base = self.base.truncate_start();
@@ -55,13 +49,6 @@ impl Label {
         self
     }
 
-    /// Wraps the text and truncates it with an ellipsis (`…`) at the end of
-    /// the last visible line if it exceeds the given number of lines.
-    pub fn line_clamp(mut self, lines: usize) -> Self {
-        self.base = self.base.line_clamp(lines);
-        self
-    }
-
     // Style methods.
     fn style(&mut self) -> &mut StyleRefinement {
         self.base.base.style()
@@ -71,11 +58,6 @@ impl Label {
         visibility: pub
     });
 
-    pub fn text_center(mut self) -> Self {
-        self.style().text.text_align = Some(TextAlign::Center);
-        self
-    }
-
     pub fn flex_1(mut self) -> Self {
         self.style().flex_grow = Some(1.);
         self.style().flex_shrink = Some(1.);
@@ -83,24 +65,8 @@ impl Label {
         self
     }
 
-    pub fn flex_none(mut self) -> Self {
-        self.style().flex_grow = Some(0.);
-        self.style().flex_shrink = Some(0.);
-        self
-    }
-
-    pub fn flex_grow(mut self) -> Self {
-        self.style().flex_grow = Some(1.);
-        self
-    }
-
     pub fn flex_shrink(mut self) -> Self {
         self.style().flex_shrink = Some(1.);
-        self
-    }
-
-    pub fn flex_shrink_0(mut self) -> Self {
-        self.style().flex_shrink = Some(0.);
         self
     }
 }

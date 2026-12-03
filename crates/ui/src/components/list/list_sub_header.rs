@@ -34,16 +34,6 @@ impl ListSubHeader {
         Self { label: label.into(), start_slot: None, end_slot: None, inset: false, selected: false }
     }
 
-    pub const fn left_icon(mut self, left_icon: Option<SvgIcon>) -> Self {
-        self.start_slot = left_icon;
-        self
-    }
-
-    pub fn end_slot(mut self, end_slot: AnyElement) -> Self {
-        self.end_slot = Some(end_slot);
-        self
-    }
-
     pub const fn inset(mut self, inset: bool) -> Self {
         self.inset = inset;
         self

@@ -7,7 +7,6 @@ use gpui::DefiniteLength;
 use gpui::FluentBuilder as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
-use gpui::Rems;
 use gpui::RenderOnce;
 use gpui::Styled as _;
 use gpui::Window;
@@ -89,11 +88,6 @@ impl ToggleButtonSimple {
         Self { label: label.into(), on_click: Box::new(on_click), selected: false, tooltip: None }
     }
 
-    pub const fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
     pub fn tooltip(mut self, tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
         self.tooltip = Some(Rc::new(tooltip));
         self
@@ -121,11 +115,10 @@ pub enum ToggleButtonGroupStyle {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum ToggleButtonGroupSize {
+enum ToggleButtonGroupSize {
     Default,
     Medium,
     Large,
-    Custom(Rems),
 }
 
 #[derive(IntoElement)]
@@ -166,11 +159,6 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> ToggleButtonGroup<T
         self
     }
 
-    pub const fn size(mut self, size: ToggleButtonGroupSize) -> Self {
-        self.size = size;
-        self
-    }
-
     pub const fn selected_index(mut self, index: usize) -> Self {
         self.selected_index = index;
         self
@@ -185,15 +173,6 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> ToggleButtonGroup<T
 
     pub const fn label_size(mut self, label_size: LabelSize) -> Self {
         self.label_size = label_size;
-        self
-    }
-
-    /// Sets the tab index for the toggle button group.
-    /// The tab index is set to the initial value provided, then the
-    /// value is incremented by the number of buttons in the group.
-    pub const fn tab_index(mut self, tab_index: &mut isize) -> Self {
-        self.tab_index = Some(*tab_index);
-        *tab_index += (COLS * ROWS).cast_signed();
         self
     }
 
@@ -216,11 +195,6 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> FixedWidth for Togg
 
 impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> RenderOnce for ToggleButtonGroup<T, COLS, ROWS> {
     fn render(self, _window: &mut Window, _: &mut App) -> impl IntoElement {
-        let custom_height = match self.size {
-            ToggleButtonGroupSize::Custom(height) => Some(height),
-            ToggleButtonGroupSize::Default | ToggleButtonGroupSize::Medium | ToggleButtonGroupSize::Large => None,
-        };
-
         let entries = self.rows.into_iter().enumerate().map(|(row_index, row)| {
             let group_name = self.group_name.clone();
             row.into_iter().enumerate().map(move |(col_index, button)| {
@@ -246,7 +220,6 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> RenderOnce for Togg
                     .when(self.style == ToggleButtonGroupStyle::Filled, |button| button.style(ButtonStyle::Filled))
                     .when(self.size == ToggleButtonGroupSize::Medium, |button| button.size(ButtonSize::Medium))
                     .when(self.size == ToggleButtonGroupSize::Large, |button| button.size(ButtonSize::Large))
-                    .when_some(custom_height, |button, height| button.height(height.into()))
                     .child(
                         h_flex().w_full().px_2().gap_1p5().justify_center().flex_none().child(
                             Label::new(label)

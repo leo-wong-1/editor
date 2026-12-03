@@ -62,10 +62,6 @@ impl HighlightedLabel {
         Self { base: LabelLike::new(), label, highlight_indices }
     }
 
-    pub fn text(&self) -> &str {
-        self.label.as_str()
-    }
-
     /// Truncates the label from the start, keeping the end visible.
     pub fn truncate_start(mut self) -> Self {
         self.base = self.base.truncate_start();
@@ -91,21 +87,6 @@ impl HighlightedLabel {
 
     pub fn flex_none(mut self) -> Self {
         self.style().flex_grow = Some(0.);
-        self.style().flex_shrink = Some(0.);
-        self
-    }
-
-    pub fn flex_grow(mut self) -> Self {
-        self.style().flex_grow = Some(1.);
-        self
-    }
-
-    pub fn flex_shrink(mut self) -> Self {
-        self.style().flex_shrink = Some(1.);
-        self
-    }
-
-    pub fn flex_shrink_0(mut self) -> Self {
         self.style().flex_shrink = Some(0.);
         self
     }

@@ -77,12 +77,6 @@ impl IconDecoration {
         }
     }
 
-    /// Sets the kind of decoration.
-    pub const fn kind(mut self, kind: IconDecorationKind) -> Self {
-        self.kind = kind;
-        self
-    }
-
     /// Sets the color of the decoration.
     pub const fn color(mut self, color: Hsla) -> Self {
         self.color = color;
@@ -98,12 +92,6 @@ impl IconDecoration {
     /// Sets the position of the decoration.
     pub const fn position(mut self, position: Point<Pixels>) -> Self {
         self.position = position;
-        self
-    }
-
-    /// Sets the size of the decoration.
-    pub const fn size(mut self, size: Pixels) -> Self {
-        self.size = size;
         self
     }
 

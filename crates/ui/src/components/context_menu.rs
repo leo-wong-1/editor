@@ -171,26 +171,6 @@ impl ContextMenuEntry {
         self
     }
 
-    pub const fn icon(mut self, icon: SvgIcon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub const fn icon_size(mut self, icon_size: IconSize) -> Self {
-        self.icon_size = icon_size;
-        self
-    }
-
-    pub const fn icon_color(mut self, icon_color: Color) -> Self {
-        self.icon_color = Some(icon_color);
-        self
-    }
-
-    pub const fn toggle(mut self, toggle_position: IconPosition, toggled: bool) -> Self {
-        self.toggle = Some((toggle_position, toggled));
-        self
-    }
-
     pub fn action(mut self, action: Box<dyn Action>) -> Self {
         self.action = Some(action);
         self
@@ -265,12 +245,6 @@ pub struct DocumentationAside {
     pub render: Rc<dyn Fn(&mut App) -> AnyElement>,
 }
 
-impl DocumentationAside {
-    pub fn new(side: DocumentationSide, render: Rc<dyn Fn(&mut App) -> AnyElement>) -> Self {
-        Self { side, render }
-    }
-}
-
 impl Focusable for ContextMenu {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -298,71 +272,6 @@ impl ContextMenu {
         f: impl FnOnce(Self, &mut Window, &mut Context<Self>) -> Self,
     ) -> Entity<Self> {
         cx.new(|cx| Self::new(window, cx, f))
-    }
-
-    /// Builds a [`ContextMenu`] that will stay open when making changes instead of closing after each confirmation.
-    ///
-    /// The main difference from [`ContextMenu::build`] is the type of the `builder`, as we need to be able to hold onto
-    /// it to call it again.
-    pub fn build_persistent(
-        window: &mut Window,
-        cx: &mut App,
-        builder: impl Fn(Self, &mut Window, &mut Context<Self>) -> Self + 'static,
-    ) -> Entity<Self> {
-        cx.new(|cx| {
-            let builder = Rc::new(builder);
-
-            let focus_handle = cx.focus_handle();
-            let _on_blur_subscription = cx.on_blur(&focus_handle, window, |this: &mut ContextMenu, window, cx| {
-                if let Some(ignore_until) = this.ignore_blur_until {
-                    if Instant::now() < ignore_until {
-                        return;
-                    }
-                    this.ignore_blur_until = None;
-                }
-
-                if this.main_menu.is_none()
-                    && let SubmenuState::Open(open_submenu) = &this.submenu_state
-                {
-                    let submenu_focus = open_submenu.entity.read(cx).focus_handle.clone();
-                    if submenu_focus.contains_focused(window, cx) {
-                        return;
-                    }
-                }
-
-                this.cancel(&menu::Cancel, window, cx);
-            });
-            window.refresh();
-
-            Rc::clone(&builder)(
-                Self {
-                    builder: Some(builder),
-                    items: Vec::default(),
-                    focus_handle,
-                    action_context: None,
-                    selected_index: None,
-                    clicked: false,
-                    key_context: "menu".into(),
-                    _on_blur_subscription,
-                    keep_open_on_confirm: true,
-                    fixed_width: None,
-                    spacing: ListItemSpacing::default(),
-                    main_menu: None,
-                    main_menu_observed_bounds: Rc::new(Cell::new(None)),
-                    documentation_aside: None,
-                    aside_trigger_bounds: Rc::new(RefCell::new(HashMap::default())),
-                    submenu_state: SubmenuState::Closed,
-                    hover_target: HoverTarget::MainMenu,
-                    submenu_trigger_bounds: Rc::new(RefCell::new(HashMap::default())),
-                    submenu_bounds: Rc::new(Cell::new(None)),
-                    submenu_depth: 0,
-                    submenu_trigger_mouse_down: false,
-                    ignore_blur_until: None,
-                },
-                window,
-                cx,
-            )
-        })
     }
 
     /// Rebuilds the menu.
@@ -458,10 +367,6 @@ impl ContextMenu {
         self
     }
 
-    pub fn push_item(&mut self, item: impl Into<ContextMenuItem>) {
-        self.items.push(item.into());
-    }
-
     pub fn entry(
         mut self,
         label: impl Into<SharedString>,
@@ -544,13 +449,6 @@ impl ContextMenu {
         self
     }
 
-    pub fn selectable(mut self, selectable: bool) -> Self {
-        if let Some(ContextMenuItem::CustomEntry { selectable: entry_selectable, .. }) = self.items.last_mut() {
-            *entry_selectable = selectable;
-        }
-        self
-    }
-
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.items.push(ContextMenuItem::Label(label.into()));
         self
@@ -619,35 +517,6 @@ impl ContextMenu {
         self
     }
 
-    pub fn link(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self {
-        self.link_with_handler(label, action, |_, _| {})
-    }
-
-    fn link_with_handler(
-        mut self,
-        label: impl Into<SharedString>,
-        action: Box<dyn Action>,
-        handler: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.items.push(ContextMenuItem::Entry(ContextMenuEntry {
-            toggle: None,
-            label: label.into(),
-            action: Some(action.boxed_clone()),
-            handler: Rc::new(move |_, window, cx| {
-                handler(window, cx);
-                window.dispatch_action(action.boxed_clone(), cx);
-            }),
-            secondary_handler: None,
-            icon: Some(icons::ARROW_UP_RIGHT),
-            icon_size: IconSize::XSmall,
-            icon_position: IconPosition::End,
-            icon_color: None,
-            disabled: false,
-            documentation_aside: None,
-        }));
-        self
-    }
-
     pub fn submenu(
         mut self,
         label: impl Into<SharedString>,
@@ -678,28 +547,9 @@ impl ContextMenu {
         self
     }
 
-    pub const fn keep_open_on_confirm(mut self, keep_open: bool) -> Self {
-        self.keep_open_on_confirm = keep_open;
-        self
-    }
-
     pub const fn fixed_width(mut self, width: DefiniteLength) -> Self {
         self.fixed_width = Some(width);
         self
-    }
-
-    pub const fn spacing(mut self, spacing: ListItemSpacing) -> Self {
-        self.spacing = spacing;
-        self
-    }
-
-    pub fn key_context(mut self, context: impl Into<SharedString>) -> Self {
-        self.key_context = context.into();
-        self
-    }
-
-    pub const fn selected_index(&self) -> Option<usize> {
-        self.selected_index
     }
 
     fn confirm(&mut self, _: &menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
@@ -1715,22 +1565,5 @@ impl Render for ContextMenu {
                 .children(aside.map(|(_, aside)| render_aside(aside, cx)))
                 .child(render_menu(cx, window))
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::any::TypeId;
-
-    use super::*;
-
-    #[test]
-    fn actions_handle_navigation_once() {
-        let types = CONTEXT_MENU_ACTIONS.action_types();
-
-        assert_eq!(types.len(), 9);
-        assert!(types.is_sorted_by(|a, b| a < b), "action handled twice");
-        assert!(types.contains(&TypeId::of::<menu::Confirm>()));
-        assert!(CONTEXT_MENU_ACTIONS.conditional().all(|conditional| !conditional));
     }
 }

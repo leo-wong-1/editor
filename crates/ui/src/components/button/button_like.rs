@@ -546,11 +546,6 @@ impl ButtonLike {
         Self::new(id).rounding(ButtonLikeRounding::RIGHT)
     }
 
-    pub fn opacity(mut self, opacity: f32) -> Self {
-        self.base = self.base.opacity(opacity);
-        self
-    }
-
     pub const fn height(mut self, height: DefiniteLength) -> Self {
         self.height = Some(height);
         self
@@ -580,11 +575,6 @@ impl ButtonLike {
 
     pub(crate) fn on_right_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_right_click = Some(Box::new(handler));
-        self
-    }
-
-    pub(crate) fn hoverable_tooltip(mut self, tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
-        self.hoverable_tooltip = Some(Box::new(tooltip));
         self
     }
 }

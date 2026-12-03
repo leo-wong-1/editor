@@ -18,7 +18,7 @@ pub struct ThemeColors {
     /// Border color. Used for selected elements, like an active search filter or selected checkbox.
     pub(crate) border_selected: Hsla,
     /// Border color. Used for transparent borders. Used for placeholder borders when an element gains a border on state change.
-    pub border_transparent: Hsla,
+    pub(crate) border_transparent: Hsla,
     /// Border color. Used for disabled elements, like a disabled input or button.
     pub border_disabled: Hsla,
     /// Border color. Used for elevated surfaces, like a context menu, popup, or dialog.

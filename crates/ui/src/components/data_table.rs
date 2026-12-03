@@ -3,7 +3,6 @@ use std::rc::Rc;
 
 use gpui::AnyElement;
 use gpui::App;
-use gpui::Context;
 use gpui::DefiniteLength;
 use gpui::Div;
 use gpui::ElementId;
@@ -63,13 +62,6 @@ enum TableContents {
 }
 
 impl TableContents {
-    const fn rows_mut(&mut self) -> Option<&mut Vec<TableRow<AnyElement>>> {
-        match self {
-            TableContents::Vec(rows) => Some(rows),
-            TableContents::UniformList(_) => None,
-        }
-    }
-
     const fn len(&self) -> usize {
         match self {
             TableContents::Vec(rows) => rows.len(),
@@ -99,16 +91,6 @@ impl TableInteractionState {
     pub fn set_scroll_offset(&self, offset: Point<Pixels>) {
         self.scroll_handle.set_offset(offset);
     }
-
-    pub fn listener<E: ?Sized>(
-        this: &Entity<Self>,
-        f: impl Fn(&mut Self, &E, &mut Window, &mut Context<Self>) + 'static,
-    ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
-        let view = this.downgrade();
-        move |e: &E, window: &mut Window, cx: &mut App| {
-            view.update(cx, |view, cx| f(view, e, window, cx)).ok();
-        }
-    }
 }
 
 pub enum ColumnWidthConfig {
@@ -134,11 +116,6 @@ impl ColumnWidthConfig {
     /// Auto-width columns, auto-size table.
     const fn auto() -> Self {
         ColumnWidthConfig::Static { widths: StaticColumnWidths::Auto, table_width: None }
-    }
-
-    /// Auto-width columns, fixed table width.
-    fn auto_with_table_width(width: impl Into<DefiniteLength>) -> Self {
-        ColumnWidthConfig::Static { widths: StaticColumnWidths::Auto, table_width: Some(width.into()) }
     }
 
     /// Explicit column widths with no fixed table width.
@@ -258,15 +235,6 @@ impl Table {
         self
     }
 
-    /// Sets a fixed table width with auto column widths.
-    ///
-    /// This is a shorthand for `.width_config(ColumnWidthConfig::auto_with_table_width(width))`.
-    /// For resizable columns or explicit column widths, use [`Table::width_config`] directly.
-    pub fn width(mut self, width: impl Into<DefiniteLength>) -> Self {
-        self.column_width_config = ColumnWidthConfig::auto_with_table_width(width);
-        self
-    }
-
     /// Sets the column width configuration for the table.
     pub fn width_config(mut self, config: ColumnWidthConfig) -> Self {
         self.column_width_config = config;
@@ -281,18 +249,6 @@ impl Table {
     /// otherwise the list will always shrink the table columns to fit their contents.
     pub fn interactable(mut self, interaction_state: &Entity<TableInteractionState>) -> Self {
         self.interaction_state = Some(interaction_state.downgrade());
-        self
-    }
-
-    pub fn header(mut self, headers: UncheckedTableRow<impl IntoElement>) -> Self {
-        self.headers = Some(headers.into_table_row(self.cols).map(IntoElement::into_any_element));
-        self
-    }
-
-    pub fn row(mut self, items: UncheckedTableRow<impl IntoElement>) -> Self {
-        if let Some(rows) = self.rows.rows_mut() {
-            rows.push(items.into_table_row(self.cols).map(IntoElement::into_any_element));
-        }
         self
     }
 

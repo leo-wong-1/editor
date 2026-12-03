@@ -39,12 +39,6 @@ pub enum ListItemSpacing {
     Sparse,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum DockSide {
-    Left,
-    Right,
-}
-
 #[derive(Default)]
 enum EndSlotVisibility {
     #[default]
@@ -87,7 +81,6 @@ pub struct ListItem {
     rounded: bool,
     overflow_x: bool,
     focused: Option<bool>,
-    dock: Option<DockSide>,
     height: Option<DefiniteLength>,
 }
 
@@ -118,7 +111,6 @@ impl ListItem {
             rounded: false,
             overflow_x: false,
             focused: None,
-            dock: None,
             height: None,
         }
     }
@@ -176,16 +168,6 @@ impl ListItem {
         self
     }
 
-    pub fn toggle(mut self, toggle: impl Into<Option<bool>>) -> Self {
-        self.toggle = toggle.into();
-        self
-    }
-
-    pub fn on_toggle(mut self, on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.on_toggle = Some(Arc::new(on_toggle));
-        self
-    }
-
     pub fn start_slot<E: IntoElement>(mut self, start_slot: impl Into<Option<E>>) -> Self {
         self.start_slot = start_slot.into().map(IntoElement::into_any_element);
         self
@@ -206,33 +188,8 @@ impl ListItem {
         self
     }
 
-    pub const fn outlined(mut self) -> Self {
-        self.outlined = true;
-        self
-    }
-
-    pub const fn rounded(mut self) -> Self {
-        self.rounded = true;
-        self
-    }
-
     pub const fn overflow_x(mut self) -> Self {
         self.overflow_x = true;
-        self
-    }
-
-    pub const fn focused(mut self, focused: bool) -> Self {
-        self.focused = Some(focused);
-        self
-    }
-
-    pub fn dock(mut self, dock: impl Into<Option<DockSide>>) -> Self {
-        self.dock = dock.into();
-        self
-    }
-
-    pub fn height(mut self, height: impl Into<DefiniteLength>) -> Self {
-        self.height = Some(height.into());
         self
     }
 }
@@ -271,14 +228,9 @@ impl RenderOnce for ListItem {
             })
             .when(!self.inset, |this| {
                 this.when_some(self.focused, |this, focused| {
-                    this.border_1()
-                        .when_some(self.dock, |this, dock| match dock {
-                            DockSide::Left => this.border_l_2(),
-                            DockSide::Right => this.border_r_2(),
-                        })
-                        .when(focused && !self.disabled, |this| {
-                            this.border_color(theme::theme().colors().border_focused)
-                        })
+                    this.border_1().when(focused && !self.disabled, |this| {
+                        this.border_color(theme::theme().colors().border_focused)
+                    })
                 })
                 .when(self.selectable && !self.disabled, |this| {
                     this.hover(|style| style.bg(theme::theme().colors().ghost_element_hover))

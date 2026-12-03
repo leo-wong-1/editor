@@ -48,11 +48,6 @@ impl TabBar {
         self
     }
 
-    pub fn track_scroll(mut self, scroll_handle: &ScrollHandle) -> Self {
-        self.scroll_handle = Some(scroll_handle.clone());
-        self
-    }
-
     const fn start_children_mut(&mut self) -> &mut SmallVec<[AnyElement; 2]> {
         &mut self.start_children
     }

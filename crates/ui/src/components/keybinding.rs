@@ -55,7 +55,7 @@ pub struct KeyBinding {
 
 /// Controls how a [`KeyBinding`] is presented.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum KeyBindingStyle {
+enum KeyBindingStyle {
     /// Render each key using compact key dimensions and muted colors.
     #[default]
     Default,
@@ -103,18 +103,6 @@ impl KeyBinding {
     /// Sets the size for this [`KeyBinding`].
     pub fn size(mut self, size: impl Into<AbsoluteLength>) -> Self {
         self.size = Some(size.into());
-        self
-    }
-
-    /// Sets how this keybinding is presented.
-    pub const fn style(mut self, style: KeyBindingStyle) -> Self {
-        self.style = style;
-        self
-    }
-
-    /// Sets the color used to render the keybinding.
-    pub const fn color(mut self, color: Color) -> Self {
-        self.color = Some(color);
         self
     }
 

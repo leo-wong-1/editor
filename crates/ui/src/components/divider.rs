@@ -62,11 +62,6 @@ impl Divider {
         }
     }
 
-    pub const fn inset(mut self) -> Self {
-        self.inset = true;
-        self
-    }
-
     pub const fn color(mut self, color: DividerColor) -> Self {
         self.color = color;
         self

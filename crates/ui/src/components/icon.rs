@@ -4,7 +4,6 @@ mod icon_decoration;
 use std::time::Duration;
 
 pub use decorated_icon::DecoratedIcon;
-use gpui::AnimationElement;
 use gpui::App;
 use gpui::FluentBuilder as _;
 use gpui::InteractiveElement as _;
@@ -24,44 +23,6 @@ use crate::Color;
 use crate::DynamicSpacing;
 use crate::styles::rems_from_px;
 use crate::traits::transformable::Transformable;
-
-#[derive(IntoElement)]
-pub enum AnyIcon {
-    Icon(Icon),
-    AnimatedIcon(AnimationElement<Icon>),
-}
-
-impl AnyIcon {
-    /// Returns a new [`AnyIcon`] after applying the given mapping function
-    /// to the contained [`Icon`].
-    pub(crate) fn map(self, f: impl FnOnce(Icon) -> Icon) -> Self {
-        match self {
-            Self::Icon(icon) => Self::Icon(f(icon)),
-            Self::AnimatedIcon(animated_icon) => Self::AnimatedIcon(animated_icon.map_element(f)),
-        }
-    }
-}
-
-impl From<Icon> for AnyIcon {
-    fn from(value: Icon) -> Self {
-        Self::Icon(value)
-    }
-}
-
-impl From<AnimationElement<Icon>> for AnyIcon {
-    fn from(value: AnimationElement<Icon>) -> Self {
-        Self::AnimatedIcon(value)
-    }
-}
-
-impl RenderOnce for AnyIcon {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        match self {
-            Self::Icon(icon) => icon.into_any_element(),
-            Self::AnimatedIcon(animated_icon) => animated_icon.into_any_element(),
-        }
-    }
-}
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub enum IconSize {
@@ -165,22 +126,9 @@ impl Icon {
         self.group_hover_color = color.into();
         self
     }
-
-    /// Sets a custom size for the icon, in [`Rems`].
-    ///
-    /// Not to be exposed outside of the `ui` crate.
-    pub(crate) const fn custom_size(mut self, size: Rems) -> Self {
-        self.size = size;
-        self
-    }
 }
 
 impl Transformable for Icon {
-    fn transform(mut self, transformation: Transformation) -> Self {
-        self.transformation = transformation;
-        self
-    }
-
     fn animate_rotation(mut self, period: Duration) -> Self {
         self.rotation_period = Some(period);
         self

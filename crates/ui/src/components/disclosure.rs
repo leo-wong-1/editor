@@ -66,27 +66,6 @@ impl Disclosure {
         self
     }
 
-    pub const fn opened_icon(mut self, icon: SvgIcon) -> Self {
-        self.opened_icon = icon;
-        self
-    }
-
-    pub const fn closed_icon(mut self, icon: SvgIcon) -> Self {
-        self.closed_icon = icon;
-        self
-    }
-
-    pub const fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Sets the shape of the underlying [`IconButton`].
-    pub const fn shape(mut self, shape: IconButtonShape) -> Self {
-        self.shape = Some(shape);
-        self
-    }
-
     /// Alias for [`Self::on_toggle_expanded`].
     pub fn on_click(self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_toggle_expanded(Arc::new(handler) as Arc<_>)

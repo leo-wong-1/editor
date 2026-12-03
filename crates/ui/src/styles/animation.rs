@@ -65,22 +65,6 @@ pub trait DefaultAnimations: Styled + Sized + Element {
             },
         )
     }
-
-    fn animate_in_from_bottom(self, fade: bool) -> AnimationElement<Self> {
-        self.animate_in(AnimationDirection::FromBottom, fade)
-    }
-
-    fn animate_in_from_left(self, fade: bool) -> AnimationElement<Self> {
-        self.animate_in(AnimationDirection::FromLeft, fade)
-    }
-
-    fn animate_in_from_right(self, fade: bool) -> AnimationElement<Self> {
-        self.animate_in(AnimationDirection::FromRight, fade)
-    }
-
-    fn animate_in_from_top(self, fade: bool) -> AnimationElement<Self> {
-        self.animate_in(AnimationDirection::FromTop, fade)
-    }
 }
 
 impl<E: Styled + Element> DefaultAnimations for E {}

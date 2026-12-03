@@ -72,14 +72,6 @@ impl Popover {
     pub fn new() -> Self {
         Self { children: SmallVec::new(), aside: None }
     }
-
-    pub fn aside(mut self, aside: impl IntoElement) -> Self
-    where
-        Self: Sized,
-    {
-        self.aside = Some(aside.into_any_element());
-        self
-    }
 }
 
 impl ParentElement for Popover {

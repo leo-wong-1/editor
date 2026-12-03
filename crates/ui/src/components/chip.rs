@@ -90,12 +90,6 @@ impl Chip {
         self
     }
 
-    /// Sets a custom height for the chip.
-    pub const fn height(mut self, height: Pixels) -> Self {
-        self.height = Some(height);
-        self
-    }
-
     /// Allows the chip to shrink and truncate its label when space is limited.
     pub const fn truncate(mut self) -> Self {
         self.truncate = true;

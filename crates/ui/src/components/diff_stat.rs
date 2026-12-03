@@ -30,16 +30,6 @@ impl DiffStat {
     pub fn new(id: impl Into<ElementId>, added: usize, removed: usize) -> Self {
         Self { id: id.into(), added, removed, label_size: LabelSize::Small, tooltip: None }
     }
-
-    pub const fn label_size(mut self, label_size: LabelSize) -> Self {
-        self.label_size = label_size;
-        self
-    }
-
-    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
-        self.tooltip = Some(tooltip.into());
-        self
-    }
 }
 
 fn format_number_with_commas(value: u128) -> String {

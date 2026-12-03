@@ -45,7 +45,6 @@ use gpui::Position;
 use gpui::Render;
 use gpui::ScrollHandle;
 use gpui::ScrollWheelEvent;
-use gpui::Size;
 use gpui::Stateful;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Style;
@@ -375,7 +374,7 @@ enum Handle<T: ScrollableHandle> {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum ScrollbarStyle {
+enum ScrollbarStyle {
     #[default]
     Regular,
     Editor,
@@ -478,11 +477,6 @@ impl<ScrollHandle: ScrollableHandle> Scrollbars<ScrollHandle> {
 
     pub fn show_along(mut self, along: ScrollAxes) -> Self {
         self.visibility = along.apply_to(self.visibility, ReservedSpace::Thumb);
-        self
-    }
-
-    pub const fn style(mut self, style: ScrollbarStyle) -> Self {
-        self.style = Some(style);
         self
     }
 
@@ -938,13 +932,6 @@ pub trait ScrollableHandle: 'static + Any + Sized + Clone {
     fn viewport(&self) -> Bounds<Pixels>;
     fn drag_started(&self) {}
     fn drag_ended(&self) {}
-
-    fn scrollable_along(&self, axis: ScrollbarAxis) -> bool {
-        self.max_offset().along(axis) > Pixels::ZERO
-    }
-    fn content_size(&self) -> Size<Pixels> {
-        self.viewport().size + self.max_offset().into()
-    }
 }
 
 enum ScrollbarMouseEvent {

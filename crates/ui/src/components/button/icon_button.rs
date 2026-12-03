@@ -84,11 +84,6 @@ impl IconButton {
         self
     }
 
-    pub const fn alpha(mut self, alpha: f32) -> Self {
-        self.alpha = Some(alpha);
-        self
-    }
-
     /// Overrides the height given by the button's size.
     pub fn height(mut self, height: DefiniteLength) -> Self {
         self.base = self.base.height(height);
@@ -111,7 +106,7 @@ impl IconButton {
         self
     }
 
-    pub fn indicator(mut self, indicator: Indicator) -> Self {
+    pub const fn indicator(mut self, indicator: Indicator) -> Self {
         self.indicator = Some(indicator);
         self
     }
@@ -119,14 +114,6 @@ impl IconButton {
     pub const fn indicator_border_color(mut self, color: Option<Hsla>) -> Self {
         self.indicator_border_color = color;
 
-        self
-    }
-
-    /// Use the given callback to construct a new tooltip view when the mouse hovers over this
-    /// button. The tooltip itself is also hoverable and won't disappear when the user moves the
-    /// mouse into the tooltip, allowing it to contain interactive elements like links or buttons.
-    pub fn hoverable_tooltip(mut self, tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
-        self.base = self.base.hoverable_tooltip(tooltip);
         self
     }
 }

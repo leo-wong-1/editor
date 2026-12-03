@@ -29,14 +29,6 @@ impl ToggleState {
             Self::Selected => Self::Unselected,
         }
     }
-
-    /// Returns whether this toggle state is selected.
-    pub const fn selected(&self) -> bool {
-        match self {
-            ToggleState::Indeterminate | ToggleState::Unselected => false,
-            ToggleState::Selected => true,
-        }
-    }
 }
 
 impl From<bool> for ToggleState {
