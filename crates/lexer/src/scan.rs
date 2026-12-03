@@ -281,10 +281,10 @@ fn md_span(source: &[u8], start: usize, len: usize) -> Option<usize> {
     if source.get(text).is_none_or(u8::is_ascii_whitespace) {
         return None;
     }
-    let end = line_end(source, text);
     let mut at = text + 1;
-    while at < end {
-        if source[at] == b'\\' {
+    while at < source.len() && source[at] != b'\n' {
+        // An escape does not reach past its line.
+        if source[at] == b'\\' && source.get(at + 1) != Some(&b'\n') {
             at += 2;
         } else if source[at] == mark {
             let closing = run(at);
@@ -325,11 +325,17 @@ fn md_code(source: &[u8], start: usize) -> Option<usize> {
 /// A YAML block scalar: `|` or `>` ending its line, and the following lines
 /// that are blank or indented more than the key it belongs to.
 fn yaml_block_scalar(source: &[u8], start: usize) -> Option<usize> {
-    let header_end = line_end(source, start);
-    let header = &source[start + 1..header_end];
-    let comment = header.iter().position(|byte| *byte == b'#').unwrap_or(header.len());
-    if !header[..comment].iter().all(|byte| matches!(byte, b'+' | b'-' | b' ' | b'\r') || byte.is_ascii_digit()) {
-        return None;
+    // Most `|` and `>` are not headers: give up at the first byte that says so.
+    let mut header_end = start + 1;
+    while let Some(&byte) = source.get(header_end).filter(|byte| **byte != b'\n') {
+        if byte == b'#' {
+            header_end = line_end(source, header_end);
+            break;
+        }
+        if !(matches!(byte, b'+' | b'-' | b' ' | b'\r') || byte.is_ascii_digit()) {
+            return None;
+        }
+        header_end += 1;
     }
     let indent_of = |line: &[u8]| line.iter().take_while(|byte| **byte == b' ').count();
     let line_start = source[..start].iter().rposition(|byte| *byte == b'\n').map_or(0, |newline| newline + 1);
@@ -603,6 +609,11 @@ mod tests {
         assert_eq!(scan("md_strong", "**a\n**"), None);
         assert_eq!(scan("md_emphasis", "*a \\* b*"), Some("*a \\* b*"));
         assert_eq!(md_span(b"a_b_", 1, 1), None);
+        // The search for the closing run stops at the line's end, also after a backslash.
+        assert_eq!(scan("md_emphasis", "*a\nb*"), None);
+        assert_eq!(scan("md_emphasis", "*a\\\n*"), None);
+        assert_eq!(scan("md_emphasis", "*a\\"), None);
+        assert_eq!(scan("md_emphasis", "*a* *b*\n*c*"), Some("*a*"));
         assert_eq!(scan("md_code", "`a` b"), Some("`a`"));
         assert_eq!(scan("md_code", "``a ` b`` c"), Some("``a ` b``"));
         assert_eq!(scan("md_code", "`a\nb`"), Some("`a\nb`"));
@@ -623,6 +634,9 @@ mod tests {
         let item = "- a: |\n    x\n  b: 1";
         assert_eq!(yaml_block_scalar(item.as_bytes(), 5).map(|end| &item[5..end]), Some("|\n    x"));
         assert_eq!(scan("yaml_block_scalar", ">"), Some(">"));
+        assert_eq!(scan("yaml_block_scalar", "| tee log # c\n x"), None);
+        assert_eq!(scan("yaml_block_scalar", "|2+ \r\n x\ny"), Some("|2+ \r\n x"));
+        assert_eq!(scan("yaml_block_scalar", "|# c"), Some("|# c"));
     }
 
     #[test]

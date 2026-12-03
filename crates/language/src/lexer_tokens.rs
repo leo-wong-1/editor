@@ -26,6 +26,13 @@ const MAX_BUFFER_LEN: usize = 1024 * 1024;
 /// The highlights of the lexer's captures, which all its grammars share.
 static HIGHLIGHT_MAP: LazyLock<HighlightMap> = LazyLock::new(|| build_highlight_map(&lexer::captures()));
 
+/// What [`Tokens`] needs of the captures: which are escapes, and the `title` and `tag` ones.
+static CAPTURE_KINDS: LazyLock<(Vec<bool>, Option<u8>, Option<u8>)> = LazyLock::new(|| {
+    let captures = lexer::captures();
+    let capture_ix = |name| captures.iter().position(|capture| *capture == name).map(|ix| ix as u8);
+    (captures.iter().map(|capture| capture.contains("escape")).collect(), capture_ix("title"), capture_ix("tag"))
+});
+
 /// The keyword that gets its own highlight (`comment.todo`) where it opens a comment.
 const COMMENT_KEYWORD: &[u8] = b"TODO";
 
@@ -165,9 +172,7 @@ impl Tokens {
         let mut runs = Runs::new(source, |range: Range<usize>, id| {
             highlighted.push((range.start as u32, range.end as u32, id));
         });
-        let is_escape = lexer::captures().iter().map(|capture| capture.contains("escape")).collect::<Vec<_>>();
-        let capture_ix = |name| lexer::captures().iter().position(|capture| *capture == name).map(|ix| ix as u8);
-        let (title, tag) = (capture_ix("title"), capture_ix("tag"));
+        let (is_escape, title, tag) = &*CAPTURE_KINDS;
         let mut tokens = Self::default();
         let mut embedded = Vec::new();
         // Unmatched opening brackets, innermost last.
@@ -177,9 +182,9 @@ impl Tokens {
             runs.token(&token);
             let (start, end) = (token.start as u32, token.end as u32);
             if token.capture.is_some() {
-                if token.capture == title {
+                if token.capture == *title {
                     tokens.headings.push((start, end));
-                } else if token.capture == tag {
+                } else if token.capture == *tag {
                     tokens.tags.push((start, end));
                 }
             }
