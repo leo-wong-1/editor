@@ -2453,7 +2453,7 @@ impl EntityInputHandler for Editor {
         let text_layout_details = self.text_layout_details(window, cx);
         let CharacterDimensions { em_width, em_advance, line_height } = self.character_dimensions(window, cx);
 
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let scroll_position = snapshot.scroll_position();
         let scroll_left = scroll_position.x * ScrollOffset::from(em_advance);
 

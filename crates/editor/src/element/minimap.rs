@@ -854,8 +854,19 @@ impl MinimapLayout {
 }
 
 #[cfg(test)]
-mod row_cache_tests {
+mod tests {
+    use std::sync::Arc;
+
+    use multi_buffer::Anchor;
+    use rustc_hash::FxHashMap;
+    use text::SelectionGoal;
+
     use super::RowCache;
+    use super::drawn_selections;
+    use super::same_background_highlights;
+    use super::same_drawn_selections;
+    use crate::Selection;
+    use crate::display_map::HighlightKey;
 
     fn cache(rows: &[u32]) -> RowCache<()> {
         let mut cache = RowCache::default();
@@ -878,21 +889,6 @@ mod row_cache_tests {
         kept.sort_unstable();
         assert_eq!(kept, vec![10, 20, 31]);
     }
-}
-
-#[cfg(test)]
-mod minimap_inputs_tests {
-    use std::sync::Arc;
-
-    use multi_buffer::Anchor;
-    use rustc_hash::FxHashMap;
-    use text::SelectionGoal;
-
-    use super::drawn_selections;
-    use super::same_background_highlights;
-    use super::same_drawn_selections;
-    use crate::Selection;
-    use crate::display_map::HighlightKey;
 
     fn selection(start: Anchor, end: Anchor) -> Selection<Anchor> {
         Selection { id: 0, start, end, reversed: false, goal: SelectionGoal::None }

@@ -578,10 +578,6 @@ impl CursorLayout {
             block_text.paint(self.origin + origin, self.line_height, TextAlign::Left, None, window, cx).log_err();
         }
     }
-
-    pub const fn shape(&self) -> CursorShape {
-        self.shape
-    }
 }
 
 const fn cursor_shape_supports_cursor_motion(shape: CursorShape) -> bool {

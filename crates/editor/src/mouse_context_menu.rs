@@ -78,7 +78,7 @@ impl MouseContextMenu {
         window: &mut Window,
         cx: &mut Context<Editor>,
     ) -> Option<Self> {
-        let editor_snapshot = editor.snapshot(window, cx);
+        let editor_snapshot = editor.snapshot(cx);
         let content_origin = editor.last_bounds?.origin + Point { x: editor.gutter_dimensions.width, y: Pixels::ZERO };
         let source_position = editor.pixel_point(source, &editor_snapshot, window, cx)?;
         let menu_position =
@@ -184,7 +184,7 @@ pub(crate) fn deploy_context_menu(
             return;
         };
 
-        let snapshot = editor.snapshot(window, cx);
+        let snapshot = editor.snapshot(cx);
         let display_map = editor.display_snapshot(cx);
         let buffer = snapshot.buffer_snapshot();
         let anchor = buffer.anchor_before(point.to_point(&display_map));

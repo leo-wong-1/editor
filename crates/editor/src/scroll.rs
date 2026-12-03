@@ -626,7 +626,7 @@ impl Editor {
 
     /// Scrolls so that `row` is at the top of the editor view.
     fn set_scroll_top_row(&mut self, row: DisplayRow, window: &mut Window, cx: &mut Context<Editor>) {
-        let snapshot = self.snapshot(window, cx).display_snapshot;
+        let snapshot = self.snapshot(cx).display_snapshot;
         let new_screen_top = DisplayPoint::new(row, 0);
         let new_screen_top = new_screen_top.to_offset(&snapshot, Bias::Left);
         let new_anchor = snapshot.buffer_snapshot().anchor_before(new_screen_top);

@@ -220,21 +220,6 @@ pub(crate) enum InlayHintRefreshReason {
 }
 
 impl Editor {
-    pub fn supports_inlay_hints(&self, cx: &mut App) -> bool {
-        let Some(provider) = self.semantics_provider.as_ref() else {
-            return false;
-        };
-
-        let mut supports = false;
-        self.buffer().update(cx, |this, cx| {
-            this.for_each_buffer(&mut |buffer| {
-                supports |= provider.supports_inlay_hints(buffer, cx);
-            });
-        });
-
-        supports
-    }
-
     pub(crate) fn accept_inlay_hint(&mut self, _: &AcceptInlayHint, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_accept_inlay_hint(cx) {
             return;
@@ -296,7 +281,7 @@ impl Editor {
                                  secondary_held: bool,
                                  shift_held: bool|
               -> Option<Task<()>> {
-            let snapshot = editor.snapshot(window, cx);
+            let snapshot = editor.snapshot(cx);
             if snapshot.scroll_position() != scroll_position
                 || !editor.lsp_data_enabled()
                 || !editor.inlay_hints.as_ref().is_some_and(|hints| hints.added_hints.contains_key(&hint_id))

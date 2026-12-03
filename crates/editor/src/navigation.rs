@@ -2099,7 +2099,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Editor>,
     ) {
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let buffer = &snapshot.buffer_snapshot();
         let position = self.selections.newest::<Point>(&snapshot.display_snapshot).head();
         let anchor_position = buffer.anchor_after(position);

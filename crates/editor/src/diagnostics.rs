@@ -210,7 +210,7 @@ impl Editor {
             return;
         };
         let buffer_id = buffer_anchor.buffer_id;
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         if snapshot.intersects_fold(diagnostic.range.start) {
             // lint: expect(module_cycle)
             self.unfold_ranges(slice::from_ref(&diagnostic.range), true, false, cx);
@@ -219,7 +219,7 @@ impl Editor {
         self.change_selections(SelectionEffects::default(), window, cx, |s| {
             s.select_ranges(vec![diagnostic.range.start..diagnostic.range.start]);
         });
-        self.activate_diagnostics(buffer_id, diagnostic, window, cx);
+        self.activate_diagnostics(buffer_id, diagnostic, cx);
     }
 
     fn go_to_diagnostic_in_direction(
@@ -370,7 +370,6 @@ impl Editor {
         &mut self,
         buffer_id: BufferId,
         diagnostic: DiagnosticEntryRef<'_, MultiBufferOffset>,
-        window: &Window,
         cx: &mut Context<Self>,
     ) {
         if !self.diagnostics_enabled() || matches!(self.active_diagnostics, ActiveDiagnostic::All) {
@@ -380,7 +379,7 @@ impl Editor {
         let buffer = self.buffer.read(cx).snapshot(cx);
 
         let blocks = if let Some(renderer) = GlobalDiagnosticRenderer::global(cx) {
-            let snapshot = self.snapshot(window, cx);
+            let snapshot = self.snapshot(cx);
             let diagnostic_group =
                 buffer.diagnostic_group(buffer_id, diagnostic.diagnostic.group_id).collect::<Vec<_>>();
 

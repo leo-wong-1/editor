@@ -61,16 +61,16 @@ impl Editor {
             // lint: expect(module_cycle)
             self.minimap_rows = MinimapRowCache::default();
             self.scrollbar_marker_state.dirty = true;
-            cx.defer_in(window, Self::refresh_theme_colors);
+            cx.defer_in(window, |this, _, cx| this.refresh_theme_colors(cx));
         }
     }
 
     /// Re-resolves the colours stored outside the per-frame style, after the theme switched.
-    fn refresh_theme_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn refresh_theme_colors(&mut self, cx: &mut Context<Self>) {
         self.refresh_semantic_tokens(None, true, cx);
         self.refresh_document_symbols(None, cx);
         self.clear_highlights(HighlightKey::MatchingBracket, cx);
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         self.refresh_matching_bracket_highlights(&snapshot, cx);
         self.refresh_spell_check(cx);
     }

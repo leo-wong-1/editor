@@ -85,7 +85,7 @@ impl Editor {
             }
         }
         drop(context_menu);
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let deployed_from = action.deployed_from.clone();
         let action = action.clone();
         self.completion_tasks.clear();
@@ -201,7 +201,7 @@ impl Editor {
         let action_ix = action.item_ix.unwrap_or(actions_menu.selected_item);
         let action = actions_menu.actions.get(action_ix)?;
         let title = action.label();
-        let runnable_task_key = self.runnable_task_key_for_source(actions_menu.deployed_from.as_ref(), window, cx);
+        let runnable_task_key = self.runnable_task_key_for_source(actions_menu.deployed_from.as_ref(), cx);
         let buffer = actions_menu.buffer;
         // Editors outside a workspace (e.g. the commit message) can still apply
         // in-buffer actions such as spell check suggestions.
@@ -271,14 +271,13 @@ impl Editor {
     fn runnable_task_key_for_source(
         &self,
         source: Option<&CodeActionSource>,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<(BufferId, BufferRow)> {
         let display_row = match source {
             Some(CodeActionSource::RunMenu(row)) => *row,
             _ => return None,
         };
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let multibuffer_row = MultiBufferRow(DisplayPoint::new(display_row, 0).to_point(&snapshot).row);
         let (buffer_snapshot, range) = snapshot.buffer_snapshot().buffer_line_for_row(multibuffer_row)?;
         Some((buffer_snapshot.buffer_id(), range.start.row))

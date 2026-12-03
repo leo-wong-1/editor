@@ -303,7 +303,6 @@ pub use display_map::HighlightKey;
 use display_map::HighlightStyles;
 pub use display_map::NavigationOverlayKey;
 pub(crate) use display_map::PointForPosition;
-use display_map::RenderBlock;
 pub use display_map::SemanticTokenHighlight;
 use display_map::StickyHeaderExcerpt;
 use display_map::ToDisplayPoint;
@@ -484,7 +483,6 @@ use refineable::Refineable as _;
 use regex::Regex;
 use rope::OffsetUtf16;
 use rope::Point;
-use rope::Rope;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use scroll::Autoscroll;
@@ -1249,7 +1247,6 @@ pub struct EditorSnapshot {
     git_blame_gutter_max_author_length: Option<usize>,
     display_snapshot: DisplaySnapshot,
     placeholder_display_snapshot: Option<DisplaySnapshot>,
-    is_focused: bool,
     scroll_anchor: SharedScrollAnchor,
     gutter_hovered: bool,
 }
@@ -1660,12 +1657,6 @@ impl Editor {
         Self::new(EditorMode::full(), buffer, None, window, cx)
     }
 
-    pub fn auto_height(min_lines: usize, max_lines: usize, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let buffer = cx.new(|cx| Buffer::local("", cx));
-        let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx));
-        Self::new(EditorMode::AutoHeight { min_lines, max_lines: Some(max_lines) }, buffer, None, window, cx)
-    }
-
     pub fn for_buffer(
         buffer: Entity<Buffer>,
         project: Option<Entity<Project>>,
@@ -1683,27 +1674,6 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::new(EditorMode::full(), buffer, project, window, cx)
-    }
-
-    pub fn clone(&self, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut clone = Self::new(self.mode.clone(), self.buffer.clone(), self.project.clone(), window, cx);
-        let my_snapshot = self.display_map.update(cx, |display_map, cx| {
-            let snapshot = display_map.snapshot(cx);
-            clone.display_map.update(cx, |display_map, cx| {
-                display_map.set_state(&snapshot, cx);
-            });
-            snapshot
-        });
-        let clone_snapshot = clone.display_map.update(cx, |map, cx| map.snapshot(cx));
-        clone.folds_did_change(cx);
-        clone.selections.clone_state(&self.selections);
-        clone.scroll_manager.clone_state(&self.scroll_manager, &my_snapshot, &clone_snapshot, cx);
-        clone.searchable = self.searchable;
-        clone.read_only = self.read_only;
-        clone.enable_lsp_data = self.enable_lsp_data;
-        clone.needs_initial_data_update = self.enable_lsp_data;
-        clone.enable_runnables = self.enable_runnables;
-        clone
     }
 
     pub fn new(
@@ -2149,7 +2119,7 @@ impl Editor {
             match e {
                 EditorEvent::ScrollPositionChanged { local, .. } => {
                     if *local {
-                        let snapshot = editor.snapshot(window, cx);
+                        let snapshot = editor.snapshot(cx);
                         let new_anchor = editor.scroll_manager.native_anchor(&snapshot.display_snapshot, cx);
                         editor.update_restoration_data(cx, move |data| {
                             data.scroll_position = (new_anchor.top_row(snapshot.buffer_snapshot()), new_anchor.offset);
@@ -2218,11 +2188,11 @@ impl Editor {
             Some(MouseContextMenu::new(self, MenuPosition::PinnedToScreen(position), context_menu, window, cx));
     }
 
-    fn key_context(&self, window: &Window, cx: &mut App) -> KeyContext {
-        self.key_context_internal(window, cx)
+    fn key_context(&self, cx: &mut App) -> KeyContext {
+        self.key_context_internal(cx)
     }
 
-    fn key_context_internal(&self, window: &Window, cx: &mut App) -> KeyContext {
+    fn key_context_internal(&self, cx: &mut App) -> KeyContext {
         let mut key_context = KeyContext::new_with_defaults();
         key_context.add("Editor");
         let mode = match self.mode {
@@ -2289,7 +2259,7 @@ impl Editor {
             && let [selection] = disjoint
             && selection.start == selection.end
         {
-            let snapshot = self.snapshot(window, cx);
+            let snapshot = self.snapshot(cx);
             let snapshot = snapshot.buffer_snapshot();
             let caret_offset = selection.end.to_offset(snapshot);
 
@@ -2311,10 +2281,6 @@ impl Editor {
         }
 
         key_context
-    }
-
-    pub const fn last_bounds(&self) -> Option<&Bounds<Pixels>> {
-        self.last_bounds.as_ref()
     }
 
     pub(crate) const fn last_right_margin(&self) -> Pixels {
@@ -2479,25 +2445,8 @@ impl Editor {
         cx.notify();
     }
 
-    pub fn set_cursor_shape(&mut self, cursor_shape: CursorShape, cx: &mut Context<Self>) {
-        self.cursor_shape = cursor_shape;
-
-        // Disrupt blink for immediate user feedback that the cursor shape has changed
-        self.blink_manager.update(cx, BlinkManager::show_cursor);
-
-        cx.notify();
-    }
-
     pub fn show_cursor(&mut self, cx: &mut Context<Self>) {
         self.blink_manager.update(cx, BlinkManager::show_cursor);
-    }
-
-    pub const fn cursor_shape(&self) -> CursorShape {
-        self.cursor_shape
-    }
-
-    pub const fn set_cursor_offset_on_selection(&mut self, set_cursor_offset_on_selection: bool) {
-        self.cursor_offset_on_selection = set_cursor_offset_on_selection;
     }
 
     pub fn range_for_match<T: marker::Copy>(&self, range: &Range<T>) -> Range<T> {
@@ -2505,10 +2454,6 @@ impl Editor {
             return range.start..range.start;
         }
         range.clone()
-    }
-
-    pub fn clip_at_line_ends(&mut self, cx: &mut Context<Self>) -> bool {
-        self.display_map.read(cx).clip_at_line_ends
     }
 
     fn capability(&self, cx: &App) -> Capability {
@@ -2533,10 +2478,6 @@ impl Editor {
 
     pub const fn set_use_modal_editing(&mut self, to: bool) {
         self.use_modal_editing = to;
-    }
-
-    pub const fn use_modal_editing(&self) -> bool {
-        self.use_modal_editing
     }
 
     /// Inserted text is normalized to LF line endings before being applied.
@@ -2804,7 +2745,7 @@ impl Editor {
         let git_blame_msg = if self.show_git_blame_gutter { "Close Git Blame" } else { "Open Git Blame" };
 
         let clear_runnable_task_status =
-            self.runnable_task_key_for_display_row(display_row, window, cx).filter(|(buffer_id, buffer_row)| {
+            self.runnable_task_key_for_display_row(display_row, cx).filter(|(buffer_id, buffer_row)| {
                 matches!(
                     self.runnable_task_status(*buffer_id, *buffer_row),
                     Some(RunnableTaskStatus::Passed | RunnableTaskStatus::Failed)
@@ -2977,10 +2918,6 @@ impl Editor {
         self.buffer.update(cx, |buffer, cx| buffer.finalize_last_transaction(cx));
     }
 
-    pub fn group_until_transaction(&mut self, tx_id: TransactionId, cx: &mut Context<Self>) {
-        self.buffer.update(cx, |buffer, cx| buffer.group_until_transaction(tx_id, cx));
-    }
-
     fn context_menu_first(&mut self, _: &ContextMenuFirst, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(context_menu) = self.context_menu.borrow_mut().as_mut() {
             context_menu.select_first(self.completion_provider.as_deref(), cx);
@@ -3115,19 +3052,6 @@ impl Editor {
         cx.notify();
     }
 
-    pub fn replace_blocks(
-        &mut self,
-        renderers: FxHashMap<CustomBlockId, RenderBlock>,
-        autoscroll: Option<Autoscroll>,
-        cx: &mut Context<Self>,
-    ) {
-        self.display_map.update(cx, |display_map, _cx| display_map.replace_blocks(renderers));
-        if let Some(autoscroll) = autoscroll {
-            self.request_autoscroll(autoscroll, cx);
-        }
-        cx.notify();
-    }
-
     pub fn remove_blocks(
         &mut self,
         block_ids: FxHashSet<CustomBlockId>,
@@ -3142,20 +3066,12 @@ impl Editor {
         cx.notify();
     }
 
-    pub fn row_for_block(&self, block_id: CustomBlockId, cx: &mut Context<Self>) -> Option<DisplayRow> {
-        self.display_map.update(cx, |map, cx| map.row_for_block(block_id, cx))
-    }
-
     pub(crate) fn set_focused_block(&mut self, focused_block: FocusedBlock) {
         self.focused_block = Some(focused_block);
     }
 
     pub(crate) const fn take_focused_block(&mut self) -> Option<FocusedBlock> {
         self.focused_block.take()
-    }
-
-    pub fn longest_row(&self, cx: &mut App) -> DisplayRow {
-        self.display_snapshot(cx).longest_row()
     }
 
     pub fn max_point(&self, cx: &mut App) -> DisplayPoint {
@@ -3178,10 +3094,6 @@ impl Editor {
                 .expect("you can only call set_text on editors for singleton buffers")
                 .update(cx, |buffer, cx| buffer.set_text(text, cx));
         });
-    }
-
-    pub fn display_text(&self, cx: &mut App) -> String {
-        self.display_snapshot(cx).text()
     }
 
     fn create_minimap(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Self>> {
@@ -3260,10 +3172,6 @@ impl Editor {
 
     pub const fn set_searchable(&mut self, searchable: bool) {
         self.searchable = searchable;
-    }
-
-    pub const fn searchable(&self) -> bool {
-        self.searchable
     }
 
     fn selection_replacement_ranges(
@@ -3372,27 +3280,6 @@ impl Editor {
     /// Rows a multibuffer file header itself takes, without the blank rows above it.
     pub const fn file_header_size(&self) -> u32 {
         1
-    }
-
-    pub fn restore(
-        &mut self,
-        revert_changes: FxHashMap<BufferId, Vec<(Range<text::Anchor>, Rope)>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.buffer().update(cx, |multi_buffer, cx| {
-            for (buffer_id, changes) in revert_changes {
-                if let Some(buffer) = multi_buffer.buffer(buffer_id) {
-                    buffer.update(cx, |buffer, cx| {
-                        buffer.edit(changes.into_iter().map(|(range, text)| (range, text.to_string())), None, cx);
-                    });
-                }
-            }
-        });
-        let selections = self.selections.all::<MultiBufferOffset>(&self.display_snapshot(cx));
-        self.change_selections(SelectionEffects::no_scroll(), window, cx, |s| {
-            s.select(selections);
-        });
     }
 
     fn pixel_point(
@@ -3866,8 +3753,9 @@ mod tests {
 
     #[test]
     fn scrollbar_marker_refresh_reports_whether_markers_changed() {
-        let quad =
-            |x: f32| gpui::fill(gpui::Bounds::new(gpui::point(px(x), px(0.)), size(px(2.), px(2.))), gpui::red());
+        let quad = |x: f32| {
+            gpui::fill(gpui::Bounds::new(gpui::point(px(x), px(0.)), size(px(2.), px(2.))), gpui::hsla(0., 1., 0.5, 1.))
+        };
         let track_size = size(px(10.), px(2.));
         let mut state = ScrollbarMarkerState { dirty: true, ..ScrollbarMarkerState::default() };
 
@@ -3896,7 +3784,7 @@ mod tests {
 
     #[test]
     fn columnar_selection_from_mouse_with_shift_and_secondary() {
-        let modifiers = Modifiers { shift: true, ..Modifiers::secondary_key() };
+        let modifiers = Modifiers { shift: true, platform: true, ..Modifiers::default() };
         assert!(matches!(Editor::columnar_selection_mode(modifiers), Some(ColumnarMode::FromMouse)));
     }
 

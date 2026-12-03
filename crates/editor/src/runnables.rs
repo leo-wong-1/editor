@@ -356,10 +356,9 @@ impl Editor {
     pub(crate) fn runnable_task_key_for_display_row(
         &self,
         display_row: DisplayRow,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<(BufferId, BufferRow)> {
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let multibuffer_row = MultiBufferRow(DisplayPoint::new(display_row, 0).to_point(&snapshot).row);
         let (buffer_snapshot, range) = snapshot.buffer_snapshot().buffer_line_for_row(multibuffer_row)?;
         Some((buffer_snapshot.buffer_id(), range.start.row))

@@ -86,11 +86,6 @@ pub(crate) struct BlockMap {
     pub(super) deferred_edits: Cell<Patch<WrapRow>>,
 }
 
-pub(crate) struct BlockMapReader<'a> {
-    blocks: &'a Vec<Arc<CustomBlock>>,
-    pub(crate) snapshot: BlockSnapshot,
-}
-
 pub(crate) struct BlockMapWriter<'a> {
     block_map: &'a mut BlockMap,
     companion: Option<BlockMapWriterCompanion<'a>>,
@@ -116,7 +111,7 @@ pub struct BlockSnapshot {
     custom_blocks_by_id: TreeMap<CustomBlockId, Arc<CustomBlock>>,
     pub(super) buffer_header_height: u32,
     excerpt_header_height: u32,
-    pub(super) buffers_with_disabled_headers: FxHashSet<BufferId>,
+    buffers_with_disabled_headers: FxHashSet<BufferId>,
 }
 
 impl Deref for BlockSnapshot {
@@ -235,27 +230,6 @@ impl<T> BlockPlacement<T> {
             BlockPlacement::Below(position) => position,
             BlockPlacement::Near(position) => position,
             BlockPlacement::Replace(range) => range.end(),
-        }
-    }
-
-    pub const fn as_ref(&self) -> BlockPlacement<&T> {
-        match self {
-            BlockPlacement::Above(position) => BlockPlacement::Above(position),
-            BlockPlacement::Below(position) => BlockPlacement::Below(position),
-            BlockPlacement::Near(position) => BlockPlacement::Near(position),
-            BlockPlacement::Replace(range) => BlockPlacement::Replace(range.start()..=range.end()),
-        }
-    }
-
-    pub fn map<R>(self, mut f: impl FnMut(T) -> R) -> BlockPlacement<R> {
-        match self {
-            BlockPlacement::Above(position) => BlockPlacement::Above(f(position)),
-            BlockPlacement::Below(position) => BlockPlacement::Below(f(position)),
-            BlockPlacement::Near(position) => BlockPlacement::Near(f(position)),
-            BlockPlacement::Replace(range) => {
-                let (start, end) = range.into_inner();
-                BlockPlacement::Replace(f(start)..=f(end))
-            }
         }
     }
 
@@ -675,19 +649,16 @@ impl BlockMap {
         wrap_snapshot: WrapSnapshot,
         edits: WrapPatch,
         companion_view: Option<CompanionView>,
-    ) -> BlockMapReader<'_> {
+    ) -> BlockSnapshot {
         self.sync(&wrap_snapshot, edits, companion_view);
         *self.wrap_snapshot.borrow_mut() = wrap_snapshot.clone();
-        BlockMapReader {
-            blocks: &self.custom_blocks,
-            snapshot: BlockSnapshot {
-                wrap_snapshot,
-                transforms: self.transforms.borrow().clone(),
-                custom_blocks_by_id: self.custom_blocks_by_id.clone(),
-                buffer_header_height: self.buffer_header_height,
-                excerpt_header_height: self.excerpt_header_height,
-                buffers_with_disabled_headers: self.buffers_with_disabled_headers.clone(),
-            },
+        BlockSnapshot {
+            wrap_snapshot,
+            transforms: self.transforms.borrow().clone(),
+            custom_blocks_by_id: self.custom_blocks_by_id.clone(),
+            buffer_header_height: self.buffer_header_height,
+            excerpt_header_height: self.excerpt_header_height,
+            buffers_with_disabled_headers: self.buffers_with_disabled_headers.clone(),
         }
     }
 
@@ -1099,14 +1070,6 @@ impl BlockMap {
 
         drop(cursor);
         *transforms = new_transforms;
-    }
-
-    pub(crate) fn replace_blocks(&mut self, mut renderers: FxHashMap<CustomBlockId, RenderBlock>) {
-        for block in &mut self.custom_blocks {
-            if let Some(render) = renderers.remove(&block.id) {
-                *block.render.lock() = render;
-            }
-        }
     }
 
     /// Guarantees that `wrap_row_for` is called with points in increasing order.
@@ -1535,50 +1498,6 @@ impl DerefMut for BlockPoint {
     }
 }
 
-impl Deref for BlockMapReader<'_> {
-    type Target = BlockSnapshot;
-
-    fn deref(&self) -> &Self::Target {
-        &self.snapshot
-    }
-}
-
-impl DerefMut for BlockMapReader<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.snapshot
-    }
-}
-
-impl BlockMapReader<'_> {
-    pub(crate) fn row_for_block(&self, block_id: CustomBlockId) -> Option<BlockRow> {
-        let block = self.blocks.iter().find(|block| block.id == block_id)?;
-        let buffer_row = block.start().to_point(self.wrap_snapshot.buffer_snapshot()).row;
-        let wrap_row = self.wrap_snapshot.make_wrap_point(Point::new(buffer_row, 0), Bias::Left).row();
-        let start_wrap_row = self.wrap_snapshot.prev_row_boundary(WrapPoint::new(wrap_row, 0));
-        let end_wrap_row = self
-            .wrap_snapshot
-            .next_row_boundary(WrapPoint::new(wrap_row, 0))
-            .unwrap_or_else(|| self.wrap_snapshot.max_point().row() + WrapRow(1));
-
-        let mut cursor = self.transforms.cursor::<Dimensions<WrapRow, BlockRow>>(());
-        cursor.seek(&start_wrap_row, Bias::Left);
-        while let Some(transform) = cursor.item() {
-            if cursor.start().0 > end_wrap_row {
-                break;
-            }
-
-            if let Some(BlockId::Custom(id)) = transform.block.as_ref().map(|block| block.id())
-                && id == block_id
-            {
-                return Some(cursor.start().1);
-            }
-            cursor.next();
-        }
-
-        None
-    }
-}
-
 pub(crate) fn balancing_block(
     my_block: &BlockProperties<Anchor>,
     my_snapshot: &MultiBufferSnapshot,
@@ -1833,10 +1752,6 @@ impl BlockMapWriter<'_> {
         }
         drop(wrap_snapshot);
         self.remove(blocks_to_remove);
-    }
-
-    pub(crate) fn disable_header_for_buffer(&mut self, buffer_id: BufferId) {
-        self.block_map.buffers_with_disabled_headers.insert(buffer_id);
     }
 
     pub(crate) fn fold_buffers(

@@ -54,11 +54,6 @@ impl Autoscroll {
         Self::Strategy(AutoscrollStrategy::TopRelative(offset), None)
     }
 
-    /// Scrolls so that the newest cursor is at the top.
-    pub const fn top() -> Self {
-        Self::Strategy(AutoscrollStrategy::Top, None)
-    }
-
     /// Scrolls so that the newest cursor is at the bottom.
     pub const fn bottom() -> Self {
         Self::Strategy(AutoscrollStrategy::Bottom, None)

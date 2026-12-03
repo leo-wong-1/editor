@@ -409,7 +409,7 @@ impl Editor {
 
         let all_diff_hunks_expanded = self.buffer().read(cx).all_diff_hunks_expanded();
         let wrap_around = !all_diff_hunks_expanded;
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let position = self.selections.newest::<Point>(&snapshot.display_snapshot).head();
 
         self.go_to_hunk_before_or_after_position(&snapshot, position, Direction::Next, wrap_around, window, cx);
@@ -452,7 +452,7 @@ impl Editor {
     }
 
     pub(super) fn go_to_next_hunk(&mut self, _: &GoToHunk, window: &mut Window, cx: &mut Context<Self>) {
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let selection = self.selections.newest::<Point>(&self.display_snapshot(cx));
         self.go_to_hunk_before_or_after_position(&snapshot, selection.head(), Direction::Next, true, window, cx);
     }
@@ -683,7 +683,7 @@ impl Editor {
     }
 
     pub(super) fn go_to_prev_hunk(&mut self, _: &GoToPreviousHunk, window: &mut Window, cx: &mut Context<Self>) {
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let selection = self.selections.newest::<Point>(&snapshot.display_snapshot);
         self.go_to_hunk_before_or_after_position(&snapshot, selection.head(), Direction::Prev, true, window, cx);
     }
@@ -745,7 +745,7 @@ impl Editor {
     }
 
     fn restore_hunks_in_ranges(&mut self, ranges: Vec<Range<Point>>, window: &mut Window, cx: &mut Context<Editor>) {
-        let hunks = self.snapshot(window, cx).hunks_for_ranges(ranges);
+        let hunks = self.snapshot(cx).hunks_for_ranges(ranges);
         self.apply_restore(hunks, window, cx);
     }
 
@@ -789,27 +789,23 @@ impl Editor {
 
         let all_diff_hunks_expanded = self.buffer().read(cx).all_diff_hunks_expanded();
         let wrap_around = !all_diff_hunks_expanded;
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let position = self.selections.newest::<Point>(&snapshot.display_snapshot).head();
 
         self.go_to_hunk_before_or_after_position(&snapshot, position, Direction::Next, wrap_around, window, cx);
     }
 
     fn open_git_blame_commit_internal(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<()> {
-        let (blame_entry, repo) = self.blame_entry_at_cursor(window, cx)?;
+        let (blame_entry, repo) = self.blame_entry_at_cursor(cx)?;
         let renderer = Arc::clone(&cx.global::<GlobalBlameRenderer>().0);
         let workspace = self.workspace()?.downgrade();
         renderer.open_blame_commit(blame_entry, repo, workspace, window, cx);
         None
     }
 
-    fn blame_entry_at_cursor(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(BlameEntry, Entity<Repository>)> {
+    fn blame_entry_at_cursor(&self, cx: &mut Context<Self>) -> Option<(BlameEntry, Entity<Repository>)> {
         let blame = self.blame.clone()?;
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let cursor = self.selections.newest::<Point>(&snapshot.display_snapshot).head();
         let (buffer, point) = snapshot.buffer_snapshot().point_to_buffer_point(cursor)?;
         let (_, blame_entry) = blame
@@ -830,29 +826,21 @@ impl Editor {
         Some((blame_entry, repository))
     }
 
-    fn blame_revision_target(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(RepoPath, Oid, Entity<Repository>)> {
-        let (blame_entry, repository) = self.blame_entry_at_cursor(window, cx)?;
+    fn blame_revision_target(&self, cx: &mut Context<Self>) -> Option<(RepoPath, Oid, Entity<Repository>)> {
+        let (blame_entry, repository) = self.blame_entry_at_cursor(cx)?;
         let highlighted_sha = self.blame.as_ref().and_then(|blame| blame.read(cx).highlighted_sha());
         let (revision, path) = blame_entry.revision_target(highlighted_sha)?;
         Some((path, revision, repository))
     }
 
-    fn blame_previous_revision_target(
-        &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(RepoPath, Oid, Entity<Repository>)> {
-        let (blame_entry, repository) = self.blame_entry_at_cursor(window, cx)?;
+    fn blame_previous_revision_target(&self, cx: &mut Context<Self>) -> Option<(RepoPath, Oid, Entity<Repository>)> {
+        let (blame_entry, repository) = self.blame_entry_at_cursor(cx)?;
         let (revision, path) = blame_entry.previous_revision_target()?;
         Some((path, revision, repository))
     }
 
     pub(super) fn blame_revision(&mut self, _: &BlameRevision, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((path, revision, repository)) = self.blame_revision_target(window, cx) else {
+        let Some((path, revision, repository)) = self.blame_revision_target(cx) else {
             cx.propagate();
             return;
         };
@@ -865,7 +853,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((path, revision, repository)) = self.blame_previous_revision_target(window, cx) else {
+        let Some((path, revision, repository)) = self.blame_previous_revision_target(cx) else {
             cx.propagate();
             return;
         };
@@ -1146,7 +1134,7 @@ fn render_diff_hunk_controls(
                         let editor = editor.clone();
                         move |_event, window, cx| {
                             editor.update(cx, |editor, cx| {
-                                let snapshot = editor.snapshot(window, cx);
+                                let snapshot = editor.snapshot(cx);
                                 let point = hunk_range.start.to_point(snapshot.buffer_snapshot());
                                 editor.restore_hunks_in_ranges(vec![point..point], window, cx);
                             });
@@ -1169,7 +1157,7 @@ fn render_diff_hunk_controls(
                         let editor = editor.clone();
                         move |_event, window, cx| {
                             editor.update(cx, |editor, cx| {
-                                let snapshot = editor.snapshot(window, cx);
+                                let snapshot = editor.snapshot(cx);
                                 let position = hunk_range.end.to_point(snapshot.buffer_snapshot());
                                 editor.go_to_hunk_before_or_after_position(
                                     &snapshot,
@@ -1197,7 +1185,7 @@ fn render_diff_hunk_controls(
                         let editor = editor.clone();
                         move |_event, window, cx| {
                             editor.update(cx, |editor, cx| {
-                                let snapshot = editor.snapshot(window, cx);
+                                let snapshot = editor.snapshot(cx);
                                 let point = hunk_range.start.to_point(snapshot.buffer_snapshot());
                                 editor.go_to_hunk_before_or_after_position(
                                     &snapshot,

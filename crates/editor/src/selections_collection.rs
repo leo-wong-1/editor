@@ -72,13 +72,6 @@ impl SelectionsCollection {
         }
     }
 
-    pub(crate) fn clone_state(&mut self, other: &SelectionsCollection) {
-        self.next_selection_id = other.next_selection_id;
-        self.line_mode = other.line_mode;
-        self.disjoint = Arc::clone(&other.disjoint);
-        self.pending.clone_from(&other.pending);
-    }
-
     pub fn count(&self) -> usize {
         let mut count = self.disjoint.len();
         if self.pending.is_some() {

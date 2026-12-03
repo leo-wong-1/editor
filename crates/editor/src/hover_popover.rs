@@ -234,7 +234,7 @@ fn show_hover(
         return None;
     }
 
-    let snapshot = editor.snapshot(window, cx);
+    let snapshot = editor.snapshot(cx);
 
     let (buffer_position, _) = snapshot.buffer_snapshot().anchor_to_buffer_anchor(anchor)?;
     let buffer = editor.buffer.read(cx).buffer(buffer_position.buffer_id)?;
@@ -375,7 +375,7 @@ fn show_hover(
             } else {
                 Vec::new()
             };
-            let snapshot = this.update_in(cx, |this, window, cx| this.snapshot(window, cx))?;
+            let snapshot = this.update_in(cx, |this, _, cx| this.snapshot(cx))?;
             let mut hover_highlights = Vec::with_capacity(hovers_response.len());
             let mut info_popovers =
                 Vec::with_capacity(hovers_response.len() + if invisible_char.is_some() { 1 } else { 0 });

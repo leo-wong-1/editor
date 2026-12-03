@@ -740,11 +740,11 @@ impl SearchableItem for Editor {
     fn query_suggestion(
         &mut self,
         seed_query_override: Option<SeedQuery>,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<Self>,
     ) -> String {
         let setting = seed_query_override.unwrap_or(SeedQuery::Always);
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let selection = self.selections.newest_adjusted(&snapshot.display_snapshot);
         let buffer_snapshot = snapshot.buffer_snapshot();
 

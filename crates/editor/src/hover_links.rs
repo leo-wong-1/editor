@@ -209,7 +209,7 @@ impl Editor {
     ) {
         let kind = if modifiers.shift { GotoDefinitionKind::Type } else { GotoDefinitionKind::Symbol };
         let split = modifiers.alt;
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         let position = snapshot.buffer_snapshot().anchor_before(point.next_valid.to_point(&snapshot.display_snapshot));
         // lint: expect(module_cycle)
         let origin = self.navigation_entry(position, cx);

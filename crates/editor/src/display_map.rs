@@ -201,12 +201,6 @@ pub(crate) use crate::display_map::tab_map::TabMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NavigationOverlayKey(TypeId);
 
-impl NavigationOverlayKey {
-    pub const fn unique<T: 'static>() -> Self {
-        Self(TypeId::of::<T>())
-    }
-}
-
 /// Keys for tagging text highlights.
 ///
 /// Note the order is important as it determines the priority of the highlights, lower means higher priority.
@@ -639,8 +633,7 @@ impl DisplayMap {
             .zip(companion_ref)
             .map(|((snapshot, edits), companion)| CompanionView::new(self.entity_id, snapshot, edits, companion));
 
-        let block_snapshot =
-            self.block_map.read(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view).snapshot;
+        let block_snapshot = self.block_map.read(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view);
 
         if let Some((companion_dm, _)) = &self.companion {
             _ = companion_dm.update(cx, |dm, _cx| {
@@ -679,7 +672,7 @@ impl DisplayMap {
     fn snapshot_simple(&mut self, cx: &mut Context<Self>) -> DisplaySnapshot {
         let (wrap_snapshot, wrap_edits) = self.sync_through_wrap(cx);
 
-        let block_snapshot = self.block_map.read(wrap_snapshot, wrap_edits, None).snapshot;
+        let block_snapshot = self.block_map.read(wrap_snapshot, wrap_edits, None);
 
         DisplaySnapshot {
             display_map_id: self.entity_id,
@@ -693,19 +686,6 @@ impl DisplayMap {
             clip_at_line_ends: self.clip_at_line_ends,
             use_lsp_folding_ranges: !self.lsp_folding_crease_ids.is_empty(),
             fold_placeholder: self.fold_placeholder.clone(),
-        }
-    }
-
-    pub(crate) fn set_state(&mut self, other: &DisplaySnapshot, cx: &mut Context<Self>) {
-        self.fold(
-            other
-                .folds_in_range(MultiBufferOffset(0)..other.buffer_snapshot().len())
-                .map(|fold| Crease::simple(fold.range.to_offset(other.buffer_snapshot()), fold.placeholder.clone()))
-                .collect(),
-            cx,
-        );
-        for buffer_id in &other.block_snapshot.buffers_with_disabled_headers {
-            self.disable_header_for_buffer(*buffer_id, cx);
         }
     }
 
@@ -788,11 +768,6 @@ impl DisplayMap {
             .remove_intersecting_replace_blocks(offset_ranges, inclusive);
 
         self_new_wrap_snapshot
-    }
-
-    fn disable_header_for_buffer(&mut self, buffer_id: BufferId, cx: &mut Context<Self>) {
-        let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
-        self.block_map.write(self_wrap_snapshot, self_wrap_edits, None).disable_header_for_buffer(buffer_id);
     }
 
     pub(crate) fn fold_buffers(&mut self, buffer_ids: impl IntoIterator<Item = BufferId>, cx: &mut App) {
@@ -906,50 +881,12 @@ impl DisplayMap {
         });
     }
 
-    pub(crate) fn replace_blocks(&mut self, renderers: FxHashMap<CustomBlockId, RenderBlock>) {
-        self.block_map.replace_blocks(renderers);
-    }
-
     pub fn remove_blocks(&mut self, ids: FxHashSet<CustomBlockId>, cx: &mut Context<Self>) {
         let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
 
         Self::with_synced_companion_mut(self.entity_id, self.companion.as_ref(), cx, |companion_view, _cx| {
             self.block_map.write(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view).remove(ids);
         });
-    }
-
-    pub(crate) fn row_for_block(&mut self, block_id: CustomBlockId, cx: &mut Context<Self>) -> Option<DisplayRow> {
-        let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
-
-        let companion_wrap_data = self
-            .companion
-            .as_ref()
-            .and_then(|(companion_dm, _)| companion_dm.update(cx, |dm, cx| dm.sync_through_wrap(cx)).ok());
-
-        let companion_ref = self.companion.as_ref().map(|(_, c)| c.read(cx));
-        let companion_view = companion_wrap_data
-            .as_ref()
-            .zip(companion_ref)
-            .map(|((snapshot, edits), companion)| CompanionView::new(self.entity_id, snapshot, edits, companion));
-
-        let block_map = self.block_map.read(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view);
-        let block_row = block_map.row_for_block(block_id)?;
-
-        if let Some((companion_dm, _)) = &self.companion {
-            _ = companion_dm.update(cx, |dm, cx| {
-                if let Some((companion_snapshot, companion_edits)) = companion_wrap_data {
-                    let their_companion_ref = dm.companion.as_ref().map(|(_, c)| c.read(cx));
-                    dm.block_map.read(
-                        companion_snapshot,
-                        companion_edits,
-                        their_companion_ref
-                            .map(|c| CompanionView::new(dm.entity_id, &self_wrap_snapshot, &self_wrap_edits, c)),
-                    );
-                }
-            });
-        }
-
-        Some(DisplayRow(block_row.0))
     }
 
     pub(crate) fn highlight_text(
@@ -1027,21 +964,6 @@ impl DisplayMap {
     pub(crate) fn clear_highlights(&mut self, key: HighlightKey) -> bool {
         let mut cleared = Arc::make_mut(&mut self.text_highlights).remove(&key).is_some();
         cleared |= self.inlay_highlights.remove(&key).is_some();
-        cleared
-    }
-
-    pub(crate) fn clear_highlights_with(&mut self, f: &mut dyn FnMut(&HighlightKey) -> bool) -> bool {
-        let mut cleared = false;
-        Arc::make_mut(&mut self.text_highlights).retain(|k, _| {
-            let b = !f(k);
-            cleared |= b;
-            b
-        });
-        self.inlay_highlights.retain(|k, _| {
-            let b = !f(k);
-            cleared |= b;
-            b
-        });
         cleared
     }
 
@@ -1912,18 +1834,6 @@ impl DisplaySnapshot {
         self.text_chunks(DisplayRow(0)).collect()
     }
 
-    pub fn line(&self, display_row: DisplayRow) -> String {
-        let mut result = String::new();
-        for chunk in self.text_chunks(display_row) {
-            if let Some(ix) = chunk.find('\n') {
-                result.push_str(&chunk[0..ix]);
-                break;
-            }
-            result.push_str(chunk);
-        }
-        result
-    }
-
     fn line_indent_for_buffer_row(&self, buffer_row: MultiBufferRow) -> LineIndent {
         self.buffer_snapshot().line_indent_for_row(buffer_row)
     }
@@ -2173,10 +2083,6 @@ impl DisplayPoint {
         Self::new(DisplayRow(0), 0)
     }
 
-    pub fn is_zero(&self) -> bool {
-        self.0.is_zero()
-    }
-
     pub fn row(self) -> DisplayRow {
         DisplayRow(self.0.row)
     }
@@ -2281,17 +2187,33 @@ impl DisplayPointConverter<'_> {
     }
 }
 
+/// Sorts edits by old start and merges overlapping or touching ones, in place.
+fn consolidate_edits<D: Ord + Copy>(mut edits: Vec<text::Edit<D>>) -> Vec<text::Edit<D>> {
+    edits.sort_unstable_by(|a, b| a.old.start.cmp(&b.old.start).then_with(|| b.old.end.cmp(&a.old.end)));
+    edits.dedup_by(|edit, prev| {
+        if prev.old.end < edit.old.start {
+            return false;
+        }
+        prev.old.end = prev.old.end.max(edit.old.end);
+        prev.new.start = prev.new.start.min(edit.new.start);
+        prev.new.end = prev.new.end.max(edit.new.end);
+        true
+    });
+    edits
+}
+
 #[cfg(test)]
-mod same_text_highlights_tests {
+mod tests {
+    use std::ops::Range;
     use std::sync::Arc;
 
     use gpui::HighlightStyle;
-    use gpui::red;
     use multi_buffer::Anchor;
     use rustc_hash::FxHashMap;
 
     use super::HighlightKey;
     use super::TextHighlights;
+    use super::consolidate_edits;
     use super::same_text_highlights;
 
     fn highlights(entries: Vec<(HighlightKey, Option<gpui::Hsla>)>) -> TextHighlights {
@@ -2313,32 +2235,13 @@ mod same_text_highlights_tests {
     #[test]
     fn different_keys_or_styles_count_as_changed() {
         let a = highlights(vec![(HighlightKey::SpellCheck, None)]);
-        assert!(!same_text_highlights(&a, &highlights(vec![(HighlightKey::SpellCheck, Some(red()))])));
+        assert!(!same_text_highlights(
+            &a,
+            &highlights(vec![(HighlightKey::SpellCheck, Some(gpui::hsla(0., 1., 0.5, 1.)))])
+        ));
         assert!(!same_text_highlights(&a, &highlights(vec![(HighlightKey::BufferSearchHighlights, None)])));
         assert!(!same_text_highlights(&a, &highlights(Vec::new())));
     }
-}
-
-/// Sorts edits by old start and merges overlapping or touching ones, in place.
-fn consolidate_edits<D: Ord + Copy>(mut edits: Vec<text::Edit<D>>) -> Vec<text::Edit<D>> {
-    edits.sort_unstable_by(|a, b| a.old.start.cmp(&b.old.start).then_with(|| b.old.end.cmp(&a.old.end)));
-    edits.dedup_by(|edit, prev| {
-        if prev.old.end < edit.old.start {
-            return false;
-        }
-        prev.old.end = prev.old.end.max(edit.old.end);
-        prev.new.start = prev.new.start.min(edit.new.start);
-        prev.new.end = prev.new.end.max(edit.new.end);
-        true
-    });
-    edits
-}
-
-#[cfg(test)]
-mod consolidate_edits_tests {
-    use std::ops::Range;
-
-    use super::consolidate_edits;
 
     fn edit(old: Range<u32>, new: Range<u32>) -> text::Edit<u32> {
         text::Edit { old, new }

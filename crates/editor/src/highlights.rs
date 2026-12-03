@@ -447,15 +447,6 @@ impl Editor {
         self.highlighted_rows.remove(&TypeId::of::<T>());
     }
 
-    /// For a highlight given context type, gets all anchor ranges that will be used for row highlighting.
-    pub fn highlighted_rows<'a, T: 'static>(&'a self, cx: &'a App) -> impl 'a + Iterator<Item = (Range<Anchor>, Hsla)> {
-        self.highlighted_rows
-            .get(&TypeId::of::<T>())
-            .map_or(&[] as &[_], |highlights| highlights.as_slice())
-            .iter()
-            .map(|highlight| (highlight.range.clone(), (highlight.color)(cx)))
-    }
-
     pub(crate) fn highlighted_display_rows_in_range(
         &self,
         anchor_range: Range<Anchor>,
@@ -709,13 +700,6 @@ impl Editor {
 
     pub(crate) fn clear_highlights(&self, key: HighlightKey, cx: &mut Context<Self>) {
         let cleared = self.display_map.update(cx, |map, _| map.clear_highlights(key));
-        if cleared {
-            cx.notify();
-        }
-    }
-
-    pub fn clear_highlights_with(&mut self, f: &mut dyn FnMut(&HighlightKey) -> bool, cx: &mut Context<Self>) {
-        let cleared = self.display_map.update(cx, |map, _| map.clear_highlights_with(f));
         if cleared {
             cx.notify();
         }

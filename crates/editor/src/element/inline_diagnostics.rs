@@ -64,7 +64,7 @@ impl EditorElement {
         let active_diagnostics_group = self.editor.read(cx).active_diagnostic_group_id();
 
         let diagnostics_by_rows = self.editor.update(cx, |editor, cx| {
-            let snapshot = editor.snapshot(window, cx);
+            let snapshot = editor.snapshot(cx);
             editor
                 .inline_diagnostics
                 .iter()

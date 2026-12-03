@@ -815,10 +815,6 @@ impl WrapSnapshot {
         if transform.is_isomorphic() { None } else { Some(transform.summary.output.lines.column) }
     }
 
-    pub fn longest_row(&self) -> u32 {
-        self.transforms.summary().output.longest_row
-    }
-
     pub(crate) fn row_infos(&self, start_row: WrapRow) -> WrapRows<'_> {
         let mut transforms = self.transforms.cursor::<Dimensions<WrapPoint, TabPoint>>(());
         transforms.seek(&WrapPoint::new(start_row, 0), Bias::Left);

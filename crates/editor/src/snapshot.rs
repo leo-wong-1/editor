@@ -6,10 +6,8 @@ use gpui::FontId;
 use gpui::Pixels;
 use gpui::Window;
 use gpui::px;
-use language::Language;
 use multi_buffer::MultiBufferPoint;
 use multi_buffer::MultiBufferRow;
-use multi_buffer::ToOffset;
 use rope::Point;
 
 use super::Editor;
@@ -24,7 +22,7 @@ use crate::git::blame::GlobalBlameRenderer;
 use crate::scroll::ScrollOffset;
 
 impl Editor {
-    pub fn snapshot(&self, window: &Window, cx: &mut App) -> EditorSnapshot {
+    pub fn snapshot(&self, cx: &mut App) -> EditorSnapshot {
         let git_blame_gutter_max_author_length = self
             // lint: expect(module_cycle)
             .render_git_blame_gutter(cx)
@@ -59,17 +57,12 @@ impl Editor {
                 .placeholder_display_map
                 .as_ref()
                 .map(|display_map| display_map.update(cx, |map, cx| map.snapshot(cx))),
-            is_focused: self.focus_handle.is_focused(window),
             gutter_hovered: self.gutter_hovered,
         }
     }
 }
 
 impl EditorSnapshot {
-    pub fn language_at<T: ToOffset>(&self, position: T) -> Option<Arc<Language>> {
-        self.display_snapshot.buffer_snapshot().language_at(position)
-    }
-
     pub(crate) fn display_row_for_inline_code_action(&self, buffer_point: Point) -> Option<DisplayRow> {
         if self.is_line_folded(MultiBufferRow(buffer_point.row)) {
             return None;
@@ -168,10 +161,6 @@ impl EditorSnapshot {
         }
 
         Some(new_display_row)
-    }
-
-    pub const fn is_focused(&self) -> bool {
-        self.is_focused
     }
 
     pub(crate) fn placeholder_text(&self) -> Option<String> {

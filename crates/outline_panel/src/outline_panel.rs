@@ -1860,7 +1860,7 @@ impl OutlinePanel {
         self.reveal_selection_task = cx.spawn_in(window, async move |outline_panel, cx| {
             cx.background_executor().timer(UPDATE_DEBOUNCE).await;
             outline_panel.update_in(cx, |outline_panel, window, cx| {
-                let Some(entry) = outline_panel.location_for_editor_selection(&editor, window, cx) else {
+                let Some(entry) = outline_panel.location_for_editor_selection(&editor, cx) else {
                     outline_panel.selected_entry = SelectedEntry::None;
                     cx.notify();
                     return;
@@ -2709,13 +2709,8 @@ impl OutlinePanel {
         self.mode = ItemsDisplayMode::Outline;
     }
 
-    fn location_for_editor_selection(
-        &self,
-        editor: &Entity<Editor>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<PanelEntry> {
-        let editor_snapshot = editor.update(cx, |editor, cx| editor.snapshot(window, cx));
+    fn location_for_editor_selection(&self, editor: &Entity<Editor>, cx: &mut Context<Self>) -> Option<PanelEntry> {
+        let editor_snapshot = editor.update(cx, |editor, cx| editor.snapshot(cx));
         let multi_buffer_snapshot = editor_snapshot.buffer_snapshot();
         let anchor = editor.update(cx, |editor, _| editor.selections.newest_anchor().head());
         let selection_display_point = anchor.to_display_point(&editor_snapshot);
@@ -3109,7 +3104,7 @@ impl OutlinePanel {
                         if (outline_panel.selected_entry.is_invalidated()
                             || matches!(outline_panel.selected_entry, SelectedEntry::None))
                             && let Some(new_selected_entry) = outline_panel.active_editor().and_then(|active_editor| {
-                                outline_panel.location_for_editor_selection(&active_editor, window, cx)
+                                outline_panel.location_for_editor_selection(&active_editor, cx)
                             })
                         {
                             let awaiting_outlines = match &new_selected_entry {

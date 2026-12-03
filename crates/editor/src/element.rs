@@ -1352,7 +1352,7 @@ impl Element for EditorElement {
                         let mut style = Style::default();
                         style.size.width = relative(1.).into();
                         if sizing_behavior == SizingBehavior::SizeByContent {
-                            let snapshot = editor.snapshot(window, cx);
+                            let snapshot = editor.snapshot(cx);
                             let line_height = self.style.text.line_height_in_pixels(window.rem_size());
                             let scroll_height = (snapshot.max_point().row().next_row().0 as f32) * line_height;
                             style.size.height = scroll_height.into();
@@ -1400,7 +1400,7 @@ impl Element for EditorElement {
             window.with_text_style(Some(text_style), |window| {
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
                     let (mut snapshot, is_read_only) =
-                        self.editor.update(cx, |editor, cx| (editor.snapshot(window, cx), editor.read_only(cx)));
+                        self.editor.update(cx, |editor, cx| (editor.snapshot(cx), editor.read_only(cx)));
                     let style = &self.style;
 
                     let rem_size = window.rem_size();
@@ -1441,7 +1441,7 @@ impl Element for EditorElement {
                             let wrap_width =
                                 Some(calculate_wrap_width(editor.soft_wrap_mode(cx), editor_width, em_layout_width));
 
-                            if editor.set_wrap_width(wrap_width, cx) { editor.snapshot(window, cx) } else { snapshot }
+                            if editor.set_wrap_width(wrap_width, cx) { editor.snapshot(cx) } else { snapshot }
                         }
                     });
 
@@ -1493,7 +1493,7 @@ impl Element for EditorElement {
                                 cx,
                             );
                             if was_scrolled.0 {
-                                snapshot = editor.snapshot(window, cx);
+                                snapshot = editor.snapshot(cx);
                             }
                             (autoscroll_request, autoscroll_containing_element, needs_horizontal_autoscroll)
                         });
@@ -2433,7 +2433,7 @@ impl Element for EditorElement {
             {
                 window.record_ui_element(global_id, bounds, true, Some(&focus_handle));
             }
-            let key_context = self.editor.update(cx, |editor, cx| editor.key_context(window, cx));
+            let key_context = self.editor.update(cx, |editor, cx| editor.key_context(cx));
 
             window.set_key_context(key_context);
             window.handle_input(&focus_handle, ElementInputHandler::new(bounds, self.editor.clone()), cx);
@@ -2894,7 +2894,7 @@ impl AutoHeightMeasure {
         let font_id = window.text_system().resolve_font(&font);
         let font_size = style.text.font_size.to_pixels(window.rem_size());
         let line_height = style.text.line_height_in_pixels(window.rem_size());
-        let snapshot = editor.snapshot(window, cx);
+        let snapshot = editor.snapshot(cx);
         Self {
             editor: cx.entity_id(),
             min_lines,
@@ -2932,7 +2932,7 @@ fn compute_auto_height_layout(
     let line_height = style.text.line_height_in_pixels(window.rem_size());
     let em_width = window.text_system().em_width(font_id, font_size);
 
-    let mut snapshot = editor.snapshot(window, cx);
+    let mut snapshot = editor.snapshot(cx);
     let gutter_dimensions = snapshot.gutter_dimensions(font_id, font_size, window, cx);
 
     editor.gutter_dimensions = gutter_dimensions;
@@ -2942,7 +2942,7 @@ fn compute_auto_height_layout(
     let editor_width = text_width - gutter_dimensions.margin - overscroll.width - em_width;
     let wrap_width = Some(calculate_wrap_width(editor.soft_wrap_mode(cx), editor_width, em_width).min(editor_width));
     if wrap_width.is_some() && editor.set_wrap_width(wrap_width, cx) {
-        snapshot = editor.snapshot(window, cx);
+        snapshot = editor.snapshot(cx);
     }
 
     let scroll_height = (snapshot.max_point().row().next_row().0 as f32) * line_height;
@@ -3028,7 +3028,7 @@ mod tests {
             lines: std::iter::repeat_with(|| HighlightedRangeLine { start_x: px(0.), end_x: px(5.) })
                 .take(lines)
                 .collect(),
-            color: gpui::red(),
+            color: gpui::hsla(0., 1., 0.5, 1.),
             corner_radius: px(2.),
         };
 
@@ -3044,7 +3044,7 @@ mod tests {
     #[test]
     fn bg_segments_split_a_highlight_per_row() {
         let rows = DisplayRow(0)..DisplayRow(3);
-        let color = gpui::red();
+        let color = gpui::hsla(0., 1., 0.5, 1.);
         let highlight = DisplayPoint::new(DisplayRow(0), 2)..DisplayPoint::new(DisplayRow(1), 4);
         let segments =
             EditorElement::bg_segments_per_row(rows.clone(), &[], [(highlight.clone(), color)], gpui::black());

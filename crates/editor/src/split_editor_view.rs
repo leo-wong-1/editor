@@ -267,7 +267,7 @@ impl SplitBufferHeadersElement {
     ) -> SplitBufferHeadersPrepaintState {
         let line_height = window.line_height();
 
-        let snapshot = self.rhs_editor.update(cx, |editor, cx| editor.snapshot(window, cx));
+        let snapshot = self.rhs_editor.update(cx, |editor, cx| editor.snapshot(cx));
         let scroll_position = snapshot.scroll_position();
 
         // Compute right margin to avoid overlapping the scrollbar

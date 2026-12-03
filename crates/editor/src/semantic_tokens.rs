@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::join_all;
-use gpui::App;
 use gpui::Context;
 use gpui::FontStyle;
 use gpui::FontWeight;
@@ -49,21 +48,6 @@ impl SemanticTokenState {
 }
 
 impl Editor {
-    pub fn supports_semantic_tokens(&self, cx: &mut App) -> bool {
-        let Some(provider) = self.semantics_provider.as_ref() else {
-            return false;
-        };
-
-        let mut supports = false;
-        self.buffer().update(cx, |this, cx| {
-            this.for_each_buffer(&mut |buffer| {
-                supports |= provider.supports_semantic_tokens(buffer, cx);
-            });
-        });
-
-        supports
-    }
-
     pub(super) fn invalidate_semantic_tokens(&mut self, for_buffer: Option<BufferId>) {
         match for_buffer {
             Some(for_buffer) => self.semantic_token_state.invalidate_buffer(for_buffer),

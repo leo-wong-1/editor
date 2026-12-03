@@ -36,8 +36,8 @@ impl Editor {
                 self.fit_gutter_line_number_width(false, cx);
                 self.refresh_active_diagnostics(cx);
                 self.refresh_code_actions_for_selection(window, cx);
-                self.refresh_single_line_folds(window, cx);
-                let snapshot = self.snapshot(window, cx);
+                self.refresh_single_line_folds(cx);
+                let snapshot = self.snapshot(cx);
                 self.refresh_matching_bracket_highlights(&snapshot, cx);
                 self.refresh_spell_check(cx);
 

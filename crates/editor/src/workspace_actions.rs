@@ -55,17 +55,6 @@ use crate::scroll::Autoscroll;
 use crate::scroll::ScrollOffset;
 
 impl Editor {
-    pub fn working_directory(&self, cx: &App) -> Option<PathBuf> {
-        if let Some(buffer) = self.buffer().read(cx).as_singleton()
-            && let Some(file) = buffer.read(cx).file().and_then(|f| f.as_local())
-            && let Some(dir) = file.abs_path(cx).parent()
-        {
-            return Some(dir.to_owned());
-        }
-
-        None
-    }
-
     fn target_file_abs_path(&self, cx: &Context<Self>) -> Option<PathBuf> {
         let buffer = self.active_buffer(cx)?;
         let buffer = buffer.read(cx);
@@ -501,18 +490,6 @@ impl Editor {
             })
         })
         .detach();
-    }
-
-    /// Opens the buffer under the newest cursor at that cursor, e.g. when a
-    /// commit view opens a file's revision right after moving its cursor there.
-    pub fn open_excerpt_at_newest_cursor(&self, window: &Window, cx: &mut Context<Self>) {
-        let head = self.selections.newest::<Point>(&self.display_snapshot(cx)).head();
-        let mut new_selections_by_buffer = FxHashMap::default();
-        if let Some((buffer, buffer_point)) = self.buffer.read(cx).point_to_buffer_point(head, cx) {
-            let buffer_offset = BufferOffset(buffer.read(cx).point_to_offset(buffer_point));
-            new_selections_by_buffer.insert(buffer, (vec![buffer_offset..buffer_offset], None));
-        }
-        self.open_selections_by_buffer(new_selections_by_buffer, false, window, cx);
     }
 
     /// Opens the single buffer `jump_data` points at, with one cursor there.

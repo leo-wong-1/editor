@@ -558,7 +558,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn folds_did_change(&self, cx: &mut Context<Self>) {
+    fn folds_did_change(&self, cx: &mut Context<Self>) {
         if self.mode.is_minimap() {
             return;
         }
@@ -582,13 +582,13 @@ impl Editor {
         });
     }
 
-    pub(super) fn refresh_single_line_folds(&mut self, window: &Window, cx: &mut Context<Editor>) {
+    pub(super) fn refresh_single_line_folds(&mut self, cx: &mut Context<Editor>) {
         struct NewlineFold;
         let type_id = TypeId::of::<NewlineFold>();
         if !self.mode.is_single_line() {
             return;
         }
-        let snapshot = self.snapshot(window, cx);
+        let snapshot = self.snapshot(cx);
         if snapshot.buffer_snapshot().max_point().row == 0 {
             return;
         }

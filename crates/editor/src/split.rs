@@ -767,8 +767,8 @@ impl SplittableEditor {
         let (source_editor, target_editor) =
             if from_rhs { (&self.rhs_editor, &lhs.editor) } else { (&lhs.editor, &self.rhs_editor) };
 
-        let source_snapshot = source_editor.update(cx, |editor, cx| editor.snapshot(window, cx));
-        let target_snapshot = target_editor.update(cx, |editor, cx| editor.snapshot(window, cx));
+        let source_snapshot = source_editor.update(cx, |editor, cx| editor.snapshot(cx));
+        let target_snapshot = target_editor.update(cx, |editor, cx| editor.snapshot(cx));
 
         let display_point = source_snapshot.display_snapshot.point_to_display_point(source_point, Bias::Right);
         let display_point = target_snapshot.clip_point(display_point, Bias::Right);
@@ -1052,14 +1052,6 @@ impl SplittableEditor {
                 }
             }
         }
-    }
-
-    pub fn remove_excerpts_for_buffer(&mut self, buffer_id: BufferId, cx: &mut Context<'_, SplittableEditor>) {
-        let snapshot = self.rhs_multibuffer.read(cx).snapshot(cx);
-        let Some(path) = snapshot.path_for_buffer(buffer_id) else {
-            return;
-        };
-        self.remove_excerpts_for_path(path.clone(), cx);
     }
 }
 

@@ -122,7 +122,7 @@ impl PartialEq for FoldPlaceholder {
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, Ord, PartialOrd, PartialEq)]
-pub struct FoldPoint(pub(crate) Point);
+pub(crate) struct FoldPoint(pub(crate) Point);
 
 impl FoldPoint {
     pub(crate) const fn new(row: u32, column: u32) -> Self {
@@ -852,15 +852,6 @@ impl FoldSnapshot {
             output_offset: range.start,
             max_output_offset: range.end,
         }
-    }
-
-    pub fn chars_at(&self, start: FoldPoint) -> impl '_ + Iterator<Item = char> {
-        self.chunks(
-            start.to_offset(self)..self.len(),
-            LanguageAwareStyling { syntax: false, diagnostics: false },
-            Highlights::default(),
-        )
-        .flat_map(|chunk| chunk.text.chars())
     }
 
     pub(crate) fn chunks_at(&self, start: FoldPoint) -> FoldChunks<'_> {
