@@ -44,6 +44,11 @@ pub(crate) fn status(
     format!("{language} ({})", parts.join(", "))
 }
 
+/// The row a screenshot scrolls to the top, from its 1-based line argument.
+pub(crate) fn top_row(line: &str) -> Option<u32> {
+    line.parse::<u32>().ok()?.checked_sub(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,6 +60,14 @@ mod tests {
         assert!(samples.is_sorted());
         assert!(samples.iter().all(|path| !name(path).contains('/')));
         assert_eq!(name(Path::new("/a/b/sample.rs")), "sample.rs");
+    }
+
+    #[test]
+    fn top_row_is_the_line_before() {
+        assert_eq!(top_row("30"), Some(29));
+        assert_eq!(top_row("1"), Some(0));
+        assert_eq!(top_row("0"), None);
+        assert_eq!(top_row("x"), None);
     }
 
     #[test]

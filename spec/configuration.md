@@ -148,8 +148,9 @@ migrator, or Vim/Helix mode.
   Python) is complete, and an earlier rule wins. TypeScript, TSX and
   JavaScript repeat one deliberately partial list: only `class`, `enum`
   and `enumMember` are mapped, since those are the tokens where tsgo beats
-  the lexer (identifiers in value position) and the built-in theme has a
-  distinct colour; token types without a rule produce no highlight. A language
+  the lexer (identifiers in value position); token types without a rule
+  produce no highlight. They follow Rust: classes and enums are `type`, enum
+  members are `variant`. A language
   without rules gets no semantic highlighting (lexer only), and editors
   don't request semantic tokens for it. Earlier rules take precedence; style names are tried in
   order. The Rust file is written against the built-in theme: one theme key per

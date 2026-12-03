@@ -317,8 +317,8 @@ mod tests {
             rules.iter().find(|rule| rule.token_type.as_deref() == Some(token_type)).map(|rule| rule.style.clone())
         };
         assert_eq!(style("class"), Some(vec!["type".to_owned()]));
-        assert_eq!(style("enum"), Some(vec!["enum".to_owned(), "type".to_owned()]));
-        assert_eq!(style("enumMember"), Some(vec!["type".to_owned()]));
+        assert_eq!(style("enum"), Some(vec!["type".to_owned()]));
+        assert_eq!(style("enumMember"), Some(vec!["variant".to_owned()]));
         // Same colour as the lexer's in the built-in theme, so left without rules.
         for token_type in ["variable", "parameter", "property", "function", "method", "namespace"] {
             assert_eq!(style(token_type), None, "{token_type}");

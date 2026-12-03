@@ -55,8 +55,9 @@
 - `test/language_test` is a GUI tool like `theme_test`, for checking syntax
   highlighting by eye: `cargo run -p language_test` lists the sample files in
   `assets/` and opens the selected one in a real editor;
-  `cargo run -p language_test -- <sample> <file.png>` saves a screenshot of one
-  sample and exits. Samples are opened through a real project, so the language
+  `cargo run -p language_test -- <sample> <file.png> [line]` saves a screenshot of one
+  sample and exits; `line` scrolls that line to the top first, for the part of
+  a sample below the window. Samples are opened through a real project, so the language
   comes from the registry and the file name as in the app. `assets/` is the
   project's worktree and the editor has the project, so each sample's language
   servers start as in the app (found through the login shell's environment,
@@ -74,6 +75,10 @@
     loaded and, for a language with semantic token rules, the tokens are in
     and no server reports work in progress. It gives up waiting after 60 s
     and takes the screenshot anyway (missing server, no tokens, no language).
+    While waiting it draws the window itself: the window is not on screen,
+    and an editor that was never drawn has no visible rows, so it would skip
+    the server's "tokens changed" refresh and keep rust-analyzer's first,
+    unresolved answer.
   - Add a file to `assets/` to cover another language; run it before and
     after a highlighting change.
 - Name packages `<topic>_test`. Members are picked up by `test/*`.

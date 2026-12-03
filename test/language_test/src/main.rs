@@ -1,7 +1,7 @@
 //! Opens the sample files in `assets/` in a real editor with their language servers, to check
 //! syntax and semantic highlighting by eye:
 //! `cargo run -p language_test`, or `cargo run -p language_test -- <sample> <file.png>` to
-//! save a screenshot of one sample and exit.
+//! save a screenshot of one sample and exit (`<line>` after it scrolls that line to the top).
 
 mod samples;
 
@@ -30,6 +30,7 @@ use gpui::Window;
 use gpui::WindowBounds;
 use gpui::WindowOptions;
 use gpui::div;
+use gpui::point;
 use gpui::px;
 use gpui::size;
 use gpui_shared_string::SharedString;
@@ -89,6 +90,16 @@ impl LanguageTest {
             .ok();
         });
         cx.notify();
+    }
+
+    /// Scrolls the open sample so that `row` is its first visible row. False when no sample
+    /// is open yet.
+    fn scroll_to(&self, row: u32, window: &mut Window, cx: &mut App) -> bool {
+        let Some(editor) = &self.editor else {
+            return false;
+        };
+        editor.update(cx, |editor, cx| editor.set_scroll_position(point(0., f64::from(row)), window, cx));
+        true
     }
 
     /// The language servers running for the open sample, by name.
@@ -205,6 +216,7 @@ fn main() {
         return;
     }
     let screenshot = args.next().map(PathBuf::from);
+    let top_row = args.next().and_then(|line| samples::top_row(&line.to_string_lossy()));
     let samples = samples::list();
     let selected = match &sample {
         Some(sample) => {
@@ -251,9 +263,23 @@ fn main() {
             // name picks the grammar. A sample without a language waits it out, and so does one
             // whose language server is missing or sends no tokens.
             let mut settled = 0;
+            let mut top_row = top_row;
             for _ in 0..SETTLE_POLLS_MAX {
                 cx.background_executor().timer(SETTLE_POLL).await;
-                let is_settled = window.update(cx, |this, _, cx| this.is_settled(cx)).unwrap_or(true);
+                // The window is not on screen, so nothing draws it. An editor that was never
+                // drawn has no visible rows, and skips a server's token refresh.
+                cx.update_window(window.into(), |_, window, cx| window.draw_if_dirty(cx)).ok();
+                let is_settled = window
+                    .update(cx, |this, window, cx| {
+                        if let Some(row) = top_row
+                            && this.scroll_to(row, window, cx)
+                        {
+                            top_row = None;
+                            return false;
+                        }
+                        this.is_settled(cx)
+                    })
+                    .unwrap_or(true);
                 settled = if is_settled { settled + 1 } else { 0 };
                 if settled == SETTLED_POLLS {
                     break;
