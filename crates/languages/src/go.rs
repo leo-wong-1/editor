@@ -326,13 +326,6 @@ pub fn go_tasks(cx: &RunContext) -> Option<SpawnInTerminal> {
                 vec!["test".into(), "-v".into(), "-run".into(), format!("\\^Test{suite}\\$/\\^{symbol}\\$")],
             )
         }
-        "go-table-test-case" | "go-table-test-case-without-explicit-variable" => {
-            let (case, symbol) = (capture("_table_test_case_name")?, symbol()?);
-            (
-                format!("go test {package} -v -run {symbol}/{case}"),
-                vec!["test".into(), "-v".into(), "-run".into(), format!("\\^{symbol}\\$/\\^{case}\\$")],
-            )
-        }
         "go-subtest" => {
             let (subtest, symbol) = (capture("_subtest_name").unwrap_or_default(), symbol()?);
             (

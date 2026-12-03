@@ -226,8 +226,10 @@ impl Editor {
                         .filter_map(|buffer| {
                             let buffer = buffer.read(cx);
                             let language = buffer.language().filter(|language| !has_lsp_runnables(language))?;
-                            language.context_provider()?;
-                            buffer.file()?;
+                            let file_name = buffer.file()?.file_name(cx);
+                            if !language.context_provider()?.scans_file(file_name) {
+                                return None;
+                            }
                             (!editor.runnables.has_cached(buffer.buffer_id(), &buffer.version())
                                 || editor.runnables.invalidate_buffer_data.contains(&buffer.buffer_id()))
                             .then(|| (Arc::clone(language), buffer.text_snapshot()))

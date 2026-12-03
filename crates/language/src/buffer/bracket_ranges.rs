@@ -21,9 +21,9 @@ impl BracketMatch {
 impl BufferSnapshot {
     /// The bracket pairs whose span overlaps `range`, ordered by the opening bracket.
     fn all_bracket_ranges(&self, range: Range<usize>) -> impl Iterator<Item = BracketMatch> {
-        let pairs = self.lexer_tokens().map_or_else(Vec::new, |tokens| tokens.bracket_pairs(range).collect());
-        pairs
+        self.lexer_tokens()
             .into_iter()
+            .flat_map(move |tokens| tokens.bracket_pairs(range.clone()))
             .map(|(open, close)| BracketMatch { open_range: open..open + 1, close_range: close..close + 1 })
     }
 

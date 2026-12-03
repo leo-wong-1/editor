@@ -66,6 +66,12 @@ impl RunContext {
 
 /// What a language contributes to the gutter run icon.
 pub trait ContextProvider: Send + Sync {
+    /// Whether a file of this name can have runnables: asked before the
+    /// buffer's text is copied for `find_runnables`.
+    fn scans_file(&self, _file_name: &str) -> bool {
+        true
+    }
+
     /// The runnables in `source`, a whole buffer of this language, in order.
     fn find_runnables(&self, _source: &str) -> Vec<FoundRunnable> {
         Vec::new()

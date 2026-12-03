@@ -542,8 +542,7 @@ impl Language {
         range: Range<usize>,
     ) -> impl Iterator<Item = (Range<usize>, HighlightId)> + use<> {
         let grammar = lexer::grammar(self.config.name.as_ref());
-        let runs = grammar.map(|grammar| lexer_tokens::Tokens::new(grammar, text).highlight_runs(range.clone()));
-        runs.unwrap_or_default().into_iter().map(move |(run, id)| (run.start - range.start..run.end - range.start, id))
+        grammar.map_or_default(|grammar| lexer_tokens::highlight_text(grammar, text, range)).into_iter()
     }
 
     pub fn path_suffixes(&self) -> &[SharedString] {

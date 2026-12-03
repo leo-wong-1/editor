@@ -39,6 +39,10 @@ struct JsonTaskProvider {
 }
 
 impl ContextProvider for JsonTaskProvider {
+    fn scans_file(&self, file_name: &str) -> bool {
+        is_manifest(file_name)
+    }
+
     fn find_runnables(&self, source: &str) -> Vec<FoundRunnable> {
         manifest_scripts(source)
     }
@@ -67,6 +71,11 @@ impl ContextProvider for JsonTaskProvider {
             _ => Task::ready(Vec::new()),
         }
     }
+}
+
+/// Whether a JSON file of this name has scripts to run.
+fn is_manifest(file_name: &str) -> bool {
+    matches!(file_name, "package.json" | "composer.json")
 }
 
 /// The keys of the top-level `scripts` object, as `script`.
@@ -124,15 +133,7 @@ pub fn composer_script_task(cx: &RunContext, script: String) -> SpawnInTerminal 
     )
 }
 
-struct JsonLspAdapter {
-    languages: Arc<LanguageRegistry>,
-}
-
-impl JsonLspAdapter {
-    const fn new(languages: Arc<LanguageRegistry>) -> Self {
-        Self { languages }
-    }
-}
+struct JsonLspAdapter;
 
 #[async_trait(?Send)]
 impl LspAdapter for JsonLspAdapter {
@@ -175,7 +176,7 @@ impl LspAdapter for JsonLspAdapter {
         cx: &mut AsyncApp,
     ) -> Result<Value> {
         Ok(cx.update(|cx| {
-            let schemas = schema_associations(&jsonc_globs(&self.languages, cx));
+            let schemas = schema_associations(&jsonc_globs(&LanguageRegistry::global(cx), cx));
 
             // This can be viewed via `dev: open language server logs` -> `json-language-server` ->
             // `Server Info`
@@ -205,7 +206,7 @@ impl LspAdapter for JsonLspAdapter {
 }
 
 /// Globs matching every JSONC file: the language's path suffixes plus `file_types` overrides.
-fn jsonc_globs(languages: &Arc<LanguageRegistry>, cx: &App) -> Vec<SharedString> {
+fn jsonc_globs(languages: &LanguageRegistry, cx: &App) -> Vec<SharedString> {
     let extension_globs = languages
         .language_for_name("JSONC")
         .map(|language| language.path_suffixes().to_vec())
@@ -273,8 +274,8 @@ pub(crate) fn settings() -> LanguageSettings {
     }
 }
 
-pub(crate) fn languages(registry: Arc<LanguageRegistry>, biome: Arc<dyn LspAdapter>, fs: Arc<Fs>) -> Vec<LanguageDef> {
-    let adapter: Arc<dyn LspAdapter> = Arc::new(JsonLspAdapter::new(registry));
+pub(crate) fn languages(biome: Arc<dyn LspAdapter>, fs: Arc<Fs>) -> Vec<LanguageDef> {
+    let adapter: Arc<dyn LspAdapter> = Arc::new(JsonLspAdapter);
     let context: Arc<dyn ContextProvider> = Arc::new(JsonTaskProvider { fs });
     vec![
         LanguageDef {
@@ -326,6 +327,14 @@ mod tests {
                 { "fileMatch": ["*.jsonc", "jsonc"], "schema": { "allowTrailingCommas": true } },
             ])
         );
+    }
+
+    #[test]
+    fn only_manifests_are_scanned() {
+        assert!(is_manifest("package.json"));
+        assert!(is_manifest("composer.json"));
+        assert!(!is_manifest("package-lock.json"));
+        assert!(!is_manifest("tsconfig.json"));
     }
 
     #[test]

@@ -27,7 +27,9 @@ instead of a template silently failing to resolve.
     scans the buffer's whole text (a line scan in Rust per language, in
     `crates/languages`) and returns each runnable's offset, tags, named
     captures and symbol. It runs in the background once per buffer version
-    for the buffers on screen. The scans are textual: a line that looks like
+    for the buffers on screen. `ContextProvider::scans_file` skips a buffer
+    by file name before its text is copied: JSON scans only `package.json`
+    and `composer.json`. The scans are textual: a line that looks like
     a test inside a string or block comment gets an icon too. Go table-test
     cases are not found (`t.Run("name", ...)` subtests are).
 - A scanned runnable with any tag shows an icon. Its tasks are built only

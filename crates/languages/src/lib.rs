@@ -51,7 +51,7 @@ pub fn init(languages: Arc<LanguageRegistry>, fs: Arc<Fs>, cx: &mut App) {
         git_commit::languages(),
         go::languages(),
         html::languages(),
-        json::languages(Arc::clone(&languages), Arc::clone(&biome), Arc::clone(&fs)),
+        json::languages(Arc::clone(&biome), Arc::clone(&fs)),
         markdown::languages(),
         python::languages(),
         rust::languages(),

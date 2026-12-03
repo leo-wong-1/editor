@@ -232,6 +232,9 @@
   registered language but Go Mod, Go Work, Git Commit and Plain Text) is lexed once
   per version, and that pass answers everything syntactic:
   - highlights, with the comment keyword; semantic tokens layer on top.
+    Drawing borrows the cached runs (`BufferChunks` holds the slice and an
+    index, no copy per iterator or seek). `Language::highlight_text` (labels,
+    Markdown code blocks) lexes for the runs alone and builds nothing else.
   - string/comment/element scope (`language_scope_at`): the token class at
     the offset picks the `string`, `comment` or `element` (class text: JSX
     children, only where `config.toml` has that override) scope, so
@@ -258,8 +261,9 @@
     reads the text before and after an edit) and nothing compares versions.
     No incremental state. Buffers over 1 MiB are not lexed:
     no highlights, scopes, brackets or auto-indent.
-  - Auto-indent is computed and applied synchronously when the outermost
-    transaction of an edit ends, before `Edited` is emitted; there is no
+  - Auto-indent is computed and applied synchronously as the outermost
+    transaction of an edit ends, inside that transaction: the indent is undone
+    with the edit that asked for it and `Edited` is emitted once; there is no
     pending indent to wait for. Accepted cost: a very large each-line paste
     indents on the main thread without a time bound.
   - A grammar forced with `Buffer::set_syntax`, or picked by file name for a

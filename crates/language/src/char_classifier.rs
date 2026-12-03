@@ -32,12 +32,11 @@ pub enum CharScopeContext {
 pub struct CharClassifier {
     scope: Option<LanguageScope>,
     scope_context: Option<CharScopeContext>,
-    ignore_punctuation: bool,
 }
 
 impl CharClassifier {
     pub const fn new(scope: Option<LanguageScope>) -> Self {
-        Self { scope, scope_context: None, ignore_punctuation: false }
+        Self { scope, scope_context: None }
     }
 
     pub fn scope_context(self, scope_context: Option<CharScopeContext>) -> Self {
@@ -56,7 +55,7 @@ impl CharClassifier {
         self.kind(c) == CharKind::Punctuation
     }
 
-    fn kind_with(&self, c: char, ignore_punctuation: bool) -> CharKind {
+    pub fn kind(&self, c: char) -> CharKind {
         if c.is_alphanumeric() || c == '_' {
             return CharKind::Word;
         }
@@ -78,11 +77,7 @@ impl CharClassifier {
             return CharKind::Whitespace;
         }
 
-        if ignore_punctuation { CharKind::Word } else { CharKind::Punctuation }
-    }
-
-    pub fn kind(&self, c: char) -> CharKind {
-        self.kind_with(c, self.ignore_punctuation)
+        CharKind::Punctuation
     }
 }
 

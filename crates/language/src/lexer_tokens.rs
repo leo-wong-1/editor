@@ -11,6 +11,7 @@ use lexer::Bracket;
 use lexer::Class;
 use rope::Point;
 use smallvec::SmallVec;
+use sum_tree::Bias;
 use text::BufferSnapshot as TextBufferSnapshot;
 
 use crate::HighlightId;
@@ -131,8 +132,8 @@ pub(crate) fn grammar_for_file(file_name: Option<&str>, text: &TextBufferSnapsho
     file_name
         .and_then(|file_name| lexer::grammar(file_name).or_else(|| lexer::grammar(file_name.rsplit_once('.')?.1)))
         .or_else(|| {
-            let first_line_end = text.line_len(0).min(256);
-            let first_line = text.text_for_range(Point::zero()..Point::new(0, first_line_end)).collect::<String>();
+            let first_line_end = text.clip_point(Point::new(0, 256), Bias::Left);
+            let first_line = text.text_for_range(Point::zero()..first_line_end).collect::<String>();
             lexer::grammar(shebang_interpreter(&first_line)?)
         })
 }
@@ -148,6 +149,9 @@ const fn closing_bracket(open: u8) -> u8 {
 
 const NO_PARENT: u32 = u32::MAX;
 
+/// A highlighted range: its start, its end and its highlight.
+pub(crate) type Run = (u32, u32, HighlightId);
+
 /// For each of `pairs`, which are ordered by opening bracket and never cross,
 /// the index of the innermost pair around it.
 fn pair_parents(pairs: &[(u32, u32)]) -> Vec<u32> {
@@ -162,10 +166,33 @@ fn pair_parents(pairs: &[(u32, u32)]) -> Vec<u32> {
     parents
 }
 
+/// The index of the first of `runs` that ends after `offset`.
+pub(crate) fn first_run_after(runs: &[Run], offset: usize) -> usize {
+    runs.partition_point(|(_, end, _)| *end as usize <= offset)
+}
+
+/// The highlights of `source` as `grammar` reads it, within `range` and
+/// relative to its start, without the rest of what [`Tokens`] finds.
+pub(crate) fn highlight_text(
+    grammar: &lexer::Grammar,
+    source: &str,
+    range: Range<usize>,
+) -> Vec<(Range<usize>, HighlightId)> {
+    let mut highlighted = Vec::new();
+    let mut runs = Runs::new(source, |run: Range<usize>, id| {
+        if run.start < range.end && range.start < run.end {
+            highlighted.push((run.start.max(range.start) - range.start..run.end.min(range.end) - range.start, id));
+        }
+    });
+    grammar.lex_regions(source, &mut |token| runs.token(&token), &mut |_, _, _| {});
+    runs.finish();
+    highlighted
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Tokens {
     /// Highlighted ranges in order.
-    runs: Vec<(u32, u32, HighlightId)>,
+    runs: Vec<Run>,
     /// Strings and comments in order, adjacent tokens of one class joined.
     regions: Vec<(u32, u32, Class)>,
     /// What to spell check, in order: `regions` without escapes, and names where they are defined.
@@ -247,14 +274,17 @@ impl Tokens {
         tokens
     }
 
+    /// Every highlight run, in order.
+    pub(crate) fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
     /// The highlight runs overlapping `range`, clipped to it.
-    pub(crate) fn highlight_runs(&self, range: Range<usize>) -> Vec<(Range<usize>, HighlightId)> {
-        let first = self.runs.partition_point(|(_, end, _)| *end as usize <= range.start);
-        self.runs[first..]
+    pub(crate) fn highlight_runs(&self, range: Range<usize>) -> impl Iterator<Item = (Range<usize>, HighlightId)> {
+        self.runs[first_run_after(&self.runs, range.start)..]
             .iter()
-            .take_while(|(start, ..)| (*start as usize) < range.end)
-            .map(|&(start, end, id)| ((start as usize).max(range.start)..(end as usize).min(range.end), id))
-            .collect()
+            .take_while(move |(start, ..)| (*start as usize) < range.end)
+            .map(move |&(start, end, id)| ((start as usize).max(range.start)..(end as usize).min(range.end), id))
     }
 
     /// The class of each string or comment that `offset` is in or at an end
@@ -519,7 +549,6 @@ mod tests {
         let tokens = tokens(source);
         let runs = tokens
             .highlight_runs(0..source.len())
-            .into_iter()
             .map(|(range, id)| (&source[range], theme.get_capture_name(id).unwrap()))
             .collect::<Vec<_>>();
         let expected = [
@@ -538,10 +567,28 @@ mod tests {
             assert!(runs.contains(&run), "{run:?}: {runs:?}");
         }
         // Runs are clipped to the range.
-        let clipped = tokens.highlight_runs(1..2);
+        let clipped = tokens.highlight_runs(1..2).collect::<Vec<_>>();
         assert_eq!(clipped.len(), 1);
         assert_eq!(clipped[0].0, 1..2);
-        assert!(tokens.highlight_runs(3..3).is_empty());
+        assert_eq!(tokens.highlight_runs(3..3).count(), 0);
+        assert_eq!(first_run_after(tokens.runs(), 0), 0);
+        assert_eq!(first_run_after(tokens.runs(), source.len()), tokens.runs().len());
+    }
+
+    #[test]
+    fn highlight_text_matches_the_token_runs() {
+        let grammar = lexer::grammar("rust").unwrap();
+        // A subrange inside a string, one cutting a comment keyword, and the whole text.
+        let source = "// TODO: x\nfn main() { let s = \"abcdef\"; }\n";
+        let string = source.find("cd").unwrap();
+        for range in [string..string + 2, 1..5, 0..source.len(), 3..3] {
+            let expected = Tokens::new(grammar, source)
+                .highlight_runs(range.clone())
+                .map(|(run, id)| (run.start - range.start..run.end - range.start, id))
+                .collect::<Vec<_>>();
+            assert_eq!(highlight_text(grammar, source, range.clone()), expected, "{range:?}");
+        }
+        assert_eq!(highlight_text(grammar, source, string..string + 2).len(), 1);
     }
 
     #[test]
@@ -618,6 +665,9 @@ mod tests {
         assert_eq!(grammar(None, "#!/bin/sh"), Some("bash"));
         assert_eq!(grammar(Some("notes.txt"), "hello"), None);
         assert_eq!(grammar(None, ""), None);
+        // A long first line is cut on a character boundary: byte 256 is inside an `é` here.
+        assert_eq!(grammar(None, &format!("a{}", "é".repeat(200))), None);
+        assert_eq!(grammar(None, &format!("#!/bin/sh {}", "é".repeat(200))), Some("bash"));
     }
 
     #[test]

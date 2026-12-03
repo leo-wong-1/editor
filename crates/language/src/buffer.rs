@@ -258,10 +258,9 @@ struct IndentSuggestion {
     explicit_outdent: bool,
 }
 
-type HighlightRun = (Range<usize>, HighlightId);
-
-struct HighlightRuns {
-    runs: Vec<HighlightRun>,
+/// The buffer's cached highlight runs, and the first that may reach the next chunk.
+struct HighlightRuns<'a> {
+    runs: &'a [lexer_tokens::Run],
     ix: usize,
 }
 
@@ -278,7 +277,7 @@ pub struct BufferChunks<'a> {
     hint_depth: usize,
     unnecessary_depth: usize,
     underline: bool,
-    highlights: Option<HighlightRuns>,
+    highlights: Option<HighlightRuns<'a>>,
 }
 
 /// A chunk of a buffer's text, along with its syntax highlight and
@@ -862,7 +861,7 @@ impl Buffer {
             .collect()
     }
 
-    /// Indents what the edits of the transaction that just ended asked to.
+    /// Indents what the edits of the transaction that is ending asked to.
     fn apply_autoindents(&mut self, cx: &mut Context<Self>) {
         if self.autoindent_requests.is_empty() {
             return;
@@ -1139,6 +1138,10 @@ impl Buffer {
 
     fn end_transaction_at_internal(&mut self, now: Instant, cx: &mut Context<Self>) -> Option<TransactionId> {
         assert!(self.transaction_depth > 0);
+        if self.transaction_depth == 1 {
+            // Still inside the transaction, so the indents are undone with the edits that asked for them.
+            self.apply_autoindents(cx);
+        }
         self.transaction_depth -= 1;
         let was_dirty = if self.transaction_depth == 0 {
             self.was_dirty_before_starting_transaction.take().expect("transaction was started")
@@ -1416,7 +1419,6 @@ impl Buffer {
             return;
         }
 
-        self.apply_autoindents(cx);
         cx.emit(BufferEvent::Edited);
         let is_dirty = self.is_dirty();
         if was_dirty != is_dirty {
@@ -1717,8 +1719,7 @@ impl BufferSnapshot {
 
     fn suggest_autoindents(&self, row_range: Range<u32>) -> Option<Vec<Option<IndentSuggestion>>> {
         let config = &self.language.as_ref()?.config;
-        let tokens = self.lexer_tokens.as_ref()?.tokens(&self.text)?;
-        Some(bracket_indent_suggestions(&self.text, tokens, config, row_range))
+        Some(bracket_indent_suggestions(&self.text, self.lexer_tokens()?, config, row_range))
     }
 
     /// Iterates over chunks of text in the given range of the buffer. Text is chunked
@@ -1728,12 +1729,9 @@ impl BufferSnapshot {
     pub fn chunks<T: ToOffset>(&self, range: Range<T>, language_aware: LanguageAwareStyling) -> BufferChunks<'_> {
         let range = range.start.to_offset(self)..range.end.to_offset(self);
 
-        let runs = language_aware.syntax.then(|| self.highlight_runs(range.clone())).flatten();
+        let tokens = language_aware.syntax.then(|| self.lexer_tokens.as_ref()?.tokens(&self.text)).flatten();
+        let runs = tokens.map(Tokens::runs);
         BufferChunks::new(self.text.as_rope(), range, runs, language_aware.diagnostics, Some(self))
-    }
-
-    fn highlight_runs(&self, range: Range<usize>) -> Option<Vec<HighlightRun>> {
-        Some(self.lexer_tokens.as_ref()?.tokens(&self.text)?.highlight_runs(range))
     }
 
     /// Returns the main [`Language`].
@@ -1893,7 +1891,7 @@ impl BufferSnapshot {
             let end = end.unwrap_or(self.len());
             let name_start = line.len() - line[*level..].trim_start().len();
             let style = theme.and_then(|theme| {
-                let id = tokens.highlight_runs(range.clone()).first()?.1;
+                let id = tokens.highlight_runs(range.clone()).next()?.1;
                 Some((0..line.len(), *theme.get(id)?))
             });
             items.push(OutlineItem {
@@ -2103,7 +2101,8 @@ fn bracket_indent_suggestions(
         .filter(|range| range.start.row != range.end.row)
         .collect::<Vec<_>>();
     let mut indent_change_rows = Vec::<(u32, Ordering)>::new();
-    for_each_line(text, rows, |row, line| {
+    let has_patterns = config.increase_indent_pattern.is_some() || !config.decrease_indent_patterns.is_empty();
+    for_each_line(text, if has_patterns { rows } else { rows.start..rows.start }, |row, line| {
         let decreases = config
             .decrease_indent_patterns
             .iter()
@@ -2233,7 +2232,7 @@ impl<'a> BufferChunks<'a> {
     fn new(
         text: &'a Rope,
         range: Range<usize>,
-        runs: Option<Vec<HighlightRun>>,
+        runs: Option<&'a [lexer_tokens::Run]>,
         diagnostics: bool,
         buffer_snapshot: Option<&'a BufferSnapshot>,
     ) -> Self {
@@ -2241,7 +2240,7 @@ impl<'a> BufferChunks<'a> {
         let chunks = text.chunks_in_range(range.clone());
 
         let mut this = BufferChunks {
-            range,
+            range: range.clone(),
             buffer_snapshot,
             chunks,
             diagnostic_endpoints,
@@ -2251,7 +2250,7 @@ impl<'a> BufferChunks<'a> {
             hint_depth: 0,
             unnecessary_depth: 0,
             underline: true,
-            highlights: runs.map(|runs| HighlightRuns { runs, ix: 0 }),
+            highlights: runs.map(|runs| HighlightRuns { runs, ix: lexer_tokens::first_run_after(runs, range.start) }),
         };
         this.initialize_diagnostic_endpoints();
         this
@@ -2259,15 +2258,11 @@ impl<'a> BufferChunks<'a> {
 
     /// Seeks to the given byte offset in the buffer.
     pub fn seek(&mut self, range: Range<usize>) {
-        let old_range = mem::replace(&mut self.range, range.clone());
-        self.chunks.set_range(self.range.clone());
+        self.chunks.set_range(range.clone());
         if let Some(highlights) = self.highlights.as_mut() {
-            if old_range.start <= self.range.start && old_range.end >= self.range.end {
-                highlights.ix = highlights.runs.partition_point(|(run_range, _)| run_range.end <= range.start);
-            } else if let Some(runs) = self.buffer_snapshot.and_then(|snapshot| snapshot.highlight_runs(range)) {
-                *highlights = HighlightRuns { runs, ix: 0 };
-            }
+            highlights.ix = lexer_tokens::first_run_after(highlights.runs, range.start);
         }
+        self.range = range;
         self.initialize_diagnostic_endpoints();
     }
 
@@ -2356,13 +2351,13 @@ impl<'a> Iterator for BufferChunks<'a> {
         let mut next_diagnostic_endpoint = usize::MAX;
 
         if let Some(highlights) = self.highlights.as_mut() {
-            while highlights.runs.get(highlights.ix).is_some_and(|(run_range, _)| run_range.end <= self.range.start) {
+            while highlights.runs.get(highlights.ix).is_some_and(|(_, end, _)| *end as usize <= self.range.start) {
                 highlights.ix += 1;
             }
-            if let Some((run_range, _)) = highlights.runs.get(highlights.ix)
-                && self.range.start < run_range.start
+            if let Some(&(start, ..)) = highlights.runs.get(highlights.ix)
+                && self.range.start < start as usize
             {
-                next_run_start = run_range.start;
+                next_run_start = start as usize;
             }
         }
 
@@ -2388,11 +2383,11 @@ impl<'a> Iterator for BufferChunks<'a> {
                 .highlights
                 .as_ref()
                 .and_then(|highlights| highlights.runs.get(highlights.ix))
-                .filter(|(run_range, _)| run_range.start <= chunk_start);
-            if let Some((run_range, _)) = run {
-                chunk_end = chunk_end.min(run_range.end);
+                .filter(|(start, ..)| *start as usize <= chunk_start);
+            if let Some((_, end, _)) = run {
+                chunk_end = chunk_end.min(*end as usize);
             }
-            let highlight_id = run.map(|(_, highlight_id)| *highlight_id);
+            let highlight_id = run.map(|(.., highlight_id)| *highlight_id);
             let bit_start = chunk_start - self.chunks.offset();
             let bit_end = chunk_end - self.chunks.offset();
 
@@ -2592,6 +2587,7 @@ fn heading_tree(headings: &[(usize, usize)]) -> Vec<(usize, Option<usize>)> {
 mod tests {
     use std::cmp::Ordering;
     use std::collections::BTreeMap;
+    use std::ops::Range;
     use std::sync::Arc;
 
     use text::Buffer as TextBuffer;
@@ -2600,9 +2596,11 @@ mod tests {
     use super::AutoindentRequest;
     use super::AutoindentRequestEntry;
     use super::Buffer;
+    use super::BufferChunks;
     use super::BufferSnapshot;
     use super::Capability;
     use super::IndentSize;
+    use super::LanguageAwareStyling;
     use super::bracket_indent_suggestions;
     use super::clears_on_file_deletion;
     use super::for_each_line;
@@ -2610,6 +2608,7 @@ mod tests {
     use crate::Language;
     use crate::LanguageConfig;
     use crate::LanguageName;
+    use crate::highlight_map::HighlightId;
     use crate::language_settings::LanguageSettings;
     use crate::lexer_tokens::LexerTokens;
     use crate::lexer_tokens::Tokens;
@@ -2724,6 +2723,70 @@ mod tests {
         buffer.text_mut().redo();
         assert_eq!(pairs(&buffer.snapshot()), [(0, 1), (2, 4)]);
         assert_eq!(pairs(&edited), [(0, 1), (2, 4)]);
+    }
+
+    /// The highlight of each byte the chunks cover, checking they cover `range`.
+    fn chunk_highlights(chunks: &mut BufferChunks, source: &str, range: Range<usize>) -> Vec<Option<HighlightId>> {
+        let mut text = String::new();
+        let mut highlights = Vec::new();
+        for chunk in chunks {
+            text.push_str(chunk.text);
+            highlights.extend(std::iter::repeat_n(chunk.syntax_highlight_id, chunk.text.len()));
+        }
+        assert_eq!(text, source[range]);
+        highlights
+    }
+
+    #[test]
+    fn chunks_read_the_cached_runs_from_any_seek() {
+        // Longer than a rope chunk, so runs and rope chunks cross.
+        let source = "fn main() { let s = \"some string\"; } // TODO: x\n".repeat(40);
+        let buffer = rust_buffer(&source);
+        let snapshot = buffer.snapshot();
+        let expected = |range: Range<usize>| {
+            let mut highlights = vec![None; range.len()];
+            for (run, id) in snapshot.lexer_tokens().unwrap().highlight_runs(range.clone()) {
+                highlights[run.start - range.start..run.end - range.start].fill(Some(id));
+            }
+            highlights
+        };
+        let styling = LanguageAwareStyling { syntax: true, diagnostics: false };
+        let string = source.find("me str").unwrap();
+        let later = 20 * source.len() / 40 + string;
+
+        let whole = 0..source.len();
+        let mut chunks = snapshot.chunks(whole.clone(), styling);
+        let highlights = chunk_highlights(&mut chunks, &source, whole.clone());
+        assert_eq!(highlights, expected(whole));
+        assert!(highlights.iter().any(Option::is_some));
+
+        // Starting in the middle of a run, then seeking forward, backward and outside the first range.
+        let mut chunks = snapshot.chunks(later..later + 300, styling);
+        assert_eq!(chunk_highlights(&mut chunks, &source, later..later + 300), expected(later..later + 300));
+        for range in [later + 10..later + 20, string..string + 200, 0..5, later + 400..source.len(), 7..7] {
+            chunks.seek(range.clone());
+            assert_eq!(chunk_highlights(&mut chunks, &source, range.clone()), expected(range.clone()), "{range:?}");
+        }
+
+        let plain = snapshot.chunks(0..10, LanguageAwareStyling { syntax: false, diagnostics: false });
+        assert!(plain.into_iter().all(|chunk| chunk.syntax_highlight_id.is_none()));
+    }
+
+    #[test]
+    fn only_structural_tokens_indent_and_pair_brackets() {
+        let mut buffer = rust_buffer("fn f() {\n\n}");
+        let snapshot = buffer.snapshot();
+        assert!(snapshot.suggest_autoindents(1..2).is_some());
+        let brackets = snapshot.bracket_ranges(0..snapshot.len()).map(|pair| pair.open_range.start);
+        assert_eq!(brackets.collect::<Vec<_>>(), [4, 7]);
+
+        // A grammar picked for the file of a Plain Text buffer only highlights.
+        buffer.lexer_tokens = Some(LexerTokens::for_grammar(lexer::grammar("c").unwrap()));
+        let snapshot = buffer.snapshot();
+        assert!(snapshot.suggest_autoindents(1..2).is_none());
+        assert_eq!(snapshot.bracket_ranges(0..snapshot.len()).count(), 0);
+        let styling = LanguageAwareStyling { syntax: true, diagnostics: false };
+        assert!(snapshot.chunks(0..snapshot.len(), styling).any(|chunk| chunk.syntax_highlight_id.is_some()));
     }
 
     fn request(buffer: &Buffer, before_edit: BufferSnapshot, row: u32, old_row: Option<u32>) -> AutoindentRequest {

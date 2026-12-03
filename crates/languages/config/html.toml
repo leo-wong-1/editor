@@ -13,6 +13,3 @@ brackets = [
     { start = "!--", end = " --", close = true, newline = false, surround = true, not_in = ["comment", "string"] },
 ]
 completion_query_characters = ["-"]
-
-[overrides.default]
-linked_edit_characters = ["-"]
