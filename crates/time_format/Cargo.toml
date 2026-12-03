@@ -8,7 +8,6 @@ doctest = false
 path = "src/time_format.rs"
 
 [dependencies]
-objc2-core-foundation = { workspace = true, features = ["CFDate", "CFDateFormatter", "CFLocale", "CFString", "std"] }
 time.workspace = true
 
 [lints]

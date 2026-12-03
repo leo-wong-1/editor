@@ -52,6 +52,9 @@ repository's `$PATH`; if none is found, the repository is not opened.
   Git Blame" menu toggle are removed. The `editor::BlameHover` cursor popover
   is removed too. The only blame UI is the gutter (`git::Blame`, menu entry
   "Git Blame").
+- Commit timestamps (blame/commit tooltips, branch and stash pickers) use
+  fixed English formats ("2024-02-24 15:04", "Feb 24, 2024", 24-hour), not the
+  macOS locale or Language & Region settings.
 - Diff bases for buffers opened together load in one git process. A base
   that fails to load affects only its own buffer: on open that diff fails,
   on reload the buffer keeps its current base.

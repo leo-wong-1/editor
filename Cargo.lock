@@ -3454,7 +3454,6 @@ dependencies = [
 name = "time_format"
 version = "0.1.0"
 dependencies = [
- "objc2-core-foundation",
  "time",
 ]
 

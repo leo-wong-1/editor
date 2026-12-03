@@ -1,125 +1,56 @@
 use time::OffsetDateTime;
 use time::UtcOffset;
+use time::format_description::BorrowedFormatItem;
+use time::macros::format_description;
+
+const DATE_TIME: &[BorrowedFormatItem<'_>] = format_description!("[year]-[month]-[day] [hour]:[minute]");
+const TIME: &[BorrowedFormatItem<'_>] = format_description!("[hour]:[minute]");
+const MEDIUM_DATE: &[BorrowedFormatItem<'_>] = format_description!("[month repr:short] [day padding:none], [year]");
 
 /// The formatting style for a timestamp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimestampFormat {
-    /// Formats the timestamp as an absolute time, e.g. "2021-12-31 3:00AM".
-    Absolute,
-    /// Formats the timestamp as an absolute time.
-    /// If the message is from today or yesterday the date will be replaced with "Today at x" or "Yesterday at x" respectively.
-    /// E.g. "Today at 12:00 PM", "Yesterday at 11:00 AM", "2021-12-31 3:00AM".
+    /// "Today at 15:00", "Yesterday at 11:00", otherwise "2021-12-31 03:00".
     EnhancedAbsolute,
-    /// Formats the timestamp as an absolute time, using month name, day of month, year. e.g. "Feb. 24, 2024".
+    /// "Feb 24, 2024".
     MediumAbsolute,
-    /// Formats the timestamp as a relative time, e.g. "just now", "1 minute ago", "2 hours ago", "2 months ago".
+    /// "Just now", "2 hours ago", "3 weeks ago", "1 year, 10 months ago".
     Relative,
 }
 
-/// Formats a timestamp, which respects the user's date and time preferences/custom format.
+/// Formats `timestamp` in `timezone` with fixed English formats; the system locale is not consulted.
 pub fn format_localized_timestamp(
     timestamp: OffsetDateTime,
     reference: OffsetDateTime,
     timezone: UtcOffset,
     format: TimestampFormat,
 ) -> String {
-    let timestamp_local = timestamp.to_offset(timezone);
-    let reference_local = reference.to_offset(timezone);
-    format_local_timestamp(timestamp_local, reference_local, format)
-}
-
-/// Formats a timestamp, which respects the user's date and time preferences/custom format.
-fn format_local_timestamp(timestamp: OffsetDateTime, reference: OffsetDateTime, format: TimestampFormat) -> String {
+    let timestamp = timestamp.to_offset(timezone);
+    let reference = reference.to_offset(timezone);
     match format {
-        TimestampFormat::Absolute => format_absolute_timestamp(timestamp, reference, false),
-        TimestampFormat::EnhancedAbsolute => format_absolute_timestamp(timestamp, reference, true),
-        TimestampFormat::MediumAbsolute => format_absolute_timestamp_medium(timestamp, reference),
+        TimestampFormat::EnhancedAbsolute => format_enhanced_absolute(timestamp, reference),
+        TimestampFormat::MediumAbsolute => format_with(timestamp, MEDIUM_DATE),
         TimestampFormat::Relative => {
             format_relative_time(timestamp, reference).unwrap_or_else(|| format_relative_date(timestamp, reference))
         }
     }
 }
 
-fn format_absolute_date(
-    timestamp: OffsetDateTime,
-    reference: OffsetDateTime,
-    #[allow(unused_variables)] enhanced_date_formatting: bool,
-) -> String {
-    {
-        if !enhanced_date_formatting {
-            return macos::format_date(&timestamp);
-        }
-
-        let timestamp_date = timestamp.date();
-        let reference_date = reference.date();
-        if timestamp_date == reference_date {
-            "Today".to_owned()
-        } else if reference_date.previous_day() == Some(timestamp_date) {
-            "Yesterday".to_owned()
-        } else {
-            macos::format_date(&timestamp)
-        }
+fn format_enhanced_absolute(timestamp: OffsetDateTime, reference: OffsetDateTime) -> String {
+    let date = timestamp.date();
+    let reference_date = reference.date();
+    if date == reference_date {
+        format!("Today at {}", format_with(timestamp, TIME))
+    } else if reference_date.previous_day() == Some(date) {
+        format!("Yesterday at {}", format_with(timestamp, TIME))
+    } else {
+        format_with(timestamp, DATE_TIME)
     }
 }
 
-fn format_absolute_time(timestamp: OffsetDateTime) -> String {
-    macos::format_time(&timestamp)
-}
-
-fn format_absolute_timestamp(
-    timestamp: OffsetDateTime,
-    reference: OffsetDateTime,
-    #[allow(unused_variables)] enhanced_date_formatting: bool,
-) -> String {
-    {
-        if !enhanced_date_formatting {
-            return format!(
-                "{} {}",
-                format_absolute_date(timestamp, reference, enhanced_date_formatting),
-                format_absolute_time(timestamp)
-            );
-        }
-
-        let timestamp_date = timestamp.date();
-        let reference_date = reference.date();
-        if timestamp_date == reference_date {
-            format!("Today at {}", format_absolute_time(timestamp))
-        } else if reference_date.previous_day() == Some(timestamp_date) {
-            format!("Yesterday at {}", format_absolute_time(timestamp))
-        } else {
-            format!(
-                "{} {}",
-                format_absolute_date(timestamp, reference, enhanced_date_formatting),
-                format_absolute_time(timestamp)
-            )
-        }
-    }
-}
-
-fn format_absolute_date_medium(
-    timestamp: OffsetDateTime,
-    reference: OffsetDateTime,
-    enhanced_formatting: bool,
-) -> String {
-    {
-        if !enhanced_formatting {
-            return macos::format_date_medium(&timestamp);
-        }
-
-        let timestamp_date = timestamp.date();
-        let reference_date = reference.date();
-        if timestamp_date == reference_date {
-            "Today".to_owned()
-        } else if reference_date.previous_day() == Some(timestamp_date) {
-            "Yesterday".to_owned()
-        } else {
-            macos::format_date_medium(&timestamp)
-        }
-    }
-}
-
-fn format_absolute_timestamp_medium(timestamp: OffsetDateTime, reference: OffsetDateTime) -> String {
-    format_absolute_date_medium(timestamp, reference, false)
+// Only fails when the value lacks a component the description asks for, which OffsetDateTime never does.
+fn format_with(timestamp: OffsetDateTime, description: &[BorrowedFormatItem<'_>]) -> String {
+    timestamp.format(description).unwrap_or_default()
 }
 
 fn format_relative_time(timestamp: OffsetDateTime, reference: OffsetDateTime) -> Option<String> {
@@ -213,51 +144,60 @@ fn calculate_month_difference(timestamp: OffsetDateTime, reference: OffsetDateTi
     }
 }
 
-mod macos {
-    use objc2_core_foundation::CFAbsoluteTime;
-    use objc2_core_foundation::CFDateFormatter;
-    use objc2_core_foundation::CFDateFormatterStyle;
-    use objc2_core_foundation::CFLocale;
-    use objc2_core_foundation::CFRetained;
+#[cfg(test)]
+mod tests {
+    use time::macros::datetime;
+    use time::macros::offset;
 
-    pub(crate) fn format_time(timestamp: &time::OffsetDateTime) -> String {
-        TIME_FORMATTER.with(|f| format_with_date_formatter(timestamp, f.as_ref()))
+    use super::*;
+
+    fn format(timestamp: OffsetDateTime, reference: OffsetDateTime, format: TimestampFormat) -> String {
+        format_localized_timestamp(timestamp, reference, UtcOffset::UTC, format)
     }
 
-    pub(crate) fn format_date(timestamp: &time::OffsetDateTime) -> String {
-        DATE_FORMATTER.with(|f| format_with_date_formatter(timestamp, f.as_ref()))
+    #[test]
+    fn enhanced_absolute() {
+        let reference = datetime!(2024-02-24 18:00 UTC);
+        let enhanced = TimestampFormat::EnhancedAbsolute;
+        assert_eq!(format(datetime!(2024-02-24 09:05 UTC), reference, enhanced), "Today at 09:05");
+        assert_eq!(format(datetime!(2024-02-23 23:59 UTC), reference, enhanced), "Yesterday at 23:59");
+        assert_eq!(format(datetime!(2024-02-22 03:00 UTC), reference, enhanced), "2024-02-22 03:00");
+        assert_eq!(format(datetime!(2023-12-31 15:30 UTC), reference, enhanced), "2023-12-31 15:30");
     }
 
-    pub(crate) fn format_date_medium(timestamp: &time::OffsetDateTime) -> String {
-        MEDIUM_DATE_FORMATTER.with(|f| format_with_date_formatter(timestamp, f.as_ref()))
+    #[test]
+    fn medium_absolute() {
+        let reference = datetime!(2024-02-24 18:00 UTC);
+        let medium = TimestampFormat::MediumAbsolute;
+        assert_eq!(format(datetime!(2024-02-24 09:05 UTC), reference, medium), "Feb 24, 2024");
+        assert_eq!(format(datetime!(2021-12-05 00:00 UTC), reference, medium), "Dec 5, 2021");
     }
 
-    fn format_with_date_formatter(
-        timestamp: &time::OffsetDateTime,
-        fmt: Option<&CFRetained<CFDateFormatter>>,
-    ) -> String {
-        const UNIX_TO_CF_ABSOLUTE_TIME_OFFSET: i64 = 978307200;
-        // Convert timestamp to macOS absolute time
-        let timestamp_macos = timestamp.unix_timestamp() - UNIX_TO_CF_ABSOLUTE_TIME_OFFSET;
-        let cf_absolute_time = timestamp_macos as CFAbsoluteTime;
-        unsafe { CFDateFormatter::new_string_with_absolute_time(None, fmt.map(|f| &**f), cf_absolute_time) }
-            .map_or_default(|s| s.to_string())
+    #[test]
+    fn timezone_shifts_date_and_time() {
+        let timestamp = datetime!(2024-02-24 23:30 UTC);
+        let reference = datetime!(2024-02-25 12:00 UTC);
+        let enhanced = TimestampFormat::EnhancedAbsolute;
+        assert_eq!(format_localized_timestamp(timestamp, reference, UtcOffset::UTC, enhanced), "Yesterday at 23:30");
+        assert_eq!(format_localized_timestamp(timestamp, reference, offset!(+2), enhanced), "Today at 01:30");
+        assert_eq!(
+            format_localized_timestamp(timestamp, reference, offset!(+2), TimestampFormat::MediumAbsolute),
+            "Feb 25, 2024"
+        );
     }
 
-    fn new_formatter(
-        date_style: CFDateFormatterStyle,
-        time_style: CFDateFormatterStyle,
-    ) -> Option<CFRetained<CFDateFormatter>> {
-        let locale = CFLocale::current();
-        unsafe { CFDateFormatter::new(None, locale.as_deref(), date_style, time_style) }
-    }
-
-    thread_local! {
-        static TIME_FORMATTER: Option<CFRetained<CFDateFormatter>> =
-            new_formatter(CFDateFormatterStyle::NoStyle, CFDateFormatterStyle::ShortStyle);
-        static DATE_FORMATTER: Option<CFRetained<CFDateFormatter>> =
-            new_formatter(CFDateFormatterStyle::ShortStyle, CFDateFormatterStyle::NoStyle);
-        static MEDIUM_DATE_FORMATTER: Option<CFRetained<CFDateFormatter>> =
-            new_formatter(CFDateFormatterStyle::MediumStyle, CFDateFormatterStyle::NoStyle);
+    #[test]
+    fn relative() {
+        let reference = datetime!(2024-02-24 18:00 UTC);
+        let relative = TimestampFormat::Relative;
+        assert_eq!(format(datetime!(2024-02-24 17:59:30 UTC), reference, relative), "Just now");
+        assert_eq!(format(datetime!(2024-02-24 17:59 UTC), reference, relative), "1 minute ago");
+        assert_eq!(format(datetime!(2024-02-24 15:00 UTC), reference, relative), "3 hours ago");
+        assert_eq!(format(datetime!(2024-02-23 12:00 UTC), reference, relative), "Yesterday");
+        assert_eq!(format(datetime!(2024-02-20 12:00 UTC), reference, relative), "4 days ago");
+        assert_eq!(format(datetime!(2024-02-10 12:00 UTC), reference, relative), "2 weeks ago");
+        assert_eq!(format(datetime!(2023-11-24 12:00 UTC), reference, relative), "3 months ago");
+        assert_eq!(format(datetime!(2022-04-24 12:00 UTC), reference, relative), "1 year, 10 months ago");
+        assert_eq!(format(datetime!(2016-02-24 12:00 UTC), reference, relative), "8 years ago");
     }
 }
