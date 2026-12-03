@@ -866,11 +866,6 @@ impl FoundPath {
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(100);
 const WORKTREE_UPDATE_REFRESH_DEBOUNCE: Duration = Duration::from_millis(200);
 
-pub enum Event {
-    Selected(ProjectPath),
-    Dismissed,
-}
-
 #[derive(Debug, Clone)]
 struct FileSearchQuery {
     raw_query: String,

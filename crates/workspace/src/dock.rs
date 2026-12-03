@@ -120,7 +120,6 @@ pub trait PanelHandle: Send + Sync {
     fn pane(&self, cx: &App) -> Option<Entity<Pane>>;
     fn default_size(&self, window: &Window, cx: &App) -> Pixels;
     fn min_size(&self, window: &Window, cx: &App) -> Option<Pixels>;
-    fn initial_size_state(&self, window: &Window, cx: &App) -> PanelSizeState;
     fn size_state_changed(&self, window: &mut Window, cx: &mut App);
     fn icon(&self, window: &Window, cx: &App) -> Option<icons::SvgIcon>;
     fn icon_tooltip(&self, window: &Window, cx: &App) -> Option<&'static str>;
@@ -176,10 +175,6 @@ where
 
     fn min_size(&self, window: &Window, cx: &App) -> Option<Pixels> {
         self.read(cx).min_size(window, cx)
-    }
-
-    fn initial_size_state(&self, window: &Window, cx: &App) -> PanelSizeState {
-        self.read(cx).initial_size_state(window, cx)
     }
 
     fn size_state_changed(&self, window: &mut Window, cx: &mut App) {
@@ -484,14 +479,6 @@ impl Dock {
             })
             .ok();
         cx.notify();
-    }
-
-    pub fn zoom_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for entry in &mut self.panel_entries {
-            if entry.panel.is_zoomed(window, cx) {
-                entry.panel.set_zoomed(false, window, cx);
-            }
-        }
     }
 
     pub(crate) fn add_panel<T: Panel>(

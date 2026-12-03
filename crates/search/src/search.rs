@@ -183,10 +183,6 @@ impl SearchOption {
 }
 
 impl SearchOptions {
-    pub const fn none() -> SearchOptions {
-        SearchOptions::NONE
-    }
-
     fn from_query(query: &SearchQuery) -> SearchOptions {
         let mut options = SearchOptions::NONE;
         options.set(SearchOptions::WHOLE_WORD, query.whole_word());

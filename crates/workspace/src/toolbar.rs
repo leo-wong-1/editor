@@ -152,10 +152,6 @@ impl Toolbar {
     pub fn item_of_type<T: ToolbarItemView>(&self) -> Option<Entity<T>> {
         self.items.iter().find_map(|(item, _)| item.to_any().downcast().ok())
     }
-
-    pub const fn hidden(&self) -> bool {
-        self.hidden
-    }
 }
 
 impl Render for Toolbar {

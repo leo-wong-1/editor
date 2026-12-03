@@ -4,7 +4,6 @@ use std::hash::Hasher;
 use std::sync::Arc;
 
 use gpui::AnyView;
-use gpui::AnyWeakEntity;
 use gpui::App;
 use gpui::Context;
 use gpui::Entity;
@@ -235,7 +234,6 @@ pub trait SearchableItem: Item + EventEmitter<SearchEvent> {
 
 pub trait SearchableItemHandle: ItemHandle {
     fn downgrade(&self) -> Box<dyn WeakSearchableItemHandle>;
-    fn boxed_clone(&self) -> Box<dyn SearchableItemHandle>;
     fn supported_options(&self, cx: &App) -> SearchOptions;
     #[allow(clippy::type_complexity)]
     fn subscribe_to_search_events(
@@ -283,7 +281,6 @@ pub trait SearchableItemHandle: ItemHandle {
         window: &mut Window,
         cx: &mut App,
     ) -> usize;
-    fn find_matches(&self, query: Arc<SearchQuery>, window: &mut Window, cx: &mut App) -> Task<AnyMatches>;
     fn find_matches_with_token(
         &self,
         query: Arc<SearchQuery>,
@@ -308,10 +305,6 @@ pub trait SearchableItemHandle: ItemHandle {
 impl<T: SearchableItem> SearchableItemHandle for Entity<T> {
     fn downgrade(&self) -> Box<dyn WeakSearchableItemHandle> {
         Box::new(self.downgrade())
-    }
-
-    fn boxed_clone(&self) -> Box<dyn SearchableItemHandle> {
-        Box::new(self.clone())
     }
 
     fn supported_options(&self, cx: &App) -> SearchOptions {
@@ -377,10 +370,6 @@ impl<T: SearchableItem> SearchableItemHandle for Entity<T> {
         self.update(cx, |this, cx| {
             this.match_index_for_direction(matches, current_index, direction, count, token, window, cx)
         })
-    }
-    fn find_matches(&self, query: Arc<SearchQuery>, window: &mut Window, cx: &mut App) -> Task<AnyMatches> {
-        let matches = self.update(cx, |this, cx| this.find_matches(query, window, cx));
-        window.spawn(cx, async |_| AnyMatches::new(matches.await))
     }
     fn find_matches_with_token(
         &self,
@@ -470,17 +459,11 @@ impl Eq for Box<dyn SearchableItemHandle> {}
 
 pub trait WeakSearchableItemHandle: WeakItemHandle {
     fn upgrade(&self, cx: &App) -> Option<Box<dyn SearchableItemHandle>>;
-
-    fn into_any(self) -> AnyWeakEntity;
 }
 
 impl<T: SearchableItem> WeakSearchableItemHandle for WeakEntity<T> {
     fn upgrade(&self, _cx: &App) -> Option<Box<dyn SearchableItemHandle>> {
         Some(Box::new(self.upgrade()?))
-    }
-
-    fn into_any(self) -> AnyWeakEntity {
-        self.into()
     }
 }
 
@@ -499,9 +482,10 @@ impl Hash for Box<dyn WeakSearchableItemHandle> {
 }
 
 #[cfg(test)]
-mod search_options_tests {
+mod tests {
     use language::Capability;
 
+    use super::AnyMatches;
     use super::SearchOptions;
 
     #[test]
@@ -512,11 +496,6 @@ mod search_options_tests {
         assert!(!options(true).for_capability(Capability::ReadOnly).replacement);
         assert!(!options(false).for_capability(Capability::ReadWrite).replacement);
     }
-}
-
-#[cfg(test)]
-mod any_matches_tests {
-    use super::AnyMatches;
 
     #[test]
     fn len_and_downcast() {

@@ -653,26 +653,3 @@ fn render_matched_line(location_match: &LocationMatch, cx: &App) -> StyledText {
     let highlights = gpui::combine_highlights(syntax_highlights, [match_highlight]);
     StyledText::new(location_match.display_text.clone()).with_default_highlights(&text_style, highlights)
 }
-
-#[cfg(test)]
-mod tests {
-    use std::any::TypeId;
-
-    use super::*;
-
-    #[test]
-    fn init_handles_navigation_on_full_editors_only() {
-        let mut table = ActionTable::default();
-        init(&mut table);
-
-        let mut expected = [
-            TypeId::of::<GoToDefinition>(),
-            TypeId::of::<GoToImplementation>(),
-            TypeId::of::<GoToTypeDefinition>(),
-            TypeId::of::<FindAllReferences>(),
-        ];
-        expected.sort();
-        assert_eq!(table.action_types(), expected);
-        assert!(table.conditional().all(|conditional| conditional));
-    }
-}

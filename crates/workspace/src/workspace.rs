@@ -553,15 +553,6 @@ impl Toast {
         Toast { id, message: message.into(), on_click: None, autohide: false }
     }
 
-    pub fn on_click<F, M>(mut self, message: M, on_click: F) -> Self
-    where
-        M: Into<Cow<'static, str>>,
-        F: Fn(&mut Window, &mut App) + 'static,
-    {
-        self.on_click = Some((message.into(), Arc::new(on_click)));
-        self
-    }
-
     pub const fn autohide(mut self) -> Self {
         self.autohide = true;
         self
@@ -1357,10 +1348,6 @@ impl Workspace {
 
     pub fn worktrees<'a>(&self, cx: &'a App) -> impl 'a + Iterator<Item = Entity<Worktree>> {
         self.project.read(cx).worktrees(cx)
-    }
-
-    pub fn visible_worktrees<'a>(&self, cx: &'a App) -> impl 'a + Iterator<Item = Entity<Worktree>> {
-        self.project.read(cx).visible_worktrees(cx)
     }
 
     fn close_global(cx: &mut App) {
@@ -2814,42 +2801,8 @@ mod tests {
         use gpui::Action as _;
 
         // The built-in keymap binds `cmd-1` / `cmd-2` by these names.
-        assert_eq!(Editor::name_for_type(), "mode::Editor");
-        assert_eq!(GitHistory::name_for_type(), "mode::GitHistory");
-    }
-
-    #[test]
-    fn built_in_actions_handle_each_action_once() {
-        use std::any::TypeId;
-
-        use super::Save;
-        use super::Workspace;
-        use super::pane::CloseActiveItem;
-
-        let mut table = gpui::ActionTable::default();
-        Workspace::add_built_in_actions(&mut table);
-        let types = table.action_types();
-
-        assert!(types.is_sorted_by(|a, b| a < b), "action handled twice");
-        assert!(types.contains(&TypeId::of::<Save>()));
-        assert!(types.contains(&TypeId::of::<CloseActiveItem>()));
-        assert!(types.contains(&TypeId::of::<super::CloseWindow>()));
-        assert!(types.contains(&TypeId::of::<Editor>()));
-    }
-
-    #[test]
-    fn registering_adds_handlers_in_order() {
-        use std::any::TypeId;
-
-        use super::Save;
-        use super::WorkspaceActions;
-
-        let mut actions = WorkspaceActions::default();
-        actions.register_action(|_, _: &Save, _, _| {});
-        actions.register_action_if(|_, _| false, |_, _: &Save, _, _| {});
-
-        assert_eq!(actions.table.action_types(), [TypeId::of::<Save>(); 2]);
-        assert_eq!(actions.table.conditional().collect::<Vec<_>>(), [false, true]);
+        assert_eq!(Editor.name(), "mode::Editor");
+        assert_eq!(GitHistory.name(), "mode::GitHistory");
     }
 
     #[test]

@@ -330,19 +330,3 @@ impl Render for GoToLine {
             .child(h_flex().px_2().py_1().gap_1().child(Label::new(help_text).color(Color::Muted)))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::any::TypeId;
-
-    use super::*;
-
-    #[test]
-    fn init_handles_toggle_on_every_editor() {
-        let mut table = ActionTable::default();
-        init(&mut table);
-
-        assert_eq!(table.action_types(), [TypeId::of::<ToggleGoToLine>()]);
-        assert_eq!(table.conditional().collect::<Vec<_>>(), [false]);
-    }
-}

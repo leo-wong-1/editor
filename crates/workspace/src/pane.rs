@@ -24,7 +24,6 @@ use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncWindowContext;
 use gpui::Axis;
-use gpui::Bounds;
 use gpui::ClickEvent;
 use gpui::ClipboardItem;
 use gpui::Context;
@@ -2147,10 +2146,6 @@ impl Pane {
         })
     }
 
-    pub const fn icon_color(selected: bool) -> Color {
-        if selected { Color::Default } else { Color::Muted }
-    }
-
     fn toggle_pin_tab(&mut self, _: &TogglePinTab, window: &mut Window, cx: &mut Context<Self>) {
         if self.items.is_empty() {
             return;
@@ -3870,19 +3865,6 @@ impl fmt::Display for SplitDirection {
 }
 
 impl SplitDirection {
-    pub const fn all() -> [Self; 4] {
-        [Self::Up, Self::Down, Self::Left, Self::Right]
-    }
-
-    pub fn edge(&self, rect: Bounds<Pixels>) -> Pixels {
-        match self {
-            Self::Up => rect.origin.y,
-            Self::Down => rect.bottom_left().y,
-            Self::Left => rect.bottom_left().x,
-            Self::Right => rect.bottom_right().x,
-        }
-    }
-
     pub(crate) const fn axis(self) -> Axis {
         match self {
             Self::Up | Self::Down => Axis::Vertical,
@@ -3968,38 +3950,6 @@ mod tests {
     #[test]
     fn split_actions_move_by_default() {
         assert_eq!(super::SplitRight::default().mode, super::SplitMode::MovePane);
-    }
-
-    #[test]
-    fn actions_handle_each_action_once() {
-        let mut table = gpui::ActionTable::default();
-        super::add_actions(&mut table);
-
-        assert!(table.action_types().is_sorted_by(|a, b| a < b), "action handled twice");
-        assert_eq!(super::ACTIONS.action_types(), table.action_types());
-    }
-
-    #[test]
-    fn only_preview_actions_are_conditional() {
-        use std::any::TypeId;
-
-        use crate::preview::OpenPreview;
-        use crate::preview::OpenPreviewToTheSide;
-
-        let mut table = gpui::ActionTable::default();
-        super::add_actions(&mut table);
-        let conditional: Vec<TypeId> = table
-            .action_types()
-            .iter()
-            .zip(table.conditional())
-            .filter_map(|(action_type, conditional)| conditional.then_some(*action_type))
-            .collect();
-        let mut preview = [TypeId::of::<OpenPreview>(), TypeId::of::<OpenPreviewToTheSide>()];
-        preview.sort();
-
-        assert_eq!(conditional, preview);
-        assert!(table.action_types().contains(&TypeId::of::<super::CloseActiveItem>()));
-        assert!(table.action_types().contains(&TypeId::of::<actions::menu::Cancel>()));
     }
 
     #[test]

@@ -18,7 +18,6 @@ use alacritty_terminal::event_loop::Msg;
 use alacritty_terminal::event_loop::Notifier;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::grid::Grid;
-use alacritty_terminal::grid::GridIterator;
 use alacritty_terminal::grid::Scroll as AlacScroll;
 use alacritty_terminal::index::Boundary;
 use alacritty_terminal::index::Column;
@@ -61,13 +60,11 @@ use crate::CursorShape;
 use crate::GridLinesChange;
 use crate::HoveredWord;
 use crate::Hyperlink;
-use crate::HyperlinkData;
 use crate::IndexedCell;
 use crate::Modes;
 use crate::Point;
 use crate::PtyEvent;
 use crate::Range;
-use crate::RenderableCells;
 use crate::Scroll;
 use crate::Search;
 use crate::Selection;
@@ -85,7 +82,6 @@ pub(super) type AlacrittyTerm = Term<ZedListener>;
 pub(super) type AlacrittyTermConfig = Config;
 pub(super) type AlacrittyTermLock = FairMutex<AlacrittyTerm>;
 pub(super) type AlacrittyCell = AlacCell;
-pub(super) type AlacrittyGridIterator<'a> = GridIterator<'a, AlacCell>;
 pub(super) type AlacrittyHyperlink = AlacHyperlink;
 
 #[derive(Clone)]
@@ -418,39 +414,18 @@ impl Selection {
 }
 
 impl Hyperlink {
-    pub fn new<T: ToString>(id: Option<T>, uri: String) -> Self {
-        Self { data: HyperlinkData::Owned { id: id.map(|id| Arc::from(id.to_string())), uri: Arc::from(uri) } }
-    }
-
-    pub fn id(&self) -> Option<&str> {
-        match &self.data {
-            HyperlinkData::Alacritty(hyperlink) => Some(hyperlink.id()),
-            HyperlinkData::Owned { id, .. } => id.as_deref(),
-        }
-    }
-
     pub(crate) fn uri(&self) -> &str {
-        match &self.data {
-            HyperlinkData::Alacritty(hyperlink) => hyperlink.uri(),
-            HyperlinkData::Owned { uri, .. } => uri,
-        }
-    }
-
-    const fn from_alacritty(hyperlink: AlacHyperlink) -> Self {
-        Self { data: HyperlinkData::Alacritty(hyperlink) }
+        self.0.uri()
     }
 }
 
 const fn terminal_hyperlink_from_alacritty(hyperlink: AlacHyperlink) -> Hyperlink {
-    Hyperlink::from_alacritty(hyperlink)
+    Hyperlink(hyperlink)
 }
 
 impl From<Hyperlink> for AlacHyperlink {
     fn from(hyperlink: Hyperlink) -> Self {
-        match hyperlink.data {
-            HyperlinkData::Alacritty(hyperlink) => hyperlink,
-            HyperlinkData::Owned { id, uri } => Self::new(id.as_deref(), uri.to_string()),
-        }
+        hyperlink.0
     }
 }
 
@@ -534,21 +509,6 @@ impl Cell {
     #[inline]
     pub fn has_visible_style_modifier(&self) -> bool {
         self.cell.flags.intersects(Flags::ALL_UNDERLINES | Flags::INVERSE | Flags::STRIKEOUT)
-    }
-}
-
-impl Iterator for RenderableCells<'_> {
-    type Item = IndexedCell;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.cells.next().map(|cell| IndexedCell {
-            point: terminal_point_from_alacritty(cell.point),
-            cell: terminal_cell_from_alacritty(cell.cell),
-        })
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        self.cells.size_hint()
     }
 }
 
@@ -653,10 +613,6 @@ pub(super) fn clear_saved_screen(term: &mut Term<ZedListener>) {
     }
 }
 
-pub(super) fn shrink_to_used(term: &mut Term<ZedListener>) {
-    term.grid_mut().truncate();
-}
-
 fn adjusted_last_hovered_word(grid: &Grid<AlacCell>, last_content: &Content) -> (Option<HoveredWord>, GridLinesChange) {
     let grid_size_changed = grid.columns() != last_content.columns || grid.screen_lines() != last_content.screen_lines;
 
@@ -744,7 +700,6 @@ pub(super) fn make_content(term: &Term<ZedListener>, last_content: &Content) -> 
         terminal_bounds: last_content.terminal_bounds,
         last_hovered_word,
         grid_lines_change,
-        scrolled_to_top: content.display_offset == term.history_size(),
         scrolled_to_bottom: content.display_offset == 0,
         bottom_row_occupied,
     }

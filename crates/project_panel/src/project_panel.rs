@@ -2820,12 +2820,14 @@ mod tests {
 
     #[test]
     fn calculate_depth_and_difference_works() {
-        let entry =
-            |path: &str| Entry { path: RelPath::new_test(path).into_owned().into(), ..libraries_header_entry().entry };
+        let entry = |path: &str| Entry {
+            path: RelPath::new(path.as_ref()).unwrap().into_owned().into(),
+            ..libraries_header_entry().entry
+        };
         // `a/b` is folded away, so `a/b/c` hangs directly under `a`.
         let visible = ["a", "a/b/c", "a/b/c/d"]
             .into_iter()
-            .map(|path| RelPath::new_test(path).into_owned().into())
+            .map(|path| RelPath::new(path.as_ref()).unwrap().into_owned().into())
             .collect::<HashSet<_>>();
 
         assert_eq!(ProjectPanel::calculate_depth_and_difference(&entry("a"), &visible), (0, 1));
@@ -2835,7 +2837,8 @@ mod tests {
 
     #[test]
     fn last_entry_in_subtree_works() {
-        let paths = ["", "a", "a/b", "a/b/c", "a/d", "ab", "e"].map(|path| RelPath::new_test(path).into_owned());
+        let paths =
+            ["", "a", "a/b", "a/b/c", "a/d", "ab", "e"].map(|path| RelPath::new(path.as_ref()).unwrap().into_owned());
         let entries = || paths.iter().enumerate().map(|(ix, path)| (ProjectEntryId::from_usize(ix), path.as_ref()));
         let id = ProjectEntryId::from_usize;
 
@@ -2872,7 +2875,7 @@ mod tests {
             entry: Entry {
                 id: ProjectEntryId::from_usize(id),
                 kind,
-                path: RelPath::new_test(path).into_owned().into(),
+                path: RelPath::new(path.as_ref()).unwrap().into_owned().into(),
                 ..libraries_header_entry().entry
             },
             git_summary: GitSummary::default(),

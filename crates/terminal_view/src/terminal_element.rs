@@ -1811,7 +1811,9 @@ mod tests {
             !run(TextRun { strikethrough: Some(StrikethroughStyle::default()), ..TextRun::default() })
                 .can_bridge_blanks()
         );
-        assert!(!run(TextRun { background_color: Some(gpui::red()), ..TextRun::default() }).can_bridge_blanks());
+        assert!(
+            !run(TextRun { background_color: Some(hsla(0., 1., 0.5, 1.)), ..TextRun::default() }).can_bridge_blanks()
+        );
     }
 
     #[test]

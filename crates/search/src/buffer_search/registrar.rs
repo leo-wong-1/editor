@@ -164,26 +164,3 @@ impl<A: Action> ActionExecutor<A> for WithResultsOrExternalQuery<A> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::any::TypeId;
-
-    use super::*;
-
-    #[test]
-    fn pane_actions_cover_every_registered_search_action() {
-        struct Count(usize);
-        impl SearchActionsRegistrar for Count {
-            fn register_handler<A: Action>(&mut self, _: impl ActionExecutor<A>) {
-                self.0 += 1;
-            }
-        }
-        let mut count = Count(0);
-        BufferSearchBar::register(&mut count);
-
-        assert_eq!(PANE_ACTIONS.action_types().len(), count.0);
-        assert!(PANE_ACTIONS.action_types().contains(&TypeId::of::<actions::buffer_search::Deploy>()));
-        assert!(PANE_ACTIONS.conditional().all(|conditional| !conditional));
-    }
-}

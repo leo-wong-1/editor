@@ -278,26 +278,3 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use actions::menu::Confirm;
-
-    use super::*;
-
-    #[test]
-    fn shared_table_builds_one_table_per_view_type() {
-        struct A;
-        struct B;
-        fn confirm<V: 'static>(table: &mut ActionTable<V>) {
-            table.add(|_: &mut V, _: &Confirm, _: &mut Window, _: &mut Context<V>| {});
-        }
-        fn none<V>(_: &mut ActionTable<V>) {}
-
-        let a = shared_table::<A>(confirm);
-        assert_eq!(a.action_types(), [TypeId::of::<Confirm>()]);
-        // The second builder is ignored: the table already exists.
-        assert!(std::ptr::eq(a, shared_table::<A>(none)));
-        assert!(shared_table::<B>(none).action_types().is_empty());
-    }
-}

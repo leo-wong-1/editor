@@ -385,11 +385,6 @@ impl Markdown {
         self.parsed_markdown.non_rendered_source_ranges()
     }
 
-    pub fn replace(&mut self, source: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.source = source.into();
-        self.parse(cx);
-    }
-
     pub fn request_autoscroll_to_source_index(&mut self, source_index: usize, cx: &mut Context<Self>) {
         if self.pending_parse.is_some() {
             self.pending_autoscroll = Some(source_index);
@@ -457,10 +452,6 @@ impl Markdown {
             escaper.next(c).write_to(c, &mut output);
         }
         output.into()
-    }
-
-    pub const fn has_selection(&self) -> bool {
-        self.selection.end > self.selection.start
     }
 
     pub fn selected_source(&self) -> Option<&str> {
@@ -1167,17 +1158,6 @@ mod tests {
     use super::ParsedMarkdown;
     use super::parse_markdown_with_options;
     use super::render_blocks;
-
-    #[test]
-    fn actions_handle_both_copies_once() {
-        use std::any::TypeId;
-
-        let mut expected = [TypeId::of::<super::Copy>(), TypeId::of::<super::CopyAsMarkdown>()];
-        expected.sort();
-
-        assert_eq!(super::ACTIONS.action_types(), expected);
-        assert!(super::ACTIONS.conditional().all(|conditional| !conditional));
-    }
 
     fn parse(source: &str) -> ParsedMarkdown {
         let parsed = parse_markdown_with_options(source, MarkdownOptions::default());

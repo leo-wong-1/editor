@@ -71,11 +71,6 @@ impl StatusToast {
         self
     }
 
-    pub const fn auto_dismiss(mut self, auto_dismiss: bool) -> Self {
-        self.auto_dismiss = auto_dismiss;
-        self
-    }
-
     pub fn action(mut self, label: impl Into<SharedString>, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         let this_handle = self.this_handle.clone();
         self.action = Some(ToastAction::new(

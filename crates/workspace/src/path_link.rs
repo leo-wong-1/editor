@@ -54,32 +54,6 @@ impl OpenTarget {
     }
 }
 
-/// Returns the byte offset just past the first unbalanced `(` in `text`, or
-/// `None` if all parentheses are balanced.
-pub fn first_unbalanced_open_paren(text: &str) -> Option<usize> {
-    let mut balance: i32 = 0;
-    let mut first_unmatched = None;
-    for (index, character) in text.char_indices() {
-        match character {
-            '(' => {
-                if balance == 0 {
-                    first_unmatched = Some(index + character.len_utf8());
-                }
-                balance += 1;
-            }
-            ')' => {
-                balance -= 1;
-                if balance <= 0 {
-                    balance = 0;
-                    first_unmatched = None;
-                }
-            }
-            _ => {}
-        }
-    }
-    first_unmatched.filter(|_| balance > 0)
-}
-
 pub fn resolve_open_target(
     workspace: &WeakEntity<Workspace>,
     matching: PathMatching,

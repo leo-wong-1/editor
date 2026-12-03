@@ -696,7 +696,18 @@ mod tests {
     use super::keymap;
 
     fn keystrokes(binding: &KeyBinding) -> String {
-        binding.keystrokes().iter().map(|keystroke| keystroke.inner().unparse()).collect::<Vec<_>>().join(" ")
+        let unparse = |keystroke: &gpui::KeybindingKeystroke| {
+            let modifiers = keystroke.modifiers();
+            let prefixes = [
+                (modifiers.function, "fn-"),
+                (modifiers.control, "ctrl-"),
+                (modifiers.alt, "alt-"),
+                (modifiers.platform, "cmd-"),
+                (modifiers.shift, "shift-"),
+            ];
+            prefixes.iter().filter(|(on, _)| *on).map(|(_, prefix)| *prefix).collect::<String>() + keystroke.key()
+        };
+        binding.keystrokes().iter().map(unparse).collect::<Vec<_>>().join(" ")
     }
 
     fn context(binding: &KeyBinding) -> Option<String> {

@@ -647,16 +647,20 @@ mod tests {
     #[test]
     fn parse_keystrokes_works() {
         let keystrokes = parse_keystrokes("cmd-k  enter").unwrap();
-        assert_eq!(keystrokes.iter().map(gpui::Keystroke::unparse).collect::<Vec<_>>(), ["cmd-k", "enter"]);
+        assert_eq!(keystrokes, [gpui::Keystroke::parse("cmd-k").unwrap(), gpui::Keystroke::parse("enter").unwrap()]);
         assert!(parse_keystrokes("").unwrap().is_empty());
     }
 
     #[test]
     fn bindings_reports_context_matches() {
+        let binding = |action: Box<dyn gpui::Action>, context: Option<&str>| {
+            let context = context.map(|context| gpui::KeyBindingContextPredicate::parse(context).unwrap().into());
+            KeyBinding::load("enter", action, context).unwrap()
+        };
         let keymap = [
-            KeyBinding::new("enter", actions::menu::Confirm, None),
-            KeyBinding::new("enter", actions::menu::Cancel, Some("Editor && mode == full")),
-            KeyBinding::new("enter", actions::menu::Restart, Some("Terminal")),
+            binding(Box::new(actions::menu::Confirm), None),
+            binding(Box::new(actions::menu::Cancel), Some("Editor && mode == full")),
+            binding(Box::new(actions::menu::Restart), Some("Terminal")),
         ];
         let mut editor = KeyContext::new_with_defaults();
         editor.add("Editor");

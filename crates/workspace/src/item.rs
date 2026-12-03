@@ -337,11 +337,9 @@ pub trait ItemHandle: 'static + Send {
     fn tab_content_text(&self, detail: usize, cx: &App) -> SharedString;
     fn suggested_filename(&self, cx: &App) -> SharedString;
     fn tab_icon(&self, window: &Window, cx: &App) -> Option<Icon>;
-    fn tab_tooltip_text(&self, cx: &App) -> Option<SharedString>;
     fn tab_tooltip_content(&self, cx: &App) -> Option<TabTooltipContent>;
     fn project_path(&self, cx: &App) -> Option<ProjectPath>;
     fn project_entry_ids(&self, cx: &App) -> SmallVec<[ProjectEntryId; 3]>;
-    fn project_paths(&self, cx: &App) -> SmallVec<[ProjectPath; 3]>;
     fn project_item_model_ids(&self, cx: &App) -> SmallVec<[EntityId; 3]>;
     fn for_each_project_item(&self, _: &App, _: &mut dyn FnMut(EntityId, &dyn project::ProjectItem));
     fn buffer_kind(&self, cx: &App) -> ItemBufferKind;
@@ -452,10 +450,6 @@ impl<T: Item> ItemHandle for Entity<T> {
         self.read(cx).tab_tooltip_content(cx)
     }
 
-    fn tab_tooltip_text(&self, cx: &App) -> Option<SharedString> {
-        self.read(cx).tab_tooltip_text(cx)
-    }
-
     fn project_path(&self, cx: &App) -> Option<ProjectPath> {
         <T as Item>::active_project_path(self.read(cx), cx)
     }
@@ -464,16 +458,6 @@ impl<T: Item> ItemHandle for Entity<T> {
         let mut result = SmallVec::new();
         self.read(cx).for_each_project_item(cx, &mut |_, item| {
             if let Some(id) = item.entry_id(cx) {
-                result.push(id);
-            }
-        });
-        result
-    }
-
-    fn project_paths(&self, cx: &App) -> SmallVec<[ProjectPath; 3]> {
-        let mut result = SmallVec::new();
-        self.read(cx).for_each_project_item(cx, &mut |_, item| {
-            if let Some(id) = item.project_path(cx) {
                 result.push(id);
             }
         });
@@ -833,7 +817,7 @@ pub trait ProjectItem: Item {
 }
 
 #[cfg(test)]
-mod tab_content_params_tests {
+mod tests {
     use ui::Color;
 
     use super::TabContentParams;

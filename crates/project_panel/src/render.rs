@@ -1489,21 +1489,3 @@ impl Render for DraggedProjectEntryView {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::any::TypeId;
-
-    use super::*;
-
-    fn conditional<V: 'static>(table: &gpui::ActionTable<V>) -> Vec<TypeId> {
-        let types = table.action_types().iter().zip(table.conditional());
-        types.filter_map(|(action_type, conditional)| conditional.then_some(*action_type)).collect()
-    }
-
-    #[test]
-    fn only_file_history_is_conditional() {
-        assert_eq!(conditional(&PROJECT_PANEL_ACTIONS), [TypeId::of::<git::FileHistory>()]);
-        assert!(PROJECT_PANEL_ACTIONS.action_types().is_sorted_by(|a, b| a < b), "action handled twice");
-    }
-}

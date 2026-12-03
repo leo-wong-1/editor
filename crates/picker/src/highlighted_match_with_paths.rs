@@ -50,10 +50,6 @@ impl HighlightedMatch {
 
         Self { text, highlight_positions, color: Color::Default }
     }
-
-    pub fn color(self, color: Color) -> Self {
-        Self { color, ..self }
-    }
 }
 impl RenderOnce for HighlightedMatch {
     fn render(self, _window: &mut Window, _: &mut App) -> impl IntoElement {
@@ -69,11 +65,6 @@ impl HighlightedMatchWithPaths {
                 .size(LabelSize::Small)
                 .color(Color::Muted)
         }))
-    }
-
-    pub const fn is_active(mut self, active: bool) -> Self {
-        self.active = active;
-        self
     }
 }
 

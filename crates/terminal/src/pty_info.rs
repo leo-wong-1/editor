@@ -246,10 +246,6 @@ impl PtyProcessInfo {
             }
         }));
     }
-
-    pub(crate) fn pid(&self) -> Option<Pid> {
-        self.pid_getter.pid()
-    }
 }
 
 #[cfg(test)]

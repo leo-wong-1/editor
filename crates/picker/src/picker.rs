@@ -118,9 +118,6 @@ enum Presentation {
     /// A self-contained modal: draws its own elevated background and dismisses
     /// when it loses focus.
     Modal,
-    /// A popover attached to a menu/trigger: draws its own elevated background
-    /// and dismisses when it loses focus.
-    Popover,
     /// Embedded inside a larger container (e.g. another modal) that provides its
     /// own chrome and handles dismissal.
     Embedded,
@@ -486,22 +483,10 @@ impl<D: PickerDelegate> Picker<D> {
         self
     }
 
-    /// Presents the picker as a popover surface: it draws its own elevated
-    /// background (like a modal) but is not resizable. Use this for pickers
-    /// shown inside a menu/popover.
-    pub const fn popover(mut self) -> Self {
-        self.set_popover();
-        self
-    }
-
-    pub(crate) const fn set_popover(&mut self) {
-        self.presentation = Presentation::Popover;
-    }
-
     /// Whether the picker draws its own elevated background and dismisses on
     /// blur (modals and popovers, but not embedded pickers).
     const fn draws_own_container(&self) -> bool {
-        matches!(self.presentation, Presentation::Modal | Presentation::Popover)
+        matches!(self.presentation, Presentation::Modal)
     }
 
     pub fn list_measure_all(mut self) -> Self {

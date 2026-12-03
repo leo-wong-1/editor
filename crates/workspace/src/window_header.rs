@@ -179,7 +179,7 @@ impl Render for WindowHeader {
         };
         let workspace = workspace.read(cx);
         self.shown = WindowHeaderState::of(workspace, &self.project, cx);
-        let fullscreen = window.is_fullscreen() || window.is_simple_fullscreen();
+        let fullscreen = window.is_fullscreen();
         let offset = if self.shown.in_tab_bar { TAB_BAR_START_OFFSET } else { CARD_GAP };
 
         h_flex()

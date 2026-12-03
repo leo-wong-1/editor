@@ -34,14 +34,6 @@ impl Workspace {
         &self.left_dock
     }
 
-    pub const fn bottom_dock(&self) -> &Entity<Dock> {
-        &self.bottom_dock
-    }
-
-    pub const fn right_dock(&self) -> &Entity<Dock> {
-        &self.right_dock
-    }
-
     pub const fn all_docks(&self) -> [&Entity<Dock>; 3] {
         [&self.left_dock, &self.bottom_dock, &self.right_dock]
     }

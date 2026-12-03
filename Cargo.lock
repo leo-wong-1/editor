@@ -1128,7 +1128,6 @@ dependencies = [
  "text",
  "thiserror",
  "time",
- "url",
  "util",
 ]
 
@@ -1678,7 +1677,6 @@ dependencies = [
  "file_content",
  "fs",
  "futures",
- "fuzzy",
  "globset",
  "gpui",
  "gpui_shared_string",

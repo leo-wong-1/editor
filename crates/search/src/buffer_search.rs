@@ -712,14 +712,6 @@ impl BufferSearchBar {
         false
     }
 
-    pub fn toggle(&mut self, action: &Deploy, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_dismissed() {
-            self.deploy(action, None, window, cx);
-        } else {
-            self.dismiss(&Dismiss, window, cx);
-        }
-    }
-
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(handle) = self.active_searchable_item.as_ref() else {
             return false;

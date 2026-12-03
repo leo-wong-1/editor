@@ -95,7 +95,6 @@ pub use vte::ansi::Rgb;
 use vte::ansi::StdSyncHandler;
 
 use crate::alacritty::AlacrittyCell;
-use crate::alacritty::AlacrittyGridIterator;
 use crate::alacritty::AlacrittyHyperlink;
 use crate::alacritty::AlacrittySearch;
 use crate::alacritty::AlacrittyTerm;
@@ -123,7 +122,6 @@ use crate::alacritty::search_matches;
 use crate::alacritty::selection_text;
 use crate::alacritty::set_default_cursor_style;
 use crate::alacritty::set_selection as set_term_selection;
-use crate::alacritty::shrink_to_used;
 use crate::alacritty::spawn_event_loop;
 use crate::alacritty::toggle_vi_mode as toggle_term_vi_mode;
 use crate::alacritty::total_lines;
@@ -272,23 +270,11 @@ impl Handler for PlainAnsiTextHandler {
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub struct Hyperlink {
-    data: HyperlinkData,
-}
-
-#[derive(Debug, Clone, Eq, PartialEq)]
-enum HyperlinkData {
-    Alacritty(AlacrittyHyperlink),
-    Owned { id: Option<Arc<str>>, uri: Arc<str> },
-}
+pub struct Hyperlink(AlacrittyHyperlink);
 
 #[derive(Default, Debug, Clone, Eq, PartialEq)]
 pub struct Cell {
     cell: AlacrittyCell,
-}
-
-pub struct RenderableCells<'a> {
-    cells: AlacrittyGridIterator<'a>,
 }
 
 #[derive(Debug, Clone)]
@@ -344,10 +330,6 @@ impl Modes {
 
     const fn insert(&mut self, other: Self) {
         self.0 |= other.0;
-    }
-
-    pub const fn remove(&mut self, other: Self) {
-        self.0 &= !other.0;
     }
 }
 
@@ -456,7 +438,6 @@ pub struct Content {
     pub terminal_bounds: TerminalBounds,
     pub last_hovered_word: Option<HoveredWord>,
     grid_lines_change: GridLinesChange,
-    scrolled_to_top: bool,
     pub scrolled_to_bottom: bool,
     pub bottom_row_occupied: bool,
 }
@@ -491,7 +472,6 @@ impl Default for Content {
             terminal_bounds: TerminalBounds::default(),
             last_hovered_word: None,
             grid_lines_change: GridLinesChange::default(),
-            scrolled_to_top: false,
             scrolled_to_bottom: false,
             bottom_row_occupied: false,
         }
@@ -1484,10 +1464,6 @@ impl Terminal {
         self.events.push_back(InternalEvent::Clear);
     }
 
-    pub fn shrink_to_used(&mut self) {
-        shrink_to_used(&mut self.term.lock());
-    }
-
     pub fn scroll_line_up(&mut self) {
         self.events.push_back(InternalEvent::Scroll(Scroll::Delta(1)));
     }
@@ -1518,14 +1494,6 @@ impl Terminal {
 
     pub fn scroll_to_bottom(&mut self) {
         self.events.push_back(InternalEvent::Scroll(Scroll::Bottom));
-    }
-
-    pub const fn scrolled_to_top(&self) -> bool {
-        self.last_content.scrolled_to_top
-    }
-
-    pub const fn scrolled_to_bottom(&self) -> bool {
-        self.last_content.scrolled_to_bottom
     }
 
     ///Resize the terminal and the PTY.
@@ -2203,13 +2171,6 @@ impl Terminal {
                 info.kill_child_process();
             })
             .detach();
-    }
-
-    pub fn pid(&self) -> Option<sysinfo::Pid> {
-        match &self.terminal_type {
-            TerminalType::Pty { info, .. } => info.pid(),
-            TerminalType::DisplayOnly => None,
-        }
     }
 
     pub fn pid_getter(&self) -> Option<&ProcessIdGetter> {

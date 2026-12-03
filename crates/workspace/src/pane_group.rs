@@ -1087,7 +1087,8 @@ mod element {
 }
 
 #[cfg(test)]
-mod neighbor_probe_tests {
+mod tests {
+    use gpui::Axis;
     use gpui::Bounds;
     use gpui::point;
     use gpui::px;
@@ -1095,6 +1096,7 @@ mod neighbor_probe_tests {
     use ui::utils::CARD_GAP;
 
     use super::SplitDirection;
+    use super::member_reaches_top;
     use super::neighbor_probe;
 
     #[test]
@@ -1115,13 +1117,6 @@ mod neighbor_probe_tests {
         assert_eq!(neighbor_probe(bounds, center, SplitDirection::Right).y, center.y);
         assert_eq!(neighbor_probe(bounds, center, SplitDirection::Down).x, center.x);
     }
-}
-
-#[cfg(test)]
-mod top_row_tests {
-    use gpui::Axis;
-
-    use super::member_reaches_top;
 
     #[test]
     fn member_reaches_top_works() {
