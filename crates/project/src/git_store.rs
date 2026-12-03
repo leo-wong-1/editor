@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::mem;
+use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -26,7 +27,6 @@ use std::sync::atomic;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 use std::time::Instant;
-use std::time::SystemTime;
 
 use anyhow::Context as _;
 use anyhow::Result;
@@ -68,7 +68,6 @@ use git::repository::CommitDetails;
 use git::repository::CommitFileStatus;
 use git::repository::CommitOptions;
 use git::repository::CreateWorktreeTarget;
-use git::repository::DiffType;
 use git::repository::FetchOptions;
 use git::repository::GitAccess;
 use git::repository::GitCommitTemplate;
@@ -139,7 +138,6 @@ use crate::buffer_store::BufferStore;
 use crate::buffer_store::BufferStoreEvent;
 use crate::worktree_store::WorktreeStore;
 use crate::worktree_store::WorktreeStoreEvent;
-use crate::worktree_store::is_submodule_git_dir;
 use crate::worktree_store::repo_identity_path;
 
 pub struct GitStore {
@@ -1230,12 +1228,6 @@ impl GitStore {
             .max_by_key(|(repo, _)| Arc::clone(&repo.read(cx).work_directory_abs_path))
     }
 
-    pub fn git_clone(&self, repo: String, path: impl Into<Arc<Path>>, cx: &App) -> Task<Result<()>> {
-        let path = path.into();
-        let fs = Arc::clone(&self.state.fs);
-        cx.background_executor().spawn(async move { fs.git_clone(&path, &repo).await })
-    }
-
     pub(crate) fn git_config(&self, path: Arc<Path>, args: Vec<String>, cx: &App) -> Task<Result<String>> {
         let fs = Arc::clone(&self.state.fs);
         cx.background_executor().spawn(async move { fs.git_config(&path, args).await })
@@ -1428,10 +1420,6 @@ impl RepositorySnapshot {
         self.statuses_by_path.get(&PathKey(Arc::clone(path.as_ref())), ()).cloned()
     }
 
-    fn diff_stat_for_path(&self, path: &RepoPath) -> Option<DiffStat> {
-        self.statuses_by_path.get(&PathKey(Arc::clone(path.as_ref())), ()).and_then(|entry| entry.diff_stat)
-    }
-
     pub fn abs_path_to_repo_path(&self, abs_path: &Path) -> Option<RepoPath> {
         Self::abs_path_to_repo_path_inner(&self.work_directory_abs_path, abs_path)
     }
@@ -1457,11 +1445,6 @@ impl RepositorySnapshot {
         let had_conflict_on_last_merge_head_change = self.merge.merge_heads_by_conflicted_path.contains_key(repo_path);
         let has_conflict_currently = self.status_for_path(repo_path).is_some_and(|entry| entry.status.is_conflicted());
         had_conflict_on_last_merge_head_change || has_conflict_currently
-    }
-
-    /// This is the name that will be displayed in the repository selector for this repository.
-    pub fn display_name(&self) -> SharedString {
-        self.work_directory_abs_path.file_name().unwrap_or_default().to_string_lossy().to_string().into()
     }
 }
 
@@ -1653,10 +1636,6 @@ impl Repository {
         }
     }
 
-    pub fn git_store(&self) -> Option<Entity<GitStore>> {
-        self.git_store.upgrade()
-    }
-
     fn reload_buffer_diff_bases(&mut self, cx: &Context<Self>) {
         let this = cx.weak_entity();
         let git_store = self.git_store.clone();
@@ -1844,10 +1823,6 @@ impl Repository {
         self.snapshot.status()
     }
 
-    pub fn diff_stat_for_path(&self, path: &RepoPath) -> Option<DiffStat> {
-        self.snapshot.diff_stat_for_path(path)
-    }
-
     pub fn cached_stash(&self) -> GitStash {
         self.snapshot.stash_entries.clone()
     }
@@ -1866,10 +1841,6 @@ impl Repository {
         let worktree_store = git_store.read(cx).worktree_store.read(cx);
         let abs_path = worktree_store.absolutize(path, cx)?;
         self.snapshot.abs_path_to_repo_path(&abs_path)
-    }
-
-    pub const fn commit_message_buffer(&self) -> Option<&Entity<Buffer>> {
-        self.commit_message_buffer.as_ref()
     }
 
     pub fn open_commit_buffer(
@@ -2489,15 +2460,6 @@ impl Repository {
         })
     }
 
-    pub fn remove_remote(&mut self, remote_name: String) -> oneshot::Receiver<Result<()>> {
-        self.send_job(Some(format!("git remove remote {remote_name}").into()), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.remove_remote(remote_name).await
-            }
-        })
-    }
-
     /// The remote `branch_name` pushes to or pulls from, or every remote when
     /// none is configured for it.
     pub fn get_remotes(&mut self, branch_name: String, is_push: bool) -> oneshot::Receiver<Result<Vec<Remote>>> {
@@ -2518,32 +2480,6 @@ impl Repository {
         })
     }
 
-    pub fn remote_urls(&mut self) -> oneshot::Receiver<Result<FxHashMap<String, String>>> {
-        self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                Ok(backend.remote_urls().await)
-            }
-        })
-    }
-
-    pub fn branches(&mut self) -> oneshot::Receiver<Result<BranchesScanResult>> {
-        self.send_job(None, move |repo, _| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.branches().await
-            }
-        })
-    }
-
-    /// If this is a linked worktree (*NOT* the main checkout of a repository),
-    /// returns the path for the linked worktree.
-    ///
-    /// Returns None if this is the main checkout.
-    pub fn linked_worktree_path(&self) -> Option<&Arc<Path>> {
-        self.snapshot.is_linked_worktree().then_some(&self.work_directory_abs_path)
-    }
-
     pub fn worktrees(&mut self) -> oneshot::Receiver<Result<Vec<GitWorktree>>> {
         self.send_job(None, move |repo, _| async move {
             {
@@ -2562,44 +2498,6 @@ impl Repository {
             {
                 let RepositoryState { backend, .. } = repo;
                 backend.create_worktree(target, path).await
-            }
-        })
-    }
-
-    /// Returns the creation time of a linked worktree's git metadata
-    /// directory. See [`GitRepository::worktree_created_at`]. For remote
-    /// projects the stat runs on the remote host, where the worktree's
-    /// filesystem lives.
-    pub fn worktree_created_at(&mut self, worktree_path: PathBuf) -> oneshot::Receiver<Result<Option<SystemTime>>> {
-        self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.worktree_created_at(worktree_path).await
-            }
-        })
-    }
-
-    pub fn checkout_branch_in_worktree(
-        &mut self,
-        branch_name: String,
-        worktree_path: PathBuf,
-        create: bool,
-    ) -> oneshot::Receiver<Result<()>> {
-        let description =
-            if create { format!("git checkout -b {branch_name}") } else { format!("git checkout {branch_name}") };
-        self.send_job(Some(description.into()), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.checkout_branch_in_worktree(branch_name, worktree_path, create).await
-            }
-        })
-    }
-
-    pub fn head_sha(&mut self) -> oneshot::Receiver<Result<Option<String>>> {
-        self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                Ok(backend.head_sha().await)
             }
         })
     }
@@ -2636,35 +2534,6 @@ impl Repository {
                 cx.emit(RepositoryEvent::TagsChanged);
             })?;
             Ok(())
-        })
-    }
-
-    fn edit_ref(&mut self, ref_name: String, commit: Option<String>) -> oneshot::Receiver<Result<()>> {
-        self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                match commit {
-                    Some(commit) => backend.update_ref(ref_name, commit).await,
-                    None => backend.delete_ref(ref_name).await,
-                }
-            }
-        })
-    }
-
-    pub fn update_ref(&mut self, ref_name: String, commit: String) -> oneshot::Receiver<Result<()>> {
-        self.edit_ref(ref_name, Some(commit))
-    }
-
-    pub fn delete_ref(&mut self, ref_name: String) -> oneshot::Receiver<Result<()>> {
-        self.edit_ref(ref_name, None)
-    }
-
-    pub fn repair_worktrees(&mut self) -> oneshot::Receiver<Result<()>> {
-        self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.repair_worktrees().await
-            }
         })
     }
 
@@ -2710,15 +2579,6 @@ impl Repository {
         })
     }
 
-    pub fn rename_worktree(&mut self, old_path: PathBuf, new_path: PathBuf) -> oneshot::Receiver<Result<()>> {
-        self.send_job(Some(format!("git worktree move: {}", old_path.display()).into()), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.rename_worktree(old_path, new_path).await
-            }
-        })
-    }
-
     pub fn default_branch(&mut self, include_remote_name: bool) -> oneshot::Receiver<Result<Option<SharedString>>> {
         self.send_job(None, move |repo, _| async move {
             {
@@ -2733,15 +2593,6 @@ impl Repository {
             {
                 let RepositoryState { backend, .. } = repo;
                 backend.diff_tree(diff_type).await
-            }
-        })
-    }
-
-    pub fn diff(&mut self, diff_type: DiffType, _cx: &App) -> oneshot::Receiver<Result<String>> {
-        self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.diff(diff_type).await
             }
         })
     }
@@ -3440,10 +3291,43 @@ fn innermost_containing<Id, P: AsRef<Path>>(path: &Path, candidates: impl Iterat
         .map(|(id, _)| id)
 }
 
+/// Returns true if `git_dir` is a Git submodule's git directory.
+///
+/// Submodules store their git directory inside the superproject at
+/// `<superproject>/.git/modules/<name>`. Unlike a linked worktree, a submodule
+/// is an independent project whose identity is its own working directory, so its
+/// path must not be resolved to the superproject's `.git/modules/...` directory
+/// (from which the working directory cannot be derived).
+fn is_submodule_git_dir(git_dir: &Path) -> bool {
+    let mut previous_was_git_dir = false;
+    for component in git_dir.components() {
+        if let Component::Normal(name) = component {
+            if previous_was_git_dir && name == OsStr::new("modules") {
+                return true;
+            }
+            previous_was_git_dir = name.to_string_lossy().ends_with(".git");
+        } else {
+            previous_was_git_dir = false;
+        }
+    }
+    false
+}
+
 #[cfg(test)]
-mod initial_scan_tests {
+mod tests {
+    use std::path::Path;
+
+    use git::RepoPath;
+
+    use super::GitStore;
+    use super::MAX_SCOPED_STATUS_PATHS;
     use super::initial_head_scan_done;
     use super::initial_stash_scan_done;
+    use super::innermost_containing;
+    use super::is_strictly_inside;
+    use super::paths_overlap;
+    use super::rebase_in_progress;
+    use super::worktrees_directory_for_repo;
 
     #[test]
     fn initial_head_scan_done_works() {
@@ -3458,11 +3342,6 @@ mod initial_scan_tests {
         assert!(!initial_stash_scan_done(2));
         assert!(initial_stash_scan_done(3));
     }
-}
-
-#[cfg(test)]
-mod rebase_in_progress_tests {
-    use super::rebase_in_progress;
 
     #[test]
     fn rebase_in_progress_works() {
@@ -3480,16 +3359,6 @@ mod rebase_in_progress_tests {
         assert!(rebase_in_progress(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
     }
-}
-
-#[cfg(test)]
-mod active_folder_tests {
-    use std::path::Path;
-
-    use super::innermost_containing;
-    use super::is_strictly_inside;
-    use super::paths_overlap;
-    use super::worktrees_directory_for_repo;
 
     #[test]
     fn paths_overlap_works() {
@@ -3523,14 +3392,6 @@ mod active_folder_tests {
         assert_eq!(find("/r/vendor/lib/x"), Some(2));
         assert_eq!(find("/scratch"), None);
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use git::RepoPath;
-
-    use super::GitStore;
-    use super::MAX_SCOPED_STATUS_PATHS;
 
     fn repo_paths(count: usize) -> Vec<RepoPath> {
         (0..count).map(|index| RepoPath::new(&format!("dir{index}/file.rs")).unwrap()).collect()

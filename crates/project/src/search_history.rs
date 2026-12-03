@@ -23,12 +23,6 @@ pub struct SearchHistoryCursor {
 }
 
 impl SearchHistoryCursor {
-    /// Resets the selection to `None` and clears the draft.
-    pub fn reset(&mut self) {
-        self.selection = None;
-        self.draft = None;
-    }
-
     /// Takes the stored draft query, if any.
     pub const fn take_draft(&mut self) -> Option<String> {
         self.draft.take()
@@ -104,10 +98,5 @@ impl SearchHistory {
         let previous = self.history.get(prev_index)?;
         cursor.selection = Some(prev_index);
         Some(previous)
-    }
-
-    /// Iterate over history entries from newest to oldest.
-    pub fn iter(&self) -> impl Iterator<Item = &str> {
-        self.history.iter().rev().map(String::as_str)
     }
 }

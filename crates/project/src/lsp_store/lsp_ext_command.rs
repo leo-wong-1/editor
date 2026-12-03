@@ -25,7 +25,6 @@ use text::ToPointUtf16 as _;
 use util::shell::ShellKind;
 
 use crate::LocationLink;
-use crate::lsp_store::LanguageServerToQuery;
 use crate::lsp_store::LspStore;
 use crate::lsp_store::lsp_command::LspCommand;
 use crate::lsp_store::lsp_command::file_path_to_lsp_url;
@@ -76,10 +75,6 @@ impl LspCommand for ExpandMacro {
 
     fn check_capabilities(&self, _: AdapterServerCapabilities<'_>) -> bool {
         true
-    }
-
-    fn language_server_to_query(&self) -> LanguageServerToQuery {
-        LanguageServerToQuery::Other(self.server_id)
     }
 
     fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<ExpandMacroParams> {
@@ -147,10 +142,6 @@ impl LspCommand for OpenDocs {
         true
     }
 
-    fn language_server_to_query(&self) -> LanguageServerToQuery {
-        LanguageServerToQuery::Other(self.server_id)
-    }
-
     fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<OpenDocsParams> {
         let uri = lsp_types::Uri::from_file_path(path).map_err(|()| anyhow::anyhow!("{path:?} is not a valid URI"))?;
         Ok(OpenDocsParams {
@@ -204,10 +195,6 @@ where
 
     fn check_capabilities(&self, _: AdapterServerCapabilities<'_>) -> bool {
         true
-    }
-
-    fn language_server_to_query(&self) -> LanguageServerToQuery {
-        LanguageServerToQuery::Other(self.server_id)
     }
 
     fn to_lsp(
@@ -306,10 +293,6 @@ impl LspCommand for RelatedTests {
 
     fn check_capabilities(&self, _: AdapterServerCapabilities<'_>) -> bool {
         true
-    }
-
-    fn language_server_to_query(&self) -> LanguageServerToQuery {
-        LanguageServerToQuery::Other(self.server_id)
     }
 
     fn to_lsp(
@@ -498,10 +481,6 @@ impl LspCommand for GetLspRunnables {
 
     fn check_capabilities(&self, _: AdapterServerCapabilities<'_>) -> bool {
         true
-    }
-
-    fn language_server_to_query(&self) -> LanguageServerToQuery {
-        LanguageServerToQuery::Other(self.server_id)
     }
 
     fn to_lsp(&self, path: &Path, buffer: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<RunnablesParams> {

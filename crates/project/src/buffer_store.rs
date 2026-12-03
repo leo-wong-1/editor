@@ -572,37 +572,6 @@ impl BufferStore {
         }
         self.local.reload_buffers(buffers, push_to_history, cx)
     }
-
-    pub(crate) fn create_local_buffer(
-        &mut self,
-        text: &str,
-        language: Option<Arc<Language>>,
-        project_searchable: bool,
-        cx: &mut Context<Self>,
-    ) -> Entity<Buffer> {
-        let buffer = cx.new(|cx| {
-            let mut buffer =
-                Buffer::local(text, cx).with_language(language.unwrap_or_else(|| language::PLAIN_TEXT.clone()), cx);
-            apply_initial_line_ending(&mut buffer, cx);
-            buffer
-        });
-
-        self.add_buffer(buffer.clone(), cx).log_err();
-        let buffer_id = buffer.read(cx).buffer_id();
-        if !project_searchable {
-            self.non_searchable_buffers.insert(buffer_id);
-        }
-
-        if let Some(file) = File::from_dyn(buffer.read(cx).file()) {
-            self.path_to_buffer_id
-                .insert(ProjectPath { worktree_id: file.worktree_id(cx), path: Arc::clone(&file.path) }, buffer_id);
-            let this = &mut self.local;
-            if let Some(entry_id) = file.entry_id {
-                this.local_buffer_ids_by_entry_id.insert(entry_id, buffer_id);
-            }
-        }
-        buffer
-    }
 }
 
 fn is_not_found_error(error: &anyhow::Error) -> bool {
@@ -630,7 +599,7 @@ const fn file_capability(is_writable: bool, is_library: bool) -> Capability {
 }
 
 #[cfg(test)]
-mod file_capability_tests {
+mod tests {
     use language::Capability;
 
     use super::file_capability;

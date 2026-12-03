@@ -71,9 +71,6 @@ impl SearchInputs {
     pub const fn files_to_exclude(&self) -> &PathMatcher {
         &self.files_to_exclude
     }
-    pub const fn buffers(&self) -> &Option<Vec<Entity<Buffer>>> {
-        &self.buffers
-    }
 }
 #[derive(Clone, Debug)]
 pub enum SearchQuery {

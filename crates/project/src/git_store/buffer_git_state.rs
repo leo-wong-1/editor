@@ -663,7 +663,7 @@ impl BufferGitState {
 }
 
 #[cfg(test)]
-mod head_text_language_tests {
+mod tests {
     use rope::Rope;
 
     use super::head_text_shows_deletions;

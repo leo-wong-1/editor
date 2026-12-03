@@ -118,7 +118,7 @@ mod tests {
     use super::*;
 
     fn path(path: &str) -> ProjectPath {
-        ProjectPath { worktree_id: WorktreeId::from_usize(1), path: RelPath::new_test(path).into_arc() }
+        ProjectPath { worktree_id: WorktreeId::from_usize(1), path: RelPath::new(path.as_ref()).unwrap().into_arc() }
     }
 
     fn symbol(server: &'static str, name: &str, file: &str) -> Symbol {

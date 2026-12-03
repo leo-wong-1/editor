@@ -1,7 +1,5 @@
-use std::ffi::OsStr;
 use std::io;
 use std::io::ErrorKind;
-use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,7 +28,6 @@ use language::WorktreeId;
 use path::rel_path::RelPath;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
-use util::path_list::PathList;
 use util::paths::SanitizedPath;
 use worktree::CreatedEntry;
 use worktree::Entry;
@@ -41,36 +38,6 @@ use worktree::Worktree;
 
 use crate::ProjectPath;
 use crate::library::library_root;
-
-/// The current paths for a project's worktrees. Each folder path has a corresponding
-/// main worktree path at the same position. The two lists are always the
-/// same length and are modified together via `add_path` / `remove_main_path`.
-///
-/// For non-linked worktrees, the main path and folder path are identical.
-/// For linked worktrees, the main path is the original repo and the folder
-/// path is the linked worktree location.
-#[derive(Default, Debug, Clone)]
-pub struct WorktreePaths {
-    paths: PathList,
-    main_paths: PathList,
-}
-
-impl PartialEq for WorktreePaths {
-    fn eq(&self, other: &Self) -> bool {
-        self.ordered_pairs().eq(other.ordered_pairs())
-    }
-}
-
-impl WorktreePaths {
-    pub fn is_empty(&self) -> bool {
-        self.paths.is_empty()
-    }
-
-    /// Iterate the (main_worktree_path, folder_path) pairs in insertion order.
-    fn ordered_pairs(&self) -> impl Iterator<Item = (&PathBuf, &PathBuf)> {
-        self.main_paths.ordered_paths().zip(self.paths.ordered_paths())
-    }
-}
 
 #[derive(Clone)]
 pub(crate) struct WorktreeIdCounter(Arc<AtomicU64>);
@@ -134,10 +101,6 @@ impl WorktreeStore {
             initial_scan_complete: watch::channel(true),
             fs,
         }
-    }
-
-    pub fn next_entry_id(&self) -> Arc<AtomicUsize> {
-        Arc::clone(&self.next_entry_id)
     }
 
     fn next_worktree_id(&self) -> WorktreeId {
@@ -644,33 +607,6 @@ impl WorktreeStore {
             Ok(())
         })
     }
-
-    pub fn fs(&self) -> Arc<Fs> {
-        Arc::clone(&self.fs)
-    }
-
-    pub(crate) fn paths(&self, cx: &App) -> WorktreePaths {
-        let (mains, folders): (Vec<PathBuf>, Vec<PathBuf>) = self
-            .visible_worktrees(cx)
-            .map(|worktree| {
-                let snapshot = worktree.read(cx).snapshot();
-                let folder_path = snapshot.abs_path().to_path_buf();
-                let main_path = snapshot
-                    .root_repo_common_dir()
-                    .filter(|dir| !is_submodule_git_dir(dir))
-                    .map(|dir| repo_identity_path(dir))
-                    .filter(|repo_path| {
-                        snapshot.root_repo_is_linked_worktree()
-                            || *repo_path == folder_path.as_path()
-                            || !folder_path.starts_with(*repo_path)
-                    })
-                    .map_or_else(|| folder_path.clone(), Path::to_path_buf);
-                (main_path, folder_path)
-            })
-            .unzip();
-
-        WorktreePaths { paths: PathList::new(&folders), main_paths: PathList::new(&mains) }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -703,26 +639,4 @@ impl WorktreeHandle {
 pub fn repo_identity_path(common_dir: &Path) -> &Path {
     let is_dot_entry = common_dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
     if is_dot_entry { common_dir.parent().unwrap_or(common_dir) } else { common_dir }
-}
-
-/// Returns true if `git_dir` is a Git submodule's git directory.
-///
-/// Submodules store their git directory inside the superproject at
-/// `<superproject>/.git/modules/<name>`. Unlike a linked worktree, a submodule
-/// is an independent project whose identity is its own working directory, so its
-/// path must not be resolved to the superproject's `.git/modules/...` directory
-/// (from which the working directory cannot be derived).
-pub(crate) fn is_submodule_git_dir(git_dir: &Path) -> bool {
-    let mut previous_was_git_dir = false;
-    for component in git_dir.components() {
-        if let Component::Normal(name) = component {
-            if previous_was_git_dir && name == OsStr::new("modules") {
-                return true;
-            }
-            previous_was_git_dir = name.to_string_lossy().ends_with(".git");
-        } else {
-            previous_was_git_dir = false;
-        }
-    }
-    false
 }

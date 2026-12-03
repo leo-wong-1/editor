@@ -100,7 +100,6 @@ pub use lsp_store::LspStoreEvent;
 use lsp_store::OpenLspBufferHandle;
 pub use lsp_store::ProgressToken;
 use lsp_store::lsp_command::GetDocumentHighlights;
-use lsp_store::lsp_command::GetDocumentSymbols;
 use lsp_store::lsp_command::InlayHints;
 use lsp_store::lsp_command::LspCommand;
 use lsp_store::lsp_command::PerformRename;
@@ -143,7 +142,6 @@ use worktree::Snapshot;
 use worktree::Traversal;
 use worktree::UpdatedEntriesSet;
 use worktree::Worktree;
-pub(crate) use worktree_store::WorktreePaths;
 use worktree_store::WorktreeStore;
 use worktree_store::WorktreeStoreEvent;
 pub use worktree_store::repo_identity_path;
@@ -290,14 +288,6 @@ impl ProjectPath {
     pub fn from_file(value: &dyn language::File, cx: &App) -> Self {
         ProjectPath { worktree_id: value.worktree_id(cx), path: Arc::clone(value.path()) }
     }
-
-    pub fn root_path(worktree_id: WorktreeId) -> Self {
-        Self { worktree_id, path: RelPath::empty_arc() }
-    }
-
-    pub fn starts_with(&self, other: &ProjectPath) -> bool {
-        self.worktree_id == other.worktree_id && self.path.starts_with(&other.path)
-    }
 }
 
 #[derive(Debug, Default)]
@@ -315,15 +305,6 @@ pub enum PrepareRenameResponse {
 pub enum InlayId {
     Hint(usize),
     Color(usize),
-}
-
-impl InlayId {
-    pub const fn id(&self) -> usize {
-        match self {
-            Self::Hint(id) => *id,
-            Self::Color(id) => *id,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -683,7 +664,7 @@ pub struct Symbol {
 }
 
 #[derive(Clone, Debug)]
-pub struct DocumentSymbol {
+pub(crate) struct DocumentSymbol {
     name: String,
     range: Range<Unclipped<PointUtf16>>,
     selection_range: Range<Unclipped<PointUtf16>>,
@@ -708,12 +689,6 @@ pub struct Hover {
     pub contents: Vec<HoverBlock>,
     pub range: Option<Range<Anchor>>,
     pub language: Option<Arc<Language>>,
-}
-
-impl Hover {
-    pub fn is_empty(&self) -> bool {
-        self.contents.iter().all(|block| block.text.is_empty())
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -930,11 +905,6 @@ impl Project {
     }
 
     #[inline]
-    pub fn opened_buffers(&self, cx: &App) -> Vec<Entity<Buffer>> {
-        self.buffer_store.read(cx).buffers().collect()
-    }
-
-    #[inline]
     pub const fn environment(&self) -> &Entity<ProjectEnvironment> {
         &self.environment
     }
@@ -1019,11 +989,6 @@ impl Project {
     pub fn entry_is_worktree_root(&self, entry_id: ProjectEntryId, cx: &App) -> bool {
         self.worktree_for_entry(entry_id, cx)
             .is_some_and(|worktree| worktree.read(cx).root_entry().is_some_and(|e| e.id == entry_id))
-    }
-
-    #[inline]
-    pub fn project_path_git_status(&self, project_path: &ProjectPath, cx: &App) -> Option<FileStatus> {
-        self.git_store.read(cx).project_path_git_status(project_path, cx)
     }
 
     #[inline]
@@ -1254,10 +1219,6 @@ impl Project {
     }
 
     #[inline]
-    pub fn close(&mut self, cx: &mut Context<Self>) {
-        cx.emit(Event::Closed);
-    }
-    #[inline]
     pub fn create_buffer(
         &mut self,
         language: Option<Arc<Language>>,
@@ -1265,18 +1226,6 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Buffer>>> {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.create_buffer(language, project_searchable, cx))
-    }
-
-    #[inline]
-    pub fn create_local_buffer(
-        &mut self,
-        text: &str,
-        language: Option<Arc<Language>>,
-        project_searchable: bool,
-        cx: &mut Context<Self>,
-    ) -> Entity<Buffer> {
-        self.buffer_store
-            .update(cx, |buffer_store, cx| buffer_store.create_local_buffer(text, language, project_searchable, cx))
     }
 
     pub fn open_path(
@@ -1746,14 +1695,6 @@ impl Project {
         self.request_lsp(buffer.clone(), LanguageServerToQuery::FirstCapable, GetDocumentHighlights { position }, cx)
     }
 
-    pub fn document_symbols(
-        &mut self,
-        buffer: &Entity<Buffer>,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<DocumentSymbol>>> {
-        self.request_lsp(buffer.clone(), LanguageServerToQuery::FirstCapable, GetDocumentSymbols, cx)
-    }
-
     pub fn symbols(&self, query: &str, cx: &mut Context<Self>) -> Task<Result<Vec<Symbol>>> {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.symbols(query, cx))
     }
@@ -2081,13 +2022,6 @@ impl Project {
         }
     }
 
-    pub fn language_servers_running_disk_based_diagnostics<'a>(
-        &'a self,
-        cx: &'a App,
-    ) -> impl Iterator<Item = LanguageServerId> + 'a {
-        self.lsp_store.read(cx).language_servers_running_disk_based_diagnostics()
-    }
-
     pub fn diagnostic_summary(&self, include_ignored: bool, cx: &App) -> DiagnosticSummary {
         self.lsp_store.read(cx).diagnostic_summary(include_ignored, cx)
     }
@@ -2340,10 +2274,6 @@ impl Project {
     pub fn status_for_buffer_id(&self, buffer_id: BufferId, cx: &App) -> Option<FileStatus> {
         self.git_store.read(cx).status_for_buffer_id(buffer_id, cx)
     }
-
-    pub fn worktree_paths(&self, cx: &App) -> WorktreePaths {
-        self.worktree_store.read(cx).paths(cx)
-    }
 }
 
 pub fn path_suffix(path: &Path, detail: usize) -> String {
@@ -2459,24 +2389,10 @@ pub enum ResolvedPath {
 }
 
 impl ResolvedPath {
-    pub fn abs_path(&self) -> Option<&str> {
-        match self {
-            Self::AbsPath { path, .. } => Some(path),
-            Self::ProjectPath { .. } => None,
-        }
-    }
-
     pub fn into_abs_path(self) -> Option<String> {
         match self {
             Self::AbsPath { path, .. } => Some(path),
             Self::ProjectPath { .. } => None,
-        }
-    }
-
-    pub const fn project_path(&self) -> Option<&ProjectPath> {
-        match self {
-            Self::ProjectPath { project_path, .. } => Some(project_path),
-            Self::AbsPath { .. } => None,
         }
     }
 

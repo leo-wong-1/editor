@@ -576,10 +576,6 @@ impl Worktree {
         self.snapshot.snapshot.clone()
     }
 
-    pub fn scan_id(&self) -> usize {
-        self.snapshot.scan_id
-    }
-
     pub fn completed_scan_id(&self) -> usize {
         self.snapshot.completed_scan_id
     }
@@ -1351,10 +1347,6 @@ impl Snapshot {
         self.root_repo_common_dir.as_ref().map(SanitizedPath::cast_arc_ref)
     }
 
-    pub const fn root_repo_is_linked_worktree(&self) -> bool {
-        self.root_repo_is_linked_worktree
-    }
-
     fn work_directory_abs_path(&self, work_directory: &WorkDirectory) -> PathBuf {
         match work_directory {
             WorkDirectory::InProject { relative_path } => self.absolutize(relative_path),
@@ -1456,13 +1448,6 @@ impl Snapshot {
         self.traverse_from_offset(true, true, include_ignored, start)
     }
 
-    pub fn paths(&self) -> impl Iterator<Item = &RelPath> {
-        self.entries_by_path
-            .cursor::<()>(())
-            .filter(move |entry| !entry.path.is_empty())
-            .map(|entry| entry.path.as_ref())
-    }
-
     pub fn child_entries<'a>(&'a self, parent_path: &'a RelPath) -> ChildEntriesIter<'a> {
         let options = ChildEntriesOptions { include_files: true, include_dirs: true, include_ignored: true };
         self.child_entries_with_options(parent_path, options)
@@ -1501,10 +1486,6 @@ impl Snapshot {
 
     pub fn root_name_str(&self) -> &str {
         self.root_name.as_unix_str()
-    }
-
-    pub const fn scan_id(&self) -> usize {
-        self.scan_id
     }
 
     pub fn entry_for_path(&self, path: &RelPath) -> Option<&Entry> {
@@ -2152,13 +2133,6 @@ impl language::LocalFile for File {
         self.worktree.read(cx).absolutize(&self.path)
     }
 
-    fn load(&self, cx: &App) -> Task<Result<String>> {
-        let worktree = self.worktree.read(cx);
-        let abs_path = worktree.absolutize(&self.path);
-        let fs = Arc::clone(&worktree.fs);
-        cx.background_spawn(async move { fs.load(&abs_path).await })
-    }
-
     fn load_bytes(&self, cx: &App) -> Task<Result<Vec<u8>>> {
         let worktree = self.worktree.read(cx);
         let abs_path = worktree.absolutize(&self.path);
@@ -2379,10 +2353,6 @@ impl Entry {
             is_fifo: metadata.is_fifo,
             is_writable: metadata.is_writable,
         }
-    }
-
-    pub const fn is_created(&self) -> bool {
-        self.mtime.is_some()
     }
 
     pub const fn is_dir(&self) -> bool {
@@ -4525,13 +4495,6 @@ impl<'a> Traversal<'a> {
         false
     }
 
-    pub fn back_to_parent(&mut self) -> bool {
-        let Some(parent_path) = self.cursor.item().and_then(|entry| entry.path.parent()) else {
-            return false;
-        };
-        self.cursor.seek(&TraversalTarget::path(parent_path), Bias::Left)
-    }
-
     pub fn entry(&self) -> Option<&'a Entry> {
         self.cursor.item()
     }
@@ -4540,11 +4503,11 @@ impl<'a> Traversal<'a> {
         self.snapshot
     }
 
-    pub const fn start_offset(&self) -> usize {
+    const fn start_offset(&self) -> usize {
         self.cursor.start().count(self.include_files, self.include_dirs, self.include_ignored)
     }
 
-    pub fn end_offset(&self) -> usize {
+    fn end_offset(&self) -> usize {
         self.cursor.end().count(self.include_files, self.include_dirs, self.include_ignored)
     }
 }
@@ -4662,7 +4625,6 @@ pub struct ProjectEntryId(usize);
 
 impl ProjectEntryId {
     pub const MAX: Self = Self(usize::MAX);
-    pub const MIN: Self = Self(usize::MIN);
 
     fn new(counter: &AtomicUsize) -> Self {
         Self(counter.fetch_add(1, SeqCst))
@@ -4693,10 +4655,6 @@ fn resolve_gitfile_path(dot_git_abs_path: &Path, gitfile_path: &Path) -> PathBuf
 fn resolve_commondir_path(repository_dir_abs_path: &Path, commondir_path: &str) -> PathBuf {
     let commondir_path = Path::new(commondir_path.trim());
     if commondir_path.is_absolute() { commondir_path.into() } else { repository_dir_abs_path.join(commondir_path) }
-}
-
-pub async fn discover_root_repo_common_dir(root_abs_path: &Path, fs: &Fs) -> Option<Arc<Path>> {
-    discover_root_repo_metadata(root_abs_path, fs).await.map(|(common_dir, _)| common_dir)
 }
 
 async fn discover_root_repo_metadata(root_abs_path: &Path, fs: &Fs) -> Option<(Arc<Path>, bool)> {
@@ -4894,23 +4852,21 @@ fn is_rebase_state_dir(path_in_git_dir: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod rebase_state_dir_tests {
-    use std::path::Path;
+mod tests {
+    use std::thread;
 
-    use super::CharBag;
-    use super::Entry;
-    use super::EntryKind;
-    use super::ProjectEntryId;
-    use super::RelPath;
-    use super::RemovedEntries;
-    use super::is_rebase_state_dir;
+    use gpui::PlatformDispatcher;
+    use gpui::RunnableVariant;
+    use gpui::block_on;
+
+    use super::*;
 
     #[test]
     fn removed_entries_is_empty_until_both_generations_drain() {
         let entry = Entry {
             id: ProjectEntryId::from_usize(1),
             kind: EntryKind::File,
-            path: RelPath::new_test("a").into_owned().into(),
+            path: RelPath::new("a".as_ref()).unwrap().into_owned().into(),
             inode: 7,
             mtime: None,
             size: 0,
@@ -4940,17 +4896,6 @@ mod rebase_state_dir_tests {
         assert!(!is_rebase_state_dir(Path::new("rebase-merge/done")));
         assert!(!is_rebase_state_dir(Path::new("objects")));
     }
-}
-
-#[cfg(test)]
-mod decode_tests {
-    use std::thread;
-
-    use gpui::PlatformDispatcher;
-    use gpui::RunnableVariant;
-    use gpui::block_on;
-
-    use super::*;
 
     struct ThreadDispatcher;
 

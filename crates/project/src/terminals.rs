@@ -38,12 +38,6 @@ impl Project {
             .find_map(|tree| tree.read(cx).root_dir())
     }
 
-    pub fn first_project_directory(&self, cx: &App) -> Option<PathBuf> {
-        let worktree = self.worktrees(cx).next()?;
-        let worktree = worktree.read(cx);
-        worktree.root_entry()?.is_dir().then(|| worktree.abs_path().to_path_buf())
-    }
-
     /// The `.venv` directory at the root of the worktree containing `path`, when
     /// `terminal.detect_venv` is on.
     fn project_venv(&self, path: Option<&Path>, settings: &TerminalSettings, cx: &App) -> Option<PathBuf> {

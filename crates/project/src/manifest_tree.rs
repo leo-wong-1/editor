@@ -189,8 +189,4 @@ impl ManifestDelegate for ManifestQueryDelegate {
             .entry_for_path(path)
             .is_some_and(|entry| is_dir.is_none_or(|is_required_to_be_dir| is_required_to_be_dir == entry.is_dir()))
     }
-
-    fn worktree_id(&self) -> WorktreeId {
-        self.worktree.id()
-    }
 }

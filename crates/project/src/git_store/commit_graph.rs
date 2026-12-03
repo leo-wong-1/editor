@@ -15,9 +15,7 @@ use futures::future;
 use futures::future::Shared;
 use futures::stream::FuturesUnordered;
 use git::Oid;
-use git::RepoPath;
 use git::repository::CommitData;
-use git::repository::FileHistoryChangedFileSets;
 use git::repository::GitRepository;
 use git::repository::InitialGraphCommitData;
 use git::repository::LogOrder;
@@ -82,19 +80,6 @@ pub enum GitGraphEvent {
 }
 
 impl Repository {
-    pub fn file_history_changed_files(
-        &mut self,
-        paths: Vec<RepoPath>,
-        commit_limit: usize,
-    ) -> oneshot::Receiver<Result<Vec<FileHistoryChangedFileSets>>> {
-        self.send_job(None, move |git_repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = git_repo;
-                backend.file_history_changed_files(paths, commit_limit).await
-            }
-        })
-    }
-
     pub fn get_graph_data(&self, log_source: LogSource, log_order: LogOrder) -> Option<&InitialGitGraphData> {
         self.initial_graph_data.get(&(log_source, log_order))
     }

@@ -43,10 +43,6 @@ impl ManifestProvidersStore {
         self.0.write().providers.insert(provider.name(), provider);
     }
 
-    pub fn unregister(&self, name: &SharedString) {
-        self.0.write().providers.remove(name);
-    }
-
     pub(super) fn get(&self, name: &SharedString) -> Option<Arc<dyn ManifestProvider>> {
         self.0.read().providers.get(name).cloned()
     }

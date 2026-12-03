@@ -111,20 +111,6 @@ impl<'a> GitTraversal<'a> {
         found
     }
 
-    pub fn back_to_parent(&mut self) -> bool {
-        let found = self.traversal.back_to_parent();
-        self.synchronize_statuses(true);
-        found
-    }
-
-    pub const fn start_offset(&self) -> usize {
-        self.traversal.start_offset()
-    }
-
-    pub fn end_offset(&self) -> usize {
-        self.traversal.end_offset()
-    }
-
     pub fn entry(&self) -> Option<GitEntryRef<'a>> {
         let entry = self.traversal.entry()?;
         let git_summary = self.current_entry_summary.unwrap_or(GitSummary::UNCHANGED);

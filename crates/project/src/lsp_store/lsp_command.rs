@@ -86,7 +86,6 @@ use crate::ProjectTransaction;
 use crate::PulledDiagnostics;
 use crate::ResolveState;
 use crate::lsp_store;
-use crate::lsp_store::LanguageServerToQuery;
 use crate::lsp_store::LocalLspStore;
 use crate::lsp_store::LspStore;
 
@@ -144,10 +143,6 @@ pub trait LspCommand: 'static + Sized + Send + Debug {
 
     fn status(&self) -> Option<String> {
         None
-    }
-
-    fn language_server_to_query(&self) -> LanguageServerToQuery {
-        LanguageServerToQuery::FirstCapable
     }
 
     /// Returns whether the given static or dynamic capability supports this request.

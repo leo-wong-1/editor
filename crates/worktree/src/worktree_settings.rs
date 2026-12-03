@@ -140,7 +140,7 @@ mod tests {
     fn parent_and_child_checks_match_ancestor_checks() {
         let settings = WorktreeSettings::built_in();
         for path in ["a", ".a", "a/b", "a/.b", ".a/b", "a/.git", "a/.git/HEAD", "a/b/.DS_Store", "a/.cache/b/c"] {
-            let path = RelPath::new_test(path);
+            let path = RelPath::new(path.as_ref()).unwrap();
             let parent = path.parent().expect("path has a parent");
             assert_eq!(
                 settings.is_path_hidden(parent) || settings.hidden_files.is_match(&*path),
@@ -158,11 +158,11 @@ mod tests {
     #[test]
     fn built_in_worktree_settings() {
         let settings = WorktreeSettings::built_in();
-        assert!(settings.is_path_excluded(&RelPath::new_test("src/.git/HEAD")));
-        assert!(!settings.is_path_excluded(&RelPath::new_test("src/main.rs")));
-        assert!(settings.is_path_always_included(&RelPath::new_test(".env.local"), false));
-        assert!(settings.is_path_hidden(&RelPath::new_test("a/.cache/b")));
-        assert!(!settings.is_path_hidden(&RelPath::new_test("a/b")));
+        assert!(settings.is_path_excluded(&RelPath::new("src/.git/HEAD".as_ref()).unwrap()));
+        assert!(!settings.is_path_excluded(&RelPath::new("src/main.rs".as_ref()).unwrap()));
+        assert!(settings.is_path_always_included(&RelPath::new(".env.local".as_ref()).unwrap(), false));
+        assert!(settings.is_path_hidden(&RelPath::new("a/.cache/b".as_ref()).unwrap()));
+        assert!(!settings.is_path_hidden(&RelPath::new("a/b".as_ref()).unwrap()));
         assert_eq!(settings.file_scan_depth, Some(5));
     }
 

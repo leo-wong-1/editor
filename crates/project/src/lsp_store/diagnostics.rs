@@ -1201,14 +1201,6 @@ impl LspStore {
         DocumentDiagnostics { diagnostics, document_abs_path, version: lsp_diagnostics.version }
     }
 
-    pub(crate) fn language_servers_running_disk_based_diagnostics(
-        &self,
-    ) -> impl Iterator<Item = LanguageServerId> + '_ {
-        self.language_server_statuses
-            .iter()
-            .filter_map(|(id, status)| status.has_pending_diagnostic_updates.then_some(*id))
-    }
-
     // The map is keyed by `Option<SharedString>`; taking `Option<&SharedString>` would force a clone for the lookup.
     #[allow(clippy::ref_option)]
     fn result_id_for_buffer_pull(

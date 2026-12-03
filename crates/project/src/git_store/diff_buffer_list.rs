@@ -184,10 +184,6 @@ impl DiffBufferList {
         self.tree_diff.as_ref().and_then(|diff| diff.entries.get(path)).map(diff_status_to_file_status)
     }
 
-    pub fn statuses_by_path(&self) -> Option<SumTree<StatusEntry>> {
-        self.statuses_by_path.clone()
-    }
-
     fn spawn_reload_tree_diff(&mut self, cx: &mut Context<Self>) {
         if !self.diff_base.is_merge_base() {
             return;

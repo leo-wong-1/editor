@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn disk_change_needs_flycheck_only_for_unopened_tracked_rust_files() {
-        let rust = RelPath::new_test("crates/a/src/lib.rs");
+        let rust = RelPath::new("crates/a/src/lib.rs".as_ref()).unwrap();
         for change in [PathChange::Added, PathChange::Removed, PathChange::Updated, PathChange::AddedOrUpdated] {
             assert!(disk_change_needs_flycheck(&rust, change, false, false));
         }
@@ -633,7 +633,12 @@ mod tests {
         // An open buffer triggers through its reload, and a manual save through `didSave`.
         assert!(!disk_change_needs_flycheck(&rust, PathChange::Updated, false, true));
         for other in ["Cargo.toml", "README.md", "src/rs", "Makefile"] {
-            assert!(!disk_change_needs_flycheck(&RelPath::new_test(other), PathChange::Updated, false, false));
+            assert!(!disk_change_needs_flycheck(
+                &RelPath::new(other.as_ref()).unwrap(),
+                PathChange::Updated,
+                false,
+                false
+            ));
         }
     }
 }
