@@ -41,7 +41,6 @@ use gpui::px;
 use gpui::rems;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::WorktreeId;
 use picker::Picker;
 use picker::PickerDelegate;
@@ -894,7 +893,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                     .gap_1()
                     .when(!is_nested, |this| {
                         this.child(
-                            IconButton::new(("remove-folder", worktree_id.to_usize()), IconName::Close)
+                            IconButton::new(("remove-folder", worktree_id.to_usize()), icons::CLOSE)
                                 .icon_size(IconSize::Small)
                                 .tooltip({
                                     let focus_handle = self.focus_handle.clone();
@@ -929,7 +928,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 .min_w_0()
                                 .gap_2p5()
                                 .when(is_nested, gpui::Styled::pl_5)
-                                .when(is_nested, |this| this.child(Icon::new(IconName::FileGit).color(Color::Muted)))
+                                .when(is_nested, |this| this.child(Icon::new(icons::FILE_GIT).color(Color::Muted)))
                                 .child(
                                     v_flex()
                                         .min_w_0()
@@ -942,7 +941,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                                 })
                                                 .when(is_active, |this| {
                                                     this.child(
-                                                        Icon::new(IconName::Check)
+                                                        Icon::new(icons::CHECK)
                                                             .size(IconSize::Small)
                                                             .color(Color::Accent),
                                                     )
@@ -1014,13 +1013,13 @@ impl PickerDelegate for RecentProjectsDelegate {
                 let primary_confirm_tooltip =
                     if self.create_new_window { "Open Project in New Window" } else { "Open Project in This Window" };
                 let secondary_confirm_icon =
-                    if self.create_new_window { IconName::ThisWindow } else { IconName::ArrowUpRight };
+                    if self.create_new_window { icons::THIS_WINDOW } else { icons::ARROW_UP_RIGHT };
 
                 let secondary_actions = h_flex()
                     .gap_px()
                     .map(|this| {
                         this.child(
-                            IconButton::new("add_to_workspace", IconName::FolderInclude)
+                            IconButton::new("add_to_workspace", icons::FOLDER_INCLUDE)
                                 .icon_size(IconSize::Small)
                                 .tooltip({
                                     let focus_handle = self.focus_handle.clone();
@@ -1065,7 +1064,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                             })),
                     )
                     .child(
-                        IconButton::new("delete", IconName::Close)
+                        IconButton::new("delete", icons::CLOSE)
                             .icon_size(IconSize::Small)
                             .tooltip({
                                 let focus_handle = self.focus_handle.clone();

@@ -300,7 +300,7 @@ impl Editor {
         cx: &Context<Self>,
     ) -> AnyElement {
         let show_tooltip = !self.context_menu_visible();
-        IconButton::new("inline_code_actions", icons::IconName::BoltFilled)
+        IconButton::new("inline_code_actions", icons::BOLT_FILLED)
             .icon_size(icon_size)
             .shape(ui::IconButtonShape::Square)
             .icon_color(ui::Color::Hidden)

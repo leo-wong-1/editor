@@ -65,7 +65,6 @@ use rustc_hash::FxHashSet;
 use task::SpawnInTerminal;
 use ui::Color;
 use ui::Divider;
-use ui::Icon;
 use ui::IconSize;
 use ui::Label;
 use ui::LabelCommon as _;
@@ -412,8 +411,6 @@ impl CompletionsMenu {
                 label: CodeLabel::plain(choice.clone(), None),
                 match_start: None,
                 snippet_deduplication_key: None,
-                icon_path: None,
-                icon_color: None,
                 documentation: None,
                 confirm: None,
                 insert_text_mode: None,
@@ -968,15 +965,7 @@ impl CompletionsMenu {
 
                         let icon_or_color_slot = completion
                             .color()
-                            .map(|color| div().flex_shrink_0().size_3p5().rounded_xs().bg(color).into_any_element())
-                            .or_else(|| {
-                                completion.icon_path.as_ref().map(|path| {
-                                    Icon::from_path(path)
-                                        .size(IconSize::XSmall)
-                                        .color(completion.icon_color.map_or(Color::Muted, Color::Custom))
-                                        .into_any_element()
-                                })
-                            });
+                            .map(|color| div().flex_shrink_0().size_3p5().rounded_xs().bg(color).into_any_element());
 
                         let kind_letter = render_completion_kind_letter(completion.kind(), item_ix, &style);
                         let start_slot = match icon_or_color_slot {
@@ -1812,8 +1801,6 @@ mod tests {
             label: CodeLabel::plain(label.to_owned(), None),
             documentation: None,
             source: CompletionSource::Custom,
-            icon_path: None,
-            icon_color: None,
             match_start: None,
             snippet_deduplication_key: None,
             insert_text_mode: None,

@@ -55,7 +55,7 @@ use gpui::px;
 use gpui::uniform_list;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
+use icons::SvgIcon;
 use language::LanguageRegistry;
 use language::line_diff;
 use markdown::Markdown;
@@ -622,7 +622,7 @@ impl CommitDetailsPanel {
                             this.child(render_copy_button(
                                 "author-email-copy",
                                 author_email.clone(),
-                                IconName::Envelope,
+                                icons::ENVELOPE,
                                 "Copy Email",
                                 "Email Copied!",
                                 window,
@@ -632,7 +632,7 @@ impl CommitDetailsPanel {
                         .child(render_copy_button(
                             "sha-copy",
                             full_sha,
-                            IconName::Hash,
+                            icons::HASH,
                             "Copy Commit SHA",
                             "Commit SHA Copied!",
                             window,
@@ -717,7 +717,7 @@ impl CommitDetailsPanel {
         }
         let selected_path = self.selected_path.clone();
 
-        let view_toggle = IconButton::new("toggle-changed-files-view", IconName::ListTree)
+        let view_toggle = IconButton::new("toggle-changed-files-view", icons::LIST_TREE)
             .icon_size(IconSize::Small)
             .toggle_state(is_tree_view)
             .tooltip({
@@ -772,7 +772,7 @@ impl CommitDetailsPanel {
                                         RowSelection { selected: selected_path.as_ref() == Some(row.path()), focused };
                                     match row {
                                         ChangedFileTreeEntry::Directory(entry) => {
-                                            entry.render(ix, selection, panel.clone(), cx)
+                                            entry.render(ix, selection, panel.clone())
                                         }
                                         ChangedFileTreeEntry::File(file) => {
                                             let directory_label = (!is_tree_view && !file.entry.dir_path.is_empty())
@@ -879,7 +879,7 @@ impl CopiedState {
 fn render_copy_button(
     id: &'static str,
     text: SharedString,
-    icon: IconName,
+    icon: SvgIcon,
     tooltip_label: &'static str,
     copied_label: &'static str,
     window: &mut Window,
@@ -888,7 +888,7 @@ fn render_copy_button(
     let copied_state: Entity<CopiedState> = window.use_keyed_state(id, cx, CopiedState::new);
     let is_copied = copied_state.read(cx).is_copied();
     let (icon, icon_color, tooltip_label) =
-        if is_copied { (IconName::Check, Color::Success, copied_label) } else { (icon, Color::Muted, tooltip_label) };
+        if is_copied { (icons::CHECK, Color::Success, copied_label) } else { (icon, Color::Muted, tooltip_label) };
 
     Button::new(id, text.clone())
         .start_icon(Icon::new(icon).size(IconSize::Small).color(icon_color))
@@ -987,11 +987,11 @@ pub(crate) fn render_ref_chip(
         .overflow_hidden()
         .child(Chip::new(name).label_size(LabelSize::Small).truncate().map(|chip| {
             if is_head {
-                chip.icon(IconName::Check)
+                chip.icon(icons::CHECK)
                     .bg_color(background.blend(accent_color.opacity(0.25)))
                     .border_color(accent_color.opacity(0.5))
             } else {
-                chip.icon(IconName::GitBranch)
+                chip.icon(icons::GIT_BRANCH)
                     .icon_color(Color::Custom(accent_color))
                     .bg_color(background.blend(accent_color.opacity(0.08)))
                     .border_color(accent_color.opacity(0.25))
@@ -1167,22 +1167,12 @@ struct ChangedFileDirectoryEntry {
 }
 
 impl ChangedFileDirectoryEntry {
-    fn render(
-        &self,
-        ix: usize,
-        selection: RowSelection,
-        panel: WeakEntity<CommitDetailsPanel>,
-        cx: &App,
-    ) -> AnyElement {
+    fn render(&self, ix: usize, selection: RowSelection, panel: WeakEntity<CommitDetailsPanel>) -> AnyElement {
         let path = self.path.clone();
         let expanded = self.expanded;
-        let folder_icon = FileIcons::get_folder_icon(expanded, path.as_std_path(), cx).map_or_else(
-            || {
-                let icon = if expanded { IconName::FolderOpen } else { IconName::Folder };
-                Icon::new(icon).size(IconSize::Small).color(Color::Muted)
-            },
-            |icon| Icon::from_path(icon).size(IconSize::Small).color(Color::Muted),
-        );
+        let folder_icon = Icon::new(FileIcons::get_folder_icon(expanded, path.as_std_path()))
+            .size(IconSize::Small)
+            .color(Color::Muted);
 
         let content = [
             folder_icon.into_any_element(),

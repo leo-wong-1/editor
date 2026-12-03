@@ -6,7 +6,6 @@ use gpui::ParentElement as _;
 use gpui::RenderOnce;
 use gpui::Styled as _;
 use gpui::Window;
-use icons::IconName;
 use ui::Color;
 use ui::HighlightedLabel;
 use ui::Icon;
@@ -83,7 +82,7 @@ impl RenderOnce for HighlightedMatchWithPaths {
         v_flex()
             .min_w_0()
             .child(h_flex().gap_1().child(self.match_label.clone()).when(self.active, |this| {
-                this.child(Icon::new(IconName::Check).size(IconSize::Small).color(Color::Accent))
+                this.child(Icon::new(icons::CHECK).size(IconSize::Small).color(Color::Accent))
             }))
             .when(!self.paths.is_empty(), |this| self.render_paths_children(this))
     }

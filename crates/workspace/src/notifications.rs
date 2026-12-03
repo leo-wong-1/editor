@@ -40,7 +40,6 @@ use gpui::div;
 use gpui::px;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use markdown::Markdown;
 use markdown::MarkdownElement;
 use markdown::MarkdownStyle;
@@ -314,14 +313,13 @@ impl Render for LanguageServerPrompt {
         };
 
         let (icon, color) = match request.level {
-            PromptLevel::Info => (IconName::Info, Color::Muted),
-            PromptLevel::Warning => (IconName::Warning, Color::Warning),
-            PromptLevel::Critical => (IconName::XCircle, Color::Error),
+            PromptLevel::Info => (icons::INFO, Color::Muted),
+            PromptLevel::Warning => (icons::WARNING, Color::Warning),
+            PromptLevel::Critical => (icons::X_CIRCLE, Color::Error),
         };
 
         let suppress = window.modifiers().shift;
-        let (close_id, close_icon) =
-            if suppress { ("suppress", IconName::Minimize) } else { ("close", IconName::Close) };
+        let (close_id, close_icon) = if suppress { ("suppress", icons::MINIMIZE) } else { ("close", icons::CLOSE) };
 
         div()
             .id("language_server_prompt_notification")
@@ -471,7 +469,7 @@ pub mod simple_message_notification {
     use gpui::Window;
     use gpui::div;
     use gpui_shared_string::SharedString;
-    use icons::IconName;
+    use icons::SvgIcon;
     use ui::Button;
     use ui::ButtonCommon as _;
     use ui::ButtonStyle;
@@ -629,7 +627,7 @@ pub mod simple_message_notification {
         #[allow(clippy::type_complexity)]
         build_content: Box<dyn Fn(&mut Window, &mut Context<Self>) -> AnyElement>,
         button_style: Option<ButtonStyle>,
-        content_icon: Option<IconName>,
+        content_icon: Option<SvgIcon>,
         content_icon_color: Option<Color>,
         secondary_content: Option<SharedString>,
         copy_text: Option<SharedString>,
@@ -748,7 +746,7 @@ pub mod simple_message_notification {
             self
         }
 
-        const fn content_icon(mut self, icon: IconName, color: Color) -> Self {
+        const fn content_icon(mut self, icon: SvgIcon, color: Color) -> Self {
             self.content_icon = Some(icon);
             self.content_icon_color = Some(color);
             self
@@ -775,7 +773,7 @@ pub mod simple_message_notification {
             let primary_message = error.primary_message();
             let severity = error.severity();
             Self::new(primary_message.clone(), cx)
-                .content_icon(IconName::Warning, Color::Error)
+                .content_icon(icons::WARNING, Color::Error)
                 .button_style(ButtonStyle::Outlined)
                 .copy_text(primary_message)
                 .show_suppress_button(false)
@@ -815,8 +813,7 @@ pub mod simple_message_notification {
             let show_suppress_button = self.show_suppress_button;
             let show_close_button = self.show_close_button;
             let suppress = show_suppress_button && window.modifiers().shift;
-            let (close_id, close_icon) =
-                if suppress { ("suppress", IconName::Minimize) } else { ("close", IconName::Close) };
+            let (close_id, close_icon) = if suppress { ("suppress", icons::MINIMIZE) } else { ("close", icons::CLOSE) };
 
             let main_content = (self.build_content)(window, cx);
             let line_height = window.line_height();
@@ -870,7 +867,7 @@ pub mod simple_message_notification {
                         let url = Arc::clone(url);
                         Button::new(message.clone(), message.clone())
                             .label_size(LabelSize::Small)
-                            .end_icon(Icon::new(IconName::ArrowUpRight).size(IconSize::Indicator).color(Color::Muted))
+                            .end_icon(Icon::new(icons::ARROW_UP_RIGHT).size(IconSize::Indicator).color(Color::Muted))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.open_url(&url);
                             }))

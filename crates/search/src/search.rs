@@ -11,7 +11,7 @@ use gpui::FluentBuilder as _;
 use gpui::FocusHandle;
 use gpui::IntoElement;
 use gpui::actions;
-use icons::IconName;
+use icons::SvgIcon;
 use project::search::SearchQuery;
 pub use project_search::ProjectSearchView;
 use ui::ButtonCommon as _;
@@ -128,12 +128,12 @@ impl SearchOption {
         }
     }
 
-    fn icon(self) -> IconName {
+    fn icon(self) -> SvgIcon {
         match self {
-            SearchOption::WholeWord => IconName::WholeWord,
-            SearchOption::CaseSensitive => IconName::CaseSensitive,
-            SearchOption::IncludeIgnored => IconName::FileIgnored,
-            SearchOption::Regex => IconName::Regex,
+            SearchOption::WholeWord => icons::WHOLE_WORD,
+            SearchOption::CaseSensitive => icons::CASE_SENSITIVE,
+            SearchOption::IncludeIgnored => icons::FILE_IGNORED,
+            SearchOption::Regex => icons::REGEX,
             // lint: expect(wildcard_match) only some variants matter here
             _ => panic!("{self:?} is not a named SearchOption"),
         }

@@ -36,7 +36,6 @@ use gpui::actions;
 use gpui::rems;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::git_store::Repository;
@@ -493,7 +492,7 @@ impl PickerDelegate for StashListDelegate {
 
         let view_button = {
             let focus_handle = self.focus_handle.clone();
-            IconButton::new(("view-stash", ix), IconName::Eye)
+            IconButton::new(("view-stash", ix), icons::EYE)
                 .icon_size(IconSize::Small)
                 .tooltip(move |_, cx| Tooltip::for_action_in("Open Stash", &ShowStashItem, &focus_handle, cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -503,7 +502,7 @@ impl PickerDelegate for StashListDelegate {
 
         let pop_button = {
             let focus_handle = self.focus_handle.clone();
-            IconButton::new(("pop-stash", ix), IconName::MaximizeAlt)
+            IconButton::new(("pop-stash", ix), icons::MAXIMIZE_ALT)
                 .icon_size(IconSize::Small)
                 .tooltip(move |_, cx| Tooltip::for_action_in("Pop Stash", &menu::SecondaryConfirm, &focus_handle, cx))
                 .on_click(|_, window, cx| {
@@ -513,7 +512,7 @@ impl PickerDelegate for StashListDelegate {
 
         let drop_button = {
             let focus_handle = self.focus_handle.clone();
-            IconButton::new(("drop-stash", ix), IconName::Trash)
+            IconButton::new(("drop-stash", ix), icons::TRASH)
                 .icon_size(IconSize::Small)
                 .tooltip(move |_, cx| Tooltip::for_action_in("Drop Stash", &DropStashItem, &focus_handle, cx))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -531,7 +530,7 @@ impl PickerDelegate for StashListDelegate {
                         .min_w_0()
                         .w_full()
                         .gap_2p5()
-                        .child(Icon::new(IconName::BoxOpen).size(IconSize::Small).color(Color::Muted))
+                        .child(Icon::new(icons::BOX_OPEN).size(IconSize::Small).color(Color::Muted))
                         .child(
                             v_flex()
                                 .id(format!("stash-tooltip-{ix}"))

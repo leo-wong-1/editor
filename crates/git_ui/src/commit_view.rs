@@ -55,7 +55,6 @@ use gpui::actions;
 use gpui::div;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::Buffer;
 use language::Capability;
 use language::DiskState;
@@ -238,7 +237,7 @@ pub(crate) fn fetch_unshallow(
                 Ok(_) => {
                     workspace.update(cx, |workspace, cx| {
                         let toast = StatusToast::new("Fetched the missing commit history", cx, |this, _| {
-                            this.icon(Icon::new(IconName::GitBranch).size(IconSize::Small).color(Color::Muted))
+                            this.icon(Icon::new(icons::GIT_BRANCH).size(IconSize::Small).color(Color::Muted))
                         });
                         workspace.toggle_status_toast(toast, cx);
                     });
@@ -1581,7 +1580,7 @@ impl Item for CommitView {
     type Event = EditorEvent;
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::GitCommit).color(Color::Muted))
+        Some(Icon::new(icons::GIT_COMMIT).color(Color::Muted))
     }
 
     fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString {
@@ -1732,11 +1731,11 @@ impl Render for CommitViewToolbar {
         // Stepping between hunks is reading, so it stays although staging is left out.
         h_flex()
             .gap_1()
-            .child(hunk_button("up", IconName::ArrowUp, "Go to Previous Hunk", &GoToPreviousHunk))
-            .child(hunk_button("down", IconName::ArrowDown, "Go to Next Hunk", &GoToHunk))
+            .child(hunk_button("up", icons::ARROW_UP, "Go to Previous Hunk", &GoToPreviousHunk))
+            .child(hunk_button("down", icons::ARROW_DOWN, "Go to Next Hunk", &GoToHunk))
             .when(!is_stash, |this| {
                 this.child(Divider::vertical().mx_1()).child(
-                    IconButton::new("show-in-git-history", IconName::GitGraph)
+                    IconButton::new("show-in-git-history", icons::GIT_GRAPH)
                         .shape(ui::IconButtonShape::Square)
                         .tooltip(Tooltip::text("Show in Git History"))
                         .on_click(move |_, window, cx| {

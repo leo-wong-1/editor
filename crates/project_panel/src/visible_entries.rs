@@ -9,35 +9,27 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use editor::items::entry_diagnostic_aware_icon_decoration_and_color;
-use editor::items::entry_diagnostic_aware_icon_name_and_color;
 use editor::items::entry_git_aware_label_color;
 use file_icons::FileIcons;
 use git::status::GitSummary;
-use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Focusable as _;
-use gpui::Pixels;
 use gpui::Window;
-use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
+use icons::SvgIcon;
 use itertools::Itertools as _;
 use language::WorktreeId;
 use path::rel_path::RelPath;
 use project::GitEntry;
 use project::GitEntryRef;
 use project::GitTraversal;
-use ui::Icon;
 use ui::IconDecorationKind;
-use ui::font;
 use workspace::SelectedEntry;
-use workspace::Workspace;
 use worktree::Entry;
 use worktree::EntryKind;
 use worktree::ProjectEntryId;
 
-use super::DiagnosticMark;
 use super::EntryDetails;
 use super::FoldedAncestors;
 use super::LIBRARIES_ENTRY_ID;
@@ -342,7 +334,6 @@ impl ProjectPanel {
                     this.update_visible_entries_task.autoscroll = false;
                     this.autoscroll(cx);
                 }
-                this.preload_initial_entry_icons(window, cx);
                 cx.notify();
             })
             .ok();
@@ -354,65 +345,6 @@ impl ProjectPanel {
             autoscroll: autoscroll || self.update_visible_entries_task.autoscroll,
             selected_entry: new_selected_entry.or(self.update_visible_entries_task.selected_entry),
         };
-    }
-
-    pub(super) fn preload_initial_entry_icons(&self, window: &Window, cx: &mut Context<Self>) {
-        if self.state.edit_state.is_some() {
-            return;
-        }
-        {
-            let scroll = self.scroll_handle.0.borrow();
-            if scroll.last_item_size.is_some_and(|size| size.contents.height > Pixels::ZERO)
-                || scroll.base_handle.offset().y != Pixels::ZERO
-                || scroll.deferred_scroll_to_item.is_some()
-            {
-                return;
-            }
-        }
-
-        let Some(workspace) =
-            Workspace::for_window(window, cx).filter(|workspace| workspace.entity_id() == self.workspace.entity_id())
-        else {
-            return;
-        };
-        let workspace = workspace.read(cx);
-        let panel_id = cx.entity_id();
-        if workspace.zoomed_item().and_then(gpui::AnyWeakView::upgrade).is_some_and(|view| view.entity_id() != panel_id)
-            || !workspace
-                .all_docks()
-                .into_iter()
-                .any(|dock| dock.read(cx).visible_panel().is_some_and(|panel| panel.panel_id() == panel_id))
-        {
-            return;
-        }
-
-        let scale_factor = window.scale_factor();
-        if !scale_factor.is_finite() || scale_factor <= 0.0 {
-            return;
-        }
-        let font_size = font::ui_font_size(cx).as_f32();
-        let minimum_row_height = (1.5 * font_size * scale_factor).floor() / scale_factor;
-        let row_count = (window.viewport_size().height.as_f32() / minimum_row_height).ceil();
-        if minimum_row_height <= 0.0 || !row_count.is_finite() || row_count <= 0.0 {
-            return;
-        }
-        let row_count = (row_count as usize).saturating_add(1);
-        for (worktree_id, entry) in self
-            .state
-            .visible_entries
-            .iter()
-            .flat_map(|worktree| worktree.entries.iter().map(move |entry| (worktree.worktree_id, entry)))
-            .take(row_count)
-        {
-            let is_expanded = self
-                .state
-                .expanded_dir_ids
-                .get(&worktree_id)
-                .is_some_and(|entries| entries.binary_search(&entry.id).is_ok());
-            if let Some(icon) = Self::entry_icon(entry, is_expanded, cx) {
-                Icon::from_path(icon).preload(cx);
-            }
-        }
     }
 
     pub(super) fn calculate_depth_and_difference(
@@ -443,11 +375,11 @@ impl ProjectPanel {
         (depth, difference)
     }
 
-    fn entry_icon(entry: &Entry, is_expanded: bool, cx: &App) -> Option<SharedString> {
+    fn entry_icon(entry: &Entry, is_expanded: bool) -> SvgIcon {
         match entry.kind {
-            EntryKind::File => FileIcons::get_icon(entry.path.as_std_path(), cx),
+            EntryKind::File => FileIcons::get_icon(entry.path.as_std_path()),
             EntryKind::UnloadedDir | EntryKind::PendingDir | EntryKind::Dir => {
-                FileIcons::get_folder_icon(is_expanded, entry.path.as_std_path(), cx)
+                FileIcons::get_folder_icon(is_expanded, entry.path.as_std_path())
             }
         }
     }
@@ -466,7 +398,7 @@ impl ProjectPanel {
         let expanded_entry_ids = self.state.expanded_dir_ids.get(&worktree_id).map_or(&[][..], Vec::as_slice);
         let is_expanded = expanded_entry_ids.binary_search(&entry.id).is_ok();
 
-        let mut icon = Self::entry_icon(entry, is_expanded, cx);
+        let mut icon = Self::entry_icon(entry, is_expanded);
         let (depth, difference) = ProjectPanel::calculate_depth_and_difference(entry, entries_paths);
         let depth = depth
             + self
@@ -485,7 +417,7 @@ impl ProjectPanel {
             None
         };
         if library_name.is_some() {
-            icon = Some(IconName::Box.path().into());
+            icon = icons::BOX;
         }
 
         let filename = if let Some(library_name) = library_name {
@@ -504,14 +436,8 @@ impl ProjectPanel {
 
         let diagnostic_count = self.diagnostic_counts.get(&(worktree_id, Arc::clone(&entry.path))).copied();
 
-        let diagnostic_mark = if icon.is_some() {
-            entry_diagnostic_aware_icon_decoration_and_color(diagnostic_severity).map(|(kind, _)| {
-                DiagnosticMark::OnIcon(if entry.kind.is_file() { kind } else { IconDecorationKind::Dot })
-            })
-        } else {
-            entry_diagnostic_aware_icon_name_and_color(diagnostic_severity)
-                .map(|(name, _)| DiagnosticMark::Standalone(name))
-        };
+        let diagnostic_decoration = entry_diagnostic_aware_icon_decoration_and_color(diagnostic_severity)
+            .map(|(kind, _)| if entry.kind.is_file() { kind } else { IconDecorationKind::Dot });
 
         let filename_text_color = entry_git_aware_label_color(git_status, entry.is_ignored, is_marked);
 
@@ -533,7 +459,7 @@ impl ProjectPanel {
             sticky,
             filename_text_color,
             diagnostic_severity,
-            diagnostic_mark,
+            diagnostic_decoration,
             diagnostic_count,
             git_status,
             worktree_id,

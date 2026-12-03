@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use gpui::App;
 use gpui::FluentBuilder as _;
 use gpui::Hsla;
@@ -15,32 +13,11 @@ use gpui::div;
 use gpui::px;
 use gpui::svg;
 use gpui_shared_string::SharedString;
+use icons::SvgIcon;
 use strum::EnumIter;
 use strum::EnumString;
-use strum::IntoStaticStr;
 
 const ICON_DECORATION_SIZE: Pixels = px(11.);
-
-/// An icon silhouette used to knockout the background of an element for an icon
-/// to sit on top of it, emulating a stroke/border.
-#[derive(Debug, PartialEq, Eq, Copy, Clone, EnumIter, EnumString, IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
-enum KnockoutIconName {
-    XFg,
-    XBg,
-    DotFg,
-    DotBg,
-    TriangleFg,
-    TriangleBg,
-}
-
-impl KnockoutIconName {
-    /// Returns the path to this icon.
-    fn path(self) -> Arc<str> {
-        let file_stem: &'static str = self.into();
-        format!("icons/knockouts/{file_stem}.svg").into()
-    }
-}
 
 #[derive(Debug, PartialEq, Eq, Copy, Clone, EnumIter, EnumString)]
 pub enum IconDecorationKind {
@@ -50,19 +27,20 @@ pub enum IconDecorationKind {
 }
 
 impl IconDecorationKind {
-    const fn fg(self) -> KnockoutIconName {
+    const fn fg(self) -> SvgIcon {
         match self {
-            Self::X => KnockoutIconName::XFg,
-            Self::Dot => KnockoutIconName::DotFg,
-            Self::Triangle => KnockoutIconName::TriangleFg,
+            Self::X => icons::knockout::X_FG,
+            Self::Dot => icons::knockout::DOT_FG,
+            Self::Triangle => icons::knockout::TRIANGLE_FG,
         }
     }
 
-    const fn bg(self) -> KnockoutIconName {
+    /// The silhouette that knocks out the background so the icon reads as having a stroke.
+    const fn bg(self) -> SvgIcon {
         match self {
-            Self::X => KnockoutIconName::XBg,
-            Self::Dot => KnockoutIconName::DotBg,
-            Self::Triangle => KnockoutIconName::TriangleBg,
+            Self::X => icons::knockout::X_BG,
+            Self::Dot => icons::knockout::DOT_BG,
+            Self::Triangle => icons::knockout::TRIANGLE_BG,
         }
     }
 }
@@ -139,16 +117,17 @@ impl IconDecoration {
 impl RenderOnce for IconDecoration {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let size = self.size;
+        let (fg, bg) = (self.kind.fg(), self.kind.bg());
 
         let foreground =
-            svg().absolute().bottom_0().right_0().size(size).path(self.kind.fg().path()).text_color(self.color);
+            svg().absolute().bottom_0().right_0().size(size).embedded(fg.path(), fg.svg()).text_color(self.color);
 
         let background = svg()
             .absolute()
             .bottom_0()
             .right_0()
             .size(size)
-            .path(self.kind.bg().path())
+            .embedded(bg.path(), bg.svg())
             .text_color(self.knockout_color)
             .map(|this| match self.group_name {
                 Some(group_name) => this.group_hover(group_name, |style| style.text_color(self.knockout_hover_color)),

@@ -30,7 +30,6 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Buffer;
 use multi_buffer::MultiBuffer;
 use project::Project;
@@ -237,7 +236,7 @@ impl Item for FileDiffView {
     type Event = EditorEvent;
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::Diff).color(Color::Muted))
+        Some(Icon::new(icons::DIFF).color(Color::Muted))
     }
 
     fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {

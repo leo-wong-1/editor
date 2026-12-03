@@ -119,7 +119,7 @@ pub enum ScrollStrategy {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct DeferredScrollToItem {
+struct DeferredScrollToItem {
     /// The item index to scroll to.
     item_index: usize,
     /// The scroll strategy to use.
@@ -132,7 +132,7 @@ pub struct DeferredScrollToItem {
 #[derive(Clone, Debug, Default)]
 pub struct UniformListScrollState {
     pub base_handle: ScrollHandle,
-    pub deferred_scroll_to_item: Option<DeferredScrollToItem>,
+    deferred_scroll_to_item: Option<DeferredScrollToItem>,
     /// Size of the item, captured during last layout.
     pub last_item_size: Option<ItemSize>,
     /// Whether the list was vertically flipped during last layout.

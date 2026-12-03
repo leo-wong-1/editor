@@ -74,7 +74,6 @@ use gpui::relative;
 use gpui::rems;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use indexmap::IndexSet;
 use language::LanguageRegistry;
 use picker::Picker;
@@ -2405,7 +2404,7 @@ impl GitGraph {
             .border_color(color.border_variant)
             .rounded_full()
             .action_table(&cx.entity(), &GIT_GRAPH_RENAME_ACTIONS)
-            .child(Icon::new(IconName::MagnifyingGlass).size(IconSize::Small).color(Color::Muted))
+            .child(Icon::new(icons::MAGNIFYING_GLASS).size(IconSize::Small).color(Color::Muted))
             .child(div().flex_1().min_w_0().pl_1p5().child(search.editor.clone()))
             .when(has_matches, |this| {
                 this.child(
@@ -2422,7 +2421,7 @@ impl GitGraph {
             })
             .when(searching, |this| {
                 this.child(
-                    Icon::new(IconName::ArrowCircle).color(Color::Muted).size(IconSize::Small).with_rotate_animation(2),
+                    Icon::new(icons::ARROW_CIRCLE).color(Color::Muted).size(IconSize::Small).with_rotate_animation(2),
                 )
             })
             .when(has_matches, |this| {
@@ -2430,7 +2429,7 @@ impl GitGraph {
                 let next_focus = query_focus_handle.clone();
                 this.child(div().flex_none().h_4().w_px().mx_1().bg(color.border))
                     .child(
-                        IconButton::new("git-graph-search-prev", IconName::ChevronUp)
+                        IconButton::new("git-graph-search-prev", icons::CHEVRON_UP)
                             .shape(ui::IconButtonShape::Square)
                             .tooltip(move |_, cx| {
                                 Tooltip::for_action_in("Select Previous Match", &SelectPreviousMatch, &prev_focus, cx)
@@ -2438,7 +2437,7 @@ impl GitGraph {
                             .on_click(cx.listener(|this, _, _, cx| this.select_previous_match(cx))),
                     )
                     .child(
-                        IconButton::new("git-graph-search-next", IconName::ChevronDown)
+                        IconButton::new("git-graph-search-next", icons::CHEVRON_DOWN)
                             .shape(ui::IconButtonShape::Square)
                             .tooltip(move |_, cx| {
                                 Tooltip::for_action_in("Select Next Match", &SelectNextMatch, &next_focus, cx)
@@ -2516,15 +2515,15 @@ impl GitGraph {
                                 .gap_1()
                                 .map(|this| match icon {
                                     Some(_) if busy.is_some() => this.child(
-                                        Icon::new(IconName::LoadCircle)
+                                        Icon::new(icons::LOAD_CIRCLE)
                                             .size(IconSize::Medium)
                                             .color(icon_color)
                                             .with_rotate_animation(2),
                                     ),
                                     Some(icon) => this.child(Icon::new(icon).size(IconSize::Medium).color(icon_color)),
                                     None => this
-                                        .when(behind > 0, |this| this.child(count(IconName::ArrowDown, behind)))
-                                        .when(ahead > 0, |this| this.child(count(IconName::ArrowUp, ahead))),
+                                        .when(behind > 0, |this| this.child(count(icons::ARROW_DOWN, behind)))
+                                        .when(ahead > 0, |this| this.child(count(icons::ARROW_UP, ahead))),
                                 })
                                 .child(Label::new(label).color(content_color)),
                         )
@@ -2552,7 +2551,7 @@ impl GitGraph {
                                 .height(relative(1.))
                                 .child(
                                     h_flex().pl_1().pr_2().child(
-                                        Icon::new(IconName::ChevronDown).size(IconSize::Small).color(Color::Muted),
+                                        Icon::new(icons::CHEVRON_DOWN).size(IconSize::Small).color(Color::Muted),
                                     ),
                                 ),
                             Tooltip::text("Fetch, Pull, Push"),
@@ -2611,17 +2610,19 @@ impl GitGraph {
                             .style(ButtonStyle::Transparent)
                             .when(branch_filter.is_some(), |this| this.color(Color::Accent))
                             .start_icon(
-                                Icon::new(IconName::GitBranch)
-                                    .size(IconSize::Medium)
-                                    .color(if branch_filter.is_some() { Color::Accent } else { Color::Muted }),
+                                Icon::new(icons::GIT_BRANCH).size(IconSize::Medium).color(if branch_filter.is_some() {
+                                    Color::Accent
+                                } else {
+                                    Color::Muted
+                                }),
                             )
-                            .end_icon(Icon::new(IconName::ChevronDown).size(IconSize::Small).color(Color::Muted)),
+                            .end_icon(Icon::new(icons::CHEVRON_DOWN).size(IconSize::Small).color(Color::Muted)),
                         Tooltip::text("Filter by Branch"),
                     ),
             )
             .when(branch_filter.is_some(), |this| {
                 this.child(
-                    IconButton::new("git-graph-clear-branch-filter", IconName::Close)
+                    IconButton::new("git-graph-clear-branch-filter", icons::CLOSE)
                         .shape(ui::IconButtonShape::Square)
                         .tooltip(Tooltip::text("Show All Branches"))
                         .on_click(cx.listener(|this, _, _, cx| this.set_branch_filter(None, cx))),
@@ -2639,14 +2640,14 @@ impl GitGraph {
             Button::new("git-graph-new-commits", label)
                 .label_size(LabelSize::Small)
                 .style(ButtonStyle::Tinted(TintColor::Accent))
-                .start_icon(Icon::new(IconName::ArrowUp).size(IconSize::XSmall))
+                .start_icon(Icon::new(icons::ARROW_UP).size(IconSize::XSmall))
                 .on_click(cx.listener(|this, _, _, cx| this.show_new_commits(cx))),
         )
     }
 
     fn render_loading_spinner(&self, cx: &App) -> AnyElement {
         let rems = TextSize::Large.rems(cx);
-        Icon::new(IconName::LoadCircle)
+        Icon::new(icons::LOAD_CIRCLE)
             .size(IconSize::Custom(rems))
             .color(Color::Accent)
             .with_rotate_animation(3)
@@ -3538,7 +3539,7 @@ impl Item for GitGraph {
     }
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::GitGraph))
+        Some(Icon::new(icons::GIT_GRAPH))
     }
 
     fn is_permanent(&self, _: &App) -> bool {

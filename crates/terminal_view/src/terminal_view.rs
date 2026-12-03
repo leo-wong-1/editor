@@ -53,7 +53,6 @@ use gpui::deferred;
 use gpui::div;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use project::Project;
 use project::search::SearchQuery;
 use task::SpawnInTerminal;
@@ -694,7 +693,7 @@ impl TerminalView {
     fn rerun_button(&self, task: &TaskState) -> IconButton {
         let workspace = self.workspace.clone();
         let spawned_task = task.spawned_task.clone();
-        IconButton::new("rerun-icon", IconName::Rerun)
+        IconButton::new("rerun-icon", icons::RERUN)
             .icon_size(IconSize::Small)
             .size(ButtonSize::Compact)
             .icon_color(Color::Default)
@@ -1009,19 +1008,19 @@ impl Item for TerminalView {
 
         let (icon, icon_color, rerun_button) = match terminal.task() {
             Some(terminal_task) => match &terminal_task.status {
-                TaskStatus::Running => (IconName::PlayFilled, Color::Disabled, Some(self.rerun_button(terminal_task))),
-                TaskStatus::Unknown => (IconName::Warning, Color::Warning, Some(self.rerun_button(terminal_task))),
+                TaskStatus::Running => (icons::PLAY_FILLED, Color::Disabled, Some(self.rerun_button(terminal_task))),
+                TaskStatus::Unknown => (icons::WARNING, Color::Warning, Some(self.rerun_button(terminal_task))),
                 TaskStatus::Completed { success } => {
                     let rerun_button = Some(self.rerun_button(terminal_task));
 
                     if *success {
-                        (IconName::Check, Color::Success, rerun_button)
+                        (icons::CHECK, Color::Success, rerun_button)
                     } else {
-                        (IconName::XCircle, Color::Error, rerun_button)
+                        (icons::X_CIRCLE, Color::Error, rerun_button)
                     }
                 }
             },
-            None => (IconName::Terminal, params.icon_color(), None),
+            None => (icons::TERMINAL, params.icon_color(), None),
         };
 
         let view = self.self_handle.upgrade();

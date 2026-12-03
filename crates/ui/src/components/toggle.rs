@@ -17,7 +17,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::px;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 
 use crate::Color;
 use crate::DynamicSpacing;
@@ -211,10 +210,10 @@ impl RenderOnce for Checkbox {
                 if self.placeholder {
                     None
                 } else {
-                    Some(Icon::new(IconName::Check).size(IconSize::Small).color(color))
+                    Some(Icon::new(icons::CHECK).size(IconSize::Small).color(color))
                 }
             }
-            ToggleState::Indeterminate => Some(Icon::new(IconName::Dash).size(IconSize::Small).color(color)),
+            ToggleState::Indeterminate => Some(Icon::new(icons::DASH).size(IconSize::Small).color(color)),
             ToggleState::Unselected => None,
         };
 

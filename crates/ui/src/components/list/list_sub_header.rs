@@ -8,7 +8,7 @@ use gpui::Styled as _;
 use gpui::Window;
 use gpui::div;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 
 use crate::Color;
 use crate::DynamicSpacing;
@@ -23,7 +23,7 @@ use crate::traits::toggleable::Toggleable;
 #[derive(IntoElement)]
 pub struct ListSubHeader {
     label: SharedString,
-    start_slot: Option<IconName>,
+    start_slot: Option<SvgIcon>,
     end_slot: Option<AnyElement>,
     inset: bool,
     selected: bool,
@@ -34,7 +34,7 @@ impl ListSubHeader {
         Self { label: label.into(), start_slot: None, end_slot: None, inset: false, selected: false }
     }
 
-    pub const fn left_icon(mut self, left_icon: Option<IconName>) -> Self {
+    pub const fn left_icon(mut self, left_icon: Option<SvgIcon>) -> Self {
         self.start_slot = left_icon;
         self
     }

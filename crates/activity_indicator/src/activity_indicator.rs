@@ -22,7 +22,7 @@ use gpui::Task;
 use gpui::Window;
 use gpui::actions;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 use language::BinaryStatus;
 use language::LanguageServerStatusUpdate;
 use language::ServerHealth;
@@ -103,7 +103,7 @@ struct PendingWork<'a> {
 
 enum ActivityIcon {
     LoadingSpinner,
-    Icon(IconName),
+    Icon(SvgIcon),
 }
 
 struct Content {
@@ -323,7 +323,7 @@ impl ActivityIndicator {
         // Show if loading the project environment failed
         if let Some(message) = self.pending_environment_error(cx) {
             return Some(Content {
-                icon: ActivityIcon::Icon(IconName::Warning),
+                icon: ActivityIcon::Icon(icons::WARNING),
                 message: message.clone(),
                 on_click: Some(Arc::new(move |this, window, cx| {
                     this.project.update(cx, |project, cx| {
@@ -423,7 +423,7 @@ impl ActivityIndicator {
 
         if !failed.is_empty() {
             return Some(Content {
-                icon: ActivityIcon::Icon(IconName::Warning),
+                icon: ActivityIcon::Icon(icons::WARNING),
                 message: format!(
                     "Failed to run {}. Click to show error.",
                     failed.iter().map(AsRef::as_ref).fold(String::new(), |mut acc, s| {
@@ -442,7 +442,7 @@ impl ActivityIndicator {
         // Show any formatting failure
         if let Some(failure) = self.project.read(cx).last_formatting_failure(cx) {
             return Some(Content {
-                icon: ActivityIcon::Icon(IconName::Warning),
+                icon: ActivityIcon::Icon(icons::WARNING),
                 message: format!("Formatting failed: {failure}. Click to see logs."),
                 on_click: Some(Arc::new(|indicator, window, cx| {
                     indicator.project.update(cx, |project, cx| {
@@ -478,7 +478,7 @@ impl ActivityIndicator {
             let tooltip_message = altered_message.then(|| format!("{health_str}{message}"));
 
             return Some(Content {
-                icon: ActivityIcon::Icon(IconName::Warning),
+                icon: ActivityIcon::Icon(icons::WARNING),
                 message: final_message,
                 tooltip_message,
                 on_click: Some(Arc::new(move |activity_indicator, window, cx| {
@@ -512,7 +512,7 @@ impl ActivityIndicator {
             };
         }
         Some(Content {
-            icon: ActivityIcon::Icon(IconName::Info),
+            icon: ActivityIcon::Icon(icons::INFO),
             message: "Partial file index".to_owned(),
             tooltip_message: Some("Directories outside of git repositories and deeper than the `file_scan_depth` setting will be indexed on demand.".to_owned()),
             on_click: Some(Arc::new(|this, _, cx| {
@@ -602,9 +602,7 @@ impl Render for ActivityIndicator {
                                                 .w_full()
                                                 .gap_1()
                                                 .child(
-                                                    Icon::new(IconName::Close)
-                                                        .color(Color::Muted)
-                                                        .size(IconSize::Small),
+                                                    Icon::new(icons::CLOSE).color(Color::Muted).size(IconSize::Small),
                                                 )
                                                 .child(Label::new(title.clone()))
                                                 .into_any_element()

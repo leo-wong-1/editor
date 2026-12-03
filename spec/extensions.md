@@ -13,7 +13,7 @@ macOS.
   `themes/` folder is never read or watched.
 - There are no icon themes: no `icon_theme` setting, selector, or menu item.
   File/folder/chevron icons are one hardcoded set (`file_icons` crate,
-  `assets/icons/file_icons/`); to change icons, replace the asset files.
+  `icons::file` consts over `assets/icons/file_icons/`); to change icons, replace the asset files.
 - There are no loadable grammars: syntax comes from the bundled lexer
   grammars (`lexer.md`).
 - The standalone VS Code theme importer is removed; this fork does not provide

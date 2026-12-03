@@ -17,7 +17,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use notifications::status_toast::StatusToast;
 use ui::Color;
 use ui::Icon;
@@ -70,7 +69,7 @@ fn clone_and_open(
                 workspace
                     .update(cx, |workspace, cx| {
                         let toast = StatusToast::new(error.to_string(), cx, |this, _| {
-                            this.icon(Icon::new(IconName::XCircle).size(IconSize::Small).color(Color::Error))
+                            this.icon(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error))
                                 .dismiss_button(true)
                         });
                         workspace.toggle_status_toast(toast, cx);
@@ -449,7 +448,7 @@ impl GitPanel {
             let status_toast = StatusToast::new(message, cx, move |this, _cx| {
                 use remote_output::SuccessStyle::Toast;
                 use remote_output::SuccessStyle::ToastWithLog;
-                let this = this.icon(Icon::new(IconName::GitBranch).size(IconSize::Small).color(Color::Muted));
+                let this = this.icon(Icon::new(icons::GIT_BRANCH).size(IconSize::Small).color(Color::Muted));
                 match style {
                     Toast => this,
                     ToastWithLog { output } => this.action("View Log", move |window, cx| {

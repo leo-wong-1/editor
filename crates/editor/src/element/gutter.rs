@@ -36,7 +36,6 @@ use gpui::size;
 use gpui::transparent_black;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use itertools::Itertools as _;
 use multi_buffer::ExpandExcerptDirection;
 use multi_buffer::ExpandInfo;
@@ -333,9 +332,9 @@ impl EditorElement {
                 let ExpandInfo { direction, start_anchor } = row_info.expand_info?;
 
                 let icon_name = match direction {
-                    ExpandExcerptDirection::Up => IconName::ExpandUp,
-                    ExpandExcerptDirection::Down => IconName::ExpandDown,
-                    ExpandExcerptDirection::UpAndDown => IconName::ExpandVertical,
+                    ExpandExcerptDirection::Up => icons::EXPAND_UP,
+                    ExpandExcerptDirection::Down => icons::EXPAND_DOWN,
+                    ExpandExcerptDirection::UpAndDown => icons::EXPAND_VERTICAL,
                 };
 
                 let editor = self.editor.clone();

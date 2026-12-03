@@ -1,18 +1,10 @@
-use std::collections::hash_map::DefaultHasher;
 use std::f32::consts::TAU;
-use std::fs;
-use std::hash::Hash as _;
-use std::hash::Hasher as _;
-use std::io;
-use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 
 use crate::App;
-use crate::Asset;
 use crate::Bounds;
 use crate::Element;
 use crate::GlobalElementId;
@@ -40,48 +32,19 @@ pub struct Svg {
     interactivity: Interactivity,
     transformation: Option<Transformation>,
     rotation_period: Option<Duration>,
-    path: Option<SharedString>,
-    external_path: Option<SharedString>,
-    data: Option<Arc<[u8]>>,
-    data_path: Option<SharedString>,
+    /// The SVG compiled into the binary, and the path that names it in the sprite cache.
+    embedded: Option<(&'static str, &'static [u8])>,
 }
 
 /// Create a new SVG element.
 pub fn svg() -> Svg {
-    Svg {
-        interactivity: Interactivity::default(),
-        transformation: None,
-        rotation_period: None,
-        path: None,
-        external_path: None,
-        data: None,
-        data_path: None,
-    }
+    Svg { interactivity: Interactivity::default(), transformation: None, rotation_period: None, embedded: None }
 }
 
 impl Svg {
-    /// Set the path to the SVG file for this element.
-    pub fn path(mut self, path: impl Into<SharedString>) -> Self {
-        self.path = Some(path.into());
-        self
-    }
-
-    /// Set the path to the SVG file for this element.
-    pub fn external_path(mut self, path: impl Into<SharedString>) -> Self {
-        self.external_path = Some(path.into());
-        self
-    }
-
-    /// Set the raw SVG data for this element.
-    /// The SVG will be rendered directly from the provided bytes.
-    pub fn data(mut self, data: &[u8]) -> Self {
-        // Generate a unique deterministic path based on the data hash for caching
-        let mut hasher = DefaultHasher::new();
-        data.hash(&mut hasher);
-        let hash = hasher.finish();
-        let path = SharedString::from(format!("__binary_svg__{hash}"));
-        self.data = Some(Arc::from(data));
-        self.data_path = Some(path);
+    /// Render an SVG compiled into the binary; `path` names it in the sprite cache.
+    pub const fn embedded(mut self, path: &'static str, data: &'static [u8]) -> Self {
+        self.embedded = Some((path, data));
         self
     }
 
@@ -146,6 +109,9 @@ impl Element for Svg {
         Self: Sized,
     {
         self.interactivity.paint(global_id, bounds, hitbox.as_ref(), window, cx, |style, window, cx| {
+            let (Some((path, bytes)), Some(color)) = (self.embedded, style.text.color) else {
+                return;
+            };
             let center = bounds.center();
             let scale_factor = window.scale_factor();
             let base = self.transformation.unwrap_or_default();
@@ -155,23 +121,9 @@ impl Element for Svg {
                 .filter(|period| !period.is_zero())
                 .map(|period| SpriteAnimation::new(base, period, center, scale_factor));
 
-            if let Some((data, path)) = self.data.as_ref().zip(self.data_path.as_ref()) {
-                if let Some(color) = style.text.color {
-                    window
-                        .paint_svg_sprite(bounds, path.clone(), Some(&**data), transformation, animation, color, cx)
-                        .log_err();
-                }
-            } else if let Some((path, color)) = self.external_path.as_ref().zip(style.text.color) {
-                let Some(bytes) = window.use_asset::<SvgAsset>(path, cx).and_then(gpui_util::ResultExt::log_err) else {
-                    return;
-                };
-
-                window
-                    .paint_svg_sprite(bounds, path.clone(), Some(&bytes), transformation, animation, color, cx)
-                    .log_err();
-            } else if let Some((path, color)) = self.path.as_ref().zip(style.text.color) {
-                window.paint_svg_sprite(bounds, path.clone(), None, transformation, animation, color, cx).log_err();
-            }
+            window
+                .paint_svg_sprite(bounds, SharedString::new_static(path), bytes, transformation, animation, color, cx)
+                .log_err();
         });
     }
 }
@@ -242,22 +194,6 @@ impl Transformation {
             .rotate(self.rotate)
             .scale(self.scale)
             .translate(center.scale(-scale_factor))
-    }
-}
-
-struct SvgAsset(!);
-
-impl Asset for SvgAsset {
-    type Source = SharedString;
-    type Output = Result<Arc<[u8]>, Arc<io::Error>>;
-
-    #[allow(clippy::manual_async_fn, reason = "an `async fn` would capture `cx` and not be `'static`")]
-    fn load(source: Self::Source, _cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        async move {
-            let bytes = fs::read(Path::new(source.as_ref())).map_err(Arc::new)?;
-            let bytes = Arc::from(bytes);
-            Ok(bytes)
-        }
     }
 }
 

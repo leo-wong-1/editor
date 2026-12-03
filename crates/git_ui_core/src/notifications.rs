@@ -5,7 +5,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Buffer;
 use notifications::status_toast::StatusToast;
 use ui::Color;
@@ -91,7 +90,7 @@ pub fn show_error_toast(workspace: Entity<Workspace>, action: impl Into<SharedSt
             let workspace_weak = cx.weak_entity();
             let (title, has_more) = git_error_toast_title(&action, &message);
             let toast = StatusToast::new(title, cx, |this, _cx| {
-                let this = this.icon(Icon::new(IconName::XCircle).size(IconSize::Small).color(Color::Error));
+                let this = this.icon(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error));
                 if !has_more {
                     return this.dismiss_button(true);
                 }

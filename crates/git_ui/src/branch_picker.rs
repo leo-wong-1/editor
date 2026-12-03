@@ -42,7 +42,6 @@ use gpui::px;
 use gpui::rems;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use picker::Picker;
 use picker::PickerDelegate;
 use picker::PickerEditorPosition;
@@ -893,7 +892,7 @@ impl BranchListDelegate {
     }
 
     fn branch_filter_trigger(&self) -> IconButton {
-        IconButton::new("branch-filter", IconName::Filter)
+        IconButton::new("branch-filter", icons::FILTER)
             .icon_size(IconSize::Small)
             .toggle_state(self.branch_filter != BranchFilter::All)
             .when(self.branch_filter != BranchFilter::All, |this| this.indicator(Indicator::dot().color(Color::Info)))
@@ -1382,14 +1381,14 @@ impl PickerDelegate for BranchListDelegate {
         });
 
         let entry_icon = match entry {
-            Entry::NewUrl { .. } | Entry::NewBranch { .. } | Entry::NewRemoteName { .. } => IconName::Plus,
+            Entry::NewUrl { .. } | Entry::NewBranch { .. } | Entry::NewRemoteName { .. } => icons::PLUS,
             Entry::Branch { branch, .. } => {
                 if is_checked_branch {
-                    IconName::Check
+                    icons::CHECK
                 } else if branch.is_remote() {
-                    IconName::Server
+                    icons::SERVER
                 } else {
-                    IconName::GitBranch
+                    icons::GIT_BRANCH
                 }
             }
         };
@@ -1429,7 +1428,7 @@ impl PickerDelegate for BranchListDelegate {
                     cx.notify();
                 }))
                 .child(
-                    IconButton::new(("delete", entry_ix), IconName::Trash)
+                    IconButton::new(("delete", entry_ix), icons::TRASH)
                         .icon_size(IconSize::Small)
                         .when(force_delete, |this| this.icon_color(Color::Error))
                         .tooltip(move |_, cx| {
@@ -1448,7 +1447,7 @@ impl PickerDelegate for BranchListDelegate {
             let tooltip_label: SharedString = format!("Create New From: {default_branch}").into();
             let focus_handle = self.focus_handle.clone();
 
-            IconButton::new("create_from_default", IconName::GitBranchPlus)
+            IconButton::new("create_from_default", icons::GIT_BRANCH_PLUS)
                 .icon_size(IconSize::Small)
                 .tooltip(move |_, cx| {
                     Tooltip::for_action_in(tooltip_label.clone(), &menu::SecondaryConfirm, &focus_handle, cx)

@@ -7,9 +7,5 @@ edition.workspace = true
 doctest = false
 path = "src/icons.rs"
 
-[dependencies]
-serde = { workspace = true, features = ["derive"] }
-strum.workspace = true
-
 [lints]
 workspace = true

@@ -32,7 +32,6 @@ use gpui::div;
 use gpui::img;
 use gpui::px;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Buffer;
 use language::BufferEvent;
 use multi_buffer::MultiBuffer;
@@ -326,9 +325,9 @@ impl Render for SvgPreviewView {
             .bg(colors.editor_background)
             .shadow_md()
             .occlude()
-            .child(zoom_button("zoom-out", IconName::Dash, "Zoom Out", &DecreaseBufferFontSize, self.zoom / 2))
+            .child(zoom_button("zoom-out", icons::DASH, "Zoom Out", &DecreaseBufferFontSize, self.zoom / 2))
             .child(Label::new(format!("{}%", self.zoom)).size(LabelSize::Small))
-            .child(zoom_button("zoom-in", IconName::Plus, "Zoom In", &IncreaseBufferFontSize, self.zoom * 2))
+            .child(zoom_button("zoom-in", icons::PLUS, "Zoom In", &IncreaseBufferFontSize, self.zoom * 2))
             .child(div().flex_none().h_4().w_px().mx_1().bg(colors.border))
             .child(
                 Button::new("svg-background", background_label)
@@ -398,7 +397,7 @@ impl Render for SvgPreviewView {
                                                     h_flex()
                                                         .p_4()
                                                         .gap_2()
-                                                        .child(Icon::new(IconName::Warning))
+                                                        .child(Icon::new(icons::WARNING))
                                                         .child("Failed to load SVG image")
                                                         .into_any_element()
                                                 },
@@ -436,12 +435,12 @@ impl Item for SvgPreviewView {
     type Event = ();
 
     fn tab_icon(&self, _window: &Window, cx: &App) -> Option<Icon> {
-        self.buffer
+        let icon = self
+            .buffer
             .as_ref()
             .and_then(|buffer| buffer.read(cx).file())
-            .and_then(|file| FileIcons::get_icon(file.path().as_std_path(), cx))
-            .map(Icon::from_path)
-            .or_else(|| Some(Icon::new(IconName::Image)))
+            .map_or(icons::IMAGE, |file| FileIcons::get_icon(file.path().as_std_path()));
+        Some(Icon::new(icon))
     }
 
     fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {

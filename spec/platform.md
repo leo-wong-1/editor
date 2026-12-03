@@ -98,7 +98,7 @@ or UNC prefixes. There is no path-style abstraction; code uses
   microphone or speech-recognition access. Background tasks use high, medium,
   or low priority, with no realtime audio scheduling.
 - No HTTP client and no Tokio: the app runs on gpui's executors and GCD only.
-  Images load only from disk or embedded assets; gpui has no URI image source,
+  Images load only from disk (icons are compiled in, `gpui/rendering.md`); gpui has no URI image source,
   and markdown preview skips `http`/`https` images like `data:` ones.
 - Image formats are PNG, JPEG, GIF, WebP and SVG only, for the image viewer,
   markdown and the clipboard; `image` is built with just those decoders.

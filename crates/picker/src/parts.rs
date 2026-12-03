@@ -6,7 +6,6 @@ use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::StatefulInteractiveElement as _;
-use icons::IconName;
 use project::Project;
 use ui::Color;
 use ui::CommonAnimationExt as _;
@@ -24,6 +23,6 @@ pub fn project_scan_indicator(has_query: bool, project: &Entity<Project>, cx: &A
         h_flex()
             .id("project-scan-indicator")
             .tooltip(Tooltip::text("Project Scan in Progress…"))
-            .child(Icon::new(IconName::LoadCircle).color(Color::Accent).size(IconSize::Small).with_rotate_animation(2))
+            .child(Icon::new(icons::LOAD_CIRCLE).color(Color::Accent).size(IconSize::Small).with_rotate_animation(2))
     })
 }

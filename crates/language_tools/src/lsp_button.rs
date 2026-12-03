@@ -33,7 +33,6 @@ use gpui::actions;
 use gpui::div;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::BinaryStatus;
 use language::LanguageServerStatusUpdate;
 use language::ServerHealth;
@@ -354,7 +353,7 @@ impl LanguageServerState {
             let submenu_server_name = server_info.name.clone();
             let submenu_server_info = server_info.clone();
 
-            menu = menu.submenu_with_colored_icon(server_info.name.0.clone(), IconName::Circle, status_color, {
+            menu = menu.submenu_with_colored_icon(server_info.name.0.clone(), icons::CIRCLE, status_color, {
                 let lsp_logs = lsp_logs.clone();
                 let workspace = self.workspace.clone();
                 let lsp_store = self.lsp_store.clone();
@@ -544,11 +543,11 @@ impl LanguageServerState {
                                     h_flex()
                                         .ml_neg_1()
                                         .gap_1()
-                                        .child(Icon::new(IconName::Circle).color(status_color).size(IconSize::Small))
+                                        .child(Icon::new(icons::CIRCLE).color(status_color).size(IconSize::Small))
                                         .child(Label::new(status_label).size(LabelSize::Small).color(Color::Muted))
                                         .when_some(version_label.as_ref(), |row, version| {
                                             row.child(
-                                                Icon::new(IconName::Dash)
+                                                Icon::new(icons::DASH)
                                                     .color(Color::Custom(separator_color))
                                                     .size(IconSize::XSmall),
                                             )
@@ -556,7 +555,7 @@ impl LanguageServerState {
                                         })
                                         .when_some(memory_label.as_ref(), |row, memory| {
                                             row.child(
-                                                Icon::new(IconName::Dash)
+                                                Icon::new(icons::DASH)
                                                     .color(Color::Custom(separator_color))
                                                     .size(IconSize::XSmall),
                                             )
@@ -1169,7 +1168,7 @@ impl Render for LspButton {
                 .anchor(Anchor::BottomLeft)
                 .with_handle(self.popover_menu_handle.clone())
                 .trigger_with_tooltip(
-                    IconButton::new("ed-lsp-tool-button", IconName::BoltOutlined)
+                    IconButton::new("ed-lsp-tool-button", icons::BOLT_OUTLINED)
                         .when_some(indicator, IconButton::indicator)
                         .icon_size(IconSize::Small)
                         .tab_index(0_isize)

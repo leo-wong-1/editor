@@ -85,7 +85,7 @@ pub trait Panel: Focusable + EventEmitter<PanelEvent> + Render + Sized {
         PanelSizeState::default()
     }
     fn size_state_changed(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
-    fn icon(&self, window: &Window, cx: &App) -> Option<icons::IconName>;
+    fn icon(&self, window: &Window, cx: &App) -> Option<icons::SvgIcon>;
     fn icon_tooltip(&self, window: &Window, cx: &App) -> Option<&'static str>;
     fn toggle_action(&self) -> Box<dyn Action>;
     fn icon_label(&self, _window: &Window, _: &App) -> Option<String> {
@@ -122,7 +122,7 @@ pub trait PanelHandle: Send + Sync {
     fn min_size(&self, window: &Window, cx: &App) -> Option<Pixels>;
     fn initial_size_state(&self, window: &Window, cx: &App) -> PanelSizeState;
     fn size_state_changed(&self, window: &mut Window, cx: &mut App);
-    fn icon(&self, window: &Window, cx: &App) -> Option<icons::IconName>;
+    fn icon(&self, window: &Window, cx: &App) -> Option<icons::SvgIcon>;
     fn icon_tooltip(&self, window: &Window, cx: &App) -> Option<&'static str>;
     fn toggle_action(&self, window: &Window, cx: &App) -> Box<dyn Action>;
     fn icon_label(&self, window: &Window, cx: &App) -> Option<String>;
@@ -186,7 +186,7 @@ where
         self.update(cx, |this, cx| this.size_state_changed(window, cx));
     }
 
-    fn icon(&self, window: &Window, cx: &App) -> Option<icons::IconName> {
+    fn icon(&self, window: &Window, cx: &App) -> Option<icons::SvgIcon> {
         self.read(cx).icon(window, cx)
     }
 

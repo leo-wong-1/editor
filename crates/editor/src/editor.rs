@@ -403,7 +403,6 @@ use hover_links::find_file;
 use hover_popover::HoverState;
 use hover_popover::hide_hover;
 pub use hover_popover::hover_markdown_style;
-use icons::IconName;
 use indent_guides::ActiveIndentGuidesState;
 use inlays::InlaySplice;
 use inlays::inlay_hints::InlayHintRefreshReason;
@@ -2778,9 +2777,9 @@ impl Editor {
 
     fn render_gutter_hover_button(&self, row: DisplayRow, cx: &Context<Self>) -> IconButton {
         let (icon, color, tooltip) = if self.gutter_copied_row.0 == Some(row) {
-            (IconName::Check, Color::Success, "Copied!")
+            (icons::CHECK, Color::Success, "Copied!")
         } else {
-            (IconName::Bookmark, Color::Info, "Copy File Location")
+            (icons::BOOKMARK, Color::Info, "Copy File Location")
         };
         IconButton::new(("copy_file_location_button", row.0 as usize), icon)
             .icon_size(IconSize::XSmall)

@@ -653,8 +653,8 @@ impl Delegate {
             Entry::Header(path) => {
                 let file_name = path.path.file_name().map_or_default(str::to_owned);
                 let directory = path.path.parent().map(|x| x.display()).map_or_default(SharedString::new);
-                let file_icon = FileIcons::get_icon(path.path.as_std_path(), cx)
-                    .map(|icon| Icon::from_path(icon).color(Color::Muted).size(IconSize::Small));
+                let file_icon =
+                    Icon::new(FileIcons::get_icon(path.path.as_std_path())).color(Color::Muted).size(IconSize::Small);
                 let is_collapsed = self.collapsed_paths.contains(path);
                 let toggle_path = path.clone();
                 let tooltip_focus_handle = self.focus_handle.clone();
@@ -701,7 +701,7 @@ impl Delegate {
                                                     }
                                                 })),
                                         )
-                                        .children(file_icon),
+                                        .child(file_icon),
                                 )
                                 .child(h_flex().gap_1().child(Label::new(file_name).size(LabelSize::Small)).when(
                                     !directory.is_empty(),

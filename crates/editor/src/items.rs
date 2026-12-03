@@ -36,7 +36,6 @@ use gpui::Window;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 use gpui_util::TryFutureExt as _;
-use icons::IconName;
 use language::Buffer;
 use language::BufferRow;
 use language::CharKind;
@@ -208,9 +207,7 @@ impl Item for Editor {
     }
 
     fn tab_icon(&self, _: &Window, cx: &App) -> Option<Icon> {
-        path_for_buffer(&self.buffer, 0, true, cx)
-            .and_then(|path| FileIcons::get_icon(Path::new(&*path), cx))
-            .map(Icon::from_path)
+        path_for_buffer(&self.buffer, 0, true, cx).map(|path| Icon::new(FileIcons::get_icon(Path::new(&*path))))
     }
 
     fn tab_content(&self, params: TabContentParams, _: &Window, cx: &App) -> AnyElement {
@@ -1105,16 +1102,6 @@ pub async fn open_resolved_target(
 
 pub const fn entry_label_color(selected: bool) -> Color {
     if selected { Color::Default } else { Color::Muted }
-}
-
-pub const fn entry_diagnostic_aware_icon_name_and_color(
-    diagnostic_severity: Option<DiagnosticSeverity>,
-) -> Option<(IconName, Color)> {
-    match diagnostic_severity {
-        Some(DiagnosticSeverity::ERROR) => Some((IconName::Close, Color::Error)),
-        Some(DiagnosticSeverity::WARNING) => Some((IconName::Triangle, Color::Warning)),
-        _ => None,
-    }
 }
 
 pub const fn entry_diagnostic_aware_icon_decoration_and_color(

@@ -15,7 +15,6 @@ use usvg::fontdb::Stretch;
 use usvg::fontdb::Style;
 use usvg::fontdb::Weight;
 
-use crate::AssetSource;
 use crate::DevicePixels;
 use crate::IsZero as _;
 use crate::RenderImage;
@@ -74,7 +73,6 @@ pub struct RenderSvgParams {
 #[derive(Clone)]
 /// A struct holding everything necessary to render SVGs.
 pub struct SvgRenderer {
-    asset_source: Arc<dyn AssetSource>,
     usvg_options: Arc<usvg::Options<'static>>,
 }
 
@@ -112,8 +110,8 @@ impl From<f32> for SvgSize {
 }
 
 impl SvgRenderer {
-    /// Creates a new SVG renderer with the provided asset source.
-    pub(crate) fn new(asset_source: Arc<dyn AssetSource>) -> Self {
+    /// Creates a new SVG renderer.
+    pub(crate) fn new() -> Self {
         static SYSTEM_FONT_DB: LazyLock<Arc<Database>> = LazyLock::new(|| {
             let mut db = Database::new();
             db.load_system_fonts();
@@ -149,7 +147,7 @@ impl SvgRenderer {
             font_resolver: usvg::FontResolver { select_font: font_resolver, select_fallback: fallback_selection },
             ..Default::default()
         };
-        Self { asset_source, usvg_options: Arc::new(options) }
+        Self { usvg_options: Arc::new(options) }
     }
 
     /// Parses SVG data into a [`ParsedSvg`] that can be rasterized at any scale.
@@ -188,28 +186,15 @@ impl SvgRenderer {
     pub(crate) fn render_alpha_mask(
         &self,
         params: &RenderSvgParams,
-        bytes: Option<&[u8]>,
-    ) -> Result<Option<(Size<DevicePixels>, Vec<u8>)>> {
+        bytes: &[u8],
+    ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
         anyhow::ensure!(!params.size.is_zero(), "can't render at a zero size");
+        let pixmap = self.render_pixmap(bytes, SvgSize::Size(params.size))?;
 
-        let render_pixmap = |bytes| {
-            let pixmap = self.render_pixmap(bytes, SvgSize::Size(params.size))?;
-
-            // Convert the pixmap's pixels into an alpha mask.
-            let size =
-                Size::new(DevicePixels(pixmap.width().cast_signed()), DevicePixels(pixmap.height().cast_signed()));
-            let alpha_mask = pixmap.pixels().iter().map(|p| p.alpha()).collect::<Vec<_>>();
-
-            Ok(Some((size, alpha_mask)))
-        };
-
-        if let Some(bytes) = bytes {
-            render_pixmap(bytes)
-        } else if let Some(bytes) = self.asset_source.load(&params.path)? {
-            render_pixmap(&bytes)
-        } else {
-            Ok(None)
-        }
+        // Convert the pixmap's pixels into an alpha mask.
+        let size = Size::new(DevicePixels(pixmap.width().cast_signed()), DevicePixels(pixmap.height().cast_signed()));
+        let alpha_mask = pixmap.pixels().iter().map(|p| p.alpha()).collect::<Vec<_>>();
+        Ok((size, alpha_mask))
     }
 
     fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
@@ -263,7 +248,7 @@ mod tests {
 
     #[test]
     fn parsed_size_uses_the_authored_viewport() {
-        let renderer = super::SvgRenderer::new(std::sync::Arc::new(()));
+        let renderer = super::SvgRenderer::new();
         let svg = renderer.parse_svg(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 12"/>"#).unwrap();
         assert_eq!(svg.size(), crate::size(crate::px(24.), crate::px(12.)));
     }

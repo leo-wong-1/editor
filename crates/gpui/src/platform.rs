@@ -1745,7 +1745,6 @@ impl From<String> for ClipboardString {
 
 #[cfg(test)]
 mod image_tests {
-    use std::sync::Arc;
     use std::time::Duration;
 
     use crate::ClipboardString;
@@ -1794,7 +1793,7 @@ mod image_tests {
     #[test]
     fn animated_webp_image_to_image_data_decodes_frames() {
         let image = Image::from_bytes(ImageFormat::Webp, ANIMATED_WEBP.to_vec());
-        let render_image = image.to_image_data(SvgRenderer::new(Arc::new(()))).unwrap();
+        let render_image = image.to_image_data(SvgRenderer::new()).unwrap();
 
         assert_eq!(render_image.frame_count(), 2);
         assert_eq!(render_image.size(0), size(1.into(), 1.into()));

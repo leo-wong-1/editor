@@ -24,7 +24,6 @@ use gpui::div;
 use gpui::relative;
 use gpui::rems;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use markdown::Markdown;
 use markdown::MarkdownElement;
 use project::git_store::Repository;
@@ -268,7 +267,7 @@ impl Render for CommitTooltip {
                                             Button::new("commit-sha-button", short_commit_id.clone())
                                                 .color(Color::Muted)
                                                 .start_icon(
-                                                    Icon::new(IconName::FileGit)
+                                                    Icon::new(icons::FILE_GIT)
                                                         .size(IconSize::Small)
                                                         .color(Color::Muted),
                                                 )
@@ -317,7 +316,7 @@ fn shallow_boundary_notice(
                     .items_start()
                     .child(
                         h_flex().w(icon_width).justify_center().child(
-                            Icon::new(IconName::Warning)
+                            Icon::new(icons::WARNING)
                                 .size(IconSize::Small)
                                 .color(Color::Warning),
                         ),

@@ -137,3 +137,23 @@
   reports progress, which can last minutes. Only rotation is animated this
   way; upstream's general `TimedTransformation` (easings, alpha, scale) isn't
   ported. `Animation` has no frame-rate cap any more.
+
+## Icons
+
+Every icon is a const in the `icons` crate, one per SVG under `assets/icons`
+(`icons::CHECK`, `icons::file::RUST`, `icons::knockout::X_FG`), of type
+`SvgIcon` (path + bytes; identity is the path). So:
+
+- icons are named in one place and referred to as Rust items; a missing file
+  is a compile error, not a runtime lookup failure;
+- each const's bytes live in a `static` array it owns, so the binary holds one
+  copy however many crates use it (a const pointing at anonymous bytes would
+  be copied into every crate), and the linker drops icons nothing names;
+- there is no asset source: `svg().embedded(path, bytes)` paints the bytes,
+  the path only keys the sprite cache, and `img()` loads only files on disk;
+- `cargo lint` (`unused_pub`) reports a const nothing uses, and a unit test in
+  `icons` reports an SVG without a const, so the folder and the list hold only
+  what ships.
+
+`FileIcons` returns `SvgIcon`s too, always some icon (plain file / folder as
+the fallback). There are no raster or on-disk icon sources.

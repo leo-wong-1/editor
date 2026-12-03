@@ -80,7 +80,7 @@ use gpui::px;
 use gpui::size;
 use gpui::uniform_list;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 use indexmap::IndexMap;
 use language::BufferSnapshot;
 use language::DiskState;
@@ -2046,8 +2046,7 @@ impl OutlinePanel {
             FsEntry::File(FsEntryFile { worktree_id, entry, buffer_id, .. }) => {
                 let name = self.entry_name(*worktree_id, entry, cx);
                 let color = entry_git_aware_label_color(entry.git_summary, entry.is_ignored, is_active);
-                let icon = FileIcons::get_icon(Path::new(&name), cx)
-                    .map(|icon_path| Icon::from_path(icon_path).color(color).into_any_element());
+                let icon = Some(Icon::new(FileIcons::get_icon(Path::new(&name))).color(color).into_any_element());
                 (
                     ElementId::from(("buffer", buffer_id.as_u64())),
                     HighlightedLabel::new(
@@ -2073,7 +2072,7 @@ impl OutlinePanel {
                     .contains(&CollapsedEntry::Dir(directory.worktree_id, Arc::clone(&directory.entry.path)));
                 let color =
                     entry_git_aware_label_color(directory.entry.git_summary, directory.entry.is_ignored, is_active);
-                let icon = self.folder_icon(is_expanded, directory.entry.path.as_std_path(), color, cx);
+                let icon = Self::folder_icon(is_expanded, directory.entry.path.as_std_path(), color);
                 (
                     directory_element_id(directory.worktree_id, directory.first_buffer_id, &directory.entry.path),
                     HighlightedLabel::new(
@@ -2091,8 +2090,8 @@ impl OutlinePanel {
                     Some(buffer_snapshot) => match buffer_snapshot.file() {
                         Some(file) => {
                             let name = file.file_name(cx).to_owned();
-                            let icon = FileIcons::get_icon(Path::new(&name), cx)
-                                .map(|icon_path| Icon::from_path(icon_path).color(color).into_any_element());
+                            let icon =
+                                Some(Icon::new(FileIcons::get_icon(Path::new(&name))).color(color).into_any_element());
                             (icon, name)
                         }
                         None => (None, "Untitled".to_owned()),
@@ -2151,7 +2150,7 @@ impl OutlinePanel {
             let is_ignored = folded_dir.entries.iter().any(|entry| entry.is_ignored);
             let git_status = folded_dir.entries.first().map_or_default(|entry| entry.git_summary);
             let color = entry_git_aware_label_color(git_status, is_ignored, is_active);
-            let icon = self.folder_icon(is_expanded, Path::new(&name), color, cx);
+            let icon = Self::folder_icon(is_expanded, Path::new(&name), color);
             (
                 folded_dir.entries.last().map_or_else(
                     || ElementId::from(("empty-folded-dirs", folded_dir.worktree_id.to_usize())),
@@ -2251,8 +2250,7 @@ impl OutlinePanel {
     }
 
     fn chevron_toggle(&self, entry: PanelEntry, is_expanded: bool, color: Color, cx: &Context<Self>) -> AnyElement {
-        let chevron = FileIcons::get_chevron_icon(is_expanded, cx)
-            .map_or_else(empty_icon, |path| Icon::from_path(path).color(color).into_any_element());
+        let chevron = Icon::new(FileIcons::get_chevron_icon(is_expanded)).color(color).into_any_element();
         self.expand_collapse_icon(entry, is_expanded, chevron, cx)
     }
 
@@ -2281,9 +2279,8 @@ impl OutlinePanel {
             .into_any_element()
     }
 
-    fn folder_icon(&self, is_expanded: bool, path: &Path, color: Color, cx: &Context<Self>) -> AnyElement {
-        let icon = FileIcons::get_folder_icon(is_expanded, path, cx)
-            .map_or_else(empty_icon, |icon_path| Icon::from_path(icon_path).color(color).into_any_element());
+    fn folder_icon(is_expanded: bool, path: &Path, color: Color) -> AnyElement {
+        let icon = Icon::new(FileIcons::get_folder_icon(is_expanded, path)).color(color).into_any_element();
         h_flex().flex_none().gap_0p5().child(empty_icon()).child(icon).into_any_element()
     }
 
@@ -4165,9 +4162,9 @@ impl OutlinePanel {
 
     fn render_filter_footer(&self, pinned: bool, cx: &Context<Self>) -> Div {
         let (pin_button_id, icon, icon_tooltip) = if pinned {
-            ("unpin_button", IconName::Unpin, "Unpin Outline")
+            ("unpin_button", icons::UNPIN, "Unpin Outline")
         } else {
-            ("pin_button", IconName::Pin, "Pin Active Outline")
+            ("pin_button", icons::PIN, "Pin Active Outline")
         };
 
         let has_query = self.query(cx).is_some();
@@ -4182,14 +4179,14 @@ impl OutlinePanel {
                 h_flex()
                     .w_full()
                     .gap_1p5()
-                    .child(Icon::new(IconName::MagnifyingGlass).size(IconSize::Small).color(Color::Muted))
+                    .child(Icon::new(icons::MAGNIFYING_GLASS).size(IconSize::Small).color(Color::Muted))
                     .child(self.filter_editor.clone()),
             )
             .child(
                 h_flex()
                     .when(has_query, |this| {
                         this.child(
-                            IconButton::new("clear_filter", IconName::Close)
+                            IconButton::new("clear_filter", icons::CLOSE)
                                 .shape(IconButtonShape::Square)
                                 .tooltip(Tooltip::text("Clear Filter"))
                                 .on_click(cx.listener(|outline_panel, _, window, cx| {
@@ -4276,8 +4273,8 @@ impl Panel for OutlinePanel {
         Some(SIDEBAR_MIN_WIDTH)
     }
 
-    fn icon(&self, _: &Window, _: &App) -> Option<IconName> {
-        Some(IconName::ListTree)
+    fn icon(&self, _: &Window, _: &App) -> Option<SvgIcon> {
+        Some(icons::LIST_TREE)
     }
 
     fn icon_tooltip(&self, _window: &Window, _: &App) -> Option<&'static str> {

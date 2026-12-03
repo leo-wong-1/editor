@@ -15,7 +15,7 @@ use gpui::Window;
 use gpui::div;
 use gpui::relative;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 
 use crate::Color;
 use crate::DynamicSpacing;
@@ -224,26 +224,26 @@ fn render_keybinding_keystroke_with_style(
     elements
 }
 
-fn icon_for_key(key: &str, platform_style: PlatformStyle) -> Option<IconName> {
+fn icon_for_key(key: &str, platform_style: PlatformStyle) -> Option<SvgIcon> {
     match key {
-        "left" => Some(IconName::ArrowLeft),
-        "right" => Some(IconName::ArrowRight),
-        "up" => Some(IconName::ArrowUp),
-        "down" => Some(IconName::ArrowDown),
-        "backspace" => Some(IconName::Backspace),
-        "delete" => Some(IconName::Delete),
-        "return" => Some(IconName::Return),
-        "enter" => Some(IconName::Return),
-        "tab" => Some(IconName::Tab),
-        "space" => Some(IconName::Space),
-        "escape" => Some(IconName::Escape),
-        "pagedown" => Some(IconName::PageDown),
-        "pageup" => Some(IconName::PageUp),
-        "shift" if platform_style == PlatformStyle::Mac => Some(IconName::Shift),
-        "control" if platform_style == PlatformStyle::Mac => Some(IconName::Control),
-        "platform" if platform_style == PlatformStyle::Mac => Some(IconName::Command),
-        "function" if platform_style == PlatformStyle::Mac => Some(IconName::Control),
-        "alt" if platform_style == PlatformStyle::Mac => Some(IconName::Option),
+        "left" => Some(icons::ARROW_LEFT),
+        "right" => Some(icons::ARROW_RIGHT),
+        "up" => Some(icons::ARROW_UP),
+        "down" => Some(icons::ARROW_DOWN),
+        "backspace" => Some(icons::BACKSPACE),
+        "delete" => Some(icons::DELETE),
+        "return" => Some(icons::RETURN),
+        "enter" => Some(icons::RETURN),
+        "tab" => Some(icons::TAB),
+        "space" => Some(icons::SPACE),
+        "escape" => Some(icons::ESCAPE),
+        "pagedown" => Some(icons::PAGE_DOWN),
+        "pageup" => Some(icons::PAGE_UP),
+        "shift" if platform_style == PlatformStyle::Mac => Some(icons::SHIFT),
+        "control" if platform_style == PlatformStyle::Mac => Some(icons::CONTROL),
+        "platform" if platform_style == PlatformStyle::Mac => Some(icons::COMMAND),
+        "function" if platform_style == PlatformStyle::Mac => Some(icons::CONTROL),
+        "alt" if platform_style == PlatformStyle::Mac => Some(icons::OPTION),
         _ => None,
     }
 }
@@ -259,7 +259,7 @@ fn render_modifiers_with_style(
     #[derive(Clone)]
     enum KeyOrIcon {
         Key(&'static str),
-        Icon(IconName),
+        Icon(SvgIcon),
     }
 
     struct Modifier {
@@ -274,11 +274,11 @@ fn render_modifiers_with_style(
 
     let table = {
         [
-            Modifier { enabled: modifiers.function, mac: mac_modifier(IconName::Control, "Fn") },
-            Modifier { enabled: modifiers.control, mac: mac_modifier(IconName::Control, "⌃") },
-            Modifier { enabled: modifiers.alt, mac: mac_modifier(IconName::Option, "⌥") },
-            Modifier { enabled: modifiers.platform, mac: mac_modifier(IconName::Command, "⌘") },
-            Modifier { enabled: modifiers.shift, mac: mac_modifier(IconName::Shift, "⇧") },
+            Modifier { enabled: modifiers.function, mac: mac_modifier(icons::CONTROL, "Fn") },
+            Modifier { enabled: modifiers.control, mac: mac_modifier(icons::CONTROL, "⌃") },
+            Modifier { enabled: modifiers.alt, mac: mac_modifier(icons::OPTION, "⌥") },
+            Modifier { enabled: modifiers.platform, mac: mac_modifier(icons::COMMAND, "⌘") },
+            Modifier { enabled: modifiers.shift, mac: mac_modifier(icons::SHIFT, "⇧") },
         ]
     };
 
@@ -366,7 +366,7 @@ impl LabelKey {
 
 #[derive(IntoElement)]
 struct KeyIcon {
-    icon: IconName,
+    icon: SvgIcon,
     color: Option<Color>,
     size: Option<AbsoluteLength>,
 }
@@ -382,7 +382,7 @@ impl RenderOnce for KeyIcon {
 }
 
 impl KeyIcon {
-    const fn new(icon: IconName, color: Option<Color>) -> Self {
+    const fn new(icon: SvgIcon, color: Option<Color>) -> Self {
         Self { icon, color, size: None }
     }
 

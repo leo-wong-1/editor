@@ -27,7 +27,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Buffer;
 use language::Capability;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -273,7 +272,7 @@ impl Item for MultiDiffView {
     type Event = EditorEvent;
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::Diff).color(Color::Muted))
+        Some(Icon::new(icons::DIFF).color(Color::Muted))
     }
 
     fn tab_tooltip_text(&self, _cx: &App) -> Option<SharedString> {

@@ -7,7 +7,6 @@ use gpui::RenderOnce;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui::div;
-use icons::IconName;
 
 use crate::Color;
 use crate::Icon;
@@ -63,25 +62,25 @@ impl RenderOnce for Banner {
 
         let (icon, icon_color, bg_color, border_color) = match self.severity {
             Severity::Info => (
-                IconName::Info,
+                icons::INFO,
                 Color::Muted,
                 theme::theme().status().info_background.opacity(0.5),
                 theme::theme().colors().border.opacity(0.5),
             ),
             Severity::Success => (
-                IconName::Check,
+                icons::CHECK,
                 Color::Success,
                 theme::theme().status().success.opacity(0.1),
                 theme::theme().status().success.opacity(0.2),
             ),
             Severity::Warning => (
-                IconName::Warning,
+                icons::WARNING,
                 Color::Warning,
                 theme::theme().status().warning_background.opacity(0.5),
                 theme::theme().status().warning_border.opacity(0.4),
             ),
             Severity::Error => (
-                IconName::XCircle,
+                icons::X_CIRCLE,
                 Color::Error,
                 theme::theme().status().error.opacity(0.1),
                 theme::theme().status().error.opacity(0.2),

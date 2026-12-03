@@ -57,7 +57,6 @@ use super::GoToHunk;
 use super::GoToPreviousHunk;
 use super::IconButton;
 use super::IconButtonShape;
-use super::IconName;
 use super::IconSize;
 use super::IntoElement as _;
 use super::Itertools as _;
@@ -1158,7 +1157,7 @@ fn render_diff_hunk_controls(
         })
         .when(show_hunk_navigation, |el| {
             el.child(
-                IconButton::new(("next-hunk", row as u64), IconName::ArrowDown)
+                IconButton::new(("next-hunk", row as u64), icons::ARROW_DOWN)
                     .shape(IconButtonShape::Square)
                     .icon_size(IconSize::Small)
                     // .disabled(!has_multiple_hunks)
@@ -1186,7 +1185,7 @@ fn render_diff_hunk_controls(
                     }),
             )
             .child(
-                IconButton::new(("prev-hunk", row as u64), IconName::ArrowUp)
+                IconButton::new(("prev-hunk", row as u64), icons::ARROW_UP)
                     .shape(IconButtonShape::Square)
                     .icon_size(IconSize::Small)
                     // .disabled(!has_multiple_hunks)

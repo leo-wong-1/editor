@@ -568,8 +568,8 @@ impl PickerDelegate for LspLocationsDelegate {
             Entry::Header(path) => {
                 let file_name = path.path.file_name().map_or_default(str::to_owned);
                 let directory = path.path.parent().map(|x| x.display()).map_or_default(SharedString::new);
-                let file_icon = FileIcons::get_icon(path.path.as_std_path(), cx)
-                    .map(|icon| Icon::from_path(icon).color(Color::Muted).size(IconSize::Small));
+                let file_icon =
+                    Icon::new(FileIcons::get_icon(path.path.as_std_path())).color(Color::Muted).size(IconSize::Small);
                 Some(
                     h_flex()
                         .w_full()
@@ -577,7 +577,7 @@ impl PickerDelegate for LspLocationsDelegate {
                         .px(DynamicSpacing::Base06.rems())
                         .py_1()
                         .gap_1p5()
-                        .children(file_icon)
+                        .child(file_icon)
                         .child(h_flex().gap_1().child(Label::new(file_name).size(LabelSize::Small)).when(
                             !directory.is_empty(),
                             |this| {

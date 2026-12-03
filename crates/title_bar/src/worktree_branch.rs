@@ -10,7 +10,7 @@ use gpui::FluentBuilder as _;
 use gpui::IntoElement as _;
 use gpui::ParentElement as _;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 use project::git_store::Repository;
 use ui::Button;
 use ui::ButtonCommon as _;
@@ -30,18 +30,18 @@ const MAX_BRANCH_NAME_LENGTH: usize = 40;
 const MAX_SHORT_SHA_LENGTH: usize = 8;
 
 /// The branch icon, coloured by the repository's most pressing change kind.
-fn branch_status_icon(status: GitSummary) -> (IconName, Color) {
+fn branch_status_icon(status: GitSummary) -> (SvgIcon, Color) {
     let tracked = status.index + status.worktree;
     if status.conflict > 0 {
-        (IconName::Warning, Color::VersionControlConflict)
+        (icons::WARNING, Color::VersionControlConflict)
     } else if tracked.modified > 0 {
-        (IconName::SquareDot, Color::VersionControlModified)
+        (icons::SQUARE_DOT, Color::VersionControlModified)
     } else if tracked.added > 0 || status.untracked > 0 {
-        (IconName::SquarePlus, Color::VersionControlAdded)
+        (icons::SQUARE_PLUS, Color::VersionControlAdded)
     } else if tracked.deleted > 0 {
-        (IconName::SquareMinus, Color::VersionControlDeleted)
+        (icons::SQUARE_MINUS, Color::VersionControlDeleted)
     } else {
-        (IconName::GitBranch, Color::Muted)
+        (icons::GIT_BRANCH, Color::Muted)
     }
 }
 
@@ -107,7 +107,7 @@ impl TitleBar {
                     header_text_button("worktree_picker_trigger", label)
                         .color(Color::Muted)
                         .loading(is_creating)
-                        .start_icon(Icon::new(IconName::GitWorktree).size(IconSize::Small).color(Color::Muted)),
+                        .start_icon(Icon::new(icons::GIT_WORKTREE).size(IconSize::Small).color(Color::Muted)),
                     move |_window, cx| {
                         Tooltip::with_meta(
                             "Worktree",
@@ -129,7 +129,7 @@ impl TitleBar {
             let (icon, icon_color) = status_icon;
             let trigger = if is_detached_head {
                 header_text_button("project_branch_trigger", "Create Branch")
-                    .start_icon(Icon::new(IconName::GitBranchPlus).size(IconSize::Small).color(Color::Muted))
+                    .start_icon(Icon::new(icons::GIT_BRANCH_PLUS).size(IconSize::Small).color(Color::Muted))
             } else {
                 header_text_button("project_branch_trigger", branch_name)
                     .color(Color::Muted)
@@ -161,7 +161,6 @@ mod tests {
     use git::status::GitSummary;
     use git::status::TrackedSummary;
     use gpui_shared_string::SharedString;
-    use icons::IconName;
     use ui::Color;
 
     use super::branch_status_icon;
@@ -169,20 +168,20 @@ mod tests {
 
     #[test]
     fn branch_status_icon_works() {
-        assert_eq!(branch_status_icon(GitSummary::UNCHANGED), (IconName::GitBranch, Color::Muted));
-        assert_eq!(branch_status_icon(GitSummary::UNTRACKED), (IconName::SquarePlus, Color::VersionControlAdded));
+        assert_eq!(branch_status_icon(GitSummary::UNCHANGED), (icons::GIT_BRANCH, Color::Muted));
+        assert_eq!(branch_status_icon(GitSummary::UNTRACKED), (icons::SQUARE_PLUS, Color::VersionControlAdded));
         let modified = GitSummary {
             worktree: TrackedSummary { modified: 1, ..TrackedSummary::UNCHANGED },
             ..GitSummary::UNCHANGED
         };
-        assert_eq!(branch_status_icon(modified), (IconName::SquareDot, Color::VersionControlModified));
+        assert_eq!(branch_status_icon(modified), (icons::SQUARE_DOT, Color::VersionControlModified));
         let deleted =
             GitSummary { index: TrackedSummary { deleted: 1, ..TrackedSummary::UNCHANGED }, ..GitSummary::UNCHANGED };
-        assert_eq!(branch_status_icon(deleted), (IconName::SquareMinus, Color::VersionControlDeleted));
+        assert_eq!(branch_status_icon(deleted), (icons::SQUARE_MINUS, Color::VersionControlDeleted));
         // A conflict outranks every other change.
         assert_eq!(
             branch_status_icon(GitSummary::CONFLICT + modified),
-            (IconName::Warning, Color::VersionControlConflict)
+            (icons::WARNING, Color::VersionControlConflict)
         );
     }
 

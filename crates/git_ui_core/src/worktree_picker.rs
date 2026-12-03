@@ -40,7 +40,6 @@ use gpui::actions;
 use gpui::div;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use picker::Picker;
 use picker::PickerDelegate;
 use picker::PickerEditorPosition;
@@ -941,7 +940,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                 let is_deleting = self.deleting_worktree_paths.contains(&worktree.path);
                 let can_delete = self.can_delete_worktree(worktree);
 
-                let entry_icon = if is_current { IconName::Check } else { IconName::GitWorktree };
+                let entry_icon = if is_current { icons::CHECK } else { icons::GIT_WORKTREE };
                 let picker = cx.entity();
 
                 Some(
@@ -1005,7 +1004,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                                 h_flex()
                                     .gap_1()
                                     .child(
-                                        Icon::new(IconName::LoadCircle)
+                                        Icon::new(icons::LOAD_CIRCLE)
                                             .size(IconSize::Small)
                                             .color(Color::Muted)
                                             .with_rotate_animation(2),
@@ -1015,7 +1014,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                         })
                         .when(!is_deleting && !is_current, |this| {
                             let open_in_new_window_button =
-                                IconButton::new(("open-new-window", ix), IconName::ArrowUpRight)
+                                IconButton::new(("open-new-window", ix), icons::ARROW_UP_RIGHT)
                                     .icon_size(IconSize::Small)
                                     .tooltip(Tooltip::text("Open in New Window"))
                                     .on_click(cx.listener(move |picker, _, window, cx| {
@@ -1047,7 +1046,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                                     cx.notify();
                                 }))
                                 .child(
-                                    IconButton::new(("delete-worktree", ix), IconName::Trash)
+                                    IconButton::new(("delete-worktree", ix), icons::TRASH)
                                         .icon_size(IconSize::Small)
                                         .when(force_delete, |this| this.icon_color(Color::Error))
                                         .tooltip(move |_, cx| {
@@ -1226,7 +1225,7 @@ fn create_new_list_item(
                 .w_full()
                 .gap_2p5()
                 .child(
-                    Icon::new(IconName::Plus)
+                    Icon::new(icons::PLUS)
                         .map(|this| if is_disabled { this.color(Color::Disabled) } else { this.color(Color::Muted) })
                         .size(IconSize::Small),
                 )

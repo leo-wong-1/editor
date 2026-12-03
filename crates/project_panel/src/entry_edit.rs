@@ -15,7 +15,6 @@ use gpui::Task;
 use gpui::TaskExt as _;
 use gpui::Window;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::WorktreeId;
 use multi_buffer::MultiBufferOffset;
 use notifications::status_toast::StatusToast;
@@ -566,7 +565,7 @@ impl ProjectPanel {
         let message = format!("Failed to move {failed_count} of {total_count} {noun} to the trash.");
 
         let toast = StatusToast::new(message, cx, |this, _| {
-            this.icon(Icon::new(IconName::XCircle).size(IconSize::Small).color(Color::Error)).dismiss_button(true)
+            this.icon(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error)).dismiss_button(true)
         });
 
         self.workspace

@@ -409,10 +409,10 @@ impl Editor {
         cx: &Context<Self>,
     ) -> IconButton {
         let (icon, color) = match task_status {
-            Some(RunnableTaskStatus::Running) => (icons::IconName::PlayOutlined, Color::Accent),
-            Some(RunnableTaskStatus::Passed) => (icons::IconName::Check, Color::Success),
-            Some(RunnableTaskStatus::Failed) => (icons::IconName::XCircle, Color::Error),
-            None => (icons::IconName::PlayOutlined, Color::Muted),
+            Some(RunnableTaskStatus::Running) => (icons::PLAY_OUTLINED, Color::Accent),
+            Some(RunnableTaskStatus::Passed) => (icons::CHECK, Color::Success),
+            Some(RunnableTaskStatus::Failed) => (icons::X_CIRCLE, Color::Error),
+            None => (icons::PLAY_OUTLINED, Color::Muted),
         };
 
         IconButton::new(("run_indicator", row.0 as usize), icon)

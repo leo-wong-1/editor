@@ -51,7 +51,7 @@ use gpui::px;
 use gpui::rems;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
+use icons::SvgIcon;
 use notifications::status_toast::StatusToast;
 use project::git_store::Repository;
 use project_diff::ProjectDiff;
@@ -445,7 +445,7 @@ impl Render for RenameBranchModal {
                     .pb_1()
                     .w_full()
                     .gap_1p5()
-                    .child(Icon::new(IconName::GitBranch).size(IconSize::XSmall))
+                    .child(Icon::new(icons::GIT_BRANCH).size(IconSize::XSmall))
                     .child(
                         Headline::new(format!("Rename Branch ({})", self.current_branch)).size(HeadlineSize::XSmall),
                     ),
@@ -550,7 +550,7 @@ impl Render for CreateTagModal {
                     .pb_1()
                     .w_full()
                     .gap_1p5()
-                    .child(Icon::new(IconName::GitCommit).size(IconSize::XSmall))
+                    .child(Icon::new(icons::GIT_COMMIT).size(IconSize::XSmall))
                     .child(Headline::new(title).size(HeadlineSize::XSmall)),
             )
             .child(div().px_3().pb_3().w_full().child(self.editor.clone()))
@@ -828,7 +828,7 @@ impl Render for RefPickerModal {
                     .pb_1()
                     .w_full()
                     .gap_1p5()
-                    .child(Icon::new(IconName::Hash).size(IconSize::XSmall))
+                    .child(Icon::new(icons::HASH).size(IconSize::XSmall))
                     .child(Headline::new("View Commit").size(HeadlineSize::XSmall)),
             )
             .child(div().px_3().w_full().child(self.editor.clone()))
@@ -851,7 +851,7 @@ fn show_ref_picker(workspace: &mut Workspace, _: &git::ViewCommit, window: &mut 
 pub(crate) struct PrimaryRemoteAction {
     pub(crate) label: &'static str,
     /// Shown when there are no ahead / behind counts to show instead.
-    pub(crate) icon: Option<IconName>,
+    pub(crate) icon: Option<SvgIcon>,
     pub(crate) ahead: u32,
     pub(crate) behind: u32,
     pub(crate) action: Box<dyn Action>,
@@ -868,7 +868,7 @@ pub(crate) fn primary_remote_action(branch: &Branch, show_fetch_button: bool) ->
             match (*ahead, *behind) {
                 (0, 0) if show_fetch_button => action(
                     "Fetch",
-                    Some(IconName::ArrowCircle),
+                    Some(icons::ARROW_CIRCLE),
                     0,
                     0,
                     Box::new(git::Fetch),
@@ -886,7 +886,7 @@ pub(crate) fn primary_remote_action(branch: &Branch, show_fetch_button: bool) ->
         }
         Some(Upstream { tracking: UpstreamTracking::Gone, .. }) => action(
             "Republish",
-            Some(IconName::ExpandUp),
+            Some(icons::EXPAND_UP),
             0,
             0,
             Box::new(git::Push),
@@ -895,7 +895,7 @@ pub(crate) fn primary_remote_action(branch: &Branch, show_fetch_button: bool) ->
         ),
         None => action(
             "Publish",
-            Some(IconName::ExpandUp),
+            Some(icons::EXPAND_UP),
             0,
             0,
             Box::new(git::Push),
@@ -981,17 +981,17 @@ fn render_remote_button(
                 h_flex()
                     .ml_neg_0p5()
                     .when(behind > 0, |this| {
-                        this.child(Icon::new(IconName::ArrowDown).size(IconSize::XSmall)).child(count(behind))
+                        this.child(Icon::new(icons::ARROW_DOWN).size(IconSize::XSmall)).child(count(behind))
                     })
                     .when(ahead > 0, |this| {
-                        this.child(Icon::new(IconName::ArrowUp).size(IconSize::XSmall)).child(count(ahead))
+                        this.child(Icon::new(icons::ARROW_UP).size(IconSize::XSmall)).child(count(ahead))
                     }),
             )
         })
         .when_some(icon, |this, icon| {
             if is_in_progress {
                 this.child(
-                    Icon::new(IconName::LoadCircle)
+                    Icon::new(icons::LOAD_CIRCLE)
                         .size(IconSize::XSmall)
                         .color(Color::Disabled)
                         .with_rotate_animation(2),
@@ -1028,7 +1028,7 @@ fn render_remote_button(
 
 pub(crate) fn render_split_button_chevron_trigger(id: impl Into<ElementId>, menu_open: bool) -> ButtonLike {
     let chevron_button_size = rems_from_px(20_f32);
-    let chevron_icon = if menu_open { IconName::ChevronUp } else { IconName::ChevronDown };
+    let chevron_icon = if menu_open { icons::CHEVRON_UP } else { icons::CHEVRON_DOWN };
 
     ButtonLike::new_rounded_right(id)
         .layer(ElevationIndex::ModalSurface)
@@ -1055,13 +1055,13 @@ impl RenderOnce for GitStatusIcon {
         let status = self.status;
 
         let (icon_name, color) = if status.is_conflicted() {
-            (IconName::Warning, theme::theme().colors().version_control_conflict)
+            (icons::WARNING, theme::theme().colors().version_control_conflict)
         } else if status.is_deleted() {
-            (IconName::SquareMinus, theme::theme().colors().version_control_deleted)
+            (icons::SQUARE_MINUS, theme::theme().colors().version_control_deleted)
         } else if status.is_modified() {
-            (IconName::SquareDot, theme::theme().colors().version_control_modified)
+            (icons::SQUARE_DOT, theme::theme().colors().version_control_modified)
         } else {
-            (IconName::SquarePlus, theme::theme().colors().version_control_added)
+            (icons::SQUARE_PLUS, theme::theme().colors().version_control_added)
         };
 
         Icon::new(icon_name).color(Color::Custom(color))
@@ -1143,7 +1143,7 @@ impl Render for GitCloneModal {
                     .child(
                         Button::new("learn-more", "Learn More")
                             .label_size(LabelSize::Small)
-                            .end_icon(Icon::new(IconName::ArrowUpRight).size(IconSize::XSmall))
+                            .end_icon(Icon::new(icons::ARROW_UP_RIGHT).size(IconSize::XSmall))
                             .on_click(|_, _, cx| {
                                 cx.open_url("https://github.com/git-guides/git-clone");
                             }),

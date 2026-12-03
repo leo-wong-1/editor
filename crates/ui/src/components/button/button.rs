@@ -10,7 +10,6 @@ use gpui::RenderOnce;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 
 use crate::ButtonCommon;
 use crate::ButtonLike;
@@ -297,7 +296,7 @@ impl RenderOnce for Button {
                     self.loading,
                     |this| {
                         this.child(
-                            Icon::new(IconName::LoadCircle)
+                            Icon::new(icons::LOAD_CIRCLE)
                                 .size(IconSize::Small)
                                 .color(Color::Muted)
                                 .with_rotate_animation(2),
@@ -337,14 +336,13 @@ mod tests {
 
     use super::Button;
     use super::Icon;
-    use super::IconName;
 
     #[test]
     fn start_slot_is_kept_alongside_start_icon() {
         let button = Button::new("button", "label");
         assert!(button.start_slot.is_none());
 
-        let button = button.start_icon(Icon::new(IconName::Server)).start_slot(gpui::div());
+        let button = button.start_icon(Icon::new(icons::SERVER)).start_slot(gpui::div());
         assert!(button.start_icon.is_some());
         assert!(button.start_slot.is_some());
     }

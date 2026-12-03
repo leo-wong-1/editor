@@ -64,7 +64,7 @@ pub(super) enum ActionButtonState {
 /// active pane before a click in another pane has activated it.
 pub(super) fn render_local_action_button<T: 'static, A: Action>(
     id_prefix: &'static str,
-    icon: icons::IconName,
+    icon: icons::SvgIcon,
     button_state: Option<ActionButtonState>,
     tooltip: &'static str,
     action: &'static A,

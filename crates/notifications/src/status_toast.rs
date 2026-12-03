@@ -16,7 +16,6 @@ use gpui::Render;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use ui::Button;
 use ui::ButtonCommon as _;
 use ui::Clickable as _;
@@ -67,7 +66,7 @@ impl StatusToast {
         })
     }
 
-    pub fn icon(mut self, icon: Icon) -> Self {
+    pub const fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -126,7 +125,7 @@ impl Render for StatusToast {
             .when(self.show_dismiss, |this| {
                 let handle = self.this_handle.clone();
                 this.child(
-                    IconButton::new("dismiss", IconName::Close)
+                    IconButton::new("dismiss", icons::CLOSE)
                         .shape(ui::IconButtonShape::Square)
                         .icon_size(IconSize::Small)
                         .icon_color(Color::Muted)

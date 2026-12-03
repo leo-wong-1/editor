@@ -8,8 +8,7 @@ doctest = false
 path = "src/file_icons.rs"
 
 [dependencies]
-gpui.workspace = true
-gpui_shared_string.workspace = true
+icons.workspace = true
 rustc-hash.workspace = true
 util.workspace = true
 

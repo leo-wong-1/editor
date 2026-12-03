@@ -161,25 +161,22 @@ impl LanguageSelectorDelegate {
             buffer_language.filter(|buffer_language| buffer_language.name().as_ref() == mat.string.as_str())
         {
             label.push_str(" (current)");
-            let icon = self.language_icon(&buffer_language.config().matcher, cx);
+            let icon = Self::language_icon(&buffer_language.config().matcher);
             (label, icon)
         } else {
             let language_name = LanguageName::new(mat.string.as_str());
             let icon = self
                 .language_registry
                 .language_for_name(language_name.as_ref())
-                .and_then(|language| self.language_icon(&language.config().matcher, cx));
+                .and_then(|language| Self::language_icon(&language.config().matcher));
             (label, icon)
         }
     }
 
-    fn language_icon(&self, matcher: &LanguageMatcher, cx: &App) -> Option<Icon> {
-        matcher
-            .path_suffixes
-            .iter()
-            .find_map(|extension| file_icons::FileIcons::get_icon(Path::new(extension.as_str()), cx))
-            .map(Icon::from_path)
-            .map(|icon| icon.color(Color::Muted))
+    fn language_icon(matcher: &LanguageMatcher) -> Option<Icon> {
+        matcher.path_suffixes.first().map(|extension| {
+            Icon::new(file_icons::FileIcons::get_icon(Path::new(extension.as_str()))).color(Color::Muted)
+        })
     }
 }
 

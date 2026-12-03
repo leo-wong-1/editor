@@ -11,7 +11,6 @@ edition = "2024"
 actions = { path = "crates/actions" }
 activity_indicator = { path = "crates/activity_indicator" }
 app_paths = { path = "crates/app_paths" }
-assets = { path = "crates/assets" }
 async_macos = { path = "crates/async_macos" }
 buffer_diff = { path = "crates/buffer_diff" }
 clock = { path = "crates/clock" }

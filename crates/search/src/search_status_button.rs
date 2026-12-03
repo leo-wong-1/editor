@@ -4,7 +4,7 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::Window;
 use gpui::div;
-use icons::IconName;
+use icons::SvgIcon;
 use ui::ButtonCommon as _;
 use ui::Clickable as _;
 use ui::IconButton;
@@ -16,7 +16,7 @@ use workspace::status_item_color;
 
 use crate::ProjectSearchView;
 
-const SEARCH_ICON: IconName = IconName::MagnifyingGlass;
+const SEARCH_ICON: SvgIcon = icons::MAGNIFYING_GLASS;
 
 pub struct SearchButton {
     pane_item_focus_handle: Option<FocusHandle>,

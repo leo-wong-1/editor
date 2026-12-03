@@ -23,7 +23,7 @@ use gpui::canvas;
 use gpui::div;
 use gpui::px;
 use gpui_util::ResultExt as _;
-use icons::IconName;
+use icons::SvgIcon;
 use project::Project;
 use project::git_store::GitStoreEvent;
 use ui::ButtonCommon as _;
@@ -208,7 +208,7 @@ impl Render for WindowHeader {
 /// pane in both modes.
 fn render_nav_buttons(workspace: &WeakEntity<Workspace>, state: WindowHeaderState) -> impl IntoElement {
     let back_workspace = workspace.clone();
-    let go_back = top_row_icon_button("go-back", IconName::ArrowLeft)
+    let go_back = top_row_icon_button("go-back", icons::ARROW_LEFT)
         .disabled(!state.can_go_back)
         .tooltip(|_window, cx| Tooltip::for_action("Go Back", &GoBack, cx))
         .on_click(move |_, window, cx| {
@@ -216,7 +216,7 @@ fn render_nav_buttons(workspace: &WeakEntity<Workspace>, state: WindowHeaderStat
         });
 
     let forward_workspace = workspace.clone();
-    let go_forward = top_row_icon_button("go-forward", IconName::ArrowRight)
+    let go_forward = top_row_icon_button("go-forward", icons::ARROW_RIGHT)
         .disabled(!state.can_go_forward)
         .tooltip(|_window, cx| Tooltip::for_action("Go Forward", &GoForward, cx))
         .on_click(move |_, window, cx| {
@@ -266,14 +266,12 @@ fn mode_indicator(mode: WorkspaceMode, terminal_running: bool) -> Option<Color> 
 /// the shown mode's button filled and its icon in the accent colour.
 fn render_mode_switch(state: WindowHeaderState, modes: &[WorkspaceMode]) -> impl IntoElement {
     let segment = |mode: WorkspaceMode| {
-        let (id, icon, label, action): (&'static str, IconName, &'static str, Box<dyn gpui::Action>) = match mode {
-            WorkspaceMode::Editor => ("workspace-mode-editor", IconName::Code, "Editor", Box::new(Editor)),
+        let (id, icon, label, action): (&'static str, SvgIcon, &'static str, Box<dyn gpui::Action>) = match mode {
+            WorkspaceMode::Editor => ("workspace-mode-editor", icons::CODE, "Editor", Box::new(Editor)),
             WorkspaceMode::GitHistory => {
-                ("workspace-mode-git-history", IconName::GitGraph, "Git History", Box::new(GitHistory))
+                ("workspace-mode-git-history", icons::GIT_GRAPH, "Git History", Box::new(GitHistory))
             }
-            WorkspaceMode::Terminal => {
-                ("workspace-mode-terminal", IconName::TerminalAlt, "Terminal", Box::new(Terminal))
-            }
+            WorkspaceMode::Terminal => ("workspace-mode-terminal", icons::TERMINAL_ALT, "Terminal", Box::new(Terminal)),
         };
         let shown = mode == state.mode;
         let tooltip_action = action.boxed_clone();

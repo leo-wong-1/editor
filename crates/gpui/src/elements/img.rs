@@ -7,7 +7,6 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
-use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 
 use super::Stateful;
@@ -50,7 +49,7 @@ const LOADING_DELAY: Duration = Duration::from_millis(200);
 ///
 /// Note: that this is only for Resources, like URLs or file paths.
 /// Custom loaders, or external images will not use this asset loader.
-pub type ImgResourceLoader = AssetLogger<ImageAssetLoader>;
+type ImgResourceLoader = AssetLogger<ImageAssetLoader>;
 
 /// A source of image content.
 #[derive(Clone)]
@@ -63,24 +62,6 @@ pub enum ImageSource {
     Image(Arc<Image>),
     /// A custom loading function to use.
     Custom(Arc<dyn Fn(&mut Window, &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>>>),
-}
-
-impl<'a> From<&'a str> for ImageSource {
-    fn from(s: &'a str) -> Self {
-        Self::Resource(Resource::Embedded(s.to_owned().into()))
-    }
-}
-
-impl From<String> for ImageSource {
-    fn from(s: String) -> Self {
-        Self::Resource(Resource::Embedded(s.into()))
-    }
-}
-
-impl From<SharedString> for ImageSource {
-    fn from(s: SharedString) -> Self {
-        s.as_ref().into()
-    }
 }
 
 impl From<&Path> for ImageSource {

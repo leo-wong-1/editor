@@ -1,31 +1,24 @@
 mod decorated_icon;
 mod icon_decoration;
 
-use std::path::Path;
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 pub use decorated_icon::DecoratedIcon;
 use gpui::AnimationElement;
 use gpui::App;
 use gpui::FluentBuilder as _;
-use gpui::ImgResourceLoader;
 use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::Pixels;
 use gpui::Rems;
 use gpui::RenderOnce;
-use gpui::Resource;
 use gpui::Styled as _;
 use gpui::Transformation;
 use gpui::Window;
-use gpui::img;
 use gpui::svg;
-use gpui_shared_string::SharedString;
 pub use icon_decoration::IconDecoration;
 pub use icon_decoration::IconDecorationKind;
-use icons::IconName;
+use icons::SvgIcon;
 
 use crate::Color;
 use crate::DynamicSpacing;
@@ -126,30 +119,15 @@ impl IconSize {
     }
 }
 
-impl From<IconName> for Icon {
-    fn from(icon: IconName) -> Self {
+impl From<SvgIcon> for Icon {
+    fn from(icon: SvgIcon) -> Self {
         Icon::new(icon)
     }
 }
 
-/// The source of an icon.
-#[derive(Clone)]
-enum IconSource {
-    /// An SVG embedded in the ed binary.
-    Embedded(SharedString),
-    /// An image file located at the specified path.
-    ///
-    /// Currently our SVG renderer is missing support for rendering polychrome SVGs.
-    ///
-    /// In order to support icon themes, we render the icons as images instead.
-    External(Arc<Path>),
-    /// An SVG not embedded in the ed binary.
-    ExternalSvg(SharedString),
-}
-
 #[derive(Clone, IntoElement)]
 pub struct Icon {
-    source: IconSource,
+    icon: SvgIcon,
     color: Color,
     group_hover_color: Option<Color>,
     size: Rems,
@@ -158,51 +136,14 @@ pub struct Icon {
 }
 
 impl Icon {
-    pub fn new(icon: IconName) -> Self {
+    pub fn new(icon: SvgIcon) -> Self {
         Self {
-            source: IconSource::Embedded(icon.path().into()),
+            icon,
             color: Color::default(),
             group_hover_color: None,
             size: IconSize::default().rems(),
             transformation: Transformation::default(),
             rotation_period: None,
-        }
-    }
-
-    /// Create an icon from a path. Uses a heuristic to determine if it's embedded or external:
-    /// - Paths starting with "icons/" are treated as embedded SVGs
-    /// - Other paths are treated as external raster images (from icon themes)
-    pub fn from_path(path: impl Into<SharedString>) -> Self {
-        let path = path.into();
-        let source = if path.starts_with("icons/") {
-            IconSource::Embedded(path)
-        } else {
-            IconSource::External(Arc::from(PathBuf::from(path.as_ref())))
-        };
-        Self {
-            source,
-            color: Color::default(),
-            group_hover_color: None,
-            size: IconSize::default().rems(),
-            transformation: Transformation::default(),
-            rotation_period: None,
-        }
-    }
-
-    pub(crate) fn from_external_svg(svg: SharedString) -> Self {
-        Self {
-            source: IconSource::ExternalSvg(svg),
-            color: Color::default(),
-            group_hover_color: None,
-            size: IconSize::default().rems(),
-            transformation: Transformation::default(),
-            rotation_period: None,
-        }
-    }
-
-    pub fn preload(&self, cx: &mut App) {
-        if let IconSource::External(path) = &self.source {
-            drop(cx.fetch_asset::<ImgResourceLoader>(&Resource::Path(Arc::clone(path))));
         }
     }
 
@@ -240,7 +181,6 @@ impl Transformable for Icon {
         self
     }
 
-    /// Has no effect on icons loaded from raster image files.
     fn animate_rotation(mut self, period: Duration) -> Self {
         self.rotation_period = Some(period);
         self
@@ -250,13 +190,7 @@ impl Transformable for Icon {
 impl RenderOnce for Icon {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let color = self.color.color();
-        let svg = match self.source {
-            IconSource::Embedded(path) => svg().path(path),
-            IconSource::ExternalSvg(path) => svg().external_path(path),
-            IconSource::External(path) => {
-                return img(path).size(self.size).flex_none().text_color(color).into_any_element();
-            }
-        };
+        let svg = svg().embedded(self.icon.path(), self.icon.svg());
         let group_hover_color = self.group_hover_color.map(|color| color.color());
 
         svg.with_transformation(self.transformation)

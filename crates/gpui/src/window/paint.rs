@@ -557,7 +557,7 @@ impl Window {
         &mut self,
         bounds: Bounds<Pixels>,
         path: SharedString,
-        data: Option<&[u8]>,
+        data: &[u8],
         transformation: TransformationMatrix,
         animation: Option<SpriteAnimation>,
         color: Hsla,
@@ -572,9 +572,7 @@ impl Window {
         };
 
         let Some(tile) = self.sprite_atlas.get_or_insert_with(params.clone().into(), &mut || {
-            let Some((size, bytes)) = cx.svg_renderer.render_alpha_mask(&params, data)? else {
-                return Ok(None);
-            };
+            let (size, bytes) = cx.svg_renderer.render_alpha_mask(&params, data)?;
             Ok(Some((size, Cow::Owned(bytes))))
         })?
         else {

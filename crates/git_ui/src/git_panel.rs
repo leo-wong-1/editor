@@ -1287,8 +1287,8 @@ impl Panel for GitPanel {
         Some(SIDEBAR_MIN_WIDTH)
     }
 
-    fn icon(&self, _: &Window, _: &App) -> Option<icons::IconName> {
-        Some(icons::IconName::GitBranch)
+    fn icon(&self, _: &Window, _: &App) -> Option<icons::SvgIcon> {
+        Some(icons::GIT_BRANCH)
     }
 
     fn icon_tooltip(&self, _window: &Window, _cx: &App) -> Option<&'static str> {

@@ -19,7 +19,6 @@ use gpui::Styled as _;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
-use icons::IconName;
 use ui::ButtonCommon as _;
 use ui::Clickable as _;
 use ui::Color;
@@ -126,7 +125,7 @@ impl<D: PickerDelegate> Picker<D> {
     fn render_multi_select_toggle(&self, cx: &Context<Self>) -> impl IntoElement {
         let active = self.select_instead_of_open;
         let focus_handle = self.focus_handle(cx);
-        IconButton::new("picker-multi-select-toggle", IconName::FileMultiple)
+        IconButton::new("picker-multi-select-toggle", icons::FILE_MULTIPLE)
             .icon_size(IconSize::Small)
             .toggle_state(active)
             .tooltip(move |_window, cx| {

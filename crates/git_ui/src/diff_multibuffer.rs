@@ -37,7 +37,6 @@ use gpui::Window;
 use gpui::div;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::Buffer;
 use language::Capability;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -645,7 +644,7 @@ impl Render for DiffMultibuffer {
             .when(is_empty && is_loading, |el| {
                 let rems = TextSize::Large.rems(cx);
                 el.child(
-                    Icon::new(IconName::LoadCircle)
+                    Icon::new(icons::LOAD_CIRCLE)
                         .size(IconSize::Custom(rems))
                         .color(Color::Accent)
                         .with_rotate_animation(3)

@@ -32,7 +32,6 @@ use gpui::TaskExt as _;
 use gpui::Window;
 use gpui::div;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use multi_buffer::MultiBufferOffset;
 use project::search::SearchQuery;
 use project::search_history::SearchHistory;
@@ -236,15 +235,13 @@ impl Render for BufferSearchBar {
             .gap_0p5()
             .when(docked, |this| {
                 this.child(
-                    div()
-                        .pl_1p5()
-                        .child(Icon::new(IconName::MagnifyingGlass).size(IconSize::Small).color(Color::Muted)),
+                    div().pl_1p5().child(Icon::new(icons::MAGNIFYING_GLASS).size(IconSize::Small).color(Color::Muted)),
                 )
             })
             .when(replacement, |this| {
                 this.child(render_local_action_button(
                     "buffer-search-bar-toggle",
-                    if show_replace { IconName::ChevronDown } else { IconName::ChevronRight },
+                    if show_replace { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT },
                     None,
                     "Toggle Replace",
                     &ToggleReplace,
@@ -283,7 +280,7 @@ impl Render for BufferSearchBar {
                 this.child(divider())
                     .child(render_local_action_button(
                         "buffer-search-nav-button",
-                        IconName::ChevronUp,
+                        icons::CHEVRON_UP,
                         nav_state(),
                         "Select Previous Match",
                         &SelectPreviousMatch,
@@ -293,7 +290,7 @@ impl Render for BufferSearchBar {
                     ))
                     .child(render_local_action_button(
                         "buffer-search-nav-button",
-                        IconName::ChevronDown,
+                        icons::CHEVRON_DOWN,
                         nav_state(),
                         "Select Next Match",
                         &SelectNextMatch,
@@ -305,7 +302,7 @@ impl Render for BufferSearchBar {
             .when(!docked, |this| {
                 this.child(render_local_action_button(
                     "buffer-search-close-button",
-                    IconName::Close,
+                    icons::CLOSE,
                     None,
                     "Close Search",
                     &Dismiss,
@@ -334,7 +331,7 @@ impl Render for BufferSearchBar {
                 .child(divider())
                 .child(render_local_action_button(
                     "buffer-search-replace-button",
-                    IconName::ReplaceNext,
+                    icons::REPLACE_NEXT,
                     None,
                     "Replace Next Match",
                     &ReplaceNext,
@@ -344,7 +341,7 @@ impl Render for BufferSearchBar {
                 ))
                 .child(render_local_action_button(
                     "buffer-search-replace-button",
-                    IconName::ReplaceAll,
+                    icons::REPLACE_ALL,
                     None,
                     "Replace All Matches",
                     &ReplaceAll,

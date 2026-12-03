@@ -34,7 +34,6 @@ use gpui::Window;
 use gpui::actions;
 use gpui::div;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Buffer;
 use language::Capability;
 use language::DiagnosticEntry;
@@ -654,13 +653,13 @@ impl Item for BufferDiagnosticsEditor {
             .gap_1()
             .child(label)
             .when(error_count == 0 && warning_count == 0, |parent| {
-                parent.child(h_flex().gap_1().child(Icon::new(IconName::Check).color(Color::Success)))
+                parent.child(h_flex().gap_1().child(Icon::new(icons::CHECK).color(Color::Success)))
             })
             .when(error_count > 0, |parent| {
                 parent.child(
                     h_flex()
                         .gap_1()
-                        .child(Icon::new(IconName::XCircle).color(Color::Error))
+                        .child(Icon::new(icons::X_CIRCLE).color(Color::Error))
                         .child(Label::new(error_count.to_string()).color(params.text_color())),
                 )
             })
@@ -668,7 +667,7 @@ impl Item for BufferDiagnosticsEditor {
                 parent.child(
                     h_flex()
                         .gap_1()
-                        .child(Icon::new(IconName::Warning).color(Color::Warning))
+                        .child(Icon::new(icons::WARNING).color(Color::Warning))
                         .child(Label::new(warning_count.to_string()).color(params.text_color())),
                 )
             })

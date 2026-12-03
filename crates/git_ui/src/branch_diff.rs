@@ -29,7 +29,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Capability;
 use project::Project;
 use project::ProjectPath;
@@ -300,7 +299,7 @@ impl Item for BranchDiff {
     type Event = EditorEvent;
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::GitBranch).color(Color::Muted))
+        Some(Icon::new(icons::GIT_BRANCH).color(Color::Muted))
     }
 
     fn to_item_events(event: &EditorEvent, f: &mut dyn FnMut(ItemEvent)) {
@@ -515,7 +514,7 @@ impl Render for BranchDiffToolbar {
                 })
                 .trigger_with_tooltip(
                     Button::new("branch-diff-base-branch", base_ref_label)
-                        .end_icon(Icon::new(IconName::ChevronDown).size(IconSize::XSmall).color(Color::Muted)),
+                        .end_icon(Icon::new(icons::CHEVRON_DOWN).size(IconSize::XSmall).color(Color::Muted)),
                     Tooltip::text("Select Base Branch"),
                 ),
         )

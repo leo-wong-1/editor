@@ -59,7 +59,6 @@ use gpui::px;
 use gpui::relative;
 use gpui::uniform_list;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::File;
 use project::git_store::Repository;
 use smallvec::SmallVec;
@@ -384,7 +383,7 @@ impl GitPanel {
         let is_tree_view = GitPanelViewOptions::get(cx).tree_view;
         let tooltip = if is_tree_view { "Show Flat View" } else { "Show Tree View" };
         let focus_handle = self.focus_handle.clone();
-        IconButton::new("toggle-tree-view", IconName::ListTree)
+        IconButton::new("toggle-tree-view", icons::LIST_TREE)
             .icon_size(IconSize::Small)
             .toggle_state(is_tree_view)
             .tooltip(move |_, cx| Tooltip::for_action_in(tooltip, &ToggleTreeView, &focus_handle, cx))
@@ -538,7 +537,7 @@ impl GitPanel {
                         .child(
                             h_flex()
                                 .gap_1()
-                                .child(Icon::new(IconName::Diff).size(IconSize::Small).color(Color::Muted))
+                                .child(Icon::new(icons::DIFF).size(IconSize::Small).color(Color::Muted))
                                 .child(Label::new("Open Diff").size(LabelSize::Small).color(Color::Muted))
                                 .when(diff_stat_total != DiffStat::default(), |this| {
                                     this.child(ui::DiffStat::new(
@@ -667,12 +666,12 @@ impl GitPanel {
             let label = if expanded { "Collapse Commit Editor" } else { "Expand Commit Editor" };
             let focus_handle = self.focus_handle.clone();
 
-            IconButton::new("fill-commit-editor", IconName::Maximize)
+            IconButton::new("fill-commit-editor", icons::MAXIMIZE)
                 .icon_size(IconSize::Small)
                 .icon_color(Color::Hidden)
                 .hover_color(Color::Muted)
                 .toggle_state(expanded)
-                .selected_icon(IconName::Minimize)
+                .selected_icon(icons::MINIMIZE)
                 .tooltip({
                     move |_window, cx| Tooltip::for_action_in(label, &git::ToggleFillCommitEditor, &focus_handle, cx)
                 })
@@ -684,9 +683,9 @@ impl GitPanel {
         let collapsed = self.commit_editor_collapsed;
         let toggle_commit_editor_button = {
             let (icon, label) = if collapsed {
-                (IconName::ChevronUp, "Show Commit Editor")
+                (icons::CHEVRON_UP, "Show Commit Editor")
             } else {
-                (IconName::ChevronDown, "Hide Commit Editor")
+                (icons::CHEVRON_DOWN, "Hide Commit Editor")
             };
             let focus_handle = self.focus_handle.clone();
 
@@ -884,7 +883,7 @@ impl GitPanel {
                 .child(h_flex().gap_0p5().when(commit.has_parent, |this| {
                     let has_unstaged = self.has_unstaged_changes();
                     this.child(
-                        IconButton::new("undo", IconName::Undo)
+                        IconButton::new("undo", icons::UNDO)
                             .icon_size(IconSize::Small)
                             .disabled(self.rebase_in_progress(cx))
                             .tooltip(move |_window, cx| {
@@ -979,7 +978,7 @@ impl GitPanel {
                         Button::new("learn_more", "Learn More")
                             .label_size(LabelSize::Small)
                             .style(ButtonStyle::Outlined)
-                            .end_icon(Icon::new(IconName::ArrowUpRight).size(IconSize::Small).color(Color::Muted))
+                            .end_icon(Icon::new(icons::ARROW_UP_RIGHT).size(IconSize::Small).color(Color::Muted))
                             .on_click(move |_, _, cx| {
                                 cx.open_url(
                                     "https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory",
@@ -1560,8 +1559,7 @@ impl GitPanel {
             (colors.ghost_element_hover, colors.ghost_element_active)
         };
 
-        let folder_icon = FileIcons::get_folder_icon(entry.expanded, entry.path.as_std_path(), cx);
-        let fallback_folder_icon = if entry.expanded { IconName::FolderOpen } else { IconName::Folder };
+        let folder_icon = FileIcons::get_folder_icon(entry.expanded, entry.path.as_std_path());
 
         let stage_status = if let Some(repo) = &self.active_repository {
             self.stage_status_for_directory(entry, repo.read(cx))
@@ -1581,16 +1579,9 @@ impl GitPanel {
             .min_w_0()
             .gap_1()
             .pl(px(entry.depth as f32 * TREE_INDENT))
-            .child(h_flex().flex_none().gap_0p5().children({
-                let render_indicator = |themed: Option<SharedString>, fallback: IconName| {
-                    themed
-                        .map_or_else(|| Icon::new(fallback), Icon::from_path)
-                        .size(IconSize::Small)
-                        .color(Color::Muted)
-                };
-
-                [render_indicator(folder_icon, fallback_folder_icon)]
-            }))
+            .child(
+                h_flex().flex_none().gap_0p5().child(Icon::new(folder_icon).size(IconSize::Small).color(Color::Muted)),
+            )
             .child(self.entry_label(entry.name.clone(), label_color).truncate());
         h_flex()
             .id(id)

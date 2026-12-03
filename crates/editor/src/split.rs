@@ -27,7 +27,6 @@ use gpui::Window;
 use gpui::canvas;
 use gpui::div;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Buffer;
 use language::Capability;
 use multi_buffer::Anchor;
@@ -312,12 +311,12 @@ impl RenderOnce for DiffStyleControls {
         let is_split_pending = is_split_set && !editor.is_split();
         let min_columns = MINIMUM_SPLIT_DIFF_WIDTH as u32;
 
-        let split_icon = if is_split_pending { IconName::DiffSplitAuto } else { IconName::DiffSplit };
+        let split_icon = if is_split_pending { icons::DIFF_SPLIT_AUTO } else { icons::DIFF_SPLIT };
 
         h_flex()
             .gap_1()
             .child(
-                IconButton::new("diff-style-unified", IconName::DiffUnified)
+                IconButton::new("diff-style-unified", icons::DIFF_UNIFIED)
                     .shape(ui::IconButtonShape::Square)
                     .toggle_state(diff_view_style == DiffViewStyle::Unified)
                     .tooltip(Tooltip::text("Unified"))

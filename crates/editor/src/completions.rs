@@ -468,8 +468,6 @@ impl Editor {
                 label: CodeLabel::plain(word, None),
                 match_start: None,
                 snippet_deduplication_key: None,
-                icon_path: None,
-                icon_color: None,
                 documentation: None,
                 source: CompletionSource::BufferWord { word_range, resolved: false },
                 insert_text_mode: Some(InsertTextMode::AS_IS),
@@ -986,8 +984,6 @@ fn snippet_completions(
                         runs: Vec::new(),
                         filter_range: 0..matching_prefix.len(),
                     },
-                    icon_path: None,
-                    icon_color: None,
                     documentation: Some(CompletionDocumentation::SingleLineAndMultiLinePlainText {
                         single_line: snippet.name.clone().into(),
                         plain_text: snippet.description.clone().map(|description| description.into()),

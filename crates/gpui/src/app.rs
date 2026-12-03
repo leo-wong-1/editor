@@ -61,7 +61,6 @@ use crate::AppContext;
 use crate::Arena;
 use crate::ArenaBox;
 use crate::Asset;
-use crate::AssetSource;
 use crate::BackgroundExecutor;
 use crate::Bounds;
 use crate::ClipboardItem;
@@ -128,17 +127,7 @@ pub struct Application(Rc<AppCell>);
 impl Application {
     /// Builds an app with a caller-provided platform implementation.
     pub fn with_platform(platform: Rc<dyn Platform>) -> Self {
-        Self(App::new_app(platform, Arc::new(())))
-    }
-
-    /// Assigns the source of assets for the application.
-    pub fn with_assets(self, asset_source: impl AssetSource) -> Self {
-        let mut context_lock = self.0.borrow_mut();
-        let asset_source: Arc<dyn AssetSource> = Arc::new(asset_source);
-        context_lock.asset_source = Arc::clone(&asset_source);
-        context_lock.svg_renderer = SvgRenderer::new(asset_source);
-        drop(context_lock);
-        self
+        Self(App::new_app(platform))
     }
 
     /// Start the application. The provided callback will be called once the
@@ -264,7 +253,6 @@ pub struct App {
 
     // assets
     loading_assets: FxHashMap<(TypeId, u64), Box<dyn Any>>,
-    asset_source: Arc<dyn AssetSource>,
     pub(crate) svg_renderer: SvgRenderer,
 
     // below is plain data, the drop order is insignificant here
@@ -292,7 +280,7 @@ pub struct App {
 }
 
 impl App {
-    fn new_app(platform: Rc<dyn Platform>, asset_source: Arc<dyn AssetSource>) -> Rc<AppCell> {
+    fn new_app(platform: Rc<dyn Platform>) -> Rc<AppCell> {
         let background_executor = platform.background_executor();
         let foreground_executor = platform.foreground_executor();
         assert!(background_executor.is_main_thread(), "must construct App on main thread");
@@ -311,9 +299,8 @@ impl App {
                 active_drag: None,
                 background_executor,
                 foreground_executor,
-                svg_renderer: SvgRenderer::new(Arc::clone(&asset_source)),
+                svg_renderer: SvgRenderer::new(),
                 loading_assets: FxHashMap::default(),
-                asset_source,
                 globals_by_type: HashMap::default(),
                 entities,
                 new_entity_observers: SubscriberSet::new(),
@@ -1124,11 +1111,6 @@ impl App {
         self.push_effect(Effect::Defer { callback: Box::new(f) });
     }
 
-    /// Accessor for the application's asset source, which is provided when constructing the `App`.
-    pub(crate) fn asset_source(&self) -> &Arc<dyn AssetSource> {
-        &self.asset_source
-    }
-
     /// Accessor for the text system.
     pub const fn text_system(&self) -> &Arc<TextSystem> {
         &self.text_system
@@ -1435,7 +1417,7 @@ impl App {
     ///
     /// Pending loads and completed results are cached until [`Self::remove_asset`].
     /// This method does not subscribe a view to completion notifications.
-    pub fn fetch_asset<A: Asset>(&mut self, source: &A::Source) -> Option<A::Output> {
+    pub(crate) fn fetch_asset<A: Asset>(&mut self, source: &A::Source) -> Option<A::Output> {
         self.asset_entry::<A>(source).get()
     }
 

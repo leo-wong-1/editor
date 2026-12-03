@@ -39,7 +39,6 @@ use gpui::actions;
 use gpui::div;
 use gpui::rems;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Capability;
 use project::Project;
 use project::ProjectPath;
@@ -301,7 +300,7 @@ impl Item for ProjectDiff {
     type Event = EditorEvent;
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::GitBranch).color(Color::Muted))
+        Some(Icon::new(icons::GIT_BRANCH).color(Color::Muted))
     }
 
     fn to_item_events(event: &EditorEvent, f: &mut dyn FnMut(ItemEvent)) {
@@ -524,7 +523,7 @@ impl Render for ProjectDiffToolbar {
             .child(
                 h_group_sm()
                     .child(
-                        IconButton::new("up", IconName::ArrowUp)
+                        IconButton::new("up", icons::ARROW_UP)
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in(
@@ -537,7 +536,7 @@ impl Render for ProjectDiffToolbar {
                             ),
                     )
                     .child(
-                        IconButton::new("down", IconName::ArrowDown)
+                        IconButton::new("down", icons::ARROW_DOWN)
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in("Go to Next Hunk", &GoToHunk, &focus_handle))

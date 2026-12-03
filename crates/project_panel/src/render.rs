@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use editor::items::entry_diagnostic_aware_icon_decoration_and_color;
-use editor::items::entry_diagnostic_aware_icon_name_and_color;
 use file_icons::FileIcons;
 use gpui::Action as _;
 use gpui::AnyElement;
@@ -50,7 +49,7 @@ use gpui::transparent_white;
 use gpui::uniform_list;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
+use icons::SvgIcon;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use ui::Color;
@@ -85,7 +84,6 @@ use worktree::ProjectEntryId;
 use worktree::Worktree;
 
 use super::ContextMenuPlacement;
-use super::DiagnosticMark;
 use super::DragTarget;
 use super::DraggedProjectEntryView;
 use super::EntryDetails;
@@ -188,17 +186,17 @@ impl ProjectPanel {
 
         let file_name = details.filename.clone();
 
-        let mut icon = details.icon.clone();
+        let mut icon = details.icon;
         if show_editor && details.kind.is_file() {
             let filename = self.filename_editor.read(cx).text(cx);
             if filename.len() > 2 {
-                icon = FileIcons::get_icon(Path::new(&filename), cx);
+                icon = FileIcons::get_icon(Path::new(&filename));
             }
         }
 
         let filename_text_color = details.filename_text_color;
         let diagnostic_severity = details.diagnostic_severity;
-        let diagnostic_mark = details.diagnostic_mark;
+        let diagnostic_decoration = details.diagnostic_decoration;
         let diagnostic_count = details.diagnostic_count;
         let item_colors = get_item_color(is_sticky);
 
@@ -390,7 +388,7 @@ impl ProjectPanel {
                             move |selection, click_offset, _window, cx| {
                                 let filename = active_component.as_ref().unwrap_or(&details.filename);
                                 cx.new(|_| DraggedProjectEntryView {
-                                    icon: details.icon.clone(),
+                                    icon: details.icon,
                                     filename: filename.clone(),
                                     click_offset,
                                     selection: selection.active_selection,
@@ -527,7 +525,7 @@ impl ProjectPanel {
                                     Tooltip::with_meta(path.to_string_lossy().into_owned(), None, "Symbolic Link", cx)
                                 })
                                 .child(
-                                    Icon::new(IconName::ArrowUpRight)
+                                    Icon::new(icons::ARROW_UP_RIGHT)
                                         .size(IconSize::Indicator)
                                         .color(filename_text_color),
                                 )
@@ -560,9 +558,9 @@ impl ProjectPanel {
                     .map(|this| {
                         let decoration_color = entry_diagnostic_aware_icon_decoration_and_color(diagnostic_severity)
                             .map(|(_, color)| color);
-                        let decorated = |glyph: SharedString, decoration_kind: IconDecorationKind, color: Color| {
+                        let decorated = |glyph: SvgIcon, decoration_kind: IconDecorationKind, color: Color| {
                             DecoratedIcon::new(
-                                Icon::from_path(glyph).color(Color::Muted),
+                                Icon::new(glyph).color(Color::Muted),
                                 Some(
                                     IconDecoration::new(decoration_kind, bg_color)
                                         .group_name(Some(GROUP_NAME.into()))
@@ -574,21 +572,9 @@ impl ProjectPanel {
                             .into_any_element()
                         };
 
-                        this.child(if let Some(icon) = &icon {
-                            match diagnostic_mark.zip(decoration_color) {
-                                Some((DiagnosticMark::OnIcon(decoration_kind), color)) => {
-                                    div().child(decorated(icon.clone(), decoration_kind, color))
-                                }
-                                _ => h_flex().child(Icon::from_path(icon.to_string()).color(Color::Muted)),
-                            }
-                        } else if let Some(DiagnosticMark::Standalone(icon_name)) = diagnostic_mark {
-                            let color = entry_diagnostic_aware_icon_name_and_color(diagnostic_severity)
-                                .map_or(Color::Error, |(_, color)| color);
-                            h_flex()
-                                .size(IconSize::default().rems())
-                                .child(Icon::new(icon_name).color(color).size(IconSize::Small))
-                        } else {
-                            h_flex().size(IconSize::default().rems()).invisible().flex_none()
+                        this.child(match diagnostic_decoration.zip(decoration_color) {
+                            Some((decoration_kind, color)) => div().child(decorated(icon, decoration_kind, color)),
+                            None => h_flex().child(Icon::new(icon).color(Color::Muted)),
                         })
                     })
                     .child(if show_editor {
@@ -1495,12 +1481,8 @@ impl Render for DraggedProjectEntryView {
                     if self.selections.len() > 1 && self.selections.contains(&self.selection) {
                         this.child(Label::new(format!("{} entries", self.selections.len())))
                     } else {
-                        this.child(
-                            h_flex()
-                                .gap_0p5()
-                                .when_some(self.icon.clone(), |this, icon| this.child(Icon::from_path(icon))),
-                        )
-                        .child(Label::new(self.filename.clone()))
+                        this.child(h_flex().gap_0p5().child(Icon::new(self.icon)))
+                            .child(Label::new(self.filename.clone()))
                     }
                 },
             ),

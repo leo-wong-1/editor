@@ -44,7 +44,6 @@ use gpui::div;
 use gpui::px;
 use gpui_util::ResultExt as _;
 use gpui_util::post_inc;
-use icons::IconName;
 use language::BufferSnapshot;
 use language::WorktreeId;
 use open_path::OpenPathPrompt;
@@ -1566,12 +1565,12 @@ impl FileFinderDelegate {
         let (file_name_label, full_path_label) = self.labels_for_match(path_match, window, cx);
 
         let start_icon = match path_match {
-            Match::CreateNew(_) => Some(Icon::new(IconName::Plus).size(IconSize::Small)),
+            Match::CreateNew(_) => Some(Icon::new(icons::PLUS).size(IconSize::Small)),
             Match::History { .. } | Match::Search(..) | Match::Absolute(..) => (|| {
                 let abs_path = path_match.abs_path(&self.project, cx)?;
                 let file_name = abs_path.file_name()?;
-                let icon = FileIcons::get_icon(file_name.as_ref(), cx)?;
-                Some(Icon::from_path(icon).color(Color::Muted))
+                let icon = FileIcons::get_icon(file_name.as_ref());
+                Some(Icon::new(icon).color(Color::Muted))
             })(),
         };
 
@@ -1590,7 +1589,7 @@ impl FileFinderDelegate {
 
         let end_slot: Option<AnyElement> = match path_match {
             Match::History { .. } => {
-                Some(Icon::new(IconName::HistoryRerun).color(Color::Muted).size(IconSize::Small).into_any_element())
+                Some(Icon::new(icons::HISTORY_RERUN).color(Color::Muted).size(IconSize::Small).into_any_element())
             }
             Match::Search(_) | Match::Absolute(_) => {
                 Some(div().flex_none().size(IconSize::Small.rems()).into_any_element())
@@ -1635,7 +1634,7 @@ impl PickerDelegate for FileFinderDelegate {
         // which case it excludes them again (see `handle_toggle_ignored`).
         let tooltip_label = if including_ignored { "Exclude Ignored Files" } else { "Include Ignored Files" };
 
-        let filter_button = IconButton::new("filter-ignored", IconName::FileIgnored)
+        let filter_button = IconButton::new("filter-ignored", icons::FILE_IGNORED)
             .icon_size(IconSize::Small)
             .toggle_state(including_ignored)
             .tooltip(move |_window, cx| Tooltip::for_action_in(tooltip_label, &ToggleIncludeIgnored, &focus_handle, cx))

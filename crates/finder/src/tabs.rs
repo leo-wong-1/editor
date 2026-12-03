@@ -20,7 +20,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::Project;
@@ -246,7 +245,7 @@ impl PickerDelegate for TabsDelegate {
                 }),
             )
             .child(
-                IconButton::new("close_tab", IconName::Close)
+                IconButton::new("close_tab", icons::CLOSE)
                     .icon_size(IconSize::Small)
                     .icon_color(indicator_color)
                     .tooltip(Tooltip::for_action_title("Close", &CloseSelectedTab))

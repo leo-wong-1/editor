@@ -68,7 +68,7 @@ use gpui::Window;
 use gpui::actions;
 use gpui::div;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 use itertools::Itertools as _;
 use language::Buffer;
 use multi_buffer::Anchor;
@@ -954,7 +954,7 @@ impl EventEmitter<ViewEvent> for ProjectSearchView {}
 fn render_landing_action_button<A: Action>(
     id: &'static str,
     label: &'static str,
-    icon: IconName,
+    icon: SvgIcon,
     action: &'static A,
     focus_handle: FocusHandle,
     cx: &Context<ProjectSearchView>,
@@ -1077,7 +1077,7 @@ impl Item for ProjectSearchView {
     }
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::MagnifyingGlass))
+        Some(Icon::new(icons::MAGNIFYING_GLASS))
     }
 
     fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {
@@ -2186,7 +2186,7 @@ impl ProjectSearchView {
             .child(render_landing_action_button(
                 "filter-paths",
                 "Include/exclude specific paths",
-                IconName::Filter,
+                icons::FILTER,
                 &ToggleFilters,
                 focus_handle.clone(),
                 cx,
@@ -2195,7 +2195,7 @@ impl ProjectSearchView {
             .child(render_landing_action_button(
                 "find-replace",
                 "Find and replace",
-                IconName::Replace,
+                icons::REPLACE,
                 &ToggleReplace,
                 focus_handle.clone(),
                 cx,
@@ -2204,7 +2204,7 @@ impl ProjectSearchView {
             .child(render_landing_action_button(
                 "regex",
                 "Match with regex",
-                IconName::Regex,
+                icons::REGEX,
                 &ToggleRegex,
                 focus_handle.clone(),
                 cx,
@@ -2213,7 +2213,7 @@ impl ProjectSearchView {
             .child(render_landing_action_button(
                 "match-case",
                 "Match case",
-                IconName::CaseSensitive,
+                icons::CASE_SENSITIVE,
                 &ToggleCaseSensitive,
                 focus_handle.clone(),
                 cx,
@@ -2222,7 +2222,7 @@ impl ProjectSearchView {
             .child(render_landing_action_button(
                 "match-whole-words",
                 "Match whole words",
-                IconName::WholeWord,
+                icons::WHOLE_WORD,
                 &ToggleWholeWord,
                 focus_handle,
                 cx,
@@ -2698,13 +2698,13 @@ impl Render for ProjectSearchBar {
             // The spinner takes the refresh button's place while a search runs.
             .when(is_search_underway, |this| {
                 this.child(h_flex().flex_none().size_5().justify_center().child(
-                    Icon::new(IconName::ArrowCircle).color(Color::Muted).size(IconSize::Small).with_rotate_animation(2),
+                    Icon::new(icons::ARROW_CIRCLE).color(Color::Muted).size(IconSize::Small).with_rotate_animation(2),
                 ))
             })
             .when(!is_search_underway && project_search.active_query.is_some(), |this| {
                 this.child(render_local_action_button(
                     "project-search",
-                    IconName::ArrowCircle,
+                    icons::ARROW_CIRCLE,
                     None,
                     "Refresh Results",
                     &Refresh,
@@ -2716,7 +2716,7 @@ impl Render for ProjectSearchBar {
             .child(divider())
             .child(render_local_action_button(
                 "project-search-nav-button",
-                IconName::ChevronUp,
+                icons::CHEVRON_UP,
                 nav_state(),
                 "Select Previous Match",
                 &SelectPreviousMatch,
@@ -2726,7 +2726,7 @@ impl Render for ProjectSearchBar {
             ))
             .child(render_local_action_button(
                 "project-search-nav-button",
-                IconName::ChevronDown,
+                icons::CHEVRON_DOWN,
                 nav_state(),
                 "Select Next Match",
                 &SelectNextMatch,
@@ -2739,7 +2739,7 @@ impl Render for ProjectSearchBar {
         let trailing_column = || h_flex().flex_none().gap_1().w(rems_from_px(56_f32));
         let mode_column = trailing_column()
             .child(
-                IconButton::new("project-search-filter-button", IconName::Filter)
+                IconButton::new("project-search-filter-button", icons::FILTER)
                     .shape(IconButtonShape::Square)
                     .tooltip(|_window, cx| Tooltip::for_action("Toggle Filters", &ToggleFilters, cx))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -2755,7 +2755,7 @@ impl Render for ProjectSearchBar {
             )
             .child(render_local_action_button(
                 "project-search",
-                IconName::Replace,
+                icons::REPLACE,
                 self.active_project_search
                     .as_ref()
                     .map(|search| search.read(cx).replace_enabled)
@@ -2781,7 +2781,7 @@ impl Render for ProjectSearchBar {
                 .child(divider())
                 .child(render_local_action_button(
                     "project-search-replace-button",
-                    IconName::ReplaceNext,
+                    icons::REPLACE_NEXT,
                     is_search_underway.then_some(ActionButtonState::Disabled),
                     "Replace Next Match",
                     &ReplaceNext,
@@ -2791,7 +2791,7 @@ impl Render for ProjectSearchBar {
                 ))
                 .child(render_local_action_button(
                     "project-search-replace-button",
-                    IconName::ReplaceAll,
+                    icons::REPLACE_ALL,
                     Option::default(),
                     "Replace All Matches",
                     &ReplaceAll,
@@ -2821,7 +2821,7 @@ impl Render for ProjectSearchBar {
                 ));
             let mode_column = trailing_column()
                 .child(
-                    IconButton::new("project-search-opened-only", IconName::FolderSearch)
+                    IconButton::new("project-search-opened-only", icons::FOLDER_SEARCH)
                         .shape(IconButtonShape::Square)
                         .toggle_state(self.is_opened_only_enabled(cx))
                         .tooltip(Tooltip::text("Only Search Open Files"))

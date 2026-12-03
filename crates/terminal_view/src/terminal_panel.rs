@@ -33,7 +33,7 @@ use gpui::div;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 use gpui_util::defer;
-use icons::IconName;
+use icons::SvgIcon;
 use itertools::Itertools as _;
 use project::Project;
 use rustc_hash::FxHashMap;
@@ -640,7 +640,7 @@ pub(crate) fn set_terminal_tab_bar_buttons(pane: &mut Pane, with_splits: bool, c
         let right_children = h_flex()
             .gap(DynamicSpacing::Base04.rems())
             .child(
-                pane::top_row_icon_button("plus", IconName::Plus)
+                pane::top_row_icon_button("plus", icons::PLUS)
                     .on_click(|_, window, cx| {
                         window.dispatch_action(workspace::NewTerminal.boxed_clone(), cx);
                     })
@@ -648,14 +648,14 @@ pub(crate) fn set_terminal_tab_bar_buttons(pane: &mut Pane, with_splits: bool, c
             )
             .when(with_splits, |this| {
                 this.child(
-                    pane::top_row_icon_button("split-right", IconName::SplitRight)
+                    pane::top_row_icon_button("split-right", icons::SPLIT_RIGHT)
                         .on_click(cx.listener(|pane, _, _, cx| {
                             pane.split(SplitDirection::Right, SplitMode::EmptyPane, cx);
                         }))
                         .tooltip(Tooltip::for_action_title("Split Right", &workspace::SplitRight::default())),
                 )
                 .child(
-                    pane::top_row_icon_button("split-down", IconName::SplitDown)
+                    pane::top_row_icon_button("split-down", icons::SPLIT_DOWN)
                         .on_click(cx.listener(|pane, _, _, cx| {
                             pane.split(SplitDirection::Down, SplitMode::EmptyPane, cx);
                         }))
@@ -895,7 +895,7 @@ impl Render for TerminalPanel {
                 .justify_center()
                 .gap_2()
                 .child(
-                    Icon::new(IconName::ArrowCircle).color(Color::Muted).size(IconSize::Small).with_rotate_animation(2),
+                    Icon::new(icons::ARROW_CIRCLE).color(Color::Muted).size(IconSize::Small).with_rotate_animation(2),
                 )
                 .child(Label::new("Starting terminal…").color(Color::Muted))
         });
@@ -980,8 +980,8 @@ impl Panel for TerminalPanel {
         TERMINAL_PANEL_KEY
     }
 
-    fn icon(&self, _window: &Window, _cx: &App) -> Option<IconName> {
-        TerminalSettings::get().button.then_some(IconName::TerminalAlt)
+    fn icon(&self, _window: &Window, _cx: &App) -> Option<SvgIcon> {
+        TerminalSettings::get().button.then_some(icons::TERMINAL_ALT)
     }
 
     fn icon_tooltip(&self, _window: &Window, _cx: &App) -> Option<&'static str> {

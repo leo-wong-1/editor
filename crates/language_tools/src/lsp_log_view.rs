@@ -25,7 +25,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use itertools::Itertools as _;
 use lsp::LanguageServer;
 use lsp::LanguageServerId;
@@ -801,7 +800,7 @@ impl Render for LspLogToolbarItemView {
                         |row| Cow::Owned(format!("{} ({})", row.server_name.0, row.worktree_root_name)),
                     ),
                 )
-                .end_icon(Icon::new(IconName::ChevronDown).size(IconSize::Small).color(Color::Muted)),
+                .end_icon(Icon::new(icons::CHEVRON_DOWN).size(IconSize::Small).color(Color::Muted)),
             )
             .menu({
                 let log_view = log_view.clone();
@@ -851,7 +850,7 @@ impl Render for LspLogToolbarItemView {
                 .anchor(Anchor::TopLeft)
                 .trigger(
                     Button::new("language_server_menu_header", label)
-                        .end_icon(Icon::new(IconName::ChevronDown).size(IconSize::Small).color(Color::Muted)),
+                        .end_icon(Icon::new(icons::CHEVRON_DOWN).size(IconSize::Small).color(Color::Muted)),
                 )
                 .menu(move |window, cx| {
                     let log_toolbar_view = log_toolbar_view.upgrade()?;
@@ -951,9 +950,11 @@ impl Render for LspLogToolbarItemView {
                         div().child(
                             PopoverMenu::new("lsp-trace-level-menu")
                                 .anchor(Anchor::TopLeft)
-                                .trigger(Button::new("language_server_trace_level_selector", "Trace level").end_icon(
-                                    Icon::new(IconName::ChevronDown).size(IconSize::Small).color(Color::Muted),
-                                ))
+                                .trigger(
+                                    Button::new("language_server_trace_level_selector", "Trace level").end_icon(
+                                        Icon::new(icons::CHEVRON_DOWN).size(IconSize::Small).color(Color::Muted),
+                                    ),
+                                )
                                 .menu({
                                     let log_view = log_view;
 
@@ -1001,9 +1002,11 @@ impl Render for LspLogToolbarItemView {
                         div().child(
                             PopoverMenu::new("lsp-log-level-menu")
                                 .anchor(Anchor::TopLeft)
-                                .trigger(Button::new("language_server_log_level_selector", "Log level").end_icon(
-                                    Icon::new(IconName::ChevronDown).size(IconSize::Small).color(Color::Muted),
-                                ))
+                                .trigger(
+                                    Button::new("language_server_log_level_selector", "Log level").end_icon(
+                                        Icon::new(icons::CHEVRON_DOWN).size(IconSize::Small).color(Color::Muted),
+                                    ),
+                                )
                                 .menu({
                                     let log_view = log_view;
 

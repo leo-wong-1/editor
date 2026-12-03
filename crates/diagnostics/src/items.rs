@@ -16,7 +16,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::Diagnostic;
 use multi_buffer::MultiBufferOffset;
 use project::project_settings::GoToDiagnosticSeverityFilter;
@@ -63,17 +62,16 @@ impl Render for DiagnosticIndicator {
         // keep the default colour; only the check icon takes the accent while
         // project diagnostics is active.
         let diagnostic_indicator = match (self.summary.error_count, self.summary.warning_count) {
-            (0, 0) => h_flex().child(
-                Icon::new(IconName::Check).size(IconSize::Small).color(status_item_color(self.diagnostics_active)),
-            ),
+            (0, 0) => h_flex()
+                .child(Icon::new(icons::CHECK).size(IconSize::Small).color(status_item_color(self.diagnostics_active))),
             (error_count, warning_count) => h_flex()
                 .gap_1()
                 .when(error_count > 0, |this| {
-                    this.child(Icon::new(IconName::XCircle).size(IconSize::Small).color(Color::Error))
+                    this.child(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error))
                         .child(Label::new(error_count.to_string()).size(LabelSize::Small))
                 })
                 .when(warning_count > 0, |this| {
-                    this.child(Icon::new(IconName::Warning).size(IconSize::Small).color(Color::Warning))
+                    this.child(Icon::new(icons::WARNING).size(IconSize::Small).color(Color::Warning))
                         .child(Label::new(warning_count.to_string()).size(LabelSize::Small))
                 }),
         };

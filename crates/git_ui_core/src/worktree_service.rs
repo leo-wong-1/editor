@@ -30,7 +30,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use project::Project;
 use project::git_store::Repository;
 use rustc_hash::FxHashSet;
@@ -227,7 +226,7 @@ impl Render for WorktreeFetchFailedToast {
             .flex_none()
             .bg(theme::theme().colors().surface_background)
             .shadow_lg()
-            .child(Icon::new(IconName::XCircle).size(IconSize::Small).color(Color::Error))
+            .child(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error))
             .child(Label::new(format!("git fetch failed for {}", self.remote_branch_name)))
             .child(
                 Button::new("use-local-worktree-base", format!("Use local {}", self.remote_branch_name))
@@ -263,7 +262,7 @@ impl Render for WorktreeFetchFailedToast {
                 },
             )))
             .child(
-                IconButton::new("dismiss-worktree-fetch-failed-toast", IconName::Close)
+                IconButton::new("dismiss-worktree-fetch-failed-toast", icons::CLOSE)
                     .shape(ui::IconButtonShape::Square)
                     .icon_size(IconSize::Small)
                     .icon_color(Color::Muted)

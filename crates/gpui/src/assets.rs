@@ -1,38 +1,16 @@
-use std::borrow::Cow;
 use std::fmt;
 use std::hash::Hash;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::SeqCst;
 
-use gpui_shared_string::SharedString;
 use image::Delay;
 use image::Frame;
 use smallvec::SmallVec;
 
 use crate::DevicePixels;
 use crate::Pixels;
-use crate::Result;
 use crate::Size;
 use crate::size;
-
-/// A source of assets for this app to use.
-pub trait AssetSource: 'static + Send + Sync {
-    /// Load the given asset from the source path.
-    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>>;
-
-    /// List the assets at the given path.
-    fn list(&self, path: &str) -> Result<Vec<SharedString>>;
-}
-
-impl AssetSource for () {
-    fn load(&self, _path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(None)
-    }
-
-    fn list(&self, _path: &str) -> Result<Vec<SharedString>> {
-        Ok(vec![])
-    }
-}
 
 /// A unique identifier for the image cache.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]

@@ -70,9 +70,8 @@ use gpui::actions;
 use gpui::point;
 use gpui::px;
 use gpui::size;
-use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
+use icons::SvgIcon;
 use language::WorktreeId;
 use lsp_types::DiagnosticSeverity;
 use markdown_preview::markdown_preview_view::MarkdownPreviewView;
@@ -351,7 +350,7 @@ impl DiagnosticCount {
 #[derive(Debug, PartialEq, Eq, Clone)]
 struct EntryDetails {
     filename: String,
-    icon: Option<SharedString>,
+    icon: SvgIcon,
     path: Arc<RelPath>,
     depth: usize,
     kind: EntryKind,
@@ -365,22 +364,12 @@ struct EntryDetails {
     sticky: Option<StickyDetails>,
     filename_text_color: Color,
     diagnostic_severity: Option<DiagnosticSeverity>,
-    diagnostic_mark: Option<DiagnosticMark>,
+    /// Marks the row's icon with the entry's worst diagnostic.
+    diagnostic_decoration: Option<IconDecorationKind>,
     diagnostic_count: Option<DiagnosticCount>,
     git_status: GitSummary,
     worktree_id: WorktreeId,
     canonical_path: Option<Arc<Path>>,
-}
-
-/// The glyph a row's diagnostic mark decorates, and the shape of that mark.
-///
-/// A row has one indicator slot, so the mark decorates whichever glyph already fills
-/// it rather than claiming a slot of its own. `Standalone` covers rows that draw no
-/// glyph at all.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum DiagnosticMark {
-    OnIcon(IconDecorationKind),
-    Standalone(IconName),
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -624,7 +613,7 @@ enum Event {
 
 struct DraggedProjectEntryView {
     selection: SelectedEntry,
-    icon: Option<SharedString>,
+    icon: SvgIcon,
     filename: String,
     click_offset: Point<Pixels>,
     selections: Arc<[SelectedEntry]>,
@@ -1494,7 +1483,7 @@ impl ProjectPanel {
         let selection = SelectedEntry { worktree_id: LIBRARIES_WORKTREE_ID, entry_id: LIBRARIES_ENTRY_ID };
         EntryDetails {
             filename: "External Libraries".to_owned(),
-            icon: Some(IconName::Library.path().into()),
+            icon: icons::LIBRARY,
             path: entry.entry.path,
             depth: 0,
             kind: EntryKind::Dir,
@@ -1508,7 +1497,7 @@ impl ProjectPanel {
             sticky: None,
             filename_text_color: Color::Default,
             diagnostic_severity: None,
-            diagnostic_mark: None,
+            diagnostic_decoration: None,
             diagnostic_count: None,
             git_status: GitSummary::default(),
             worktree_id: LIBRARIES_WORKTREE_ID,
@@ -1839,7 +1828,7 @@ impl ProjectPanel {
                         .update(cx, |panel, cx| {
                             let message = format!("Failed to restore {file_name}: {e}");
                             let toast = StatusToast::new(message, cx, |this, _| {
-                                this.icon(Icon::new(IconName::XCircle).size(IconSize::Small).color(Color::Error))
+                                this.icon(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error))
                                     .dismiss_button(true)
                             });
                             panel
@@ -1897,7 +1886,7 @@ impl ProjectPanel {
                     cx.update(|cx| {
                         let message = format!("Failed to add to .gitignore: {e}");
                         let toast = StatusToast::new(message, cx, |this, _| {
-                            this.icon(Icon::new(IconName::XCircle).color(Color::Error)).dismiss_button(true)
+                            this.icon(Icon::new(icons::X_CIRCLE).color(Color::Error)).dismiss_button(true)
                         });
                         workspace.update(cx, |workspace, cx| {
                             workspace.toggle_status_toast(toast, cx);
@@ -1934,7 +1923,7 @@ impl ProjectPanel {
                     cx.update(|cx| {
                         let message = format!("Failed to add to .git/info/exclude: {e}");
                         let toast = StatusToast::new(message, cx, |this, _| {
-                            this.icon(Icon::new(IconName::XCircle).color(Color::Error)).dismiss_button(true)
+                            this.icon(Icon::new(icons::X_CIRCLE).color(Color::Error)).dismiss_button(true)
                         });
                         workspace.update(cx, |workspace, cx| {
                             workspace.toggle_status_toast(toast, cx);
@@ -2677,8 +2666,8 @@ impl Panel for ProjectPanel {
         Some(SIDEBAR_MIN_WIDTH)
     }
 
-    fn icon(&self, _: &Window, _: &App) -> Option<IconName> {
-        Some(IconName::FileTree)
+    fn icon(&self, _: &Window, _: &App) -> Option<SvgIcon> {
+        Some(icons::FILE_TREE)
     }
 
     fn icon_tooltip(&self, _window: &Window, _cx: &App) -> Option<&'static str> {
@@ -2700,14 +2689,6 @@ impl Panel for ProjectPanel {
     fn starts_open(&self, _: &Window, cx: &App) -> bool {
         let project = &self.project.read(cx);
         project.visible_worktrees(cx).any(|tree| tree.read(cx).root_entry().is_some_and(Entry::is_dir))
-    }
-
-    fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if active {
-            cx.defer_in(window, |panel, window, cx| {
-                panel.preload_initial_entry_icons(window, cx);
-            });
-        }
     }
 
     fn activation_priority(&self) -> u32 {

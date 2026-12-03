@@ -46,7 +46,6 @@ use gpui::actions;
 use gpui::div;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferRow;
@@ -577,7 +576,7 @@ impl Item for ProjectDiagnosticsEditor {
                 then.child(
                     h_flex()
                         .gap_1()
-                        .child(Icon::new(IconName::Check).color(Color::Success))
+                        .child(Icon::new(icons::CHECK).color(Color::Success))
                         .child(Label::new("No problems").color(params.text_color())),
                 )
             })
@@ -585,7 +584,7 @@ impl Item for ProjectDiagnosticsEditor {
                 then.child(
                     h_flex()
                         .gap_1()
-                        .child(Icon::new(IconName::XCircle).color(Color::Error))
+                        .child(Icon::new(icons::X_CIRCLE).color(Color::Error))
                         .child(Label::new(self.summary.error_count.to_string()).color(params.text_color())),
                 )
             })
@@ -593,7 +592,7 @@ impl Item for ProjectDiagnosticsEditor {
                 then.child(
                     h_flex()
                         .gap_1()
-                        .child(Icon::new(IconName::Warning).color(Color::Warning))
+                        .child(Icon::new(icons::WARNING).color(Color::Warning))
                         .child(Label::new(self.summary.warning_count.to_string()).color(params.text_color())),
                 )
             })

@@ -18,7 +18,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Result;
-use assets::Assets;
 use clap::Parser;
 use ed::initialize_keymap;
 use ed::initialize_workspace;
@@ -148,7 +147,7 @@ fn main() {
 
     log::info!("========== starting ed version {} ==========", env!("CARGO_PKG_VERSION"));
 
-    let app = build_application().with_assets(Assets);
+    let app = build_application();
 
     let (open_listener, mut open_rx) = OpenListener::new();
 

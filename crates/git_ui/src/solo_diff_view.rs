@@ -47,7 +47,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::rems;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::Buffer;
 use language::Capability;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -482,7 +481,7 @@ impl Item for SoloDiffView {
     type Event = EditorEvent;
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::Diff).color(Color::Muted))
+        Some(Icon::new(icons::DIFF).color(Color::Muted))
     }
 
     fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {
@@ -638,9 +637,9 @@ impl Render for SoloDiffStyleToolbar {
         };
 
         let (expand_icon, expand_tooltip) = if showing_full_file {
-            (IconName::ChevronDownUp, "Show Changes Only")
+            (icons::CHEVRON_DOWN_UP, "Show Changes Only")
         } else {
-            (IconName::ChevronUpDown, "Show Full File")
+            (icons::CHEVRON_UP_DOWN, "Show Full File")
         };
 
         // Same order as `editor::DiffStyleToolbar` so the controls line up across diff views.
@@ -743,7 +742,7 @@ impl Render for SoloDiffGitToolbar {
             .child(
                 h_group_sm()
                     .child(
-                        IconButton::new("up", IconName::ArrowUp)
+                        IconButton::new("up", icons::ARROW_UP)
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in(
@@ -756,7 +755,7 @@ impl Render for SoloDiffGitToolbar {
                             ),
                     )
                     .child(
-                        IconButton::new("down", IconName::ArrowDown)
+                        IconButton::new("down", icons::ARROW_DOWN)
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in("Go to Next Hunk", &GoToHunk, &focus_handle))

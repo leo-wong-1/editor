@@ -67,7 +67,7 @@ use gpui::div;
 use gpui::px;
 use gpui::relative;
 use gpui_util::ResultExt as _;
-use icons::IconName;
+use icons::SvgIcon;
 use itertools::Itertools as _;
 use language::WorktreeId;
 use parking_lot::Mutex;
@@ -2276,7 +2276,7 @@ impl Pane {
 
         let capability = item.capability(cx);
         // The lock takes the leading icon slot, so read-only looks the same on every tab kind.
-        let icon = if capability.editable() { item.tab_icon(window, cx) } else { Some(Icon::new(IconName::FileLock)) }
+        let icon = if capability.editable() { item.tab_icon(window, cx) } else { Some(Icon::new(icons::FILE_LOCK)) }
             .map(|icon| icon.size(IconSize::Small).color(Color::Muted));
 
         let indicator = render_item_indicator(item.boxed_clone(), cx);
@@ -2344,7 +2344,7 @@ impl Pane {
             .start_slot::<Indicator>(indicator)
             .when(!is_permanent, |this| {
                 let end_slot = if is_pinned {
-                    IconButton::new("unpin tab", IconName::Pin)
+                    IconButton::new("unpin tab", icons::PIN)
                         .shape(IconButtonShape::Square)
                         .icon_color(Color::Muted)
                         .size(ButtonSize::None)
@@ -2370,7 +2370,7 @@ impl Pane {
                 } else {
                     // Quiet close button: no fill and no tooltip, only the icon
                     // brightening on hover.
-                    IconButton::new("close tab", IconName::Close)
+                    IconButton::new("close tab", icons::CLOSE)
                         .visible_on_hover("")
                         .shape(IconButtonShape::Square)
                         .style(ButtonStyle::Transparent)
@@ -3080,7 +3080,7 @@ impl Pane {
 pub const TOP_ROW_BUTTON_SIZE: Pixels = px(26.);
 
 /// An icon button for the window's top row: a 16px icon in a 26px square.
-pub fn top_row_icon_button(id: impl Into<ElementId>, icon: IconName) -> IconButton {
+pub fn top_row_icon_button(id: impl Into<ElementId>, icon: SvgIcon) -> IconButton {
     IconButton::new(id, icon)
         .icon_size(IconSize::Medium)
         .size(ButtonSize::Medium)
@@ -3101,9 +3101,9 @@ pub fn render_tab_bar_pane_buttons(pane: &Pane, cx: &mut Context<Pane>) -> Vec<A
 /// The Zoom button alone, for panes that can zoom but never split.
 fn render_tab_bar_zoom_button(pane: &Pane, cx: &Context<Pane>) -> AnyElement {
     let zoomed = pane.is_zoomed();
-    top_row_icon_button("toggle_zoom", IconName::Maximize)
+    top_row_icon_button("toggle_zoom", icons::MAXIMIZE)
         .toggle_state(zoomed)
-        .selected_icon(IconName::Minimize)
+        .selected_icon(icons::MINIMIZE)
         .on_click(cx.listener(|pane, _, window, cx| {
             pane.toggle_zoom(&ToggleZoom, window, cx);
         }))
@@ -3123,17 +3123,17 @@ pub(crate) enum EmptyPaneHints {
 /// Rows of the empty pane's hints, top to bottom: id, label, icon, action.
 /// The "new" entry leads because a double click on a titlebar tab bar can't
 /// create one.
-fn empty_pane_hints(hints: EmptyPaneHints) -> Vec<(&'static str, &'static str, IconName, Box<dyn Action>)> {
-    let command_palette = ("empty-pane-command-palette", "Command Palette", IconName::Command, Toggle.boxed_clone());
+fn empty_pane_hints(hints: EmptyPaneHints) -> Vec<(&'static str, &'static str, SvgIcon, Box<dyn Action>)> {
+    let command_palette = ("empty-pane-command-palette", "Command Palette", icons::COMMAND, Toggle.boxed_clone());
     match hints {
         EmptyPaneHints::Files => vec![
-            ("empty-pane-new-file", "New File", IconName::Plus, NewFile.boxed_clone()),
-            ("empty-pane-open-file", "Open File", IconName::FolderOpen, Open::DEFAULT.boxed_clone()),
-            ("empty-pane-go-to-file", "Go to File", IconName::MagnifyingGlass, ToggleFinder.boxed_clone()),
+            ("empty-pane-new-file", "New File", icons::PLUS, NewFile.boxed_clone()),
+            ("empty-pane-open-file", "Open File", icons::FOLDER_OPEN, Open::DEFAULT.boxed_clone()),
+            ("empty-pane-go-to-file", "Go to File", icons::MAGNIFYING_GLASS, ToggleFinder.boxed_clone()),
             command_palette,
         ],
         EmptyPaneHints::Terminal => vec![
-            ("empty-pane-new-terminal", "New Terminal", IconName::Plus, crate::NewTerminal.boxed_clone()),
+            ("empty-pane-new-terminal", "New Terminal", icons::PLUS, crate::NewTerminal.boxed_clone()),
             command_palette,
         ],
     }
@@ -3150,7 +3150,7 @@ pub(crate) fn set_editor_tab_bar_buttons(pane: &mut Pane, cx: &mut Context<Pane>
         let right_children = h_flex()
             .gap(DynamicSpacing::Base04.rems())
             .child(
-                top_row_icon_button("new_file", IconName::Plus)
+                top_row_icon_button("new_file", icons::PLUS)
                     .on_click(|_, window, cx| window.dispatch_action(NewFile.boxed_clone(), cx))
                     .tooltip(Tooltip::for_action_title("New File", &NewFile)),
             )

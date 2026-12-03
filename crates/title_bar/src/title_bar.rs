@@ -21,7 +21,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use project::Project;
 use project::git_store::GitStoreEvent;
 use project::linked_worktree_short_name;
@@ -257,7 +256,7 @@ impl TitleBar {
             .trigger_with_tooltip(
                 header_text_button("project_name_trigger", display_name)
                     .when(has_choices, |this| {
-                        this.end_icon(Icon::new(IconName::ChevronDown).size(IconSize::XSmall).color(Color::Muted))
+                        this.end_icon(Icon::new(icons::CHEVRON_DOWN).size(IconSize::XSmall).color(Color::Muted))
                     })
                     .when(!is_project_selected, |s| s.color(Color::Muted)),
                 move |_window, cx| {

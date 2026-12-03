@@ -10,7 +10,6 @@ use gpui::IntoElement;
 use gpui::RenderOnce;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 
 use crate::ButtonCommon as _;
 use crate::Color;
@@ -98,9 +97,9 @@ impl RenderOnce for CopyButton {
         let is_copied = state.read(cx).is_copied();
 
         let (icon, color, tooltip) = if is_copied {
-            (IconName::Check, Color::Success, "Copied!".into())
+            (icons::CHECK, Color::Success, "Copied!".into())
         } else {
-            (IconName::Copy, Color::Muted, self.tooltip_label)
+            (icons::COPY, Color::Muted, self.tooltip_label)
         };
 
         let button = IconButton::new(id, icon)

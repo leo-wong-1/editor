@@ -10,7 +10,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use futures::TryFutureExt as _;
-use gpui_shared_string::SharedString;
 use rustc_hash::FxHashSet;
 
 // lint: expect(module_cycle)
@@ -85,8 +84,6 @@ impl<T: Clone + Send + 'static> CachedLoad<T> {
 pub enum Resource {
     /// This resource is at a given path in the file system.
     Path(Arc<Path>),
-    /// This resource is embedded in the application binary.
-    Embedded(SharedString),
 }
 
 impl From<PathBuf> for Resource {
@@ -102,7 +99,7 @@ impl From<Arc<Path>> for Resource {
 }
 
 /// A trait for asynchronous asset loading.
-pub trait Asset: 'static {
+pub(crate) trait Asset: 'static {
     /// The source of the asset.
     type Source: Clone + Hash + Send;
 
@@ -115,7 +112,7 @@ pub trait Asset: 'static {
 }
 
 /// An asset Loader which logs the [`Err`] variant of a [`Result`] during loading.
-pub struct AssetLogger<T>(PhantomData<T>);
+pub(crate) struct AssetLogger<T>(PhantomData<T>);
 
 impl<T, R, E> Asset for AssetLogger<T>
 where

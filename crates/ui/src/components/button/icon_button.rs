@@ -9,7 +9,7 @@ use gpui::ParentElement as _;
 use gpui::RenderOnce;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 
 use super::button_like::ButtonCommon;
 use super::button_like::ButtonLike;
@@ -39,11 +39,11 @@ pub enum IconButtonShape {
 pub struct IconButton {
     base: ButtonLike,
     shape: IconButtonShape,
-    icon: IconName,
+    icon: SvgIcon,
     icon_size: IconSize,
     icon_color: Color,
     hover_color: Option<Color>,
-    selected_icon: Option<IconName>,
+    selected_icon: Option<SvgIcon>,
     selected_icon_color: Option<Color>,
     selected_style: Option<ButtonStyle>,
     indicator: Option<Indicator>,
@@ -52,7 +52,7 @@ pub struct IconButton {
 }
 
 impl IconButton {
-    pub fn new(id: impl Into<ElementId>, icon: IconName) -> Self {
+    pub fn new(id: impl Into<ElementId>, icon: SvgIcon) -> Self {
         Self {
             base: ButtonLike::new(id),
             shape: IconButtonShape::Wide,
@@ -101,7 +101,7 @@ impl IconButton {
         self
     }
 
-    pub fn selected_icon(mut self, icon: impl Into<Option<IconName>>) -> Self {
+    pub fn selected_icon(mut self, icon: impl Into<Option<SvgIcon>>) -> Self {
         self.selected_icon = icon.into();
         self
     }

@@ -50,7 +50,6 @@ use gpui::div;
 use gpui::px;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::Buffer;
 use language::LanguageRegistry;
 use markdown::Markdown;
@@ -1105,7 +1104,7 @@ impl Item for MarkdownPreviewView {
     }
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {
-        Some(Icon::new(IconName::FileDoc))
+        Some(Icon::new(icons::FILE_DOC))
     }
 
     fn tab_content(&self, params: TabContentParams, _window: &Window, cx: &App) -> AnyElement {

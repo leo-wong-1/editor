@@ -21,7 +21,6 @@ use gpui::Task;
 use gpui::Window;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::DirectoryItem;
@@ -579,7 +578,7 @@ impl PickerDelegate for OpenPathDelegate {
         ix: usize,
         selected: bool,
         window: &mut Window,
-        cx: &mut Context<Picker<Self>>,
+        _cx: &mut Context<Picker<Self>>,
     ) -> Option<Self::ListItem> {
         let candidate = self.get_entry(ix)?;
         let string_match = match &self.directory_state {
@@ -612,13 +611,13 @@ impl PickerDelegate for OpenPathDelegate {
             let path = Path::new(candidate.path.string.as_str());
             let icon = if candidate.is_dir {
                 if is_current_dir_candidate {
-                    return Some(Icon::new(IconName::ReplyArrowRight).color(Color::Muted));
+                    return Some(Icon::new(icons::REPLY_ARROW_RIGHT).color(Color::Muted));
                 }
-                FileIcons::get_folder_icon(false, path, cx)?
+                FileIcons::get_folder_icon(false, path)
             } else {
-                FileIcons::get_icon(path, cx)?
+                FileIcons::get_icon(path)
             };
-            Some(Icon::from_path(icon).color(Color::Muted))
+            Some(Icon::new(icon).color(Color::Muted))
         })();
 
         match &self.directory_state {

@@ -18,7 +18,6 @@ use gpui::div;
 use gpui::list;
 use gpui::px;
 use gpui::rems;
-use icons::IconName;
 use refineable::Refineable as _;
 use ui::Color;
 use ui::Icon;
@@ -700,11 +699,11 @@ impl BlockRenderer {
 
         let header = kind.map(|kind| {
             let (icon_name, label) = match kind {
-                BlockQuoteKind::Note => (IconName::Info, "Note"),
-                BlockQuoteKind::Tip => (IconName::Sparkle, "Tip"),
-                BlockQuoteKind::Important => (IconName::Chat, "Important"),
-                BlockQuoteKind::Warning => (IconName::Warning, "Warning"),
-                BlockQuoteKind::Caution => (IconName::Stop, "Caution"),
+                BlockQuoteKind::Note => (icons::INFO, "Note"),
+                BlockQuoteKind::Tip => (icons::SPARKLE, "Tip"),
+                BlockQuoteKind::Important => (icons::CHAT, "Important"),
+                BlockQuoteKind::Warning => (icons::WARNING, "Warning"),
+                BlockQuoteKind::Caution => (icons::STOP, "Caution"),
             };
             h_flex()
                 .gap_1()

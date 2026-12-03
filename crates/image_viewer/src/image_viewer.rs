@@ -61,7 +61,6 @@ use gpui::relative;
 use gpui::size;
 use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
-use icons::IconName;
 use language::File as _;
 use project::ImageItem;
 use project::Project;
@@ -560,7 +559,7 @@ impl Item for ImageView {
 
     fn tab_icon(&self, _: &Window, cx: &App) -> Option<Icon> {
         let path = self.image_item.read(cx).abs_path(cx)?;
-        FileIcons::get_icon(&path, cx).map(Icon::from_path)
+        Some(Icon::new(FileIcons::get_icon(&path)))
     }
 
     fn has_deleted_file(&self, cx: &App) -> bool {
@@ -803,7 +802,7 @@ impl Render for ImageViewToolbarControls {
         h_flex()
             .gap_1()
             .child(
-                IconButton::new("zoom-out", IconName::Dash)
+                IconButton::new("zoom-out", icons::DASH)
                     .icon_size(IconSize::Small)
                     .tooltip(|_window, cx| Tooltip::for_action("Zoom Out", &ZoomOut, cx))
                     .on_click({
@@ -867,7 +866,7 @@ impl Render for ImageViewToolbarControls {
                     .into_any_element()
             })
             .child(
-                IconButton::new("zoom-in", IconName::Plus)
+                IconButton::new("zoom-in", icons::PLUS)
                     .icon_size(IconSize::Small)
                     .tooltip(|_, cx| Tooltip::for_action("Zoom In", &ZoomIn, cx))
                     .on_click({
@@ -882,7 +881,7 @@ impl Render for ImageViewToolbarControls {
                     }),
             )
             .child(
-                IconButton::new("fit-to-view", IconName::Maximize)
+                IconButton::new("fit-to-view", icons::MAXIMIZE)
                     .icon_size(IconSize::Small)
                     .tooltip(|_window, cx| Tooltip::for_action("Fit to View", &FitToView, cx))
                     .on_click({

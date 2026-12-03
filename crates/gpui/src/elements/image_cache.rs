@@ -5,7 +5,6 @@ use std::io;
 use std::mem;
 use std::sync::Arc;
 
-use gpui_shared_string::SharedString;
 use image::ImageError;
 use image::ImageFormat;
 use refineable::Refineable as _;
@@ -322,7 +321,7 @@ impl ImageCache for RetainAllImageCache {
 
 /// An image loader for the GPUI asset system.
 #[derive(Clone)]
-pub struct ImageAssetLoader(!);
+pub(crate) struct ImageAssetLoader(!);
 
 impl Asset for ImageAssetLoader {
     type Source = Resource;
@@ -332,19 +331,9 @@ impl Asset for ImageAssetLoader {
         // TODO: Can we make SVGs always rescale?
         // let scale_factor = cx.scale_factor();
         let svg_renderer = cx.svg_renderer();
-        let asset_source = Arc::clone(cx.asset_source());
         async move {
-            let bytes = match source.clone() {
-                Resource::Path(uri) => fs::read(uri.as_ref())?,
-                Resource::Embedded(path) => {
-                    let data = asset_source.load(&path).ok().flatten();
-                    if let Some(data) = data {
-                        data.to_vec()
-                    } else {
-                        return Err(ImageCacheError::Asset(format!("Embedded resource not found: {path}").into()));
-                    }
-                }
-            };
+            let Resource::Path(path) = source;
+            let bytes = fs::read(path.as_ref())?;
 
             if let Ok(format) = image::guess_format(&bytes) {
                 let data = match format {
@@ -370,9 +359,6 @@ pub enum ImageCacheError {
     /// An error that occurred while reading the image from disk.
     #[error("IO error: {0}")]
     Io(Arc<io::Error>),
-    /// An error that occurred while processing an asset.
-    #[error("asset error: {0}")]
-    Asset(SharedString),
     /// An error that occurred while processing an image.
     #[error("image error: {0}")]
     Image(Arc<ImageError>),

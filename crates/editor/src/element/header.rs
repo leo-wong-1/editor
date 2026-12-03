@@ -27,7 +27,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::size;
 use gpui_shared_string::SharedString;
-use icons::IconName;
 use language::BufferSnapshot;
 use language::File;
 use multi_buffer::Anchor;
@@ -306,7 +305,7 @@ pub(crate) fn render_buffer_header(
 
     let toggle_fold = {
         let editor = editor.clone();
-        let toggle_chevron_icon = FileIcons::get_chevron_icon(!is_folded, cx).map(Icon::from_path);
+        let toggle_chevron_icon = Icon::new(FileIcons::get_chevron_icon(!is_folded));
         let button_size = rems_from_px(20_f32);
 
         div().hover(|style| style.bg(colors.element_selected)).rounded_xs().child(
@@ -314,7 +313,7 @@ pub(crate) fn render_buffer_header(
                 .style(ButtonStyle::Transparent)
                 .height(button_size.into())
                 .width(button_size)
-                .children(toggle_chevron_icon)
+                .child(toggle_chevron_icon)
                 .tooltip(move |_window, cx| {
                     Tooltip::with_meta_in(
                         if is_folded { "Unfold Excerpt" } else { "Fold Excerpt" },
@@ -409,10 +408,10 @@ pub(crate) fn render_buffer_header(
                                     ButtonLike::new("filename-button")
                                         .child(if buffer.capability.editable() {
                                             let path = Path::new(filename.as_str());
-                                            let icon = FileIcons::get_icon(path, cx).unwrap_or_default();
-                                            Icon::from_path(icon).color(Color::Muted)
+                                            let icon = FileIcons::get_icon(path);
+                                            Icon::new(icon).color(Color::Muted)
                                         } else {
-                                            Icon::new(IconName::FileLock).color(Color::Muted)
+                                            Icon::new(icons::FILE_LOCK).color(Color::Muted)
                                         })
                                         .child(
                                             Label::new(filename)
@@ -465,7 +464,7 @@ pub(crate) fn render_buffer_header(
                                 PopoverMenu::new(("buffer-header-menu", buffer_id.as_u64()))
                                     .with_handle(menu_handle)
                                     .trigger(
-                                        IconButton::new("buffer-header-menu-button", IconName::EllipsisVertical)
+                                        IconButton::new("buffer-header-menu-button", icons::ELLIPSIS_VERTICAL)
                                             .icon_size(IconSize::Small)
                                             .icon_color(Color::Muted),
                                     )

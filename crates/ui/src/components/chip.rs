@@ -11,7 +11,7 @@ use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 
 use crate::Color;
 use crate::Icon;
@@ -27,7 +27,7 @@ pub struct Chip {
     label: SharedString,
     label_color: Color,
     label_size: LabelSize,
-    icon: Option<IconName>,
+    icon: Option<SvgIcon>,
     icon_color: Color,
     bg_color: Option<Hsla>,
     border_color: Option<Hsla>,
@@ -67,7 +67,7 @@ impl Chip {
     }
 
     /// Sets an icon to display before the label.
-    pub const fn icon(mut self, icon: IconName) -> Self {
+    pub const fn icon(mut self, icon: SvgIcon) -> Self {
         self.icon = Some(icon);
         self
     }

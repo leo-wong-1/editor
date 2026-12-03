@@ -49,7 +49,7 @@ use gpui::point;
 use gpui::px;
 use gpui::relative;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 use theme::built_in::BUFFER_LINE_HEIGHT;
 
 use crate::Color;
@@ -115,7 +115,7 @@ pub enum ContextMenuItem {
     },
     Submenu {
         label: SharedString,
-        icon: Option<IconName>,
+        icon: Option<SvgIcon>,
         icon_color: Option<Color>,
         #[allow(clippy::type_complexity)]
         builder: Rc<dyn Fn(ContextMenu, &mut Window, &mut Context<ContextMenu>) -> ContextMenu>,
@@ -136,9 +136,7 @@ impl ContextMenuItem {
 pub struct ContextMenuEntry {
     toggle: Option<(IconPosition, bool)>,
     label: SharedString,
-    icon: Option<IconName>,
-    custom_icon_path: Option<SharedString>,
-    custom_icon_svg: Option<SharedString>,
+    icon: Option<SvgIcon>,
     icon_position: IconPosition,
     icon_size: IconSize,
     icon_color: Option<Color>,
@@ -157,8 +155,6 @@ impl ContextMenuEntry {
             toggle: None,
             label: label.into(),
             icon: None,
-            custom_icon_path: None,
-            custom_icon_svg: None,
             icon_position: IconPosition::Start,
             icon_size: IconSize::Small,
             icon_color: None,
@@ -175,7 +171,7 @@ impl ContextMenuEntry {
         self
     }
 
-    pub const fn icon(mut self, icon: IconName) -> Self {
+    pub const fn icon(mut self, icon: SvgIcon) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -478,8 +474,6 @@ impl ContextMenu {
             handler: Rc::new(move |_, window, cx| handler(window, cx)),
             secondary_handler: None,
             icon: None,
-            custom_icon_path: None,
-            custom_icon_svg: None,
             icon_position: IconPosition::End,
             icon_size: IconSize::Small,
             icon_color: None,
@@ -518,8 +512,6 @@ impl ContextMenu {
             handler: Rc::new(move |_, window, cx| handler(window, cx)),
             secondary_handler: None,
             icon: None,
-            custom_icon_path: None,
-            custom_icon_svg: None,
             icon_position: position,
             icon_size: IconSize::Small,
             icon_color: None,
@@ -591,8 +583,6 @@ impl ContextMenu {
             }),
             secondary_handler: None,
             icon: None,
-            custom_icon_path: None,
-            custom_icon_svg: None,
             icon_position: IconPosition::End,
             icon_size: IconSize::Small,
             icon_color: None,
@@ -620,8 +610,6 @@ impl ContextMenu {
             }),
             secondary_handler: None,
             icon: None,
-            custom_icon_path: None,
-            custom_icon_svg: None,
             icon_size: IconSize::Small,
             icon_position: IconPosition::End,
             icon_color: None,
@@ -650,9 +638,7 @@ impl ContextMenu {
                 window.dispatch_action(action.boxed_clone(), cx);
             }),
             secondary_handler: None,
-            icon: Some(IconName::ArrowUpRight),
-            custom_icon_path: None,
-            custom_icon_svg: None,
+            icon: Some(icons::ARROW_UP_RIGHT),
             icon_size: IconSize::XSmall,
             icon_position: IconPosition::End,
             icon_color: None,
@@ -679,7 +665,7 @@ impl ContextMenu {
     pub fn submenu_with_colored_icon(
         mut self,
         label: impl Into<SharedString>,
-        icon: IconName,
+        icon: SvgIcon,
         icon_color: Color,
         builder: impl Fn(ContextMenu, &mut Window, &mut Context<ContextMenu>) -> ContextMenu + 'static,
     ) -> Self {
@@ -1134,7 +1120,7 @@ impl ContextMenu {
         &self,
         ix: usize,
         label: SharedString,
-        icon: Option<IconName>,
+        icon: Option<SvgIcon>,
         icon_color: Option<Color>,
         window: &Window,
         cx: &Context<Self>,
@@ -1253,7 +1239,7 @@ impl ContextMenu {
                                     })
                                     .child(Label::new(label).color(Color::Default)),
                             )
-                            .child(Icon::new(IconName::ChevronRight).size(IconSize::Small).color(Color::Muted)),
+                            .child(Icon::new(icons::CHEVRON_RIGHT).size(IconSize::Small).color(Color::Muted)),
                     ),
             )
             .when_some(submenu, |this, (submenu, trigger_bounds)| {
@@ -1327,8 +1313,6 @@ impl ContextMenu {
             label,
             handler,
             icon,
-            custom_icon_path,
-            custom_icon_svg,
             icon_position,
             icon_size,
             icon_color,
@@ -1350,29 +1334,7 @@ impl ContextMenu {
 
         let label_color = if *disabled { Color::Disabled } else { Color::Default };
 
-        let label_element = if let Some(custom_path) = custom_icon_path {
-            h_flex()
-                .gap_1p5()
-                .when(*icon_position == IconPosition::Start && toggle.is_none(), |flex| {
-                    flex.child(Icon::from_path(custom_path.clone()).size(*icon_size).color(icon_color))
-                })
-                .child(Label::new(label.clone()).color(label_color).truncate())
-                .when(*icon_position == IconPosition::End, |flex| {
-                    flex.child(Icon::from_path(custom_path.clone()).size(*icon_size).color(icon_color))
-                })
-                .into_any_element()
-        } else if let Some(custom_icon_svg) = custom_icon_svg {
-            h_flex()
-                .gap_1p5()
-                .when(*icon_position == IconPosition::Start && toggle.is_none(), |flex| {
-                    flex.child(Icon::from_external_svg(custom_icon_svg.clone()).size(*icon_size).color(icon_color))
-                })
-                .child(Label::new(label.clone()).color(label_color).truncate())
-                .when(*icon_position == IconPosition::End, |flex| {
-                    flex.child(Icon::from_external_svg(custom_icon_svg.clone()).size(*icon_size).color(icon_color))
-                })
-                .into_any_element()
-        } else if let Some(icon_name) = icon {
+        let label_element = if let Some(icon_name) = icon {
             h_flex()
                 .gap_1p5()
                 .when(*icon_position == IconPosition::Start && toggle.is_none(), |flex| {
@@ -1484,7 +1446,7 @@ impl ContextMenu {
                     .when_some(*toggle, |list_item, (position, toggled)| {
                         let contents = div()
                             .flex_none()
-                            .child(Icon::new(icon.unwrap_or(IconName::Check)).color(icon_color).size(*icon_size))
+                            .child(Icon::new(icon.unwrap_or(icons::CHECK)).color(icon_color).size(*icon_size))
                             .when(!toggled, |contents| contents.invisible());
 
                         match position {
@@ -1509,7 +1471,7 @@ impl ContextMenu {
                                     .when(*disabled && documentation_aside.is_some(), |parent| parent.invisible())
                             }))
                             .when(*disabled && documentation_aside.is_some(), |parent| {
-                                parent.child(Icon::new(IconName::Info).size(IconSize::XSmall).color(Color::Muted))
+                                parent.child(Icon::new(icons::INFO).size(IconSize::XSmall).color(Color::Muted))
                             }),
                     )
                     .on_click({

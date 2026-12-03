@@ -9,7 +9,7 @@ use gpui::IntoElement;
 use gpui::RenderOnce;
 use gpui::Window;
 use gpui_shared_string::SharedString;
-use icons::IconName;
+use icons::SvgIcon;
 
 use crate::ButtonCommon as _;
 use crate::Color;
@@ -27,14 +27,14 @@ pub struct Disclosure {
     is_open: bool,
     selected: bool,
     disabled: bool,
-    closed_icon: IconName,
+    closed_icon: SvgIcon,
     shape: Option<IconButtonShape>,
     visible_on_hover: Option<SharedString>,
     #[allow(clippy::type_complexity)]
     tooltip: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyView + 'static>>,
     #[allow(clippy::type_complexity)]
     on_toggle_expanded: Option<Arc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
-    opened_icon: IconName,
+    opened_icon: SvgIcon,
 }
 
 impl Disclosure {
@@ -45,8 +45,8 @@ impl Disclosure {
             selected: false,
             disabled: false,
             on_toggle_expanded: None,
-            opened_icon: IconName::ChevronDown,
-            closed_icon: IconName::ChevronRight,
+            opened_icon: icons::CHEVRON_DOWN,
+            closed_icon: icons::CHEVRON_RIGHT,
             shape: None,
             visible_on_hover: None,
             tooltip: None,
@@ -66,12 +66,12 @@ impl Disclosure {
         self
     }
 
-    pub const fn opened_icon(mut self, icon: IconName) -> Self {
+    pub const fn opened_icon(mut self, icon: SvgIcon) -> Self {
         self.opened_icon = icon;
         self
     }
 
-    pub const fn closed_icon(mut self, icon: IconName) -> Self {
+    pub const fn closed_icon(mut self, icon: SvgIcon) -> Self {
         self.closed_icon = icon;
         self
     }

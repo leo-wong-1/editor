@@ -21,7 +21,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui::rems;
-use icons::IconName;
 use ui::Headline;
 use ui::HeadlineSize;
 use ui::Icon;
@@ -116,7 +115,7 @@ impl Render for StashMessageModal {
                     .pb_1()
                     .w_full()
                     .gap_1p5()
-                    .child(Icon::new(IconName::GitBranch).size(IconSize::XSmall))
+                    .child(Icon::new(icons::GIT_BRANCH).size(IconSize::XSmall))
                     .child(Headline::new(self.kind.title()).size(HeadlineSize::XSmall)),
             )
             .child(div().px_3().pb_3().w_full().child(self.editor.clone()))
