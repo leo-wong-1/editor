@@ -1445,7 +1445,6 @@ impl Render for ProjectPanel {
         } else {
             let focus_handle = self.focus_handle(cx);
             let workspace = self.workspace.clone();
-            let workspace_clone = self.workspace.clone();
 
             v_flex().id("empty-project_panel-wrapper").size_full().child(
                 ProjectEmptyState::new(
@@ -1457,13 +1456,6 @@ impl Render for ProjectPanel {
                     workspace
                         .update(cx, |_, cx| {
                             window.dispatch_action(workspace::Open::default().boxed_clone(), cx);
-                        })
-                        .log_err();
-                })
-                .on_clone_repo(move |_, window, cx| {
-                    workspace_clone
-                        .update(cx, |_, cx| {
-                            window.dispatch_action(git::Clone.boxed_clone(), cx);
                         })
                         .log_err();
                 }),

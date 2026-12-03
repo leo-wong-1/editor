@@ -56,7 +56,6 @@ use notifications::status_toast::StatusToast;
 use project::git_store::Repository;
 use project_diff::ProjectDiff;
 use time::OffsetDateTime;
-use ui::Button;
 use ui::ButtonCommon as _;
 use ui::ButtonLike;
 use ui::ButtonSize;
@@ -280,13 +279,6 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
         panel.update(cx, |panel, cx| {
             panel.uncommit(window, cx);
         });
-    });
-    workspace_actions.register_action(|workspace, _action: &git::Clone, window, cx| {
-        let Some(panel) = workspace.panel::<GitPanel>(cx) else {
-            return;
-        };
-
-        workspace.toggle_modal(window, cx, |window, cx| GitCloneModal::show(panel, window, cx));
     });
     workspace_actions.register_action(|workspace, _: &git::OpenModifiedFiles, window, cx| {
         open_modified_files(workspace, window, cx);
@@ -1069,93 +1061,6 @@ impl RenderOnce for GitStatusIcon {
 }
 
 // View this component preview using `workspace: open component-preview`
-
-struct GitCloneModal {
-    panel: Entity<GitPanel>,
-    repo_input: Entity<Editor>,
-    focus_handle: FocusHandle,
-}
-
-impl GitCloneModal {
-    pub(crate) fn show(panel: Entity<GitPanel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let repo_input = cx.new(|cx| {
-            let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text("Enter repository URL…", window, cx);
-            editor
-        });
-        let focus_handle = repo_input.focus_handle(cx);
-
-        window.focus(&focus_handle, cx);
-
-        Self { panel, repo_input, focus_handle }
-    }
-}
-
-impl Focusable for GitCloneModal {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-static GIT_CLONE_MODAL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitCloneModal>> =
-    std::sync::LazyLock::new(|| {
-        let mut t = gpui::ActionTable::<GitCloneModal>::default();
-        t.add(|_, _: &Cancel, _, cx| {
-            cx.emit(DismissEvent);
-        });
-        t.add(|this, _: &Confirm, window, cx| {
-            let repo = this.repo_input.read(cx).text(cx);
-            this.panel.update(cx, |panel, cx| {
-                panel.git_clone(repo, window, cx);
-            });
-            cx.emit(DismissEvent);
-        });
-        t
-    });
-
-impl Render for GitCloneModal {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .elevation_3()
-            .w(rems(34.))
-            .flex_1()
-            .overflow_hidden()
-            .child(
-                div()
-                    .w_full()
-                    .p_2()
-                    .border_b_1()
-                    .border_color(theme::theme().colors().border_variant)
-                    .child(self.repo_input.clone()),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .p_2()
-                    .gap_0p5()
-                    .rounded_b_sm()
-                    .bg(theme::theme().colors().editor_background)
-                    .child(
-                        Label::new("Clone a repository from GitHub or other sources.")
-                            .color(Color::Muted)
-                            .size(LabelSize::Small),
-                    )
-                    .child(
-                        Button::new("learn-more", "Learn More")
-                            .label_size(LabelSize::Small)
-                            .end_icon(Icon::new(icons::ARROW_UP_RIGHT).size(IconSize::XSmall))
-                            .on_click(|_, _, cx| {
-                                cx.open_url("https://github.com/git-guides/git-clone");
-                            }),
-                    ),
-            )
-            .action_table(&cx.entity(), &GIT_CLONE_MODAL_ACTIONS)
-    }
-}
-
-impl EventEmitter<DismissEvent> for GitCloneModal {}
-
-impl ModalView for GitCloneModal {}
 
 #[cfg(test)]
 mod tests {

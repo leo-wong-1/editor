@@ -131,8 +131,6 @@ actions!(
         pub OpenModifiedFiles,
         /// Opens the current file in a solo diff view.
         pub OpenFileDiff,
-        /// Clones a repository.
-        pub Clone,
         pub ViewCommit,
         /// Adds a file to .gitignore.
         pub AddToGitignore,

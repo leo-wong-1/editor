@@ -6,13 +6,9 @@ use std::result;
 use std::sync::Weak;
 use std::thread::Builder;
 
-use futures::channel::mpsc;
-use futures::channel::mpsc::UnboundedReceiver;
-use futures::channel::mpsc::UnboundedSender;
 use futures::channel::oneshot;
 mod fs_watcher;
 mod fsevents;
-mod git_clone_progress;
 
 use std::ffi::CString;
 use std::io;
@@ -29,15 +25,12 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU8;
-use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use std::time::Instant;
 use std::time::SystemTime;
 
 use anyhow::Context as _;
 use anyhow::Result;
-use async_macos::command::Stdio;
 use async_macos::command::new_command;
 use async_macos::unblock;
 use futures::Stream;
@@ -50,7 +43,6 @@ use gpui::App;
 use gpui::BackgroundExecutor;
 use gpui::Global;
 use gpui::ReadGlobal as _;
-use gpui_shared_string::SharedString;
 use parking_lot::Mutex;
 use rope::Rope;
 use serde::Deserialize;
@@ -163,55 +155,6 @@ pub struct Metadata {
 #[serde(transparent)]
 pub struct MTime(SystemTime);
 
-pub type JobId = usize;
-
-#[derive(Clone, Debug)]
-pub struct JobInfo {
-    pub start: Instant,
-    pub message: SharedString,
-    pub id: JobId,
-}
-
-#[derive(Debug, Clone)]
-pub enum JobEvent {
-    Started { info: JobInfo },
-    Updated { id: JobId, message: SharedString },
-    Completed { id: JobId },
-}
-
-type JobEventSender = UnboundedSender<JobEvent>;
-pub type JobEventReceiver = UnboundedReceiver<JobEvent>;
-
-struct JobTracker {
-    id: JobId,
-    subscribers: Arc<Mutex<Vec<JobEventSender>>>,
-}
-
-impl JobTracker {
-    fn new(info: JobInfo, subscribers: Arc<Mutex<Vec<JobEventSender>>>) -> Self {
-        let id = info.id;
-        {
-            let mut subs = subscribers.lock();
-            subs.retain(|sender| sender.unbounded_send(JobEvent::Started { info: info.clone() }).is_ok());
-        }
-        Self { id, subscribers }
-    }
-
-    fn update(&self, message: SharedString) {
-        let mut subscribers = self.subscribers.lock();
-        subscribers.retain(|sender| {
-            sender.unbounded_send(JobEvent::Updated { id: self.id, message: message.clone() }).is_ok()
-        });
-    }
-}
-
-impl Drop for JobTracker {
-    fn drop(&mut self) {
-        let mut subs = self.subscribers.lock();
-        subs.retain(|sender| sender.unbounded_send(JobEvent::Completed { id: self.id }).is_ok());
-    }
-}
-
 impl MTime {
     /// Returns the value wrapped by this `MTime`, for presentation to the user. The name including
     /// "_for_user" is to discourage misuse - this method should not be used when making decisions
@@ -232,8 +175,6 @@ pub struct Fs {
     this: Weak<Self>,
     executor: BackgroundExecutor,
     native_watcher: Arc<fs_watcher::OsWatcher>,
-    next_job_id: Arc<AtomicUsize>,
-    job_event_subscribers: Arc<Mutex<Vec<JobEventSender>>>,
     trash: Arc<Mutex<SlotMap<TrashId, trash::TrashItem>>>,
     is_case_sensitive: AtomicU8,
 }
@@ -318,8 +259,6 @@ impl Fs {
             this: Weak::clone(this),
             native_watcher: fs_watcher::OsWatcher::new(executor.clone()),
             executor,
-            next_job_id: Arc::new(AtomicUsize::new(0)),
-            job_event_subscribers: Arc::new(Mutex::new(Vec::new())),
             trash: Arc::new(Mutex::new(SlotMap::with_key())),
             is_case_sensitive: AtomicU8::default(),
         })
@@ -636,39 +575,6 @@ impl Fs {
         )?))
     }
 
-    pub async fn git_clone(&self, abs_work_directory: &Path, repo_url: &str) -> Result<()> {
-        let job_id = self.next_job_id.fetch_add(1, Ordering::SeqCst);
-        let job_info =
-            JobInfo { id: job_id, start: Instant::now(), message: SharedString::from(format!("Cloning {repo_url}")) };
-
-        let job_tracker = JobTracker::new(job_info, Arc::clone(&self.job_event_subscribers));
-        let mut child = new_command("git")
-            .current_dir(abs_work_directory)
-            .args(["clone", "--progress", repo_url])
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_ASKPASS", "/usr/bin/false")
-            .env("SSH_ASKPASS", "/usr/bin/false")
-            .env("SSH_ASKPASS_REQUIRE", "force")
-            .env("GCM_INTERACTIVE", "never")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()?;
-        let stderr = child.stderr.take().context("failed to read git clone progress")?;
-        let stderr_output = git_clone_progress::read(stderr, |message| {
-            job_tracker.update(message.into());
-        })
-        .await?;
-        let status = child.status().await?;
-
-        if !status.success() {
-            anyhow::bail!("git clone failed: {}", git_clone_progress::failure_message(&stderr_output));
-        }
-
-        Ok(())
-    }
-
     /// Runs `git config` with the given arguments.
     /// Will return `Ok` if the commands exit status is `0`, with the stdout
     /// contents. Otherwise returns `Err` with the stderr contents.
@@ -685,12 +591,6 @@ impl Fs {
         }
 
         String::from_utf8(output.stdout).map_err(Into::into)
-    }
-
-    pub fn subscribe_to_jobs(&self) -> JobEventReceiver {
-        let (sender, receiver) = mpsc::unbounded();
-        self.job_event_subscribers.lock().push(sender);
-        receiver
     }
 
     /// Checks whether the file system is case sensitive by attempting to create two files

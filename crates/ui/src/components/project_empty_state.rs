@@ -13,13 +13,10 @@ use gpui_shared_string::SharedString;
 
 use crate::Button;
 use crate::Color;
-use crate::Divider;
-use crate::DividerColor;
 use crate::KeyBinding;
 use crate::Label;
 use crate::LabelCommon as _;
 use crate::LabelSize;
-use crate::h_flex;
 use crate::traits::clickable::Clickable as _;
 use crate::traits::fixed::FixedWidth as _;
 use crate::v_flex;
@@ -32,7 +29,6 @@ pub struct ProjectEmptyState {
     focus_handle: FocusHandle,
     open_project_key_binding: KeyBinding,
     on_open_project: Option<ClickHandler>,
-    on_clone_repo: Option<ClickHandler>,
 }
 
 impl ProjectEmptyState {
@@ -41,16 +37,11 @@ impl ProjectEmptyState {
         focus_handle: FocusHandle,
         open_project_key_binding: KeyBinding,
     ) -> Self {
-        Self { label: label.into(), focus_handle, open_project_key_binding, on_open_project: None, on_clone_repo: None }
+        Self { label: label.into(), focus_handle, open_project_key_binding, on_open_project: None }
     }
 
     pub fn on_open_project(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_open_project = Some(Box::new(handler));
-        self
-    }
-
-    pub fn on_clone_repo(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.on_clone_repo = Some(Box::new(handler));
         self
     }
 }
@@ -58,7 +49,7 @@ impl ProjectEmptyState {
 impl RenderOnce for ProjectEmptyState {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let id = format!("empty-state-{}", self.label);
-        let label = format!("Choose one of the options below to use the {}", self.label);
+        let label = format!("Open a project to use the {}", self.label);
 
         v_flex().id(id).p_4().size_full().items_center().justify_center().track_focus(&self.focus_handle).child(
             v_flex()
@@ -71,18 +62,6 @@ impl RenderOnce for ProjectEmptyState {
                         .full_width()
                         .key_binding(self.open_project_key_binding)
                         .when_some(self.on_open_project, |button, handler| button.on_click(handler)),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(Divider::horizontal().color(DividerColor::Border))
-                        .child(Label::new("or").size(LabelSize::XSmall).color(Color::Muted))
-                        .child(Divider::horizontal().color(DividerColor::Border)),
-                )
-                .child(
-                    Button::new("clone_repo", "Clone Repository")
-                        .full_width()
-                        .when_some(self.on_clone_repo, |button, handler| button.on_click(handler)),
                 ),
         )
     }

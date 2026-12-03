@@ -1008,9 +1008,6 @@ impl GitPanel {
             .on_open_project(|_, window, cx| {
                 window.dispatch_action(workspace::Open::default().boxed_clone(), cx);
             })
-            .on_clone_repo(|_, window, cx| {
-                window.dispatch_action(git::Clone.boxed_clone(), cx);
-            })
             .into_any_element()
         } else {
             Empty.into_any_element()

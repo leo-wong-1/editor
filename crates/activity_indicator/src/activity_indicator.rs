@@ -3,10 +3,8 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
-use std::time::Instant;
 
 use editor::Editor;
-use futures::StreamExt as _;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -74,7 +72,6 @@ pub struct ActivityIndicator {
     statuses: Vec<ServerStatus>,
     project: Entity<Project>,
     context_menu_handle: PopoverMenuHandle<ContextMenu>,
-    fs_jobs: Vec<fs::JobInfo>,
     deferred_scan_message: DeferredScanMessage,
 }
 
@@ -122,46 +119,22 @@ impl ActivityIndicator {
     ) -> Entity<ActivityIndicator> {
         let project = workspace.project().clone();
         let this = cx.new(|cx| {
-            let fs = Arc::clone(project.read(cx).fs());
-            let mut job_events = fs.subscribe_to_jobs();
-            cx.spawn(async move |this, cx| {
-                while let Some(job_event) = job_events.next().await {
-                    this.update(cx, |this: &mut ActivityIndicator, cx| {
-                        match job_event {
-                            fs::JobEvent::Started { info } => {
-                                this.fs_jobs.retain(|job| job.id != info.id);
-                                this.fs_jobs.push(info);
-                            }
-                            fs::JobEvent::Updated { id, message } => {
-                                if let Some(job) = this.fs_jobs.iter_mut().find(|job| job.id == id) {
-                                    job.message = message;
-                                }
-                            }
-                            fs::JobEvent::Completed { id } => {
-                                this.fs_jobs.retain(|job| job.id != id);
-                            }
+            cx.subscribe(&project.read(cx).lsp_store(), |activity_indicator: &mut ActivityIndicator, _, event, cx| {
+                match event {
+                    LspStoreEvent::LanguageServerStatus { name, status, .. } => {
+                        if let Some(name) = name.clone() {
+                            activity_indicator.statuses.retain(|s| s.name != name);
+                            activity_indicator.statuses.push(ServerStatus { name, status: status.clone() });
                         }
                         cx.notify();
-                    })?;
-                }
-                anyhow::Ok(())
-            })
-            .detach();
-
-            cx.subscribe(&project.read(cx).lsp_store(), |activity_indicator, _, event, cx| match event {
-                LspStoreEvent::LanguageServerStatus { name, status, .. } => {
-                    if let Some(name) = name.clone() {
-                        activity_indicator.statuses.retain(|s| s.name != name);
-                        activity_indicator.statuses.push(ServerStatus { name, status: status.clone() });
                     }
-                    cx.notify();
+                    LspStoreEvent::PendingWorkUpdated
+                    | LspStoreEvent::LanguageServerRegisteredForBuffer { .. }
+                    | LspStoreEvent::DiskBasedDiagnosticsStarted { .. }
+                    | LspStoreEvent::DiskBasedDiagnosticsFinished { .. } => cx.notify(),
+                    // lint: expect(wildcard_match) only some variants matter here
+                    _ => {}
                 }
-                LspStoreEvent::PendingWorkUpdated
-                | LspStoreEvent::LanguageServerRegisteredForBuffer { .. }
-                | LspStoreEvent::DiskBasedDiagnosticsStarted { .. }
-                | LspStoreEvent::DiskBasedDiagnosticsFinished { .. } => cx.notify(),
-                // lint: expect(wildcard_match) only some variants matter here
-                _ => {}
             })
             .detach();
 
@@ -192,7 +165,6 @@ impl ActivityIndicator {
                 statuses: Vec::new(),
                 project: project.clone(),
                 context_menu_handle: PopoverMenuHandle::default(),
-                fs_jobs: Vec::new(),
                 deferred_scan_message: DeferredScanMessage::default(),
             };
             this.update_deferred_scan_status(cx);
@@ -375,18 +347,6 @@ impl ActivityIndicator {
                 on_click: None,
                 tooltip_message: None,
             });
-        }
-
-        // Show any long-running fs command
-        for fs_job in &self.fs_jobs {
-            if Instant::now().duration_since(fs_job.start) >= GIT_OPERATION_DELAY {
-                return Some(Content {
-                    icon: ActivityIcon::LoadingSpinner,
-                    message: fs_job.message.clone().into(),
-                    on_click: None,
-                    tooltip_message: None,
-                });
-            }
         }
 
         // Show any language server installation info.

@@ -1987,15 +1987,6 @@ impl Project {
         })
     }
 
-    pub fn create_worktree(
-        &mut self,
-        abs_path: impl AsRef<Path>,
-        visible: bool,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Worktree>>> {
-        self.worktree_store.update(cx, |worktree_store, cx| worktree_store.create_worktree(abs_path, visible, cx))
-    }
-
     pub fn remove_worktree(&mut self, id_to_remove: WorktreeId, cx: &mut Context<Self>) {
         self.worktree_store.update(cx, |worktree_store, cx| {
             worktree_store.remove_worktree(id_to_remove, cx);
