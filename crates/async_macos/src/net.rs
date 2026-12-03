@@ -4,7 +4,6 @@ use std::future::poll_fn;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener as StdUnixListener;
-use std::os::unix::net::UnixStream as StdUnixStream;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -38,12 +37,6 @@ impl UnixStream {
     fn new(fd: OwnedFd) -> io::Result<Self> {
         Ok(Self(Arc::new(AsyncFd::new(fd)?)))
     }
-
-    pub async fn connect(path: impl AsRef<Path>) -> io::Result<Self> {
-        let path = path.as_ref().to_owned();
-        let stream = crate::unblock(move || StdUnixStream::connect(path)).await?;
-        Self::new(stream.into())
-    }
 }
 
 impl AsyncRead for UnixStream {
@@ -72,6 +65,8 @@ impl AsyncWrite for UnixStream {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::net::UnixStream as StdUnixStream;
+
     use futures::AsyncReadExt as _;
     use futures::AsyncWriteExt as _;
     use futures::executor::block_on;
@@ -95,7 +90,7 @@ mod tests {
                 writer.close().await.unwrap();
             };
             let client = async {
-                let mut stream = UnixStream::connect(&path).await.unwrap();
+                let mut stream = UnixStream::new(StdUnixStream::connect(&path).unwrap().into()).unwrap();
                 // Larger than the socket buffer, so both sides hit `WouldBlock`.
                 let payload = (0..1_000_000_u32).map(|i| i as u8).collect::<Vec<_>>();
                 let mut writer = stream.clone();

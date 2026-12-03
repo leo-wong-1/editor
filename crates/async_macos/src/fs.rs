@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::symlink as std_symlink;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -20,7 +19,6 @@ macro_rules! wrap {
 
 wrap!(metadata(path) -> fs::Metadata = fs::metadata(path));
 wrap!(symlink_metadata(path) -> fs::Metadata = fs::symlink_metadata(path));
-wrap!(canonicalize(path) -> PathBuf = fs::canonicalize(path));
 wrap!(read_link(path) -> PathBuf = fs::read_link(path));
 wrap!(read_to_string(path) -> String = fs::read_to_string(path));
 wrap!(create_dir_all(path) -> () = fs::create_dir_all(path));
@@ -29,10 +27,6 @@ wrap!(remove_dir_all(path) -> () = fs::remove_dir_all(path));
 wrap!(remove_file(path) -> () = fs::remove_file(path));
 wrap!(copy(from, to) -> u64 = fs::copy(from, to));
 wrap!(rename(from, to) -> () = fs::rename(from, to));
-wrap!(
-    /// Creates a symlink at `link` pointing to `original`.
-    symlink(original, link) -> () = std_symlink(original, link)
-);
 
 pub async fn write(path: impl AsRef<Path>, contents: impl Into<Vec<u8>>) -> io::Result<()> {
     let path = path.as_ref().to_owned();
@@ -47,6 +41,8 @@ pub async fn set_permissions(path: impl AsRef<Path>, permissions: fs::Permission
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use futures::executor::block_on;
 
     use super::*;
@@ -71,10 +67,9 @@ mod tests {
             metadata(&copied).await.unwrap_err();
 
             let link = nested.join("link");
-            symlink(&file, &link).await.unwrap();
+            symlink(&file, &link).unwrap();
             assert!(symlink_metadata(&link).await.unwrap().is_symlink());
             assert_eq!(read_link(&link).await.unwrap(), file);
-            assert_eq!(canonicalize(&link).await.unwrap(), canonicalize(&file).await.unwrap());
 
             use std::os::unix::fs::PermissionsExt as _;
             set_permissions(&file, fs::Permissions::from_mode(0o755)).await.unwrap();

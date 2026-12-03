@@ -65,16 +65,6 @@ pub fn source_position_from_fragment(fragment: &str) -> Option<(u32, u32)> {
     Some((line, column))
 }
 
-/// Indicates that the wrapped `String` is markdown text.
-#[derive(Debug, Clone)]
-pub struct MarkdownString(String);
-
-impl Display for MarkdownString {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
 /// Implements `Display` to format markdown inline code (wrapped in backticks), handling code that
 /// contains backticks and spaces. All whitespace is treated as a single space character. For text
 /// that does not contain whitespace other than ' ', this escaping roundtrips through

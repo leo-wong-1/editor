@@ -85,11 +85,6 @@ impl RelPath {
         Ok(result)
     }
 
-    #[track_caller]
-    pub fn new_test(path: &str) -> Cow<'_, Self> {
-        Self::new(Path::new(path)).expect("invalid test path")
-    }
-
     /// Converts a path that is already normalized and uses '/' separators
     /// into a [`RelPath`] .
     ///
@@ -140,18 +135,6 @@ impl RelPath {
 
     pub fn starts_with(&self, other: &Self) -> bool {
         self.strip_prefix(other).is_ok()
-    }
-
-    /// Returns true if this path is a strict descendant of `ancestor`.
-    ///
-    /// Unlike `starts_with`, this returns false when `self == ancestor`
-    /// and false when `ancestor` is empty (since every path trivially
-    /// starts with the empty prefix).
-    pub fn is_descendant_of(&self, ancestor: &Self) -> bool {
-        if ancestor.is_empty() || self == ancestor {
-            return false;
-        }
-        self.starts_with(ancestor)
     }
 
     pub fn ends_with(&self, other: &Self) -> bool {

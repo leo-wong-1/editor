@@ -27,27 +27,11 @@ pub enum Shell {
 }
 
 impl Shell {
-    pub fn program(&self) -> String {
-        match self {
-            Shell::Program(program) => program.clone(),
-            Shell::WithArguments { program, .. } => program.clone(),
-            Shell::System => get_system_shell(),
-        }
-    }
-
     pub fn program_and_args(&self) -> (String, &[String]) {
         match self {
             Shell::Program(program) => (program.clone(), &[]),
             Shell::WithArguments { program, args, .. } => (program.clone(), args),
             Shell::System => (get_system_shell(), &[]),
-        }
-    }
-
-    pub fn shell_kind(&self) -> ShellKind {
-        match self {
-            Shell::Program(program) => ShellKind::new(program),
-            Shell::WithArguments { program, .. } => ShellKind::new(program),
-            Shell::System => ShellKind::system(),
         }
     }
 }
@@ -61,10 +45,6 @@ pub enum ShellKind {
 
 pub fn get_system_shell() -> String {
     env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_owned())
-}
-
-pub fn get_default_system_shell() -> String {
-    "/bin/sh".to_owned()
 }
 
 impl fmt::Display for ShellKind {
@@ -99,10 +79,6 @@ impl ShellKind {
 
     pub fn try_quote<'a>(&self, arg: &'a str) -> Option<Cow<'a, str>> {
         shlex::try_quote(arg).ok()
-    }
-
-    pub fn split(&self, input: &str) -> Option<Vec<String>> {
-        shlex::split(input)
     }
 }
 

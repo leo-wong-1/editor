@@ -166,19 +166,6 @@ impl<T> Receiver<T> {
     pub fn changed(&mut self) -> impl Future<Output = Result<(), NoSenderError>> {
         Changed { receiver: self, pending_waker_id: None }
     }
-
-    /// Creates a new [`Receiver`] holding an initial value that will never change.
-    pub fn constant(value: T) -> Self {
-        let state = Arc::new(RwLock::new(State {
-            value,
-            wakers: BTreeMap::new(),
-            next_waker_id: WakerId::default(),
-            version: 0,
-            closed: false,
-        }));
-
-        Self { state, version: 0 }
-    }
 }
 
 impl<T: Clone> Receiver<T> {

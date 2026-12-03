@@ -58,10 +58,6 @@ impl Command {
         self
     }
 
-    pub fn get_args(&self) -> impl Iterator<Item = &OsStr> {
-        self.inner.get_args()
-    }
-
     pub fn env(&mut self, key: impl AsRef<OsStr>, val: impl AsRef<OsStr>) -> &mut Self {
         self.inner.env(key, val);
         self
@@ -74,11 +70,6 @@ impl Command {
         V: AsRef<OsStr>,
     {
         self.inner.envs(vars);
-        self
-    }
-
-    pub fn env_remove(&mut self, key: impl AsRef<OsStr>) -> &mut Self {
-        self.inner.env_remove(key);
         self
     }
 
@@ -135,10 +126,6 @@ impl Command {
             self.inner.stderr(Stdio::piped());
         }
         self.spawn()?.output().await
-    }
-
-    pub async fn status(&mut self) -> io::Result<ExitStatus> {
-        self.spawn()?.status().await
     }
 }
 
@@ -270,13 +257,6 @@ mod tests {
         assert_eq!(output.status.code(), Some(2));
         assert_eq!(output.stdout, b"out\n");
         assert_eq!(output.stderr, b"err\n");
-    }
-
-    #[test]
-    fn status_reports_exit_code() {
-        let mut command = Command::from(std::process::Command::new("/usr/bin/false"));
-        assert_eq!(block_on(command.status()).unwrap().code(), Some(1));
-        assert_eq!(command.get_args().count(), 0);
     }
 
     #[test]

@@ -1,7 +1,6 @@
 use std::ops::Deref;
 use std::ops::DerefMut;
 use std::process::Command;
-use std::process::Output;
 use std::process::Stdio;
 
 use anyhow::Context as _;
@@ -44,16 +43,6 @@ impl Child {
             .spawn()
             .with_context(|| format!("failed to spawn command {command:?}"))?;
         Ok(Self { process })
-    }
-
-    /// Consumes the child, draining its stdout/stderr and waiting for it to
-    /// exit, then returns the collected output.
-    pub async fn output(self) -> Result<Output> {
-        // NOTE: Keep `self` alive across this await, do not destructure it to
-        // pull `process` out first. On Windows that drops the job object early,
-        // which triggers `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and kills the
-        // child before `output()` finishes collecting its stdout/stderr.
-        Ok(self.process.output().await?)
     }
 
     pub fn kill(&mut self) -> Result<()> {

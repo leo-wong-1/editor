@@ -5,8 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use itertools::Itertools as _;
-use serde::Deserialize;
-use serde::Serialize;
 
 use crate::paths::SanitizedPath;
 
@@ -40,12 +38,6 @@ impl Hash for PathList {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SerializedPathList {
-    paths: String,
-    order: String,
-}
-
 impl PathList {
     pub fn new<P: AsRef<Path>>(paths: &[P]) -> Self {
         let mut indexed_paths: Vec<(usize, PathBuf)> =
@@ -65,51 +57,8 @@ impl PathList {
         self.paths.as_ref()
     }
 
-    /// Get the order in which the paths were provided.
-    pub fn order(&self) -> &[usize] {
-        self.order.as_ref()
-    }
-
     /// Get the paths in the original order.
     pub fn ordered_paths(&self) -> impl Iterator<Item = &PathBuf> {
         self.order.iter().zip(self.paths.iter()).sorted_by_key(|(i, _)| **i).map(|(_, path)| path)
-    }
-
-    pub fn deserialize(serialized: &SerializedPathList) -> Self {
-        let mut paths: Vec<PathBuf> = if serialized.paths.is_empty() {
-            Vec::new()
-        } else {
-            serialized.paths.split('\n').map(PathBuf::from).collect()
-        };
-
-        let mut order: Vec<usize> = serialized.order.split(',').filter_map(|s| s.parse().ok()).collect();
-
-        if !paths.is_sorted() || order.len() != paths.len() {
-            order = (0..paths.len()).collect();
-            paths.sort();
-        }
-
-        Self { paths: paths.into(), order: order.into() }
-    }
-
-    pub fn serialize(&self) -> SerializedPathList {
-        use std::fmt::Write as _;
-
-        let mut paths = String::new();
-        for path in self.paths.iter() {
-            if !paths.is_empty() {
-                paths.push('\n');
-            }
-            paths.push_str(&path.to_string_lossy());
-        }
-
-        let mut order = String::new();
-        for ix in self.order.iter() {
-            if !order.is_empty() {
-                order.push(',');
-            }
-            write!(&mut order, "{}", *ix).expect("writing to a String can't fail");
-        }
-        SerializedPathList { paths, order }
     }
 }

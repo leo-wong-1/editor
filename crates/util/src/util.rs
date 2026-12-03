@@ -34,15 +34,7 @@ use gpui_util::ResultExt as _;
 use itertools::Either;
 use regex::Regex;
 
-pub use self::shell::get_default_system_shell;
 pub use self::shell::get_system_shell;
-
-pub fn truncate(s: &str, max_chars: usize) -> &str {
-    match s.char_indices().nth(max_chars) {
-        None => s,
-        Some((idx, _)) => &s[..idx],
-    }
-}
 
 /// Removes characters from the end of the string if its length is greater than `max_chars` and
 /// appends "..." to the string. Returns string unchanged if its length is smaller than max_chars.
@@ -418,10 +410,6 @@ pub fn word_consists_of_emojis(s: &str) -> bool {
         prev_end = capture.end();
     }
     prev_end == s.len()
-}
-
-pub fn default<D: Default>() -> D {
-    Default::default()
 }
 
 #[derive(Debug)]

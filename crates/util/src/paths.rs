@@ -59,13 +59,6 @@ pub trait PathExt {
     /// Returns a file's extension or, if the file is hidden, its name without the leading dot.
     fn extension_or_hidden_file_name(&self) -> Option<&str>;
 
-    fn try_from_bytes<'a>(bytes: &'a [u8]) -> anyhow::Result<Self>
-    where
-        Self: From<&'a Path>,
-    {
-        path::try_from_bytes::<Self>(bytes)
-    }
-
     /// Returns a file's "full" joined collection of extensions, in the case where a file does not
     /// just have a singular extension but instead has multiple (e.g File.tar.gz, Component.stories.tsx).
     ///
@@ -170,28 +163,12 @@ impl SanitizedPath {
         self.0.file_name()
     }
 
-    pub fn extension(&self) -> Option<&OsStr> {
-        self.0.extension()
-    }
-
     pub fn join<P: AsRef<Path>>(&self, path: P) -> PathBuf {
         self.0.join(path)
     }
 
-    pub fn parent(&self) -> Option<&Self> {
-        self.0.parent().map(Self::unchecked_new)
-    }
-
     pub fn strip_prefix(&self, base: &Self) -> Result<&Path, StripPrefixError> {
         self.0.strip_prefix(base.as_path())
-    }
-
-    pub fn to_str(&self) -> Option<&str> {
-        self.0.to_str()
-    }
-
-    pub fn to_path_buf(&self) -> PathBuf {
-        self.0.to_path_buf()
     }
 }
 

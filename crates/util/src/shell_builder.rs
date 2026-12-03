@@ -1,5 +1,3 @@
-use std::borrow::Cow;
-
 use crate::shell::Shell;
 use crate::shell::ShellKind;
 use crate::shell::get_system_shell;
@@ -10,9 +8,6 @@ pub struct ShellBuilder {
     /// The shell to run.
     program: String,
     args: Vec<String>,
-    interactive: bool,
-    /// Whether to redirect stdin to /dev/null for the spawned command as a subshell.
-    redirect_stdin: bool,
     kind: ShellKind,
 }
 
@@ -26,11 +21,7 @@ impl ShellBuilder {
         };
 
         let kind = ShellKind::new(&program);
-        Self { program, args, interactive: true, kind, redirect_stdin: false }
-    }
-    pub const fn non_interactive(mut self) -> Self {
-        self.interactive = false;
-        self
+        Self { program, args, kind }
     }
 
     /// Returns the label to show in the terminal tab.
@@ -38,112 +29,37 @@ impl ShellBuilder {
         if command_to_use_in_label.trim().is_empty() {
             self.program.clone()
         } else {
-            let interactivity = if self.interactive { "-i " } else { Default::default() };
-            format!("{PROGRAM} {interactivity}-c '{command_to_use_in_label}'", PROGRAM = self.program)
+            format!("{} -i -c '{command_to_use_in_label}'", self.program)
         }
-    }
-
-    pub const fn redirect_stdin_to_dev_null(mut self) -> Self {
-        self.redirect_stdin = true;
-        self
-    }
-
-    /// Returns the program and arguments to run this task in a shell.
-    pub fn build(mut self, task_command: Option<String>, task_args: &[String]) -> (String, Vec<String>) {
-        if let Some(task_command) = task_command {
-            let task_command = if task_args.is_empty() {
-                task_command
-            } else {
-                match self.kind.try_quote(&task_command) {
-                    Some(task_command) => task_command.into_owned(),
-                    None => task_command,
-                }
-            };
-            let mut combined_command = task_args.iter().fold(task_command, |mut command, arg| {
-                command.push(' ');
-                command.push_str(&self.kind.try_quote(arg).unwrap_or(Cow::Borrowed(arg)));
-                command
-            });
-            if self.redirect_stdin {
-                match self.kind {
-                    ShellKind::Posix => {
-                        // Perform the STDIN redirection prior to the actual
-                        // command on a separate line, so that it is already
-                        // active if the command contains a syntax error.
-                        // Otherwise, with -i, dash will fall back to an
-                        // interactive shell in this case.
-                        combined_command.insert_str(0, "exec </dev/null\n");
-                    }
-                    ShellKind::Fish => {
-                        combined_command.insert_str(0, "begin; ");
-                        combined_command.push_str("; end </dev/null");
-                    }
-                }
-            }
-
-            self.args.extend(self.kind.args_for_shell(self.interactive, combined_command));
-        }
-
-        (self.program, self.args)
     }
 
     // This should not exist, but our task infra is broken beyond repair right now
     #[doc(hidden)]
     pub fn build_no_quote(mut self, task_command: Option<String>, task_args: &[String]) -> (String, Vec<String>) {
         if let Some(task_command) = task_command {
-            let mut combined_command = task_args.iter().fold(task_command, |mut command, arg| {
+            let combined_command = task_args.iter().fold(task_command, |mut command, arg| {
                 command.push(' ');
                 command.push_str(arg);
                 command
             });
-            if self.redirect_stdin {
-                match self.kind {
-                    ShellKind::Posix => {
-                        combined_command.insert_str(0, "exec </dev/null\n");
-                    }
-                    ShellKind::Fish => {
-                        combined_command.insert_str(0, "begin; ");
-                        combined_command.push_str("; end </dev/null");
-                    }
-                }
-            }
-
-            self.args.extend(self.kind.args_for_shell(self.interactive, combined_command));
+            self.args.extend(self.kind.args_for_shell(true, combined_command));
         }
 
         (self.program, self.args)
-    }
-
-    pub const fn kind(&self) -> ShellKind {
-        self.kind
     }
 }
 
 #[cfg(test)]
 mod tests {
-
     use super::Shell;
     use super::ShellBuilder;
 
-    fn build_redirected(program: &str, quote: bool) -> Vec<String> {
-        let builder = ShellBuilder::new(&Shell::Program(program.into())).non_interactive().redirect_stdin_to_dev_null();
-        let command = Some("echo".to_owned());
-        let args = ["a b".to_owned()];
-        let (_, args) = if quote { builder.build(command, &args) } else { builder.build_no_quote(command, &args) };
-        args
-    }
-
     #[test]
-    fn build_redirect_stdin() {
-        assert_eq!(build_redirected("/bin/zsh", true), ["-c", "exec </dev/null\necho 'a b'"]);
-        assert_eq!(build_redirected("/opt/homebrew/bin/fish", true), ["-c", "begin; echo 'a b'; end </dev/null"]);
-        // Unsupported shells are treated as POSIX.
-        assert_eq!(build_redirected("/bin/tcsh", true), ["-c", "exec </dev/null\necho 'a b'"]);
-    }
-
-    #[test]
-    fn build_no_quote_redirect_stdin() {
-        assert_eq!(build_redirected("/bin/zsh", false), ["-c", "exec </dev/null\necho a b"]);
-        assert_eq!(build_redirected("fish", false), ["-c", "begin; echo a b; end </dev/null"]);
+    fn build_no_quote_joins_args() {
+        let builder = ShellBuilder::new(&Shell::Program("/bin/zsh".into()));
+        assert_eq!(builder.command_label("echo"), "/bin/zsh -i -c 'echo'");
+        let (program, args) = builder.build_no_quote(Some("echo".to_owned()), &["a b".to_owned()]);
+        assert_eq!(program, "/bin/zsh");
+        assert_eq!(args, ["-i", "-c", "echo a b"]);
     }
 }

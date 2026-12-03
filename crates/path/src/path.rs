@@ -9,21 +9,12 @@
 //!
 //! Adapted from Zed's `util::rel_path` module.
 
-use std::ffi::OsStr;
-use std::os::unix::prelude::OsStrExt as _;
 use std::path::Path;
 use std::path::PathBuf;
 
 use anyhow::Context as _;
 
 pub mod rel_path;
-
-pub fn try_from_bytes<'a, T>(bytes: &'a [u8]) -> anyhow::Result<T>
-where
-    T: From<&'a Path>,
-{
-    Ok(T::from(Path::new(OsStr::from_bytes(bytes))))
-}
 
 /// Joins `right` onto `left` with a `/`, without normalizing. Returns `None`
 /// when `right` is absolute or either side isn't valid UTF-8.
@@ -91,39 +82,14 @@ pub fn split(path_like: &str) -> (Option<&str>, &str) {
     }
 }
 
-/// Normalizes a path by resolving `.` and `..` components without
-/// requiring the path to exist on disk (unlike `canonicalize`).
-pub fn normalize_path(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut ret = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(..) => unreachable!("no path prefixes on unix"),
-            Component::RootDir => {
-                ret.push(component.as_os_str());
-            }
-            Component::CurDir => {}
-            Component::ParentDir => {
-                ret.pop();
-            }
-            Component::Normal(c) => {
-                ret.push(c);
-            }
-        }
-    }
-    ret
-}
-
 #[cfg(test)]
 mod tests {
 
-    use super::Path;
     use super::PathBuf;
     use super::join;
     use super::join_path;
     use super::join_path_preserving_components;
     use super::normalize;
-    use super::normalize_path;
     use super::split;
 
     #[test]
@@ -160,11 +126,5 @@ mod tests {
         assert_eq!(split("/c"), (Some("/"), "c"));
         assert_eq!(split("c"), (None, "c"));
         assert_eq!(split("a/"), (Some("a/"), ""));
-    }
-
-    #[test]
-    fn normalize_path_works() {
-        assert_eq!(normalize_path(Path::new("/a/./b/../c")), PathBuf::from("/a/c"));
-        assert_eq!(normalize_path(Path::new("a/../../b")), PathBuf::from("b"));
     }
 }
