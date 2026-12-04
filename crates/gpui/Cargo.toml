@@ -50,9 +50,7 @@ taffy = {
   default-features = false,
   features = [
     "block_layout",
-    "content_size",
     "flexbox",
-    "float_layout",
     "grid",
     "std",
     "taffy_tree",
