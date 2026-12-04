@@ -27,7 +27,6 @@ use picker::Picker;
 use picker::PickerDelegate;
 use project::git_store::Repository;
 use ui::ContextMenu;
-use ui::ContextMenuEntry;
 use ui::Label;
 use ui::ListItem;
 use ui::ListItemSpacing;
@@ -59,10 +58,8 @@ pub(crate) struct CommitContextMenuData {
     pub(crate) tag_names: Vec<SharedString>,
 }
 
-// lint: expect(misplaced_item) the commit menu stays with its tag picker, out of the large git_graph.rs
 pub(crate) fn commit_context_menu(
     commit: CommitContextMenuData,
-    ref_name: Option<SharedString>,
     focus_handle: FocusHandle,
     repository: Option<WeakEntity<Repository>>,
     workspace: WeakEntity<Workspace>,
@@ -70,12 +67,10 @@ pub(crate) fn commit_context_menu(
     cx: &mut App,
 ) -> Entity<ContextMenu> {
     let sha = commit.sha;
-    let sha_short = sha.display_short();
-    let header = match &ref_name {
-        Some(ref_name) => format!("Ref {ref_name}"),
-        None => format!("Commit {sha_short}"),
-    };
+    let header = format!("Commit {}", sha.display_short());
+    let tag_names = commit.tag_names;
 
+    // Open, copy, change, then the unprompted delete alone at the bottom.
     ContextMenu::build(window, cx, move |context_menu, _, _| {
         context_menu
             .context(focus_handle)
@@ -90,40 +85,27 @@ pub(crate) fn commit_context_menu(
                     CommitView::open(sha.to_string(), repository, workspace.clone(), None, None, window, cx);
                 }
             })
-            // The short SHA: the full one is in the commit details.
-            .entry("Copy SHA", Some(CopyCommitSha.boxed_clone()), move |_window, cx| {
+            .separator()
+            .entry("Copy Short SHA", Some(CopyCommitSha.boxed_clone()), move |_window, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(sha.display_short()));
             })
-            .when_some(ref_name.clone(), |menu, ref_name| {
-                menu.entry("Copy Ref Name", None, move |_window, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(ref_name.to_string()));
-                })
+            .map(|menu| match tag_names.as_slice() {
+                [] => menu,
+                [tag_name] => {
+                    let tag_name = tag_name.clone();
+                    menu.entry(tag_label("Copy", &tag_name), Some(CopyCommitTag.boxed_clone()), move |_window, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(tag_name.to_string()));
+                    })
+                }
+                _ => {
+                    let tag_names = tag_names.clone();
+                    let workspace = workspace.clone();
+                    menu.entry("Copy Tag…", Some(CopyCommitTag.boxed_clone()), move |window, cx| {
+                        open_commit_tag_picker(tag_names.clone(), &workspace, window, cx);
+                    })
+                }
             })
-            .when(ref_name.is_none(), |menu| {
-                menu.map(|menu| {
-                    let tag_names = commit.tag_names.clone();
-                    let copy_tag_label = "Copy Tag";
-
-                    match tag_names.as_slice() {
-                        [] => menu.item(
-                            ContextMenuEntry::new(copy_tag_label).action(CopyCommitTag.boxed_clone()).disabled(true),
-                        ),
-                        [tag_name] => {
-                            let tag_name = tag_name.clone();
-                            let label = format!("{copy_tag_label}: {tag_name}");
-                            menu.entry(label, Some(CopyCommitTag.boxed_clone()), move |_window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(tag_name.to_string()));
-                            })
-                        }
-                        _ => {
-                            let workspace = workspace.clone();
-                            menu.entry(format!("{copy_tag_label}…"), None, move |window, cx| {
-                                open_commit_tag_picker(tag_names.clone(), &workspace, window, cx);
-                            })
-                        }
-                    }
-                })
-            })
+            .separator()
             .entry("Create Tag…", None, {
                 let repository = repository.clone();
                 let workspace = workspace.clone();
@@ -138,24 +120,26 @@ pub(crate) fn commit_context_menu(
                         .log_err();
                 }
             })
-            .map(|menu| {
-                let delete_tag_label = "Delete Tag";
-                let delete = move |tag_name: SharedString| {
-                    let repository = repository.clone();
-                    let workspace = workspace.clone();
-                    move |window: &mut Window, cx: &mut App| {
-                        if let Some(repository) = repository.as_ref().and_then(WeakEntity::upgrade) {
-                            delete_tag(tag_name.clone(), repository, workspace.clone(), window, cx);
-                        }
+            // Several tags: each ref chip's menu deletes its own.
+            .when_some(single_tag(&tag_names), |menu, tag_name| {
+                menu.separator().entry(tag_label("Delete", &tag_name), None, move |window, cx| {
+                    if let Some(repository) = repository.as_ref().and_then(WeakEntity::upgrade) {
+                        delete_tag(tag_name.clone(), repository, workspace.clone(), window, cx);
                     }
-                };
-                // Several tags: each ref chip's menu deletes its own tag.
-                match commit.tag_names.as_slice() {
-                    [tag_name] => menu.entry(format!("{delete_tag_label}: {tag_name}"), None, delete(tag_name.clone())),
-                    _ => menu,
-                }
+                })
             })
     })
+}
+
+fn single_tag(tag_names: &[SharedString]) -> Option<SharedString> {
+    match tag_names {
+        [tag_name] => Some(tag_name.clone()),
+        _ => None,
+    }
+}
+
+fn tag_label(verb: &str, tag_name: &str) -> String {
+    format!("{verb} Tag \"{tag_name}\"")
 }
 
 /// A picker to copy one of a commit's several tags.
@@ -255,5 +239,23 @@ impl PickerDelegate for CommitTagPickerDelegate {
                 .toggle_state(selected)
                 .child(Label::new(self.tag_names.get(ix)?.clone())),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tag_label_quotes_the_tag() {
+        assert_eq!(tag_label("Copy", "2.24.0"), "Copy Tag \"2.24.0\"");
+        assert_eq!(tag_label("Delete", "v1"), "Delete Tag \"v1\"");
+    }
+
+    #[test]
+    fn single_tag_only_for_exactly_one() {
+        assert_eq!(single_tag(&[]), None);
+        assert_eq!(single_tag(&["v1".into()]), Some("v1".into()));
+        assert_eq!(single_tag(&["v1".into(), "v2".into()]), None);
     }
 }

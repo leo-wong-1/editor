@@ -1067,7 +1067,7 @@ impl RefMenuEntry {
             }
         });
         if self.is_tag {
-            menu = menu.entry("Delete Tag", None, move |window, cx| {
+            menu = menu.separator().entry("Delete Tag", None, move |window, cx| {
                 if let Some(repository) = self.repository.as_ref().and_then(WeakEntity::upgrade) {
                     delete_tag(ref_name.clone(), repository, self.workspace.clone(), window, cx);
                 }
@@ -2226,7 +2226,6 @@ impl GitGraph {
         &mut self,
         position: Point<Pixels>,
         index: usize,
-        ref_name: Option<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2244,7 +2243,6 @@ impl GitGraph {
                     .map(|tag_name| SharedString::from(tag_name.to_owned()))
                     .collect(),
             },
-            ref_name,
             self.focus_handle.clone(),
             repository,
             self.workspace.clone(),
@@ -2989,7 +2987,7 @@ impl GitGraph {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.deploy_entry_context_menu(event.position, entry_idx, None, window, cx);
+        self.deploy_entry_context_menu(event.position, entry_idx, window, cx);
         cx.stop_propagation();
     }
 

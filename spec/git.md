@@ -490,11 +490,13 @@ then reveal.
   (`gpui::container_query`), so a resize refits in the same frame.
 - The columns are fixed: all always show (the header has no menu to hide
   them), only their widths change.
-- Right-clicking a commit: "Copy SHA" copies the short SHA (the full one is
-  in the commit details sidebar), "Copy Tag" ("Copy Tag…" opens a picker when
-  the commit has several), "Create Tag…" and, for a commit with one tag,
-  "Delete Tag". Menus are flat (no submenus): with several tags, each tag
-  chip's menu deletes its own. Right-clicking a tag chip offers "Delete Tag" too.
+- Right-clicking a commit: "Open Diff" | "Copy Short SHA" (the full one is in
+  the commit details sidebar), "Copy Tag" (only with tags; "Copy Tag…" opens a
+  picker when the commit has several) | "Create Tag…" | "Delete Tag" (only with
+  exactly one tag). Groups go open, copy, change, then delete alone at the
+  bottom, since it has no prompt; entries that don't apply are hidden, not
+  disabled. Menus are flat (no submenus): with several tags, each tag chip's
+  menu ("Copy Ref Name" | "Delete Tag") deletes its own.
   Delete Tag removes the local tag only, without a prompt (a toast confirms;
   the tag can be created again), so a tag is moved by deleting it and
   creating it on another commit.
