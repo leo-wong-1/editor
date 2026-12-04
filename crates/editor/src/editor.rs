@@ -2756,8 +2756,7 @@ impl Editor {
             });
 
         ContextMenu::build(window, cx, |menu, _, _cx| {
-            menu.on_blur_subscription(Subscription::new(|| {}))
-                .context(focus_handle)
+            menu.context(focus_handle)
                 .when_some(clear_runnable_task_status, |this, (buffer_id, buffer_row)| {
                     this.entry("Clear Run Status", None, {
                         let weak_editor = weak_editor.clone();

@@ -86,9 +86,7 @@ pub(crate) fn commit_context_menu(
                 }
             })
             .separator()
-            .entry("Copy Short SHA", Some(CopyCommitSha.boxed_clone()), move |_window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(sha.display_short()));
-            })
+            .map(|menu| copy_short_sha_entry(menu, sha))
             .map(|menu| match tag_names.as_slice() {
                 [] => menu,
                 [tag_name] => {
@@ -128,6 +126,13 @@ pub(crate) fn commit_context_menu(
                     }
                 })
             })
+    })
+}
+
+/// The one way any commit menu copies a SHA: always the short form.
+pub(crate) fn copy_short_sha_entry(menu: ContextMenu, sha: Oid) -> ContextMenu {
+    menu.entry("Copy Short SHA", Some(CopyCommitSha.boxed_clone()), move |_window, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(sha.display_short()));
     })
 }
 

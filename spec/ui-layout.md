@@ -37,6 +37,14 @@ See `theme.md`.
 - "View" is kept only for commands that open a picker or modal
   ("View Stash", "View Commit") and for tool output named after the tool
   ("View Log", "View HIR").
+- A commit's SHA is copied short everywhere a menu offers it ("Copy Short
+  SHA", one shared entry); the full SHA is only in the commit details panel.
+
+## Context menus
+
+- Every context menu closes when it loses focus, and the window going
+  inactive (switching apps, Spotlight) counts as losing focus, as with native
+  menus. No menu opts out (the editor's text, gutter and blame menus once did).
 
 ## Behaviour
 

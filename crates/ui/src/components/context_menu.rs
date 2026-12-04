@@ -865,12 +865,6 @@ impl ContextMenu {
         cx.notify();
     }
 
-    /// The first enabled entry that runs `action`.
-    pub fn on_blur_subscription(mut self, new_subscription: Subscription) -> Self {
-        self._on_blur_subscription = new_subscription;
-        self
-    }
-
     fn render_menu_item(
         &self,
         ix: usize,

@@ -51,7 +51,8 @@ repository's `$PATH`; if none is found, the repository is not opened.
   `git.inline_blame` settings, `editor::ToggleGitBlameInline` and the "Inline
   Git Blame" menu toggle are removed. The `editor::BlameHover` cursor popover
   is removed too. The only blame UI is the gutter (`git::Blame`, menu entry
-  "Git Blame").
+  "Git Blame"). Its context menu: "Copy Short SHA" | "Blame Revision",
+  "Blame Previous Revision" (when they apply).
 - Commit timestamps (blame/commit tooltips, branch and stash pickers) use
   fixed English formats ("2024-02-24 15:04", "Feb 24, 2024", 24-hour), not the
   macOS locale or Language & Region settings.

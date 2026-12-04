@@ -11,7 +11,6 @@ use git::commit::ParsedCommitMessage;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
-use gpui::ClipboardItem;
 use gpui::Element as _;
 use gpui::Entity;
 use gpui::FluentBuilder as _;
@@ -24,7 +23,6 @@ use gpui::Rems;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::TextStyle;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -37,6 +35,7 @@ use ui::h_flex;
 use workspace::Workspace;
 use workspace::notifications::NotifyTaskExt as _;
 
+use crate::commit_context_menu::copy_short_sha_entry;
 use crate::commit_tooltip::CommitTooltip;
 use crate::commit_tooltip::blamed_repo_path;
 use crate::commit_view::CommitView;
@@ -195,14 +194,10 @@ fn deploy_blame_entry_context_menu(
 ) {
     let highlighted_sha = editor.read(cx).blame().and_then(|blame| blame.read(cx).highlighted_sha());
     let context_menu = ContextMenu::build(window, cx, move |menu, _, _| {
-        let sha = format!("{}", blame_entry.sha);
         let blame_revision = blame_entry.revision_target(highlighted_sha);
         let blame_previous_revision = blame_entry.previous_revision_target();
         let has_blame_targets = blame_revision.is_some() || blame_previous_revision.is_some();
-        menu.on_blur_subscription(Subscription::new(|| {}))
-            .entry("Copy Commit SHA", None, move |_, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(sha.clone()));
-            })
+        copy_short_sha_entry(menu, blame_entry.sha)
             .when(has_blame_targets, |this| this.separator())
             .when_some(blame_revision, |this, (revision, path)| {
                 let repository = repository.clone();

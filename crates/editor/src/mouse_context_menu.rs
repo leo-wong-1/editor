@@ -216,7 +216,6 @@ pub(crate) fn deploy_context_menu(
 
         ui::ContextMenu::build(window, cx, |menu, _window, _cx| {
             let builder = menu
-                .on_blur_subscription(Subscription::new(|| {}))
                 .action("Go to Definition", Box::new(GoToDefinition::default()))
                 .action("Go to Type Definition", Box::new(GoToTypeDefinition::default()))
                 .action("Go to Implementation", Box::new(GoToImplementation::default()))
