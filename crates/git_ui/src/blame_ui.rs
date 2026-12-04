@@ -277,6 +277,7 @@ fn open_buffer_blame_at_revision(
                     worktree_id,
                     repository_id,
                     sha: sha.clone(),
+                    blame: true,
                     is_deleted: false,
                     is_binary: false,
                     display_name: display_name.clone(),

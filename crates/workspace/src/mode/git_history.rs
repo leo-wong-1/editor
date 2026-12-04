@@ -263,6 +263,15 @@ impl Workspace {
         self.notify_mode(WorkspaceMode::GitHistory, cx);
     }
 
+    /// Makes `pane` the active history pane and shows it: another history
+    /// pane's zoom would hide it, so that is cleared.
+    pub fn reveal_git_history_pane(&mut self, pane: &Entity<Pane>, window: &mut Window, cx: &mut Context<Self>) {
+        if !pane.read(cx).is_zoomed() && self.has_zoomed(WorkspaceMode::GitHistory, cx) {
+            self.zoom_git_history_pane(None, cx);
+        }
+        self.set_active_git_history_pane(pane, window, cx);
+    }
+
     /// Zooms `pane` (unzooming any other history pane), or unzooms all for `None`.
     pub(crate) fn zoom_git_history_pane(&self, pane: Option<&Entity<Pane>>, cx: &mut Context<Self>) {
         for history_pane in self.git_history_center.panes() {

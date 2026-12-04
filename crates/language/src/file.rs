@@ -50,6 +50,13 @@ pub trait File: Send + Sync + Any {
     fn is_in_visible_worktree(&self, _cx: &App) -> bool {
         true
     }
+
+    /// Whether `other` shows the same content, so its tab can be reused. Only
+    /// for files outside the project (e.g. a file at a commit), whose buffers
+    /// are built per view; project files share one buffer already.
+    fn is_same_file(&self, _other: &dyn File) -> bool {
+        false
+    }
 }
 
 /// The file's storage status - whether it's stored (`Present`), and if so when it was last

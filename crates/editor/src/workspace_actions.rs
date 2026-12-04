@@ -1,6 +1,7 @@
 use std::ops::Range;
 use std::path::Path;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,6 +45,7 @@ use super::EditorEvent;
 use super::JumpData;
 use super::MultibufferSelectionMode;
 use super::SelectionEffects;
+use crate::SemanticsProvider;
 use crate::actions::CopyFileLocation;
 use crate::actions::CopyFileName;
 use crate::actions::CopyFileNameWithoutExtension;
@@ -564,14 +566,25 @@ impl Editor {
             return;
         }
 
-        Self::open_buffers_in_workspace(workspace.downgrade(), new_selections_by_buffer, split, window, cx);
+        let semantics_provider = self.semantics_provider.clone();
+        Self::open_buffers_in_workspace(
+            workspace.downgrade(),
+            new_selections_by_buffer,
+            split,
+            semantics_provider,
+            window,
+            cx,
+        );
     }
 
+    /// Opens each buffer's tab, see `open_buffer_in_workspace`, which gets
+    /// the opening editor's `semantics_provider`.
     #[allow(clippy::type_complexity)]
     pub(crate) fn open_buffers_in_workspace(
         workspace: WeakEntity<Workspace>,
         new_selections_by_buffer: FxHashMap<Entity<language::Buffer>, (Vec<Range<BufferOffset>>, Option<u32>)>,
         split: bool,
+        semantics_provider: Option<Rc<dyn SemanticsProvider>>,
         window: &Window,
         cx: &mut App,
     ) {
@@ -591,6 +604,7 @@ impl Editor {
                             scroll_offset,
                             split,
                             &workspace_pane,
+                            semantics_provider.clone(),
                             window,
                             cx,
                         );
@@ -602,7 +616,9 @@ impl Editor {
 
     /// Opens `buffer` in an editor tab with `ranges` selected, reusing its tab
     /// when it has one. A buffer that is not a project file opens in the
-    /// history pane while in that mode, any other in `workspace_pane`.
+    /// history pane while in that mode, any other in `workspace_pane`. Such a
+    /// file (a file at a commit) has no language server of its own, so its
+    /// tab takes `semantics_provider`, the one of the view it comes from.
     /// Activating the tab reads the pane's items, so none of them may be
     /// being updated: `open_buffers_in_workspace` defers for those callers.
     /// Returns the tab's editor.
@@ -613,6 +629,7 @@ impl Editor {
         scroll_offset: Option<u32>,
         split: bool,
         workspace_pane: &Entity<Pane>,
+        semantics_provider: Option<Rc<dyn SemanticsProvider>>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Entity<Self> {
@@ -633,12 +650,26 @@ impl Editor {
             .then(|| {
                 // Handle file-less buffers separately: those are not really the project items, so won't have a project path or entity id,
                 // so `workspace.open_project_item` will never find them, always opening a new editor.
-                // Instead, we try to activate the existing editor in the pane first.
-                let (editor, pane_item_index) = pane.read(cx).items().enumerate().find_map(|(i, item)| {
-                    let editor = item.downcast::<Editor>()?;
-                    let singleton_buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
-                    (singleton_buffer == buffer).then_some((editor, i))
+                // Instead, we try to activate the existing editor first, in any history pane in that mode.
+                let panes = if in_history { workspace.git_history_panes() } else { vec![&pane] };
+                let (pane, editor, pane_item_index) = panes.into_iter().find_map(|pane| {
+                    let (editor, ix) = pane.read(cx).items().enumerate().find_map(|(i, item)| {
+                        let editor = item.downcast::<Editor>()?;
+                        let singleton_buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
+                        let same_file = || {
+                            let (Some(file), Some(other)) = (buffer.read(cx).file(), singleton_buffer.read(cx).file())
+                            else {
+                                return false;
+                            };
+                            file.is_same_file(other.as_ref())
+                        };
+                        (singleton_buffer == buffer || same_file()).then_some((editor, i))
+                    })?;
+                    Some((pane.clone(), editor, ix))
                 })?;
+                if in_history {
+                    workspace.reveal_git_history_pane(&pane, window, cx);
+                }
                 pane.update(cx, |pane, cx| pane.activate_item(pane_item_index, true, true, window, cx));
                 Some(editor)
             })
@@ -650,6 +681,9 @@ impl Editor {
         editor.update(cx, |editor, cx| {
             if has_file && !is_project_file {
                 editor.set_read_only(true);
+                if let Some(semantics_provider) = semantics_provider {
+                    editor.set_semantics_provider(Some(semantics_provider));
+                }
             }
             let autoscroll = match scroll_offset {
                 Some(scroll_offset) => Autoscroll::top_relative(scroll_offset as ScrollOffset),

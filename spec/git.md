@@ -284,6 +284,11 @@ blobs with no language server, so they are not mixed into editor panes.
   revision tabs share the current files they keep open. Deleted lines, and the
   old side of a split diff, get none: in any diff, a deleted line's text isn't
   in the buffer, so definitions and references are never asked for there.
+- A revision tab takes the provider of the view it is opened from (commit
+  view, file diff, or the graph's own): an editor opening a file outside the
+  project from its excerpts (diff header, gutter line number) hands its own
+  semantics provider to the tab, the split's left side handing the right
+  side's. Nothing watches the workspace for tabs to adopt.
 - A revision's right-click menu disables, as in any read-only editor, Rename,
   Format, Code Actions, Cut and Paste.
 - Focusing a dock panel or an editor pane (opening a file, Reveal File in Project
@@ -386,11 +391,18 @@ then reveal.
   Revision".
 - "Open Diff": the commit view scrolled to that file (from the graph it opens
   the commit view first).
-- "Open Revision": opens the file's revision tab at that commit.
+- "Open Revision": opens the file's revision tab at that commit, at its
+  first change (the first hunk's start, not the excerpt's context above it),
+  the same from the graph and the commit view. A gutter line click opens it
+  at the clicked line.
+- The commit view's sidebar lists every file before its diff is built. "Open
+  Revision" / "Open File Diff" on a file not built yet builds that file alone,
+  as the graph does, rather than waiting or doing nothing.
 - From the graph, "Open Revision" and "Open File Diff" open only that one tab,
   with no commit view: only that file is built, from the commit's diff the
   sidebar already loaded. A revision opened this way gets its own go to
-  definition provider.
+  definition provider. The file diff's line counts are computed only when a
+  file diff opens.
 - A commit never changes, so one commit view tab is kept per commit (same
   repository, stash entry and file filter) and every open reuses it: nothing
   is read from git again. "Load Full Snapshot" past a shallow boundary is the
@@ -399,7 +411,14 @@ then reveal.
   by repository + commit + path (the revision's file records all three), so
   it is reused whichever commit view or graph opened it, and the existing tab
   is checked before anything is built. Blame at a revision is deduped the
-  same way, kept apart from plain revision tabs.
+  same way, kept apart from plain revision tabs. The editor's own open path
+  (the diff header's filename click) matches tabs the same way through
+  `File::is_same_file`, since each commit view builds its own buffers and
+  that path otherwise only reuses a tab showing the very same buffer; in Git
+  History mode it looks through every history pane, not just the active one.
+- Reusing a tab in another history pane reveals that pane as Back / Forward
+  do: a zoomed history pane that would hide it is unzoomed, a zoomed pane
+  holding it stays zoomed.
 - Ownership: a commit view lives as long as its tab; revision and file diff
   tabs don't keep it alive.
 - A history tab's repository (kept when switching back into Git History) is

@@ -422,10 +422,7 @@ impl Workspace {
     fn reveal_pane(&mut self, pane: &Entity<Pane>, window: &mut Window, cx: &mut Context<Self>) {
         self.last_content_pane = pane.downgrade();
         if self.git_history_center.root.contains_pane(pane) {
-            if !pane.read(cx).is_zoomed() && self.has_zoomed(WorkspaceMode::GitHistory, cx) {
-                self.zoom_git_history_pane(None, cx);
-            }
-            self.set_active_git_history_pane(pane, window, cx);
+            self.reveal_git_history_pane(pane, window, cx);
             self.switch_mode(WorkspaceMode::GitHistory, cx);
         } else if self.terminal_center.root.contains_pane(pane) {
             self.set_active_terminal_pane(pane, cx);

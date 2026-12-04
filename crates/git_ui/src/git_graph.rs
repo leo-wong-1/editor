@@ -1822,7 +1822,10 @@ impl GitGraph {
                 );
             }
             CommitDetailsEvent::OpenRevision(repo_path) | CommitDetailsEvent::OpenFileDiff(repo_path) => {
-                let (Some(sha), Some(repository)) = (self.commit_details.read(cx).sha(), self.get_repository(cx))
+                // The file rows come from the loaded diff, so it is there.
+                let details = self.commit_details.read(cx);
+                let (Some(sha), Some(commit_diff), Some(repository)) =
+                    (details.sha(), details.diff(), self.get_repository(cx))
                 else {
                     return;
                 };
@@ -1833,7 +1836,7 @@ impl GitGraph {
                     self.workspace.clone(),
                     repo_path.clone(),
                     file_diff,
-                    self.commit_details.read(cx).diff(),
+                    commit_diff,
                     window,
                     cx,
                 );

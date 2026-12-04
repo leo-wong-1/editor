@@ -614,7 +614,16 @@ impl SplittableEditor {
                         if !translated.is_empty() {
                             let workspace = this.workspace.clone();
                             let split = *split;
-                            Editor::open_buffers_in_workspace(workspace, translated, split, window, cx);
+                            // The left side runs no language features: the right side's serve the file.
+                            let semantics_provider = this.rhs_editor.read(cx).semantics_provider();
+                            Editor::open_buffers_in_workspace(
+                                workspace,
+                                translated,
+                                split,
+                                semantics_provider,
+                                window,
+                                cx,
+                            );
                         }
                     }
                 }

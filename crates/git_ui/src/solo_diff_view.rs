@@ -209,7 +209,7 @@ impl SoloDiffView {
                 .find(|item| item.read(cx).matches(repository, repo_path, Some(sha), cx))
                 .map(|item| (pane.clone(), item))
         })?;
-        workspace.set_active_git_history_pane(&pane, window, cx);
+        workspace.reveal_git_history_pane(&pane, window, cx);
         pane.update(cx, |pane, cx| {
             if let Some(ix) = pane.index_for_item(&existing) {
                 pane.activate_item(ix, true, true, window, cx);
