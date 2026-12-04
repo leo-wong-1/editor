@@ -10,8 +10,8 @@ use gpui::actions;
 use gpui::px;
 use gpui::rems;
 
-// TODO: We should revise this part. It seems the indentation width is not aligned with the one in project panel
-pub(crate) const TREE_INDENT: f32 = 16.0;
+// Matches the project panel's indent.
+pub(crate) const TREE_INDENT: f32 = 20.0;
 // Horizontal offset that aligns the tree indent guides with the row icon column.
 pub(crate) const INDENT_GUIDE_LEFT_OFFSET: Pixels = px(19.);
 /// Changed-file row height, shared with the Git History changed files list.
