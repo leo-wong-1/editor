@@ -79,7 +79,13 @@ struct AppleTextSystemState {
     font_ids_by_postscript_name: FxHashMap<String, FontId>,
     font_ids_by_font_key: FxHashMap<FontKey, SmallVec<[FontId; 4]>>,
     postscript_names_by_font_id: FxHashMap<FontId, String>,
+    /// Core Text rebuilds its glyph advance cache for every new `CTFont`, so `layout_line`
+    /// keeps the sized fonts it sets instead of making one per run of every line.
+    sized_fonts: FxHashMap<(FontId, u32), SyncFont>,
 }
+
+/// Font sizes can animate, so the sized font cache is cleared rather than left to grow.
+const MAX_SIZED_FONTS: usize = 256;
 
 impl AppleTextSystem {
     /// Create a new AppleTextSystem.
@@ -91,6 +97,7 @@ impl AppleTextSystem {
             font_ids_by_postscript_name: FxHashMap::default(),
             font_ids_by_font_key: FxHashMap::default(),
             postscript_names_by_font_id: FxHashMap::default(),
+            sized_fonts: FxHashMap::default(),
         }))
     }
 }
@@ -369,6 +376,20 @@ impl AppleTextSystemState {
         Ok((bitmap_size, bytes))
     }
 
+    fn sized_font(&mut self, font_id: FontId, size: Pixels) -> SyncFont {
+        let key = (font_id, f32::from(size).to_bits());
+        if let Some(font) = self.sized_fonts.get(&key) {
+            return font.clone();
+        }
+        if self.sized_fonts.len() >= MAX_SIZED_FONTS {
+            self.sized_fonts.clear();
+        }
+        let font =
+            SyncFont(unsafe { self.fonts[font_id.0].copy_with_attributes(f32::from(size).into(), ptr::null(), None) });
+        self.sized_fonts.insert(key, font.clone());
+        font
+    }
+
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
         // Construct the attributed string, converting UTF8 ranges to UTF16 ranges.
         let string = CFMutableAttributedString::new(None, 0).expect("failed to create an attributed string");
@@ -407,13 +428,13 @@ impl AppleTextSystemState {
                 max_descent = max_descent.max(-font_metrics.descent * font_scale);
 
                 let font_size = if break_ligature { px(f32::from(font_size).next_up()) } else { font_size };
+                let font = self.sized_font(run.font_id, font_size);
                 unsafe {
-                    let font = font.copy_with_attributes(f32::from(font_size).into(), ptr::null(), None);
                     CFMutableAttributedString::set_attribute(
                         Some(&string),
                         cf_range,
                         Some(kCTFontAttributeName),
-                        Some(&font),
+                        Some(&*font.0),
                     );
                 }
                 if length > 0 {
@@ -529,4 +550,42 @@ unsafe fn run_values<T: Copy + Default>(
         }
     }
     Cow::Owned(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::FontRun;
+    use gpui::PlatformTextSystem as _;
+    use gpui::font;
+    use gpui::px;
+
+    use super::AppleTextSystem;
+    use super::MAX_SIZED_FONTS;
+
+    #[test]
+    fn layout_line_reuses_sized_fonts() {
+        let fonts = AppleTextSystem::new();
+        let font_id = fonts.font_id(&font("Menlo")).unwrap();
+        let runs = [FontRun { font_id, len: 2 }, FontRun { font_id, len: 3 }];
+        fonts.layout_line("fi fl", px(16.), &runs);
+        let first: Vec<_> = fonts.0.read().sized_fonts.iter().map(|(key, font)| (*key, &*font.0 as *const _)).collect();
+        fonts.layout_line("fi fl", px(16.), &runs);
+
+        // The exact size, and its `next_up()` neighbour for the second run.
+        assert_eq!(first.len(), 2);
+        let state = fonts.0.read();
+        for (key, font) in first {
+            assert!(std::ptr::eq(&*state.sized_fonts[&key].0, font));
+        }
+    }
+
+    #[test]
+    fn layout_line_bounds_its_sized_fonts() {
+        let fonts = AppleTextSystem::new();
+        let font_id = fonts.font_id(&font("Menlo")).unwrap();
+        for step in 0..MAX_SIZED_FONTS + 10 {
+            fonts.layout_line("a", px(10. + step as f32 / 64.), &[FontRun { font_id, len: 1 }]);
+        }
+        assert!(fonts.0.read().sized_fonts.len() <= MAX_SIZED_FONTS);
+    }
 }
