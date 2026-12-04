@@ -482,14 +482,19 @@ then reveal.
   refs the lanes take the whole column. A column narrower than its lanes
   clips the outer lanes and keeps `REF_LABEL_MIN_WIDTH` for the refs. A
   commit shows as many of its refs as fit (the checked-out branch first, the rest in order), then a `+N` badge
-  whose tooltip and context menu list only the hidden ones. A long ref is
+  whose tooltip lists only the hidden ones. It has no menu: a wider column shows more refs, and the
+  details sidebar's ref chips have each ref's menu. A long ref is
   never skipped to show shorter ones after it; the first ref always shows,
   truncated if needed. Chips are measured at their natural width in device
   pixels, and the fit uses the width the row was laid out at
   (`gpui::container_query`), so a resize refits in the same frame.
+- The columns are fixed: all always show (the header has no menu to hide
+  them), only their widths change.
 - Right-clicking a commit: "Copy SHA" copies the short SHA (the full one is
-  in the commit details sidebar), "Create Tag…" and, for each tag on the
-  commit, "Delete Tag". Right-clicking a tag chip offers "Delete Tag" too.
+  in the commit details sidebar), "Copy Tag" ("Copy Tag…" opens a picker when
+  the commit has several), "Create Tag…" and, for a commit with one tag,
+  "Delete Tag". Menus are flat (no submenus): with several tags, each tag
+  chip's menu deletes its own. Right-clicking a tag chip offers "Delete Tag" too.
   Delete Tag removes the local tag only, without a prompt (a toast confirms;
   the tag can be created again), so a tag is moved by deleting it and
   creating it on another commit.

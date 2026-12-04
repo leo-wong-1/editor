@@ -78,8 +78,6 @@ use gpui::rems;
 use gpui_util::ResultExt as _;
 use indexmap::IndexSet;
 use language::LanguageRegistry;
-use picker::Picker;
-use picker::PickerDelegate;
 use project::ProjectPath;
 use project::git_store::CommitDataState;
 use project::git_store::GitGraphEvent;
@@ -113,13 +111,10 @@ use ui::HeaderResizeInfo;
 use ui::HighlightedLabel;
 use ui::Icon;
 use ui::IconButton;
-use ui::IconPosition;
 use ui::IconSize;
 use ui::Label;
 use ui::LabelCommon as _;
 use ui::LabelSize;
-use ui::ListItem;
-use ui::ListItemSpacing;
 use ui::PopoverMenu;
 use ui::RedistributableColumnsState;
 use ui::ScrollableHandle as _;
@@ -129,19 +124,15 @@ use ui::TableRenderContext;
 use ui::TableResizeBehavior;
 use ui::TextSize;
 use ui::TintColor;
-use ui::Toggleable as _;
 use ui::Tooltip;
 use ui::bind_redistributable_columns;
 use ui::h_flex;
-use ui::redistribute_hidden_fractions;
-use ui::redistribute_hidden_widths;
 use ui::rems_from_px;
 use ui::render_redistributable_columns_resize_handles;
 use ui::render_table_header;
 use ui::table_row::TableRow;
 use ui::v_flex;
 use workspace::ItemNavHistory;
-use workspace::ModalView;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::WorkspaceMode;
@@ -158,6 +149,7 @@ use crate::commit_context_menu::CopyCommitSha;
 use crate::commit_context_menu::CopyCommitTag;
 use crate::commit_context_menu::OpenCommitView;
 use crate::commit_context_menu::commit_context_menu;
+use crate::commit_context_menu::open_commit_tag_picker;
 use crate::commit_details_panel::CommitDetailsEvent;
 use crate::commit_details_panel::CommitDetailsPanel;
 use crate::commit_details_panel::ToggleChangedFilesView;
@@ -188,8 +180,6 @@ const REF_LABEL_GUTTER_MAX_WIDTH: Pixels = px(280.0);
 /// What the ref labels keep when the Graph column is narrower than its lanes:
 /// room for a truncated first ref and the `+N` badge.
 const REF_LABEL_MIN_WIDTH: Pixels = px(96.0);
-const COMMIT_TAG_LIST_WIDTH_IN_REMS: Rems = rems(10.);
-const TABLE_COLUMN_COUNT: usize = 4;
 const ROW_VERTICAL_PADDING: Pixels = px(4.0);
 const REF_CHIP_GAP: Rems = rems(0.25);
 const REF_LABEL_PADDING: Rems = rems(0.375);
@@ -238,92 +228,6 @@ fn fitting_ref_count(
 fn prioritize_head_ref(ref_names: &mut [SharedString], head_branch_name: Option<&SharedString>) {
     if let Some(index) = ref_names.iter().position(|name| is_head_ref(name, head_branch_name)) {
         ref_names[..=index].rotate_right(1);
-    }
-}
-
-struct CommitTagPicker {
-    picker: Entity<Picker<CommitTagPickerDelegate>>,
-}
-
-impl CommitTagPicker {
-    fn new(tag_names: Vec<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let delegate = CommitTagPickerDelegate { picker: cx.entity().downgrade(), tag_names, selected_index: 0 };
-        let picker = cx.new(|cx| {
-            Picker::nonsearchable_uniform_list(delegate, window, cx).initial_width(COMMIT_TAG_LIST_WIDTH_IN_REMS)
-        });
-        Self { picker }
-    }
-}
-
-impl EventEmitter<DismissEvent> for CommitTagPicker {}
-impl ModalView for CommitTagPicker {}
-
-impl Focusable for CommitTagPicker {
-    fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.picker.focus_handle(cx)
-    }
-}
-
-impl Render for CommitTagPicker {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex().child(self.picker.clone())
-    }
-}
-
-struct CommitTagPickerDelegate {
-    picker: WeakEntity<CommitTagPicker>,
-    tag_names: Vec<SharedString>,
-    selected_index: usize,
-}
-
-impl PickerDelegate for CommitTagPickerDelegate {
-    type ListItem = ListItem;
-
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Copy Tag".into()
-    }
-
-    fn match_count(&self) -> usize {
-        self.tag_names.len()
-    }
-
-    fn selected_index(&self) -> usize {
-        self.selected_index
-    }
-
-    fn set_selected_index(&mut self, ix: usize, _window: &mut Window, _cx: &mut Context<Picker<Self>>) {
-        self.selected_index = ix;
-    }
-
-    fn update_matches(&mut self, _query: String, _window: &mut Window, _cx: &mut Context<Picker<Self>>) -> Task<()> {
-        Task::ready(())
-    }
-
-    fn confirm(&mut self, _secondary: bool, window: &mut Window, cx: &mut Context<Picker<Self>>) {
-        if let Some(tag_name) = self.tag_names.get(self.selected_index) {
-            cx.write_to_clipboard(ClipboardItem::new_string(tag_name.to_string()));
-        }
-        self.dismissed(window, cx);
-    }
-
-    fn dismissed(&mut self, _window: &mut Window, cx: &mut Context<Picker<Self>>) {
-        self.picker.update(cx, |_this, cx| cx.emit(DismissEvent)).ok();
-    }
-
-    fn render_match(
-        &self,
-        ix: usize,
-        selected: bool,
-        _window: &mut Window,
-        _cx: &mut Context<Picker<Self>>,
-    ) -> Option<Self::ListItem> {
-        Some(
-            ListItem::new(ix)
-                .inset(true)
-                .spacing(ListItemSpacing::Sparse)
-                .toggle_state(selected)
-                .child(Label::new(self.tag_names.get(ix)?.clone())),
-        )
     }
 }
 
@@ -1182,9 +1086,6 @@ struct GitGraph {
     context_menu: Option<GitGraphContextMenu>,
     table_interaction_state: Entity<TableInteractionState>,
     column_widths: Entity<RedistributableColumnsState>,
-    /// Per-column visibility mask owned by the view (not the resize state) so columns can be
-    /// hidden regardless of whether the table is resizable. `true` means the column is hidden.
-    column_visibility: TableRow<bool>,
     selected_entry_idx: Option<usize>,
     hovered_entry_idx: Option<usize>,
     graph_canvas_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -1387,19 +1288,11 @@ impl GitGraph {
     /// For path history there is no graph column, so its fraction is 0.
     fn preview_column_fractions(&self, window: &Window, cx: &App) -> [f32; 5] {
         let raw = self.column_widths.read(cx).preview_fractions(window.rem_size());
-        let fractions = redistribute_hidden_fractions(&raw, Some(&self.column_visibility));
-
-        // Hidden columns occupy no space in the layout, so report them as zero here even though
-        // the shared redistribution helper preserves their stored width for when they return.
-        let value = |idx: usize| {
-            if self.column_visibility.get(idx).copied().unwrap_or(false) { 0.0 } else { fractions[idx] }
-        };
-
         let is_path_history = matches!(self.log_source, LogSource::Path(_));
-        let graph_fraction = if is_path_history { 0.0 } else { value(0) };
+        let graph_fraction = if is_path_history { 0.0 } else { raw[0] };
         let offset = if is_path_history { 0 } else { 1 };
 
-        [graph_fraction, value(offset), value(offset + 1), value(offset + 2), value(offset + 3)]
+        [graph_fraction, raw[offset], raw[offset + 1], raw[offset + 2], raw[offset + 3]]
     }
 
     fn table_column_width_config(&self, window: &Window, cx: &App) -> ColumnWidthConfig {
@@ -1497,10 +1390,6 @@ impl GitGraph {
                 )
             })
         };
-        let column_visibility = TableRow::from_element(
-            false,
-            if matches!(log_source, LogSource::Path(_)) { TABLE_COLUMN_COUNT } else { TABLE_COLUMN_COUNT + 1 },
-        );
         let commit_details = cx.new(|cx| CommitDetailsPanel::new(Some(languages), cx));
         cx.subscribe_in(&commit_details, window, Self::handle_commit_details_event).detach();
 
@@ -1518,7 +1407,6 @@ impl GitGraph {
             context_menu: None,
             table_interaction_state,
             column_widths,
-            column_visibility,
             selected_entry_idx: None,
             hovered_entry_idx: None,
             graph_canvas_bounds: Rc::new(Cell::new(None)),
@@ -1751,24 +1639,13 @@ impl GitGraph {
                 ))
             }))
             .when(visible_count < ref_names.len(), |this| {
-                this.child(self.render_ref_count_chip(
-                    ref_names[visible_count..].to_vec(),
-                    accent_color,
-                    commit_idx,
-                    cx,
-                ))
+                this.child(Self::render_ref_count_chip(ref_names[visible_count..].to_vec(), accent_color, commit_idx))
             })
             .child(Self::render_dashed_connector(accent_color.opacity(0.5)))
             .into_any_element()
     }
 
-    fn render_ref_count_chip(
-        &self,
-        hidden_refs: Vec<SharedString>,
-        accent_color: Hsla,
-        commit_idx: usize,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    fn render_ref_count_chip(hidden_refs: Vec<SharedString>, accent_color: Hsla, commit_idx: usize) -> AnyElement {
         let hidden_refs_text =
             hidden_refs.iter().map(|ref_name| format!("- {ref_name}")).collect::<Vec<_>>().join("\n");
         let chip_id = SharedString::from(format!("git-graph-ref-count-chip-{commit_idx}"));
@@ -1776,7 +1653,6 @@ impl GitGraph {
         div()
             .id(chip_id)
             .flex_none()
-            .cursor_pointer()
             .child(
                 Chip::new(format!("+{}", hidden_refs.len()))
                     .label_size(LabelSize::Small)
@@ -1784,14 +1660,6 @@ impl GitGraph {
                     .border_color(accent_color.opacity(0.25)),
             )
             .tooltip(move |_window, cx| Tooltip::simple(hidden_refs_text.clone(), cx))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-
-                    this.deploy_hidden_refs_context_menu(event.position, commit_idx, hidden_refs.clone(), window, cx);
-                }),
-            )
             .into_any_element()
     }
 
@@ -2313,13 +2181,7 @@ impl GitGraph {
         match tag_names.as_slice() {
             [] => {}
             [tag_name] => cx.write_to_clipboard(ClipboardItem::new_string(tag_name.to_string())),
-            _ => {
-                self.workspace
-                    .update(cx, |workspace, cx| {
-                        workspace.toggle_modal(window, cx, |window, cx| CommitTagPicker::new(tag_names, window, cx));
-                    })
-                    .ok();
-            }
+            _ => open_commit_tag_picker(tag_names, &self.workspace, window, cx),
         }
     }
 
@@ -2350,38 +2212,7 @@ impl GitGraph {
         self.set_context_menu(context_menu, position, Some(index), window, cx);
     }
 
-    /// Builds a context menu listing the refs that aren't shown inline in the
-    /// gutter. Each ref is a submenu exposing that ref's actions, so users can
-    /// still act on refs hidden behind the "+N" badge.
-    fn deploy_hidden_refs_context_menu(
-        &mut self,
-        position: Point<Pixels>,
-        index: usize,
-        hidden_refs: Vec<SharedString>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.graph_data.commits.get(index).is_none() {
-            return;
-        }
-
-        let ref_entries =
-            hidden_refs.into_iter().map(|name| (self.ref_menu_entry(&name, cx), name)).collect::<Vec<_>>();
-
-        let context_menu = ContextMenu::build(window, cx, move |mut menu, _window, _| {
-            menu = menu.header("Refs");
-            for (ref_entry, name) in ref_entries {
-                menu = menu.submenu(name, move |submenu, _window, _cx| ref_entry.clone().add_entries(submenu));
-            }
-            menu
-        });
-
-        self.set_context_menu(context_menu, position, Some(index), window, cx);
-    }
-
     /// Resolves the data needed to populate a single ref's context-menu entries.
-    /// Kept separate so the same entries can be rendered both as a standalone
-    /// menu and as a submenu.
     fn ref_menu_entry(&self, name: &SharedString, cx: &App) -> RefMenuEntry {
         RefMenuEntry {
             ref_name: Self::ref_name_from_decoration(name),
@@ -2447,54 +2278,6 @@ impl GitGraph {
         self.context_menu =
             Some(GitGraphContextMenu { menu: context_menu, position, target_entry_index, _subscription: subscription });
         cx.notify();
-    }
-
-    fn toggle_column_visibility(&mut self, col_idx: usize, cx: &mut Context<Self>) {
-        if let Some(slot) = self.column_visibility.as_mut_slice().get_mut(col_idx) {
-            *slot = !*slot;
-            // Column visibility is persisted per item, so schedule a workspace serialization.
-            cx.emit(ItemEvent::Edit);
-        }
-    }
-
-    fn deploy_header_context_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let is_path_history = matches!(self.log_source, LogSource::Path(_));
-        let columns: &[&str] = if is_path_history {
-            &["Description", "Date", "Author", "Commit"]
-        } else {
-            &["Graph", "Description", "Date", "Author", "Commit"]
-        };
-
-        let filter = self.column_visibility.clone();
-        let visible_count = filter.as_slice().iter().filter(|filtered| !**filtered).count();
-
-        let focus_handle = self.focus_handle.clone();
-        let git_graph = cx.entity();
-        let context_menu = ContextMenu::build(window, cx, |mut context_menu, _window, _cx| {
-            context_menu = context_menu.context(focus_handle).header("Columns");
-            for (col_idx, label) in columns.iter().enumerate() {
-                let is_visible = !filter.get(col_idx).copied().unwrap_or(false);
-                // Disable hiding the last remaining visible column.
-                let can_toggle = !is_visible || visible_count > 1;
-                let git_graph = git_graph.clone();
-                context_menu = context_menu.toggleable_entry_disabled_when(
-                    label.to_string(),
-                    is_visible,
-                    !can_toggle,
-                    IconPosition::End,
-                    None,
-                    move |_window, cx| {
-                        git_graph.update(cx, |this, cx| {
-                            this.toggle_column_visibility(col_idx, cx);
-                            cx.notify();
-                        });
-                    },
-                );
-            }
-            context_menu
-        });
-
-        self.set_context_menu(context_menu, position, None, window, cx);
     }
 
     /// The always-visible search field: the find-in-file pill's shape and controls, docked in
@@ -3356,22 +3139,8 @@ impl Render for GitGraph {
             let is_path_history = matches!(self.log_source, LogSource::Path(_));
             let header_resize_info = HeaderResizeInfo::from_redistributable(&self.column_widths, cx);
 
-            let column_filter = self.column_visibility.clone();
-
-            // The graph column (index 0) only exists in the non-path-history layout and is
-            // rendered as a separate canvas outside the table.
-            let graph_visible = is_path_history || !column_filter.get(0_usize).copied().unwrap_or(false);
-
-            let table_offset = if is_path_history { 0 } else { 1 };
-            let table_filter =
-                column_filter.as_slice().get(table_offset..table_offset + TABLE_COLUMN_COUNT).map_or_else(
-                    || TableRow::from_element(false, TABLE_COLUMN_COUNT),
-                    |slice| TableRow::from_vec(slice.to_vec(), TABLE_COLUMN_COUNT),
-                );
-            let header_widths =
-                redistribute_hidden_widths(&self.column_widths.read(cx).widths_to_render(), Some(&column_filter));
-            let header_context = TableRenderContext::for_column_widths(Some(header_widths), true)
-                .with_column_filter(Some(column_filter));
+            let header_context =
+                TableRenderContext::for_column_widths(Some(self.column_widths.read(cx).widths_to_render()), true);
 
             let [graph_fraction, description_fraction, date_fraction, author_fraction, commit_fraction] =
                 self.preview_column_fractions(window, cx);
@@ -3389,44 +3158,34 @@ impl Render for GitGraph {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                                    this.deploy_header_context_menu(event.position, window, cx);
-                                    cx.stop_propagation();
-                                }),
+                    .child(div().child(render_table_header(
+                        if is_path_history {
+                            TableRow::from_vec(
+                                vec![
+                                    Label::new("Description").color(Color::Muted).into_any_element(),
+                                    Label::new("Date").color(Color::Muted).into_any_element(),
+                                    Label::new("Author").color(Color::Muted).into_any_element(),
+                                    Label::new("Commit").color(Color::Muted).into_any_element(),
+                                ],
+                                4,
                             )
-                            .child(render_table_header(
-                                if is_path_history {
-                                    TableRow::from_vec(
-                                        vec![
-                                            Label::new("Description").color(Color::Muted).into_any_element(),
-                                            Label::new("Date").color(Color::Muted).into_any_element(),
-                                            Label::new("Author").color(Color::Muted).into_any_element(),
-                                            Label::new("Commit").color(Color::Muted).into_any_element(),
-                                        ],
-                                        4,
-                                    )
-                                } else {
-                                    TableRow::from_vec(
-                                        vec![
-                                            Label::new("Graph").color(Color::Muted).truncate().into_any_element(),
-                                            Label::new("Description").color(Color::Muted).into_any_element(),
-                                            Label::new("Date").color(Color::Muted).into_any_element(),
-                                            Label::new("Author").color(Color::Muted).into_any_element(),
-                                            Label::new("Commit").color(Color::Muted).into_any_element(),
-                                        ],
-                                        5,
-                                    )
-                                },
-                                header_context,
-                                Some(header_resize_info),
-                                Some(self.column_widths.entity_id()),
-                                cx,
-                            )),
-                    )
+                        } else {
+                            TableRow::from_vec(
+                                vec![
+                                    Label::new("Graph").color(Color::Muted).truncate().into_any_element(),
+                                    Label::new("Description").color(Color::Muted).into_any_element(),
+                                    Label::new("Date").color(Color::Muted).into_any_element(),
+                                    Label::new("Author").color(Color::Muted).into_any_element(),
+                                    Label::new("Commit").color(Color::Muted).into_any_element(),
+                                ],
+                                5,
+                            )
+                        },
+                        header_context,
+                        Some(header_resize_info),
+                        Some(self.column_widths.entity_id()),
+                        cx,
+                    )))
                     .child({
                         let row_height = Self::row_height(window, cx);
                         let selected_entry_idx = self.selected_entry_idx;
@@ -3448,7 +3207,6 @@ impl Render for GitGraph {
                             .hide_row_borders()
                             .hide_row_hover()
                             .width_config(table_width_config)
-                            .column_filter(table_filter)
                             .map_row(move |(index, row), window, _| {
                                 let is_selected = selected_entry_idx == Some(index);
                                 let is_hovered = hovered_entry_idx == Some(index);
@@ -3519,7 +3277,7 @@ impl Render for GitGraph {
                                 .child(
                                     h_flex()
                                         .size_full()
-                                        .when(!is_path_history && graph_visible, |this| {
+                                        .when(!is_path_history, |this| {
                                             this.child(
                                                 h_flex()
                                                     .id("graph-column")
@@ -3595,14 +3353,8 @@ impl Render for GitGraph {
                                                 .child(commits_table),
                                         ),
                                 )
-                                .child(render_redistributable_columns_resize_handles(
-                                    &self.column_widths,
-                                    Some(&self.column_visibility),
-                                    window,
-                                    cx,
-                                )),
+                                .child(render_redistributable_columns_resize_handles(&self.column_widths, window, cx)),
                             self.column_widths.clone(),
-                            Some(self.column_visibility.clone()),
                         )
                     }),
             )

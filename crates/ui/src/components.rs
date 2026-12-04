@@ -97,8 +97,6 @@ pub use redistributable_columns::HeaderResizeInfo;
 pub use redistributable_columns::RedistributableColumnsState;
 pub use redistributable_columns::TableResizeBehavior;
 pub use redistributable_columns::bind_redistributable_columns;
-pub use redistributable_columns::redistribute_hidden_fractions;
-pub use redistributable_columns::redistribute_hidden_widths;
 pub use redistributable_columns::render_redistributable_columns_resize_handles;
 pub use right_click_menu::PrepaintState;
 pub use right_click_menu::RequestLayoutState;

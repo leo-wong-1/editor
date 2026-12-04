@@ -93,8 +93,6 @@ pub use components::bind_redistributable_columns;
 pub use components::h_flex;
 pub use components::h_group_sm;
 pub use components::indent_guides;
-pub use components::redistribute_hidden_fractions;
-pub use components::redistribute_hidden_widths;
 pub use components::render_redistributable_columns_resize_handles;
 pub use components::render_table_header;
 pub use components::right_click_menu;

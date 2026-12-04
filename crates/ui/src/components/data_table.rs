@@ -40,7 +40,6 @@ use crate::StyledTypography as _;
 use crate::WithScrollbar as _;
 use crate::bind_redistributable_columns;
 use crate::h_flex;
-use crate::redistribute_hidden_widths;
 use crate::render_redistributable_columns_resize_handles;
 use crate::table_row::IntoTableRow as _;
 use crate::table_row::TableRow;
@@ -177,9 +176,6 @@ pub struct Table {
     empty_table_callback: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>>,
     /// The number of columns in the table. Used to assert column numbers in `TableRow` collections.
     cols: usize,
-    /// Optional per-column visibility mask. When set, it overrides any filter derived from the
-    /// column width config. Columns whose entry is `true` are hidden.
-    column_filter: Option<TableRow<bool>>,
 }
 
 impl Table {
@@ -197,18 +193,7 @@ impl Table {
             use_ui_font: true,
             empty_table_callback: None,
             column_width_config: ColumnWidthConfig::auto(),
-            column_filter: None,
         }
-    }
-
-    /// Sets a per-column visibility mask. Columns whose entry is `true` are filtered out (hidden).
-    ///
-    /// This is useful when column visibility is driven by state that isn't part of the column
-    /// width config (for example a `Static`/`Explicit` width config). When set, this overrides
-    /// any filter derived from the column width config.
-    pub fn column_filter(mut self, filter: TableRow<bool>) -> Self {
-        self.column_filter = Some(filter);
-        self
     }
 
     /// Enables uniform list rendering.
@@ -340,8 +325,6 @@ fn render_table_row(
             row.hover(|s| s.bg(theme::theme().colors().element_hover.opacity(0.6)))
         });
 
-    let column_filter = table_context.column_filter.as_ref();
-
     // Only absolute pixel widths should leave the wrapper
     // hugging their combined width so the row border stops at the last column. Percentage
     // widths (`Redistributable`) need a full-size ancestor for their fractions to resolve
@@ -355,9 +338,7 @@ fn render_table_row(
         .into_iter()
         .map(IntoElement::into_any_element)
         .zip(column_widths.into_vec())
-        .enumerate()
-        .filter(|(idx, _)| column_is_visible(column_filter, *idx))
-        .map(|(_, (cell, width))| render_cell(width, cell, &table_context, cx));
+        .map(|(cell, width)| render_cell(width, cell, &table_context, cx));
 
     let row = row.child(
         div()
@@ -403,28 +384,21 @@ pub fn render_table_header(
 
     let use_ui_font = table_context.use_ui_font;
     let resize_info_ref = resize_info.as_ref();
-    let column_filter = table_context.column_filter.as_ref();
 
     outer
-        .children(
-            headers
-                .into_vec()
-                .into_iter()
-                .enumerate()
-                .zip(column_widths.into_vec())
-                .filter(|((idx, _), _)| column_is_visible(column_filter, *idx))
-                .map(|((header_idx, h), width)| {
-                    render_header_cell(
-                        h.into_any_element(),
-                        width,
-                        header_idx,
-                        &shared_element_id,
-                        resize_info_ref,
-                        use_ui_font,
-                        cx,
-                    )
-                }),
-        )
+        .children(headers.into_vec().into_iter().enumerate().zip(column_widths.into_vec()).map(
+            |((header_idx, h), width)| {
+                render_header_cell(
+                    h.into_any_element(),
+                    width,
+                    header_idx,
+                    &shared_element_id,
+                    resize_info_ref,
+                    use_ui_font,
+                    cx,
+                )
+            },
+        ))
         .into_any_element()
 }
 
@@ -438,9 +412,6 @@ pub struct TableRenderContext {
     #[allow(clippy::type_complexity)]
     map_row: Option<Rc<dyn Fn((usize, Stateful<Div>), &mut Window, &mut App) -> AnyElement>>,
     use_ui_font: bool,
-    /// Per-column visibility mask. When `Some`, columns whose entry is `true` are filtered
-    /// out (hidden) and not rendered. Indices map to the table's original column positions.
-    column_filter: Option<TableRow<bool>>,
 }
 
 impl TableRenderContext {
@@ -450,13 +421,9 @@ impl TableRenderContext {
             show_row_borders: table.show_row_borders,
             show_row_hover: table.show_row_hover,
             total_row_count: table.rows.len(),
-            column_widths: table
-                .column_width_config
-                .widths_to_render(cx)
-                .map(|widths| redistribute_hidden_widths(&widths, table.column_filter.as_ref())),
+            column_widths: table.column_width_config.widths_to_render(cx),
             map_row: table.map_row.clone(),
             use_ui_font: table.use_ui_font,
-            column_filter: table.column_filter.clone(),
         }
     }
 
@@ -469,20 +436,8 @@ impl TableRenderContext {
             column_widths,
             map_row: None,
             use_ui_font,
-            column_filter: None,
         }
     }
-
-    /// Sets the per-column visibility mask. Columns whose entry is `true` are hidden.
-    pub fn with_column_filter(mut self, column_filter: Option<TableRow<bool>>) -> Self {
-        self.column_filter = column_filter;
-        self
-    }
-}
-
-/// Returns `true` when the column at `col_idx` should be rendered (i.e. not filtered out).
-fn column_is_visible(filter: Option<&TableRow<bool>>, col_idx: usize) -> bool {
-    filter.is_none_or(|mask| !mask.get(col_idx).copied().unwrap_or(false))
 }
 
 impl RenderOnce for Table {
@@ -504,12 +459,7 @@ impl RenderOnce for Table {
         let (redistributable_entity, body_resize_handles) = match &self.column_width_config {
             ColumnWidthConfig::Redistributable { columns_state, .. } if interaction_state.is_some() => (
                 Some(columns_state.clone()),
-                Some(render_redistributable_columns_resize_handles(
-                    columns_state,
-                    self.column_filter.as_ref(),
-                    window,
-                    cx,
-                )),
+                Some(render_redistributable_columns_resize_handles(columns_state, window, cx)),
             ),
             ColumnWidthConfig::Static { .. } | ColumnWidthConfig::Redistributable { .. } => (None, None),
         };
@@ -527,9 +477,7 @@ impl RenderOnce for Table {
                     cx,
                 ))
             })
-            .when_some(redistributable_entity, |this, widths| {
-                bind_redistributable_columns(this, widths, self.column_filter.clone())
-            })
+            .when_some(redistributable_entity, bind_redistributable_columns)
             .child({
                 let content = div()
                     .flex_grow_1()

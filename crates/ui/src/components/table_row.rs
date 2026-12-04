@@ -18,13 +18,6 @@ use std::ops::RangeToInclusive;
 pub struct TableRow<T>(Vec<T>);
 
 impl<T> TableRow<T> {
-    pub fn from_element(element: T, length: usize) -> Self
-    where
-        T: Clone,
-    {
-        Self::from_vec(vec![element; length], length)
-    }
-
     /// Constructs a `TableRow` from a `Vec<T>`, panicking if the length does not match `expected_length`.
     ///
     /// Use this when you want to ensure at construction time that the row has the correct number of columns.
@@ -51,16 +44,8 @@ impl<T> TableRow<T> {
         }
     }
 
-    pub fn get(&self, col: impl Into<usize>) -> Option<&T> {
-        self.0.get(col.into())
-    }
-
-    pub fn as_slice(&self) -> &[T] {
+    pub(crate) fn as_slice(&self) -> &[T] {
         &self.0
-    }
-
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        &mut self.0
     }
 
     pub(crate) fn into_vec(self) -> Vec<T> {

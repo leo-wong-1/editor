@@ -1,20 +1,39 @@
+use std::sync::Arc;
+
 use git::Oid;
 use gpui::Action as _;
 use gpui::App;
+use gpui::AppContext as _;
 use gpui::ClipboardItem;
+use gpui::Context;
+use gpui::DismissEvent;
 use gpui::Entity;
+use gpui::EventEmitter;
 use gpui::FluentBuilder as _;
 use gpui::FocusHandle;
+use gpui::Focusable;
+use gpui::IntoElement;
+use gpui::ParentElement as _;
 use gpui::Rems;
+use gpui::Render;
 use gpui::SharedString;
+use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::rems;
 use gpui_util::ResultExt as _;
+use picker::Picker;
+use picker::PickerDelegate;
 use project::git_store::Repository;
 use ui::ContextMenu;
 use ui::ContextMenuEntry;
+use ui::Label;
+use ui::ListItem;
+use ui::ListItemSpacing;
+use ui::Toggleable as _;
+use ui::v_flex;
+use workspace::ModalView;
 use workspace::Workspace;
 
 use crate::commit_view::CommitView;
@@ -40,6 +59,7 @@ pub(crate) struct CommitContextMenuData {
     pub(crate) tag_names: Vec<SharedString>,
 }
 
+// lint: expect(misplaced_item) the commit menu stays with its tag picker, out of the large git_graph.rs
 pub(crate) fn commit_context_menu(
     commit: CommitContextMenuData,
     ref_name: Option<SharedString>,
@@ -95,17 +115,12 @@ pub(crate) fn commit_context_menu(
                                 cx.write_to_clipboard(ClipboardItem::new_string(tag_name.to_string()));
                             })
                         }
-                        _ => menu.submenu(copy_tag_label, move |menu, _window, _cx| {
-                            let mut menu = menu.fixed_width(COMMIT_TAG_LIST_WIDTH_IN_REMS.into());
-
-                            for tag_name in tag_names.clone() {
-                                let tag_name_to_copy = tag_name.clone();
-                                menu = menu.entry(tag_name, None, move |_window, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(tag_name_to_copy.to_string()));
-                                });
-                            }
-                            menu
-                        }),
+                        _ => {
+                            let workspace = workspace.clone();
+                            menu.entry(format!("{copy_tag_label}…"), None, move |window, cx| {
+                                open_commit_tag_picker(tag_names.clone(), &workspace, window, cx);
+                            })
+                        }
                     }
                 })
             })
@@ -134,17 +149,111 @@ pub(crate) fn commit_context_menu(
                         }
                     }
                 };
+                // Several tags: each ref chip's menu deletes its own tag.
                 match commit.tag_names.as_slice() {
-                    [] => menu,
                     [tag_name] => menu.entry(format!("{delete_tag_label}: {tag_name}"), None, delete(tag_name.clone())),
-                    _ => menu.submenu(delete_tag_label, move |menu, _window, _cx| {
-                        let mut menu = menu.fixed_width(COMMIT_TAG_LIST_WIDTH_IN_REMS.into());
-                        for tag_name in commit.tag_names.clone() {
-                            menu = menu.entry(tag_name.clone(), None, delete(tag_name));
-                        }
-                        menu
-                    }),
+                    _ => menu,
                 }
             })
     })
+}
+
+/// A picker to copy one of a commit's several tags.
+pub(crate) fn open_commit_tag_picker(
+    tag_names: Vec<SharedString>,
+    workspace: &WeakEntity<Workspace>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    workspace
+        .update(cx, |workspace, cx| {
+            workspace.toggle_modal(window, cx, |window, cx| CommitTagPicker::new(tag_names, window, cx));
+        })
+        .ok();
+}
+
+struct CommitTagPicker {
+    picker: Entity<Picker<CommitTagPickerDelegate>>,
+}
+
+impl CommitTagPicker {
+    fn new(tag_names: Vec<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let delegate = CommitTagPickerDelegate { picker: cx.entity().downgrade(), tag_names, selected_index: 0 };
+        let picker = cx.new(|cx| {
+            Picker::nonsearchable_uniform_list(delegate, window, cx).initial_width(COMMIT_TAG_LIST_WIDTH_IN_REMS)
+        });
+        Self { picker }
+    }
+}
+
+impl EventEmitter<DismissEvent> for CommitTagPicker {}
+impl ModalView for CommitTagPicker {}
+
+impl Focusable for CommitTagPicker {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.picker.focus_handle(cx)
+    }
+}
+
+impl Render for CommitTagPicker {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex().child(self.picker.clone())
+    }
+}
+
+struct CommitTagPickerDelegate {
+    picker: WeakEntity<CommitTagPicker>,
+    tag_names: Vec<SharedString>,
+    selected_index: usize,
+}
+
+impl PickerDelegate for CommitTagPickerDelegate {
+    type ListItem = ListItem;
+
+    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
+        "Copy Tag".into()
+    }
+
+    fn match_count(&self) -> usize {
+        self.tag_names.len()
+    }
+
+    fn selected_index(&self) -> usize {
+        self.selected_index
+    }
+
+    fn set_selected_index(&mut self, ix: usize, _window: &mut Window, _cx: &mut Context<Picker<Self>>) {
+        self.selected_index = ix;
+    }
+
+    fn update_matches(&mut self, _query: String, _window: &mut Window, _cx: &mut Context<Picker<Self>>) -> Task<()> {
+        Task::ready(())
+    }
+
+    fn confirm(&mut self, _secondary: bool, window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        if let Some(tag_name) = self.tag_names.get(self.selected_index) {
+            cx.write_to_clipboard(ClipboardItem::new_string(tag_name.to_string()));
+        }
+        self.dismissed(window, cx);
+    }
+
+    fn dismissed(&mut self, _window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        self.picker.update(cx, |_this, cx| cx.emit(DismissEvent)).ok();
+    }
+
+    fn render_match(
+        &self,
+        ix: usize,
+        selected: bool,
+        _window: &mut Window,
+        _cx: &mut Context<Picker<Self>>,
+    ) -> Option<Self::ListItem> {
+        Some(
+            ListItem::new(ix)
+                .inset(true)
+                .spacing(ListItemSpacing::Sparse)
+                .toggle_state(selected)
+                .child(Label::new(self.tag_names.get(ix)?.clone())),
+        )
+    }
 }

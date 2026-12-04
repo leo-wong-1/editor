@@ -20,7 +20,6 @@ use gpui::App;
 use gpui::AppContext as _;
 use gpui::Bounds;
 use gpui::Context;
-use gpui::DefiniteLength;
 use gpui::DismissEvent;
 use gpui::Entity;
 use gpui::EventEmitter;
@@ -41,6 +40,7 @@ use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Subscription;
+use gpui::WeakEntity;
 use gpui::Window;
 use gpui::anchored;
 use gpui::canvas;
@@ -216,9 +216,8 @@ pub struct ContextMenu {
     key_context: SharedString,
     _on_blur_subscription: Subscription,
     keep_open_on_confirm: bool,
-    fixed_width: Option<DefiniteLength>,
     spacing: ListItemSpacing,
-    main_menu: Option<Entity<ContextMenu>>,
+    main_menu: Option<WeakEntity<ContextMenu>>,
     main_menu_observed_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     // Docs aide-related fields
     documentation_aside: Option<(usize, DocumentationAside)>,
@@ -317,7 +316,6 @@ impl ContextMenu {
                     this.cancel(&menu::Cancel, window, cx);
                 }),
                 keep_open_on_confirm: false,
-                fixed_width: None,
                 spacing: self.spacing,
                 main_menu: None,
                 main_menu_observed_bounds: Rc::new(Cell::new(None)),
@@ -390,23 +388,9 @@ impl ContextMenu {
     }
 
     pub fn toggleable_entry(
-        self,
-        label: impl Into<SharedString>,
-        toggled: bool,
-        position: IconPosition,
-        action: Option<Box<dyn Action>>,
-        handler: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.toggleable_entry_disabled_when(label, toggled, false, position, action, handler)
-    }
-
-    /// Like [`Self::toggleable_entry`], but the entry is rendered disabled (and its handler is not
-    /// invoked) when `disabled` is `true`.
-    pub fn toggleable_entry_disabled_when(
         mut self,
         label: impl Into<SharedString>,
         toggled: bool,
-        disabled: bool,
         position: IconPosition,
         action: Option<Box<dyn Action>>,
         handler: impl Fn(&mut Window, &mut App) + 'static,
@@ -421,7 +405,7 @@ impl ContextMenu {
             icon_size: IconSize::Small,
             icon_color: None,
             action,
-            disabled,
+            disabled: false,
             documentation_aside: None,
         }));
         self
@@ -517,20 +501,6 @@ impl ContextMenu {
         self
     }
 
-    pub fn submenu(
-        mut self,
-        label: impl Into<SharedString>,
-        builder: impl Fn(ContextMenu, &mut Window, &mut Context<ContextMenu>) -> ContextMenu + 'static,
-    ) -> Self {
-        self.items.push(ContextMenuItem::Submenu {
-            label: label.into(),
-            icon: None,
-            icon_color: None,
-            builder: Rc::new(builder),
-        });
-        self
-    }
-
     pub fn submenu_with_colored_icon(
         mut self,
         label: impl Into<SharedString>,
@@ -544,11 +514,6 @@ impl ContextMenu {
             icon_color: Some(icon_color),
             builder: Rc::new(builder),
         });
-        self
-    }
-
-    pub const fn fixed_width(mut self, width: DefiniteLength) -> Self {
-        self.fixed_width = Some(width);
         self
     }
 
@@ -643,7 +608,7 @@ impl ContextMenu {
             cx.emit(DismissEvent);
 
             // Restore keyboard focus to the parent menu so arrow keys / Escape / Enter work again.
-            if let Some(parent) = &self.main_menu {
+            if let Some(parent) = self.main_menu.as_ref().and_then(WeakEntity::upgrade) {
                 let parent_focus = parent.read(cx).focus_handle.clone();
 
                 parent.update(cx, |parent, _cx| {
@@ -743,7 +708,7 @@ impl ContextMenu {
             return;
         }
 
-        if let Some(parent) = &self.main_menu {
+        if let Some(parent) = self.main_menu.as_ref().and_then(WeakEntity::upgrade) {
             let parent_clone = parent.clone();
 
             let parent_focus = parent.read(cx).focus_handle.clone();
@@ -788,7 +753,7 @@ impl ContextMenu {
     #[allow(clippy::type_complexity)]
     fn create_submenu(
         builder: Rc<dyn Fn(ContextMenu, &mut Window, &mut Context<ContextMenu>) -> ContextMenu>,
-        parent_entity: Entity<ContextMenu>,
+        parent_entity: WeakEntity<ContextMenu>,
         parent_depth: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -811,7 +776,7 @@ impl ContextMenu {
     #[allow(clippy::type_complexity)]
     fn build_submenu(
         builder: Rc<dyn Fn(ContextMenu, &mut Window, &mut Context<ContextMenu>) -> ContextMenu>,
-        parent_entity: Entity<ContextMenu>,
+        parent_entity: WeakEntity<ContextMenu>,
         parent_depth: usize,
         window: &mut Window,
         cx: &mut App,
@@ -831,7 +796,6 @@ impl ContextMenu {
                 key_context: "menu".into(),
                 _on_blur_subscription,
                 keep_open_on_confirm: false,
-                fixed_width: None,
                 spacing: ListItemSpacing::default(),
                 documentation_aside: None,
                 aside_trigger_bounds: Rc::new(RefCell::new(HashMap::default())),
@@ -881,7 +845,7 @@ impl ContextMenu {
         }
 
         let (submenu, dismiss_subscription) =
-            Self::create_submenu(builder, cx.entity(), self.submenu_depth, window, cx);
+            Self::create_submenu(builder, cx.weak_entity(), self.submenu_depth, window, cx);
 
         self.submenu_bounds.set(None);
         self.hover_target = HoverTarget::MainMenu;
@@ -1270,7 +1234,7 @@ impl ContextMenu {
                                 cx.notify();
                             }
 
-                            if let Some(parent) = &this.main_menu {
+                            if let Some(parent) = this.main_menu.as_ref().and_then(WeakEntity::upgrade) {
                                 let mouse_pos = window.mouse_position();
                                 let parent_clone = parent.clone();
 
@@ -1378,7 +1342,6 @@ impl ContextMenu {
             key_context: SharedString::from("menu"),
             _on_blur_subscription,
             keep_open_on_confirm: false,
-            fixed_width: None,
             spacing: ListItemSpacing::default(),
             main_menu: None,
             main_menu_observed_bounds: Rc::new(Cell::new(None)),
@@ -1474,8 +1437,8 @@ impl Render for ContextMenu {
                         .max_h(vh(0.75, window))
                         .flex_shrink_0()
                         .child(menu_bounds_measure)
-                        .when_some(self.fixed_width, |this, width| this.w(width).overflow_x_hidden())
-                        .when(self.fixed_width.is_none(), |this| this.min_w(CONTEXT_MENU_MIN_WIDTH).flex_1())
+                        .min_w(CONTEXT_MENU_MIN_WIDTH)
+                        .flex_1()
                         .overflow_y_scroll()
                         .track_focus(&self.focus_handle(cx))
                         .key_context(self.key_context.as_ref())
@@ -1483,7 +1446,7 @@ impl Render for ContextMenu {
                         .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                             if *hovered {
                                 this.hover_target = HoverTarget::MainMenu;
-                                if let Some(parent) = &this.main_menu {
+                                if let Some(parent) = this.main_menu.as_ref().and_then(WeakEntity::upgrade) {
                                     parent.update(cx, |parent, _| {
                                         parent.hover_target = HoverTarget::Submenu;
                                     });
@@ -1498,7 +1461,7 @@ impl Render for ContextMenu {
                                 return;
                             }
 
-                            if let Some(parent) = &this.main_menu {
+                            if let Some(parent) = this.main_menu.as_ref().and_then(WeakEntity::upgrade) {
                                 let parent = parent.read(cx);
                                 let overridden_by_parent_trigger = match &parent.submenu_state {
                                     SubmenuState::Open(open_submenu) => parent

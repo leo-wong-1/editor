@@ -47,6 +47,8 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 - Context menu submenus: no further submenu features (embedded views,
   persistent refresh, side placement, custom triggers, keyboard handling) or
   UI built on them. Nested menus are cumbersome; prefer flat menus or pickers.
+  Only the language server button still nests (one submenu per server); a
+  submenu holds its parent menu weakly, since the parent holds the open submenu.
 - `gpui_macos` objc2 migration, `PathStyle`/`join_path` path refactors,
   Low Power Mode frame-pacing variants, thermal-state frame capping and
   Display P3.
