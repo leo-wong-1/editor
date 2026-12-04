@@ -479,8 +479,9 @@ then reveal.
   History"), since that commit may not be on the branch.
 - The Graph column puts the lanes on its right edge (at their content width)
   and gives the rest to the ref labels, so refs get the space; without any
-  refs the lanes take the whole column. A commit shows as many of its refs as
-  fit (the checked-out branch first, the rest in order), then a `+N` badge
+  refs the lanes take the whole column. A column narrower than its lanes
+  clips the outer lanes and keeps `REF_LABEL_MIN_WIDTH` for the refs. A
+  commit shows as many of its refs as fit (the checked-out branch first, the rest in order), then a `+N` badge
   whose tooltip and context menu list only the hidden ones. A long ref is
   never skipped to show shorter ones after it; the first ref always shows,
   truncated if needed. Chips are measured at their natural width in device

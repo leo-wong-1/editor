@@ -185,6 +185,9 @@ const LEFT_PADDING: Pixels = px(12.0);
 const LINE_WIDTH: Pixels = px(2.0);
 const REF_LABEL_GUTTER_MIN_WIDTH: Pixels = px(240.0);
 const REF_LABEL_GUTTER_MAX_WIDTH: Pixels = px(280.0);
+/// What the ref labels keep when the Graph column is narrower than its lanes:
+/// room for a truncated first ref and the `+N` badge.
+const REF_LABEL_MIN_WIDTH: Pixels = px(96.0);
 const COMMIT_TAG_LIST_WIDTH_IN_REMS: Rems = rems(10.);
 const TABLE_COLUMN_COUNT: usize = 4;
 const ROW_VERTICAL_PADDING: Pixels = px(4.0);
@@ -3550,7 +3553,7 @@ impl Render for GitGraph {
                                                                 .relative()
                                                                 .h_full()
                                                                 .flex_1()
-                                                                .min_w_0()
+                                                                .min_w(REF_LABEL_MIN_WIDTH)
                                                                 .overflow_hidden()
                                                                 .child(self.render_graph_ref_labels(window, cx)),
                                                         )
@@ -3562,7 +3565,9 @@ impl Render for GitGraph {
                                                             .relative()
                                                             .map(|this| {
                                                                 if gutter_width > px(0.) {
-                                                                    this.flex_shrink_0().w(graph_content_width)
+                                                                    // A narrow column clips the outer lanes
+                                                                    // before it hides the refs.
+                                                                    this.min_w_0().w(graph_content_width)
                                                                 } else {
                                                                     this.flex_1().min_w_0()
                                                                 }
