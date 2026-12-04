@@ -78,7 +78,8 @@ struct AppleTextSystemState {
     font_selections: FxHashMap<Font, FontId>,
     font_ids_by_postscript_name: FxHashMap<String, FontId>,
     font_ids_by_font_key: FxHashMap<FontKey, SmallVec<[FontId; 4]>>,
-    postscript_names_by_font_id: FxHashMap<FontId, String>,
+    /// Indexed by font id: whether the font has color glyph tables.
+    has_color_glyphs: Vec<bool>,
     /// Core Text rebuilds its glyph advance cache for every new `CTFont`, so `layout_line`
     /// keeps the sized fonts it sets instead of making one per run of every line.
     sized_fonts: FxHashMap<(FontId, u32), SyncFont>,
@@ -96,7 +97,7 @@ impl AppleTextSystem {
             font_selections: FxHashMap::default(),
             font_ids_by_postscript_name: FxHashMap::default(),
             font_ids_by_font_key: FxHashMap::default(),
-            postscript_names_by_font_id: FxHashMap::default(),
+            has_color_glyphs: Vec::new(),
             sized_fonts: FxHashMap::default(),
         }))
     }
@@ -239,8 +240,8 @@ impl AppleTextSystemState {
             }
             let font_id = FontId(self.fonts.len());
             font_ids.push(font_id);
-            self.font_ids_by_postscript_name.insert(postscript_name.clone(), font_id);
-            self.postscript_names_by_font_id.insert(font_id, postscript_name);
+            self.font_ids_by_postscript_name.insert(postscript_name, font_id);
+            self.has_color_glyphs.push(font::has_color_glyphs(&font));
             self.fonts.push(SyncFont(font));
         }
         Ok(font_ids)
@@ -260,18 +261,17 @@ impl AppleTextSystemState {
             *font_id
         } else {
             let font_id = FontId(self.fonts.len());
-            self.font_ids_by_postscript_name.insert(postscript_name.clone(), font_id);
-            self.postscript_names_by_font_id.insert(font_id, postscript_name);
+            self.font_ids_by_postscript_name.insert(postscript_name, font_id);
             let graphics_font = unsafe { requested_font.graphics_font(ptr::null_mut()) };
-            self.fonts.push(SyncFont(font::from_core_graphics_font(&graphics_font)));
+            let font = font::from_core_graphics_font(&graphics_font);
+            self.has_color_glyphs.push(font::has_color_glyphs(&font));
+            self.fonts.push(SyncFont(font));
             font_id
         }
     }
 
     fn is_emoji(&self, font_id: FontId) -> bool {
-        self.postscript_names_by_font_id.get(&font_id).is_some_and(|postscript_name| {
-            postscript_name == "AppleColorEmoji" || postscript_name == ".AppleColorEmojiUI"
-        })
+        self.has_color_glyphs[font_id.0]
     }
 
     fn raster_bounds(&self, params: &RenderGlyphParams) -> Bounds<DevicePixels> {
