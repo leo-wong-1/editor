@@ -332,8 +332,11 @@ impl Editor {
             let max_point = buffer.max_point();
             let mut is_first = true;
             let mut prev_selection_was_entire_line = false;
+            let mut prev_end = Point::zero();
+            let mut whole_line_run_start = 0;
+            let mut run_cut_to_end = None;
             let line_mode = self.selections.line_mode();
-            for selection in &mut selections {
+            for (ix, selection) in selections.iter_mut().enumerate() {
                 let is_entire_line = (selection.is_empty() && cut_no_selection_line) || line_mode;
                 if is_entire_line {
                     selection.start = Point::new(selection.start.row, 0);
@@ -343,6 +346,9 @@ impl Editor {
                         selection.end = cmp::min(max_point, Point::new(selection.end.row + 1, 0));
                     }
                     selection.goal = SelectionGoal::None;
+                    if !continues_whole_line_run(prev_selection_was_entire_line, prev_end, selection.start) {
+                        whole_line_run_start = ix;
+                    }
                 }
                 if is_first {
                     is_first = false;
@@ -350,18 +356,18 @@ impl Editor {
                     text += "\n";
                 }
                 prev_selection_was_entire_line = is_entire_line;
+                prev_end = selection.end;
                 let clipboard_range = selection.range();
                 let clipboard_start = text.len();
                 for chunk in buffer.text_for_range(clipboard_range.clone()) {
                     text.push_str(chunk);
                 }
 
-                // The last line has no trailing newline, so cutting it takes the previous row's
-                // newline instead, and the clipboard gets one so it pastes as a whole line.
-                if cuts_preceding_newline(is_entire_line, line_mode, selection.start.row, max_point.row) {
+                // The last line has no trailing newline: the clipboard gets one so it pastes
+                // as a whole line, like a copied one.
+                if cuts_last_line(is_entire_line, line_mode, selection.start.row, max_point.row) {
                     text.push('\n');
-                    let previous_row = selection.start.row - 1;
-                    selection.start = Point::new(previous_row, buffer.line_len(MultiBufferRow(previous_row)));
+                    run_cut_to_end = Some(whole_line_run_start);
                 }
 
                 clipboard_selections.push(ClipboardSelection::for_buffer(
@@ -372,6 +378,14 @@ impl Editor {
                     self.project.as_ref(),
                     cx,
                 ));
+            }
+
+            // Whole lines cut through the end of the buffer take the newline before the
+            // first of them instead, so no empty last line is left behind.
+            if let Some(selection) = run_cut_to_end.and_then(|ix| selections.get_mut(ix))
+                && let Some(previous_row) = selection.start.row.checked_sub(1)
+            {
+                selection.start = Point::new(previous_row, buffer.line_len(MultiBufferRow(previous_row)));
             }
         }
 
@@ -647,23 +661,41 @@ fn is_standalone_url(text: &str) -> bool {
     finder.links(text).next().is_some_and(|link| link.start() == 0 && link.end() == text.len())
 }
 
-/// Whether cutting a whole line also takes the newline before it: only on the buffer's last
-/// row (which has no newline of its own) and not in line mode, which would take the previous
-/// row's text too.
-const fn cuts_preceding_newline(is_entire_line: bool, line_mode: bool, start_row: u32, max_row: u32) -> bool {
-    is_entire_line && !line_mode && start_row == max_row && start_row > 0
+/// Whether a whole-line cut is of the buffer's last row, which has no newline of its own. Not
+/// in line mode, where taking the newline before the row would take the previous row's text too.
+const fn cuts_last_line(is_entire_line: bool, line_mode: bool, start_row: u32, max_row: u32) -> bool {
+    is_entire_line && !line_mode && start_row == max_row
+}
+
+/// Whether a whole-line cut starting at `start` extends the run of whole-line cuts before it,
+/// the last of which ends at `prev_end`.
+fn continues_whole_line_run(prev_was_entire_line: bool, prev_end: Point, start: Point) -> bool {
+    prev_was_entire_line && prev_end >= start
 }
 
 #[cfg(test)]
 mod tests {
-    use super::cuts_preceding_newline;
+    use super::Point;
+    use super::continues_whole_line_run;
+    use super::cuts_last_line;
 
     #[test]
-    fn cuts_preceding_newline_only_on_the_last_row() {
-        assert!(cuts_preceding_newline(true, false, 4, 4));
-        assert!(!cuts_preceding_newline(true, false, 3, 4));
-        assert!(!cuts_preceding_newline(true, false, 0, 0));
-        assert!(!cuts_preceding_newline(true, true, 4, 4));
-        assert!(!cuts_preceding_newline(false, false, 4, 4));
+    fn cuts_last_line_only_on_the_last_row() {
+        assert!(cuts_last_line(true, false, 4, 4));
+        assert!(!cuts_last_line(true, false, 3, 4));
+        // A buffer's only line is its last one.
+        assert!(cuts_last_line(true, false, 0, 0));
+        assert!(!cuts_last_line(true, true, 4, 4));
+        assert!(!cuts_last_line(false, false, 4, 4));
+    }
+
+    #[test]
+    fn whole_line_run_continues_over_adjacent_rows() {
+        // Cursors on rows 1 and 2: the first cut ends where the second starts.
+        assert!(continues_whole_line_run(true, Point::new(2, 0), Point::new(2, 0)));
+        // Two cursors on one row.
+        assert!(continues_whole_line_run(true, Point::new(2, 0), Point::new(1, 0)));
+        assert!(!continues_whole_line_run(true, Point::new(2, 0), Point::new(3, 0)));
+        assert!(!continues_whole_line_run(false, Point::new(2, 0), Point::new(2, 0)));
     }
 }

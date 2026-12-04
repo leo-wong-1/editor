@@ -18,6 +18,11 @@
   suppressed while buffer search is showing matches, so only the matches are
   highlighted and nothing can be confused with them. They come back once the
   matches are cleared (search dismissed, or the query finds nothing).
+- Cut with an empty selection cuts the whole line. The clipboard always gets
+  the line with a trailing newline (as Copy does), so it pastes as a line even
+  when it was the buffer's last or only one. Whole lines cut through the end
+  of the buffer take the newline before the first of them, so no empty last
+  line is left.
 - Hovering a gutter row (after a short delay) shows a bookmark-icon button left
   of the line number. Clicking it copies the worktree-relative `path:line` to
   the clipboard. If any selection covers the clicked row, it copies the
@@ -141,9 +146,9 @@
   - Rows with rendered inline elements (fold placeholders, chunk renderers)
     are never cached: the elements are rendered in every frame.
   - Rows are kept within twice the visible row count of the viewport.
-  - The theme isn't part of the check: the editor drops the cache when it is
-    styled with another theme. Anything else a row comes to be laid out from
-    must be added to `same_chunks_as` or `LineStyle`, or rows go stale.
+  - The theme and the editor mode aren't part of the check: the editor drops
+    the cache when it is styled with another theme or `set_mode` is called.
+    Anything else a row comes to be laid out from must be added to `same_chunks_as` or `LineStyle`, or rows go stale.
   - An edit, a reparse or new semantic tokens still drop every row, the
     minimap's several hundred included; nothing says which rows changed.
 - A row's painted text is kept with its cached row and moved, not painted

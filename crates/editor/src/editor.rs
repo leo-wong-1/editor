@@ -2345,6 +2345,8 @@ impl Editor {
 
     pub fn set_mode(&mut self, mode: EditorMode) {
         self.mode = mode;
+        // Rows are laid out with whitespace markers in a full editor only.
+        self.line_cache = LineCache::default();
     }
 
     pub const fn set_in_project_search(&mut self, in_project_search: bool) {
