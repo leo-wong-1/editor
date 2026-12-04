@@ -115,7 +115,7 @@ pub(crate) enum CommitDetailsEvent {
     OpenFile(RepoPath),
     /// The keyboard selection moved to a changed file.
     SelectFile(RepoPath),
-    /// "Open Diff" on a changed file's context menu, or `menu::Confirm`: the
+    /// "Show in Commit Diff" on a changed file's context menu, or `menu::Confirm`: the
     /// commit diff at that file.
     OpenDiff(RepoPath),
     /// "Open File Diff" on a changed file's context menu, or `menu::SecondaryConfirm`.
@@ -350,7 +350,7 @@ impl CommitDetailsPanel {
         self.select_row(&rows, rows.len().saturating_sub(1), cx);
     }
 
-    /// "Open Diff" for the selected file, or toggles the selected folder (as the git panel does).
+    /// "Show in Commit Diff" for the selected file, or toggles the selected folder (as the git panel does).
     fn confirm(&mut self, _: &menu::Confirm, _: &mut Window, cx: &mut Context<Self>) {
         let rows = self.rows();
         match self.selected_row(&rows).and_then(|ix| rows.get(ix)) {
@@ -469,7 +469,7 @@ impl CommitDetailsPanel {
             let relative_path = repo_path.display().to_owned();
             menu.context(focus_handle)
                 // The keys the git panel's file menu shows for the same entries.
-                .entry("Open Diff", Some(Box::new(menu::Confirm)), emit(CommitDetailsEvent::OpenDiff))
+                .entry("Show in Commit Diff", Some(Box::new(menu::Confirm)), emit(CommitDetailsEvent::OpenDiff))
                 .entry("Open File Diff", Some(Box::new(menu::SecondaryConfirm)), emit(CommitDetailsEvent::OpenFileDiff))
                 .item(
                     ContextMenuEntry::new("Open Revision")
@@ -482,7 +482,7 @@ impl CommitDetailsPanel {
                         cx.write_to_clipboard(ClipboardItem::new_string(abs_path.to_string_lossy().into_owned()));
                     })
                 })
-                .entry("Copy Relative Path", Some(Box::new(CopyRelativePath)), move |_, cx| {
+                .entry("Copy Repository-Relative Path", Some(Box::new(CopyRelativePath)), move |_, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(relative_path.clone()));
                 })
                 .separator()

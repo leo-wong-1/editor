@@ -109,6 +109,7 @@ use crate::alacritty::current_child_signal_mask;
 use crate::alacritty::display_offset;
 use crate::alacritty::find_from_terminal_point;
 use crate::alacritty::full_content_range;
+use crate::alacritty::has_text_at;
 use crate::alacritty::make_content;
 use crate::alacritty::new_term;
 use crate::alacritty::open_pty;
@@ -1809,12 +1810,15 @@ impl Terminal {
         cx.notify();
     }
 
-    pub fn select_word_at_event_position(&mut self, e: &MouseDownEvent) {
+    /// Selects the word under `e`; returns whether there is text to copy there.
+    pub fn select_word_at_event_position(&mut self, e: &MouseDownEvent) -> bool {
         let position = e.position - self.last_content.terminal_bounds.bounds.origin;
         let (point, side) =
             grid_point_and_side(position, self.last_content.terminal_bounds, self.last_content.display_offset);
+        let has_text = has_text_at(&self.term.lock_unfair(), point);
         let selection = Selection::new(SelectionType::Semantic, point, side);
         self.events.push_back(InternalEvent::SetSelection(Some(selection)));
+        has_text
     }
 
     pub fn mouse_drag(&mut self, e: &MouseMoveEvent, region: Bounds<Pixels>, cx: &mut Context<Self>) {

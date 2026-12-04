@@ -259,6 +259,11 @@ pub(super) fn update_selection(term: &mut AlacrittyTerm, point: Point, side: Sel
     true
 }
 
+pub(super) fn has_text_at(term: &AlacrittyTerm, point: Point) -> bool {
+    let c = term.grid()[point.to_alacritty()].c;
+    !c.is_whitespace() && c != '\0'
+}
+
 pub(super) fn selection_text(term: &AlacrittyTerm) -> Option<String> {
     term.selection_to_string()
 }
@@ -773,6 +778,8 @@ fn all_search_matches<'a, T>(term: &'a Term<T>, regex: &'a mut RegexSearch) -> i
 
 #[cfg(test)]
 mod tests {
+    use futures::channel::mpsc::unbounded;
+
     use super::*;
 
     #[test]
@@ -780,5 +787,17 @@ mod tests {
         let cell = Cell::from('x');
         assert_eq!(cell.character(), 'x');
         assert_eq!(Cell { cell: AlacCell { c: 'x', ..AlacCell::default() } }, cell);
+    }
+
+    #[test]
+    fn has_text_at_skips_blank_cells() {
+        let (tx, _rx) = unbounded();
+        let term = new_term(&Config::default(), TerminalBounds::default(), tx, 0);
+        let mut term = term.lock();
+        term.grid_mut()[AlacPoint::new(Line(0), Column(1))].c = 'x';
+        assert!(has_text_at(&term, Point::new(0, 1)));
+        assert!(!has_text_at(&term, Point::new(0, 0)));
+        term.grid_mut()[AlacPoint::new(Line(0), Column(2))].c = '\0';
+        assert!(!has_text_at(&term, Point::new(0, 2)));
     }
 }

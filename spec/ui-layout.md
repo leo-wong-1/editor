@@ -29,9 +29,17 @@ See `theme.md`.
 ## Menu labels
 
 - "Open X" for anything that opens a tab (a file, diff, revision, file
-  history, stash): "Open File", "Open Diff", "Open File Diff", "Open
-  Revision", "Open File History". Action names follow (`git::OpenFile`).
+  history, stash): "Open File", "Open File Diff", "Open Revision", "Open
+  File History". Action names follow (`git::OpenFile`).
 - "Show in X" reveals something in another place ("Show in Git History").
+  "Show in Project Diff" / "Show in Commit Diff" scroll a multi-file diff to
+  the file, so they are never plural; "Open File Diff(s)" opens a tab per file.
+- Change verbs, the same in the git and project panels: "Discard Changes"
+  returns a modified file to HEAD, "Restore File" brings back a deleted one,
+  "Delete File" removes an untracked one.
+- Git surfaces (git panel, History sidebar, commit diff header) copy the
+  repository-relative path as "Copy Repository-Relative Path"; elsewhere
+  "Copy Relative Path" is worktree-relative.
   Going to a file's place in the project is "Reveal", after the editor's
   "Reveal In Project Panel" ("Reveal File in Project" from history).
 - "View" is kept only for commands that open a picker or modal
@@ -42,6 +50,12 @@ See `theme.md`.
 
 ## Context menus
 
+- Lead with the task the surface is for (usually the open group), then group
+  related commands: open | copy | change | lose work, one separator per group.
+  Commands that can lose work go last; one without a prompt sits alone.
+  Exceptions: the tab menu starts with Close, the project panel with New File.
+- Hide an entry that never applies to the target; disable one that applies
+  but can't run now.
 - Every context menu closes when it loses focus, and the window going
   inactive (switching apps, Spotlight) counts as losing focus, as with native
   menus. No menu opts out (the editor's text, gutter and blame menus once did).
@@ -224,6 +238,10 @@ See `theme.md`.
     (`workspace::OpenTerminal`, from the project panel, outline panel, tab and
     file header menus) opens a shell in that directory in terminal mode and
     switches to it.
+  - Terminal context menu: Copy, Paste, Paste Text, Select All | New
+    Terminal | Clear Terminal | Close Terminal Tab. Right-click without a
+    selection selects the word under the pointer; Copy is disabled when that
+    cell is blank.
   - Pane navigation (`ActivatePane*`, next/previous pane) stays among the
     terminal panes; Zoom expands one terminal pane over the others.
   - The mode switch's Terminal button carries a red dot, in every mode, while

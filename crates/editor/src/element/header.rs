@@ -28,6 +28,7 @@ use gpui::Window;
 use gpui::div;
 use gpui::size;
 use language::BufferSnapshot;
+use language::DiskState;
 use language::File;
 use multi_buffer::Anchor;
 use multi_buffer::ExcerptBoundaryInfo;
@@ -556,6 +557,12 @@ fn build_header_menu(
 
             let parent_abs_path = abs_path.as_ref().and_then(|abs_path| Some(abs_path.parent()?.to_path_buf()));
             let relative_path = has_relative_path.then_some(relative_path).map(ToOwned::to_owned);
+            // A file at a revision is addressed by its repository path.
+            let relative_path_label = if matches!(file.disk_state(), DiskState::Historic { .. }) {
+                "Copy Repository-Relative Path"
+            } else {
+                "Copy Relative Path"
+            };
 
             let visible_in_project_panel =
                 shows_project_file_actions && relative_path.is_some() && worktree.is_visible();
@@ -573,7 +580,7 @@ fn build_header_menu(
                 })
                 .when_some(relative_path, |menu, relative_path| {
                     menu.entry(
-                        "Copy Relative Path",
+                        relative_path_label,
                         Some(Box::new(CopyRelativePath)),
                         window.handler_for(&editor, move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(relative_path.display().to_owned()));

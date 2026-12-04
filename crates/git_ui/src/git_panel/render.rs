@@ -155,7 +155,6 @@ fn git_panel_context_menu(
     has_new_changes: bool,
     has_stash_items: bool,
     can_stash: bool,
-    include_copy_paths: bool,
     focus_handle: FocusHandle,
     window: &mut Window,
     cx: &mut App,
@@ -165,7 +164,6 @@ fn git_panel_context_menu(
             .context(focus_handle.clone())
             .action_disabled_when(!has_unstaged_changes, "Stage All", StageAll.boxed_clone())
             .action_disabled_when(!has_staged_changes, "Unstage All", UnstageAll.boxed_clone())
-            .action_disabled_when(!has_staged_tracked_changes, "Restore All Changes", RestoreTrackedFiles.boxed_clone())
             .separator()
             .action_disabled_when(
                 !(can_stash && (has_new_changes || has_tracked_changes)),
@@ -175,16 +173,10 @@ fn git_panel_context_menu(
             .action_disabled_when(!(can_stash && has_tracked_changes), "Stash Tracked", StashTracked.boxed_clone())
             .action_disabled_when(!(can_stash && has_stash_items), "Stash Pop", StashPop.boxed_clone())
             .action("View Stash", ViewStash.boxed_clone())
-            .when(include_copy_paths, |context_menu| {
-                context_menu
-                    .separator()
-                    .action("Copy Path", CopyPath.boxed_clone())
-                    .action("Copy Relative Path", CopyRelativePath.boxed_clone())
-            })
             .separator()
             .action_disabled_when(
                 !has_staged_tracked_changes,
-                "Discard Tracked Changes",
+                "Discard Changes to Staged Files",
                 RestoreTrackedFiles.boxed_clone(),
             )
             .action_disabled_when(!has_new_changes, "Delete Untracked Files", DeleteUntrackedFiles.boxed_clone())
@@ -474,7 +466,6 @@ impl GitPanel {
                     has_new_changes,
                     has_stash_items,
                     can_stash,
-                    false,
                     focus_handle.clone(),
                     window,
                     cx,
@@ -548,7 +539,7 @@ impl GitPanel {
                                 }),
                         )
                         // lint: expect(module_cycle)
-                        .tooltip(Tooltip::for_action_title_in("Open Diff", &Diff, &self.focus_handle))
+                        .tooltip(Tooltip::for_action_title_in("Open Project Diff", &Diff, &self.focus_handle))
                         .on_click(|_, _, cx| {
                             cx.defer(|cx| {
                                 // lint: expect(module_cycle)
@@ -1156,7 +1147,7 @@ impl GitPanel {
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        this.deploy_panel_context_menu(event.position, None, false, window, cx);
+                        this.deploy_panel_context_menu(event.position, None, window, cx);
                     }),
                 )
                 .custom_scrollbars(
@@ -1182,6 +1173,7 @@ impl GitPanel {
         will_unstage: bool,
         all_created: bool,
         all_deleted: bool,
+        all_untracked: bool,
         file_count: usize,
         target_kind: SelectionTargetKind,
         window: &mut Window,
@@ -1208,43 +1200,50 @@ impl GitPanel {
         let restore_title = restore_title(target_kind, all_created, all_deleted, file_count);
         let is_bulk = matches!(target_kind, SelectionTargetKind::Multiple);
         let is_file_or_bulk = !matches!(target_kind, SelectionTargetKind::Directory);
+        let can_ignore = !is_file_or_bulk || all_untracked;
         let has_tracked = !all_created;
         let plural = file_count > 1;
         let copy_path_title = if plural { "Copy Paths" } else { "Copy Path" };
-        let copy_relative_path_title = if plural { "Copy Relative Paths" } else { "Copy Relative Path" };
+        let copy_relative_path_title =
+            if plural { "Copy Repository-Relative Paths" } else { "Copy Repository-Relative Path" };
         let open_file_diff_title = if plural { "Open File Diffs" } else { "Open File Diff" };
         let open_file_title = if plural { "Open Files" } else { "Open File" };
-        let open_diff_title = if plural { "Open Diffs" } else { "Open Diff" };
         let open_file_history_title = if plural { "Open File Histories" } else { "Open File History" };
         ContextMenu::build(window, cx, |context_menu, _, _| {
             context_menu
                 .context(self.focus_handle.clone())
+                .when(is_file_or_bulk, |context_menu| {
+                    context_menu
+                        .action("Show in Project Diff", menu::Confirm.boxed_clone())
+                        .action(open_file_diff_title, menu::SecondaryConfirm.boxed_clone())
+                        .action(open_file_title, OpenFile.boxed_clone())
+                        .when(has_tracked, |context_menu| {
+                            context_menu.action(open_file_history_title, Box::new(git::FileHistory))
+                        })
+                        .separator()
+                })
                 .action(stage_title, ToggleStaged.boxed_clone())
-                .action(restore_title.as_str(), RestoreFile::default().boxed_clone())
                 .separator()
                 .action(copy_path_title, CopyPath.boxed_clone())
                 .action(copy_relative_path_title, CopyRelativePath.boxed_clone())
-                .separator()
-                .action_disabled_when(
-                    !all_created,
-                    if is_bulk && plural { "Add Files to .gitignore" } else { "Add to .gitignore" },
-                    git::AddToGitignore.boxed_clone(),
-                )
-                .action_disabled_when(
-                    !all_created,
-                    if is_bulk && plural { "Add Files to .git/info/exclude" } else { "Add to .git/info/exclude" },
-                    git::AddToGitInfoExclude.boxed_clone(),
-                )
-                .when(is_file_or_bulk, |context_menu| {
+                .when(can_ignore, |context_menu| {
                     context_menu
                         .separator()
-                        .action(open_diff_title, menu::Confirm.boxed_clone())
-                        .action(open_file_diff_title, menu::SecondaryConfirm.boxed_clone())
-                        .action(open_file_title, OpenFile.boxed_clone())
+                        .action(
+                            if is_bulk && plural { "Add Files to .gitignore" } else { "Add to .gitignore" },
+                            git::AddToGitignore.boxed_clone(),
+                        )
+                        .action(
+                            if is_bulk && plural {
+                                "Add Files to .git/info/exclude"
+                            } else {
+                                "Add to .git/info/exclude"
+                            },
+                            git::AddToGitInfoExclude.boxed_clone(),
+                        )
                 })
-                .when(is_file_or_bulk && has_tracked, |context_menu| {
-                    context_menu.separator().action(open_file_history_title, Box::new(git::FileHistory))
-                })
+                .separator()
+                .action(restore_title.as_str(), RestoreFile::default().boxed_clone())
         })
     }
 
@@ -1273,10 +1272,20 @@ impl GitPanel {
 
         let all_created = entries.iter().all(|entry| entry.status.is_created());
         let all_deleted = entries.iter().all(|entry| entry.status.is_deleted());
+        let all_untracked = entries.iter().all(|entry| entry.status.is_untracked());
         let will_unstage = self.should_unstage(target_kind, &entries, cx);
 
         self.set_context_menu(
-            self.build_context_menu(will_unstage, all_created, all_deleted, entries.len(), target_kind, window, cx),
+            self.build_context_menu(
+                will_unstage,
+                all_created,
+                all_deleted,
+                all_untracked,
+                entries.len(),
+                target_kind,
+                window,
+                cx,
+            ),
             position,
             None,
             window,
@@ -1288,7 +1297,6 @@ impl GitPanel {
         &mut self,
         position: Point<Pixels>,
         target_entry_index: Option<usize>,
-        include_copy_paths: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1309,7 +1317,6 @@ impl GitPanel {
             has_new_changes,
             has_stash_items,
             !self.rebase_in_progress(cx),
-            include_copy_paths,
             self.focus_handle.clone(),
             window,
             cx,

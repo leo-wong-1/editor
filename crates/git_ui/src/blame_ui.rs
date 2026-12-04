@@ -197,36 +197,37 @@ fn deploy_blame_entry_context_menu(
         let blame_revision = blame_entry.revision_target(highlighted_sha);
         let blame_previous_revision = blame_entry.previous_revision_target();
         let has_blame_targets = blame_revision.is_some() || blame_previous_revision.is_some();
-        copy_short_sha_entry(menu, blame_entry.sha)
-            .when(has_blame_targets, |this| this.separator())
-            .when_some(blame_revision, |this, (revision, path)| {
-                let repository = repository.clone();
-                let workspace = workspace.clone();
-                this.entry("Blame Revision", None, move |window, cx| {
-                    open_buffer_blame_at_revision(
-                        repository.clone(),
-                        workspace.clone(),
-                        path.clone(),
-                        revision,
-                        window,
-                        cx,
-                    );
-                })
+        let sha = blame_entry.sha;
+        menu.when_some(blame_revision, |this, (revision, path)| {
+            let repository = repository.clone();
+            let workspace = workspace.clone();
+            this.entry("Blame Revision", None, move |window, cx| {
+                open_buffer_blame_at_revision(
+                    repository.clone(),
+                    workspace.clone(),
+                    path.clone(),
+                    revision,
+                    window,
+                    cx,
+                );
             })
-            .when_some(blame_previous_revision, |this, (revision, path)| {
-                let repository = repository.clone();
-                let workspace = workspace.clone();
-                this.entry("Blame Previous Revision", None, move |window, cx| {
-                    open_buffer_blame_at_revision(
-                        repository.clone(),
-                        workspace.clone(),
-                        path.clone(),
-                        revision,
-                        window,
-                        cx,
-                    );
-                })
+        })
+        .when_some(blame_previous_revision, |this, (revision, path)| {
+            let repository = repository.clone();
+            let workspace = workspace.clone();
+            this.entry("Blame Previous Revision", None, move |window, cx| {
+                open_buffer_blame_at_revision(
+                    repository.clone(),
+                    workspace.clone(),
+                    path.clone(),
+                    revision,
+                    window,
+                    cx,
+                );
             })
+        })
+        .when(has_blame_targets, |this| this.separator())
+        .map(|this| copy_short_sha_entry(this, sha))
     });
 
     editor.update(cx, move |editor, cx| {

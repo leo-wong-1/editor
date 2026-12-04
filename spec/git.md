@@ -46,8 +46,8 @@
 ## Blame
 
 - Gutter only (`git::Blame`, "Git Blame"): no inline blame or blame hover.
-- Context menu: "Copy Short SHA" | "Blame Revision", "Blame Previous Revision"
-  (when they apply).
+- Context menu: "Blame Revision", "Blame Previous Revision" (when they apply)
+  | "Copy Short SHA".
 
 ## Active folder and repository
 
@@ -79,6 +79,16 @@
 - A resolved conflict can't be unstaged from its checkbox
   (`git::UnstageFile` can).
 - Removing untracked files says "Delete" everywhere, never "Trash".
+- File menu: Show in Project Diff, Open File Diff, Open File, Open File
+  History | Stage | Copy Path, Copy Repository-Relative Path | Add to
+  .gitignore / .git/info/exclude | Discard Changes, Restore File or Delete
+  File. Ignore shows only for folders or when every selected file is
+  untracked (`is_untracked`, not `is_created`, which includes staged adds).
+- Changes menu, also the Stage All split-button dropdown: Stage All, Unstage
+  All | Stash All, Stash Tracked, Stash Pop, View Stash | Discard Changes to
+  Staged Files, Delete Untracked Files. The discard targets tracked files with
+  staged changes and checks out the whole file from HEAD, unstaged edits
+  included.
 
 ### Remote
 
@@ -136,8 +146,8 @@ no language server, so they never mix into editor panes.
 - Changed file rows look like the git panel's and have no tooltip.
 - Keyboard (`CommitDetails`): `cmd-b` toggles focus with the tab, `escape` /
   `tab` return to it; arrows move and expand like the git panel, the commit
-  diff following the selection; `enter` is "Open Diff", `cmd-enter` "Open File
-  Diff". A click opens but keeps focus in the sidebar.
+  diff following the selection; `enter` is "Show in Commit Diff", `cmd-enter`
+  "Open File Diff". A click opens but keeps focus in the sidebar.
 - In a file history graph the sidebar reveals that file in each commit, and
   opening the commit scrolls to it.
 
@@ -146,19 +156,19 @@ no language server, so they never mix into editor panes.
 Shared by the sidebar and the commit diff's buffer header: open | copy |
 reveal.
 
-- Sidebar: "Open Diff" / "Open File Diff" / "Open Revision" | "Copy Path" /
-  "Copy Relative Path" | "Reveal File in Project".
-- Buffer header: the same without "Open Diff", plus "Fold All" / "Unfold
-  All". Its filename click is "Open Revision".
-- "Open Diff" scrolls the commit view to the file. "Open File Diff" opens the
+- Sidebar: "Show in Commit Diff" / "Open File Diff" / "Open Revision" | "Copy
+  Path" / "Copy Repository-Relative Path" | "Reveal File in Project".
+- Buffer header: the same without "Show in Commit Diff", plus "Fold All" /
+  "Unfold All". Its filename click is "Open Revision".
+- "Show in Commit Diff" scrolls the commit view to the file. "Open File Diff" opens the
   file vs its parent, whole file, read-only. "Open Revision" opens the file at
   that commit at its first change (disabled for binary files).
 - From the graph, "Open Revision" / "Open File Diff" build only that file,
   without a commit view.
 - "Reveal File in Project" (`workspace::RevealInProjectPanel`) opens the
   project file in Editor mode, or toasts if it no longer exists.
-- "Copy Relative Path" is repository-relative in the sidebar, worktree-relative
-  in the header.
+- Both copy the repository-relative path: the header's file is the
+  `RepoPath` at that commit (`DiskState::Historic`).
 
 ### Commit view
 

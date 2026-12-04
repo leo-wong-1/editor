@@ -995,32 +995,36 @@ impl ProjectPanel {
 
             let should_show_compare = !is_dir && self.file_abs_paths_to_diff(cx).is_some();
 
-            let (has_git_repo, has_history) = {
+            let (can_ignore, has_history) = {
                 let project_path = ProjectPath { worktree_id, path: Arc::clone(&entry.path) };
                 let git_store = project.git_store().read(cx);
                 let has_git_repo = git_store.repository_and_path_for_project_path(&project_path, cx).is_some();
-                let has_history = has_git_repo
-                    && !git_store.project_path_git_status(&project_path, cx).is_some_and(|x| x.is_created());
-                (has_git_repo, has_history)
+                let status = git_store.project_path_git_status(&project_path, cx);
+                let has_history = has_git_repo && !status.is_some_and(|x| x.is_created());
+                // A folder can always be ignored: it covers future untracked children.
+                let can_ignore = has_git_repo && (is_dir || status.is_some_and(|x| x.is_untracked()));
+                (can_ignore, has_history)
             };
+            let has_git_changes = !is_dir && self.has_git_changes(entry.id);
 
             let has_pasteable_content = self.has_pasteable_content(cx);
             let context_menu = ContextMenu::build(window, cx, |menu, _, _| {
                 menu.context(self.focus_handle.clone()).map(|menu| {
                     if is_library {
-                        menu.action(ui_utils::reveal_in_file_manager_label(), Box::new(RevealInFileManager))
-                            .action("Open in Terminal", Box::new(OpenInTerminal))
+                        menu.action("Open in Terminal", Box::new(OpenInTerminal))
+                            .action(ui_utils::reveal_in_file_manager_label(), Box::new(RevealInFileManager))
                             .when(is_previewable, |menu| menu.action("Open Preview", Box::new(OpenMarkdownPreview)))
                             .when(is_svg, |menu| menu.action("Open Preview", Box::new(OpenSvgPreview)))
-                            .when(is_unfoldable, |menu| menu.action("Unfold Directory", Box::new(UnfoldDirectory)))
-                            .when(is_foldable, |menu| menu.action("Fold Directory", Box::new(FoldDirectory)))
                             .separator()
                             .action("Copy", Box::new(Copy))
+                            .separator()
                             .action("Copy Path", Box::new(CopyPath))
                             .action("Copy Relative Path", Box::new(CopyRelativePath))
+                            .when(is_dir && (is_foldable || is_unfoldable || !is_root), |menu| menu.separator())
+                            .when(is_unfoldable, |menu| menu.action("Unfold Directory", Box::new(UnfoldDirectory)))
+                            .when(is_foldable, |menu| menu.action("Fold Directory", Box::new(FoldDirectory)))
                             .when(is_dir && !is_root, |menu| {
-                                menu.separator()
-                                    .action("Expand All", Box::new(ExpandSelectedEntryAndChildren))
+                                menu.action("Expand All", Box::new(ExpandSelectedEntryAndChildren))
                                     .action("Collapse All", Box::new(CollapseSelectedEntryAndChildren))
                             })
                             .when(is_root, |menu| {
@@ -1029,66 +1033,64 @@ impl ProjectPanel {
                     } else {
                         menu.action("New File", Box::new(NewFile))
                             .action("New Folder", Box::new(NewDirectory))
+                            .when(is_dir, |menu| menu.action("Find in Folder…", Box::new(NewSearchInDirectory)))
+                            .action("Open in Terminal", Box::new(OpenInTerminal))
+                            .when(is_root, |menu| {
+                                menu.action("Add Folders to Project…", Box::new(workspace::AddFolderToProject))
+                            })
                             .separator()
                             .action(ui_utils::reveal_in_file_manager_label(), Box::new(RevealInFileManager))
                             .action("Open in Default App", Box::new(OpenWithSystem))
-                            .action("Open in Terminal", Box::new(OpenInTerminal))
                             .when(is_previewable, |menu| menu.action("Open Preview", Box::new(OpenMarkdownPreview)))
                             .when(is_svg, |menu| menu.action("Open Preview", Box::new(OpenSvgPreview)))
-                            .when(is_dir, |menu| {
-                                menu.separator().action("Find in Folder…", Box::new(NewSearchInDirectory))
-                            })
-                            .when(is_unfoldable, |menu| menu.action("Unfold Directory", Box::new(UnfoldDirectory)))
-                            .when(is_foldable, |menu| menu.action("Fold Directory", Box::new(FoldDirectory)))
+                            .when(has_history, |menu| menu.action("Open File History", Box::new(git::FileHistory)))
                             .when(should_show_compare, |menu| {
                                 menu.separator().action("Compare Marked Files", Box::new(CompareMarkedFiles))
                             })
                             .separator()
                             .action("Cut", Box::new(Cut))
                             .action("Copy", Box::new(Copy))
-                            .action("Duplicate", Box::new(Duplicate))
                             .action_disabled_when(!has_pasteable_content, "Paste", Box::new(Paste))
-                            .map(|menu| {
-                                let can_undo = self.undo_manager.can_undo();
-                                let can_redo = self.undo_manager.can_redo();
-
-                                menu.action_disabled_when(!can_undo, "Undo", Box::new(Undo)).action_disabled_when(
-                                    !can_redo,
-                                    "Redo",
-                                    Box::new(Redo),
-                                )
-                            })
+                            .separator()
+                            .action("Rename", Box::new(Rename))
+                            .action("Duplicate", Box::new(Duplicate))
                             .separator()
                             .action("Copy Path", Box::new(CopyPath))
                             .action("Copy Relative Path", Box::new(CopyRelativePath))
-                            .when(has_git_repo, |menu| {
+                            .when(can_ignore, |menu| {
                                 menu.separator()
-                                    .when(!is_dir && self.has_git_changes(entry_id), |menu| {
-                                        menu.action("Restore File", Box::new(git::RestoreFile { skip_prompt: false }))
-                                    })
                                     .action("Add to .gitignore", Box::new(git::AddToGitignore))
                                     .action("Add to .git/info/exclude", Box::new(git::AddToGitInfoExclude))
-                                    .when(has_history, |menu| {
-                                        menu.action("Open File History", Box::new(git::FileHistory))
+                            })
+                            .when(is_dir, |menu| {
+                                menu.separator()
+                                    .when(is_unfoldable, |menu| {
+                                        menu.action("Unfold Directory", Box::new(UnfoldDirectory))
+                                    })
+                                    .when(is_foldable, |menu| menu.action("Fold Directory", Box::new(FoldDirectory)))
+                                    .map(|menu| {
+                                        if is_root {
+                                            menu.action("Expand All", Box::new(ExpandAllEntries))
+                                                .action("Collapse All", Box::new(CollapseAllEntries))
+                                        } else {
+                                            menu.action("Expand All", Box::new(ExpandSelectedEntryAndChildren))
+                                                .action("Collapse All", Box::new(CollapseSelectedEntryAndChildren))
+                                        }
                                     })
                             })
                             .separator()
-                            .action("Rename", Box::new(Rename))
-                            .when(!is_root, |menu| menu.action("Delete", Box::new(Delete { skip_prompt: false })))
-                            .when(is_root, |menu| {
-                                menu.separator()
-                                    .action("Add Folders to Project…", Box::new(workspace::AddFolderToProject))
-                                    .action("Remove from Project", Box::new(RemoveFromProject))
+                            .action_disabled_when(!self.undo_manager.can_undo(), "Undo", Box::new(Undo))
+                            .action_disabled_when(!self.undo_manager.can_redo(), "Redo", Box::new(Redo))
+                            .separator()
+                            .when(has_git_changes, |menu| {
+                                menu.action("Discard Changes", Box::new(git::RestoreFile { skip_prompt: false }))
                             })
-                            .when(is_dir && !is_root, |menu| {
-                                menu.separator()
-                                    .action("Expand All", Box::new(ExpandSelectedEntryAndChildren))
-                                    .action("Collapse All", Box::new(CollapseSelectedEntryAndChildren))
-                            })
-                            .when(is_dir && is_root, |menu| {
-                                menu.separator()
-                                    .action("Expand All", Box::new(ExpandAllEntries))
-                                    .action("Collapse All", Box::new(CollapseAllEntries))
+                            .map(|menu| {
+                                if is_root {
+                                    menu.action("Remove Folder from Project", Box::new(RemoveFromProject))
+                                } else {
+                                    menu.action("Delete", Box::new(Delete { skip_prompt: false }))
+                                }
                             })
                     }
                 })

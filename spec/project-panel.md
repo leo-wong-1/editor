@@ -98,3 +98,11 @@
     library entries. Copying out of a library is allowed.
   - The context menu shows only non-mutating actions, plus "Remove Library" on
     a library root.
+- Context menu: New File, New Folder, Find in Folder…, Open in Terminal (Add
+  Folders to Project… on a root) | Reveal, Open in Default App, Open Preview,
+  Open File History | Compare Marked Files | Cut, Copy, Paste | Rename,
+  Duplicate | Copy Path, Copy Relative Path | Add to .gitignore /
+  .git/info/exclude | Fold, Expand All, Collapse All | Undo, Redo | Discard
+  Changes, Delete. A root ends with "Remove Folder from Project" (files stay on
+  disk, no prompt) instead of Delete.
+- Ignore shows for folders, and for files only when untracked.
