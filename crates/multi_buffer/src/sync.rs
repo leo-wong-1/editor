@@ -149,16 +149,7 @@ impl MultiBuffer {
             new_excerpts.append(cursor.slice(&path, Bias::Left), ());
             let buffer = buffer.read(cx);
             let buffer_id = buffer.buffer_id();
-
-            buffer_snapshots.insert(
-                buffer_id,
-                BufferStateSnapshot {
-                    path_key: path.clone(),
-                    path_key_index,
-                    buffer_snapshot: buffer.snapshot(),
-                    status: BufferStatus::new(buffer),
-                },
-            );
+            let buffer_snapshot = buffer.snapshot();
 
             if let Some(prev_version) = &prev_version {
                 while let Some(old_excerpt) = cursor.item()
@@ -181,7 +172,7 @@ impl MultiBuffer {
                     let excerpt = Excerpt::new(
                         old_excerpt.path_key.clone(),
                         old_excerpt.path_key_index,
-                        &buffer.snapshot(),
+                        &buffer_snapshot,
                         old_excerpt.range.clone(),
                         old_excerpt.has_trailing_newline,
                     );
@@ -191,6 +182,16 @@ impl MultiBuffer {
             } else {
                 new_excerpts.append(cursor.slice(&path, Bias::Right), ());
             }
+
+            buffer_snapshots.insert(
+                buffer_id,
+                BufferStateSnapshot {
+                    path_key: path.clone(),
+                    path_key_index,
+                    buffer_snapshot,
+                    status: BufferStatus::new(buffer),
+                },
+            );
         }
         new_excerpts.append(cursor.suffix(), ());
 
