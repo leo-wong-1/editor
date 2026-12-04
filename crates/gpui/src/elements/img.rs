@@ -1,7 +1,5 @@
 use std::ops::Deref;
 use std::ops::DerefMut;
-use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -12,7 +10,6 @@ use gpui_util::ResultExt as _;
 use super::Stateful;
 use super::StatefulInteractiveElement;
 use crate::AnyElement;
-use crate::AnyImageCache;
 use crate::App;
 use crate::Asset;
 use crate::AssetLogger;
@@ -24,7 +21,6 @@ use crate::ElementId;
 use crate::GlobalElementId;
 use crate::Hitbox;
 use crate::Image;
-use crate::ImageAssetLoader;
 use crate::ImageCacheError;
 use crate::InteractiveElement;
 use crate::Interactivity;
@@ -33,7 +29,6 @@ use crate::LayoutId;
 use crate::Length;
 use crate::Pixels;
 use crate::RenderImage;
-use crate::Resource;
 use crate::Size;
 use crate::StyleRefinement;
 use crate::Styled;
@@ -46,41 +41,15 @@ use crate::size;
 /// The delay before showing the loading state.
 const LOADING_DELAY: Duration = Duration::from_millis(200);
 
-/// A type alias to the resource loader that the `img()` element uses.
-///
-/// Note: that this is only for Resources, like URLs or file paths.
-/// Custom loaders, or external images will not use this asset loader.
-type ImgResourceLoader = AssetLogger<ImageAssetLoader>;
-
 /// A source of image content.
 #[derive(Clone)]
 pub enum ImageSource {
-    /// The image content will be loaded from some resource location.
-    Resource(Resource),
     /// Cached image data.
     Render(Arc<RenderImage>),
     /// Cached image data.
     Image(Arc<Image>),
     /// A custom loading function to use.
     Custom(Arc<dyn Fn(&mut Window, &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>>>),
-}
-
-impl From<&Path> for ImageSource {
-    fn from(value: &Path) -> Self {
-        Self::Resource(value.to_path_buf().into())
-    }
-}
-
-impl From<Arc<Path>> for ImageSource {
-    fn from(value: Arc<Path>) -> Self {
-        Self::Resource(value.into())
-    }
-}
-
-impl From<PathBuf> for ImageSource {
-    fn from(value: PathBuf) -> Self {
-        Self::Resource(value.into())
-    }
 }
 
 impl From<Arc<RenderImage>> for ImageSource {
@@ -142,17 +111,11 @@ pub struct Img {
     interactivity: Interactivity,
     source: ImageSource,
     style: ImageStyle,
-    image_cache: Option<AnyImageCache>,
 }
 
 /// Create a new image element.
 pub fn img(source: impl Into<ImageSource>) -> Img {
-    Img {
-        interactivity: Interactivity::default(),
-        source: source.into(),
-        style: ImageStyle::default(),
-        image_cache: None,
-    }
+    Img { interactivity: Interactivity::default(), source: source.into(), style: ImageStyle::default() }
 }
 
 impl Img {
@@ -216,11 +179,7 @@ impl Element for Img {
             let layout_id = self.interactivity.request_layout(global_id, window, cx, |mut style, window, cx| {
                 let mut replacement_id = None;
 
-                match self.source.use_data(
-                    self.image_cache.clone().or_else(|| window.image_cache_stack.last().cloned()),
-                    window,
-                    cx,
-                ) {
+                match self.source.use_data(window, cx) {
                     Some(Ok(data)) => {
                         let frame_count = data.frame_count();
                         let max_frame_index = frame_count.saturating_sub(1);
@@ -361,11 +320,7 @@ impl Element for Img {
     ) {
         let source = self.source.clone();
         self.interactivity.paint(global_id, bounds, hitbox.as_ref(), window, cx, |style, window, cx| {
-            if let Some(Ok(data)) = source.use_data(
-                self.image_cache.clone().or_else(|| window.image_cache_stack.last().cloned()),
-                window,
-                cx,
-            ) {
+            if let Some(Ok(data)) = source.use_data(window, cx) {
                 if data.frame_count() == 0 {
                     return;
                 }
@@ -406,18 +361,10 @@ impl StatefulInteractiveElement for Img {}
 impl ImageSource {
     pub(crate) fn use_data(
         &self,
-        cache: Option<AnyImageCache>,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         match self {
-            ImageSource::Resource(resource) => {
-                if let Some(cache) = cache {
-                    cache.load(resource, window, cx)
-                } else {
-                    window.use_asset::<ImgResourceLoader>(resource, cx)
-                }
-            }
             ImageSource::Custom(loading_fn) => loading_fn(window, cx),
             ImageSource::Render(data) => Some(Ok(data.to_owned())),
             ImageSource::Image(data) => window.use_asset::<AssetLogger<ImageDecoder>>(data, cx),
@@ -426,18 +373,10 @@ impl ImageSource {
 
     pub(crate) fn get_data(
         &self,
-        cache: Option<AnyImageCache>,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         match self {
-            ImageSource::Resource(resource) => {
-                if let Some(cache) = cache {
-                    cache.load(resource, window, cx)
-                } else {
-                    window.get_asset::<ImgResourceLoader>(resource, cx)
-                }
-            }
             ImageSource::Custom(loading_fn) => loading_fn(window, cx),
             ImageSource::Render(data) => Some(Ok(data.to_owned())),
             ImageSource::Image(data) => window.get_asset::<AssetLogger<ImageDecoder>>(data, cx),
@@ -447,9 +386,6 @@ impl ImageSource {
     /// Remove this image source from the asset system.
     pub(crate) fn remove_asset(&self, cx: &mut App) {
         match self {
-            ImageSource::Resource(resource) => {
-                cx.remove_asset::<ImgResourceLoader>(resource);
-            }
             ImageSource::Custom(_) | ImageSource::Render(_) => {}
             ImageSource::Image(data) => cx.remove_asset::<AssetLogger<ImageDecoder>>(data),
         }

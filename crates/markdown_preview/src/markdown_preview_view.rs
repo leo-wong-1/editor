@@ -37,7 +37,6 @@ use gpui::ListOffset;
 use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::Render;
-use gpui::Resource;
 use gpui::RetainAllImageCache;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
@@ -698,15 +697,20 @@ impl MarkdownPreviewView {
             .show_root_block_markers()
             .image_resolver({
                 let base_directory = self.base_directory.clone();
+                let image_cache = self.image_cache.clone();
                 move |dest_url, cx| {
-                    resolve_preview_image(
+                    let path = resolve_preview_image(
                         dest_url,
                         base_directory.as_deref(),
                         workspace_directory.as_deref(),
                         project.as_ref(),
                         source_project_path.as_ref(),
                         cx,
-                    )
+                    )?;
+                    let image_cache = image_cache.clone();
+                    Some(ImageSource::from(move |window: &mut Window, cx: &mut App| {
+                        image_cache.update(cx, |cache, cx| cache.load(&path, window, cx))
+                    }))
                 }
             })
             .on_url_click({
@@ -1016,7 +1020,7 @@ fn resolve_preview_image(
     project: Option<&Entity<Project>>,
     source_project_path: Option<&ProjectPath>,
     cx: &App,
-) -> Option<ImageSource> {
+) -> Option<Arc<Path>> {
     // Remote images are not loaded: there is no HTTP client.
     if dest_url.starts_with("data:") || dest_url.starts_with("http://") || dest_url.starts_with("https://") {
         return None;
@@ -1032,7 +1036,7 @@ fn resolve_preview_image(
             resolve_project_path_for_preview_image(&decoded, workspace_relative_path, source_project_path, project, cx);
         if let Some(project_path) = project_path {
             let path = project.read(cx).absolute_path(&project_path, cx)?;
-            return path.exists().then(|| ImageSource::Resource(Resource::Path(Arc::from(path.as_path()))));
+            return path.exists().then(|| Arc::from(path.as_path()));
         }
     }
 
@@ -1044,7 +1048,7 @@ fn resolve_preview_image(
         path::join_path(base_directory?, decoded).ok()?
     };
 
-    path.exists().then(|| ImageSource::Resource(Resource::Path(Arc::from(path.as_path()))))
+    path.exists().then(|| Arc::from(path.as_path()))
 }
 
 fn resolve_project_path_for_preview_image(
@@ -1268,7 +1272,6 @@ impl Render for MarkdownPreviewView {
         let preview_font_size = preview_font_size(cx);
         let hovered_url = self.hovered_url.clone();
         div()
-            .image_cache(self.image_cache.clone())
             .id("MarkdownPreview")
             .key_context("MarkdownPreview")
             .track_focus(&self.focus_handle(cx))

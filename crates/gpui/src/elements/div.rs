@@ -33,7 +33,6 @@ use refineable::Refineable as _;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use super::ImageCacheProvider;
 use crate::ActionTable;
 use crate::AnyDrag;
 use crate::AnyElement;
@@ -1915,7 +1914,6 @@ pub fn div() -> Div {
         interactivity: InteractivityBox::new(),
         children: SmallVec::default(),
         prepaint_listener: None,
-        image_cache: None,
         prepaint_order_fn: None,
     }
 }
@@ -1969,7 +1967,6 @@ pub struct Div {
     interactivity: InteractivityBox,
     children: SmallVec<[AnyElement; 2]>,
     prepaint_listener: Option<Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>>,
-    image_cache: Option<Box<dyn ImageCacheProvider>>,
     prepaint_order_fn: Option<Box<dyn Fn(&mut Window, &mut App) -> SmallVec<[usize; 8]>>>,
 }
 
@@ -1981,12 +1978,6 @@ impl Div {
         listener: impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.prepaint_listener = Some(Box::new(listener));
-        self
-    }
-
-    /// Add an image cache at the location of this div in the element tree.
-    pub fn image_cache(mut self, cache: impl ImageCacheProvider) -> Self {
-        self.image_cache = Some(Box::new(cache));
         self
     }
 
@@ -2050,15 +2041,11 @@ impl Element for Div {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut child_layout_ids = SmallVec::new();
-        let image_cache = self.image_cache.as_mut().map(|provider| provider.provide(window, cx));
-
-        let layout_id = window.with_image_cache(image_cache, |window| {
-            self.interactivity.request_layout(global_id, window, cx, |style, window, cx| {
-                window.with_text_style(style.text_style().cloned(), |window| {
-                    child_layout_ids =
-                        self.children.iter_mut().map(|child| child.request_layout(window, cx)).collect::<SmallVec<_>>();
-                    window.request_layout(style, child_layout_ids.iter().copied(), cx)
-                })
+        let layout_id = self.interactivity.request_layout(global_id, window, cx, |style, window, cx| {
+            window.with_text_style(style.text_style().cloned(), |window| {
+                child_layout_ids =
+                    self.children.iter_mut().map(|child| child.request_layout(window, cx)).collect::<SmallVec<_>>();
+                window.request_layout(style, child_layout_ids.iter().copied(), cx)
             })
         });
 
@@ -2073,8 +2060,6 @@ impl Element for Div {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Hitbox> {
-        let image_cache = self.image_cache.as_mut().map(|provider| provider.provide(window, cx));
-
         let has_prepaint_listener = self.prepaint_listener.is_some();
         let mut children_bounds =
             Vec::with_capacity(if has_prepaint_listener { request_layout.child_layout_ids.len() } else { 0 });
@@ -2118,26 +2103,24 @@ impl Element for Div {
                     return hitbox;
                 }
 
-                window.with_image_cache(image_cache, |window| {
-                    window.with_element_offset(scroll_offset, |window| {
-                        if let Some(order_fn) = &self.prepaint_order_fn {
-                            let order = order_fn(window, cx);
-                            for idx in order {
-                                if let Some(child) = self.children.get_mut(idx) {
-                                    child.prepaint(window, cx);
-                                }
-                            }
-                        } else {
-                            for child in &mut self.children {
+                window.with_element_offset(scroll_offset, |window| {
+                    if let Some(order_fn) = &self.prepaint_order_fn {
+                        let order = order_fn(window, cx);
+                        for idx in order {
+                            if let Some(child) = self.children.get_mut(idx) {
                                 child.prepaint(window, cx);
                             }
                         }
-                    });
-
-                    if let Some(listener) = self.prepaint_listener.as_ref() {
-                        listener(children_bounds, window, cx);
+                    } else {
+                        for child in &mut self.children {
+                            child.prepaint(window, cx);
+                        }
                     }
                 });
+
+                if let Some(listener) = self.prepaint_listener.as_ref() {
+                    listener(children_bounds, window, cx);
+                }
 
                 hitbox
             },
@@ -2153,19 +2136,15 @@ impl Element for Div {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let image_cache = self.image_cache.as_mut().map(|provider| provider.provide(window, cx));
+        self.interactivity.paint(global_id, bounds, hitbox.as_ref(), window, cx, |style, window, cx| {
+            // skip children
+            if style.display == Display::None {
+                return;
+            }
 
-        window.with_image_cache(image_cache, |window| {
-            self.interactivity.paint(global_id, bounds, hitbox.as_ref(), window, cx, |style, window, cx| {
-                // skip children
-                if style.display == Display::None {
-                    return;
-                }
-
-                for child in &mut self.children {
-                    child.paint(window, cx);
-                }
-            });
+            for child in &mut self.children {
+                child.paint(window, cx);
+            }
         });
     }
 }

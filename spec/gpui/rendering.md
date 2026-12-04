@@ -156,3 +156,19 @@ Every icon is a const in the `icons` crate, one per SVG under `assets/icons`
 
 `FileIcons` returns `SvgIcon`s too, always some icon (plain file / folder as
 the fallback). There are no raster or on-disk icon sources.
+
+## Images
+
+`img()` takes decoded data (`RenderImage`), an in-memory `Image`, or a loading
+closure; it has no path source and no cache lookup of its own. Elements are
+rebuilt every frame, so whoever shows an image owns it between frames and
+drops it (and its atlas texture) when done:
+
+- the image viewer, SVG preview and mermaid diagrams hold their `RenderImage`s
+  and call `drop_image` on close;
+- the markdown preview owns a `RetainAllImageCache` and resolves each image to
+  a closure that loads the file through it; the cache decodes a file once and
+  drops everything when the preview is released.
+
+There is no element-tree image cache (`div().image_cache`) and no app-global
+cache for files: the global asset map would keep them for the app's lifetime.

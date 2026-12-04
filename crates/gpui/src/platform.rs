@@ -1479,14 +1479,14 @@ impl Image {
     // lint: expect(module_cycle)
     pub fn use_render_image(self: Arc<Self>, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
         // lint: expect(module_cycle)
-        ImageSource::Image(self).use_data(None, window, cx).and_then(Result::ok)
+        ImageSource::Image(self).use_data(window, cx).and_then(Result::ok)
     }
 
     /// Use the GPUI `get_asset` API to make this image renderable.
     // lint: expect(module_cycle)
     pub fn get_render_image(self: Arc<Self>, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
         // lint: expect(module_cycle)
-        ImageSource::Image(self).get_data(None, window, cx).and_then(Result::ok)
+        ImageSource::Image(self).get_data(window, cx).and_then(Result::ok)
     }
 
     /// Use the GPUI `remove_asset` API to drop this image, if possible.

@@ -4,10 +4,7 @@ use std::hash::BuildHasher as _;
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::mem;
-use std::path::Path;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use futures::TryFutureExt as _;
 use rustc_hash::FxHashSet;
@@ -76,25 +73,6 @@ impl<T: Clone + Send + 'static> CachedLoad<T> {
             }
             CachedLoadState::Loaded(result) => Some(result.clone()),
         }
-    }
-}
-
-/// An enum representing.
-#[derive(Debug, PartialEq, Eq, Hash, Clone)]
-pub enum Resource {
-    /// This resource is at a given path in the file system.
-    Path(Arc<Path>),
-}
-
-impl From<PathBuf> for Resource {
-    fn from(value: PathBuf) -> Self {
-        Self::Path(value.into())
-    }
-}
-
-impl From<Arc<Path>> for Resource {
-    fn from(value: Arc<Path>) -> Self {
-        Self::Path(value)
     }
 }
 

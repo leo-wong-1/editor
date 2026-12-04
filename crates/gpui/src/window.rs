@@ -38,7 +38,6 @@ use crate::ActionTable;
 // lint: expect(module_cycle)
 use crate::AnyElement;
 // lint: expect(module_cycle)
-use crate::AnyImageCache;
 use crate::AnyTooltip;
 // lint: expect(module_cycle)
 use crate::AnyView;
@@ -680,8 +679,6 @@ pub struct Window {
     element_opacity: f32,
     content_mask_stack: Vec<ContentMask<Pixels>>,
     requested_autoscroll: Option<Bounds<Pixels>>,
-    // lint: expect(module_cycle)
-    pub(crate) image_cache_stack: Vec<AnyImageCache>,
     pub(crate) rendered_frame: Frame,
     pub(crate) next_frame: Frame,
     next_hitbox_id: HitboxId,
@@ -1167,7 +1164,6 @@ impl Window {
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SingleSubscriberSet::new(),
-            image_cache_stack: Vec::new(),
         })
     }
 
@@ -2611,22 +2607,6 @@ impl Window {
         let result = f(self);
         self.rendered_entity_stack.pop();
         result
-    }
-
-    /// Executes the provided function with the specified image cache.
-    // lint: expect(module_cycle)
-    pub(crate) fn with_image_cache<F, R>(&mut self, image_cache: Option<AnyImageCache>, f: F) -> R
-    where
-        F: FnOnce(&mut Self) -> R,
-    {
-        if let Some(image_cache) = image_cache {
-            self.image_cache_stack.push(image_cache);
-            let result = f(self);
-            self.image_cache_stack.pop();
-            result
-        } else {
-            f(self)
-        }
     }
 
     /// Sets an input handler, such as [`ElementInputHandler`][element_input_handler], which interfaces with the
