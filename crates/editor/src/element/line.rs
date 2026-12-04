@@ -627,13 +627,17 @@ impl LineWithInvisibles {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Whitespace is only drawn inside selections.
+        if self.invisibles.is_empty() || !row_in_ranges(selection_ranges, row) {
+            return;
+        }
         let line_origin = content_origin
             + point(
                 self.alignment_offset(layout.text_align, layout.content_width)
                     - Pixels::from(layout.position_map.scroll_pixel_position.x),
                 line_y,
             );
-        let extract_whitespace_info = |invisible: &Invisible| {
+        for invisible in &self.invisibles {
             let (token_offset, token_end_offset, invisible_symbol) = match invisible {
                 Invisible::Tab { line_start_offset, line_end_offset } => {
                     (*line_start_offset, *line_end_offset, &layout.tab_invisible)
@@ -642,6 +646,10 @@ impl LineWithInvisibles {
                     (*line_start_offset, *line_end_offset, &layout.space_invisible)
                 }
             };
+            let invisible_point = DisplayPoint::new(row, token_offset as u32);
+            if !selection_ranges.iter().any(|region| region.start <= invisible_point && invisible_point < region.end) {
+                continue;
+            }
 
             let token_x = self.x_for_index(token_offset);
             // Center the marker inside the actual glyph's width so it lines up with
@@ -649,21 +657,7 @@ impl LineWithInvisibles {
             let glyph_width = (self.x_for_index(token_end_offset) - token_x).max(Pixels::ZERO);
             let invisible_offset = (glyph_width - invisible_symbol.width).max(Pixels::ZERO) / 2.0;
             let origin = line_origin + point(token_x + invisible_offset, Pixels::ZERO);
-
-            (
-                [token_offset, token_end_offset],
-                Box::new(move |window: &mut Window, cx: &mut App| {
-                    invisible_symbol.paint(origin, line_height, TextAlign::Left, None, window, cx).log_err();
-                }),
-            )
-        };
-
-        // Whitespace is only drawn inside selections.
-        for ([start, _], paint) in self.invisibles.iter().map(extract_whitespace_info) {
-            let invisible_point = DisplayPoint::new(row, start as u32);
-            if selection_ranges.iter().any(|region| region.start <= invisible_point && invisible_point < region.end) {
-                paint(window, cx);
-            }
+            invisible_symbol.paint(origin, line_height, TextAlign::Left, None, window, cx).log_err();
         }
     }
 
@@ -871,6 +865,11 @@ impl DiagnosticUnderline {
     }
 }
 
+/// Whether any of `ranges` touches `row`, so a line outside every selection skips its whitespace markers.
+fn row_in_ranges(ranges: &[Range<DisplayPoint>], row: DisplayRow) -> bool {
+    ranges.iter().any(|range| range.start.row() <= row && row <= range.end.row())
+}
+
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
@@ -881,6 +880,20 @@ mod tests {
     use ui::utils::SPOTLIGHT_DIM;
 
     use super::line_text_runs;
+    use super::row_in_ranges;
+    use crate::DisplayPoint;
+    use crate::DisplayRow;
+
+    #[test]
+    fn row_in_ranges_matches_rows_a_selection_touches() {
+        let ranges = [DisplayPoint::new(DisplayRow(2), 4)..DisplayPoint::new(DisplayRow(4), 1)];
+        assert!(!row_in_ranges(&[], DisplayRow(0)));
+        assert!(!row_in_ranges(&ranges, DisplayRow(1)));
+        assert!(row_in_ranges(&ranges, DisplayRow(2)));
+        assert!(row_in_ranges(&ranges, DisplayRow(3)));
+        assert!(row_in_ranges(&ranges, DisplayRow(4)));
+        assert!(!row_in_ranges(&ranges, DisplayRow(5)));
+    }
 
     #[test]
     fn line_text_runs_spotlights_only_when_asked() {
