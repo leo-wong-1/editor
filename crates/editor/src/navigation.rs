@@ -11,6 +11,7 @@ use multi_buffer::PathKey;
 use multi_buffer::ToOffset;
 use multi_buffer::ToPoint as _;
 use sum_tree::Bias;
+use text::Selection;
 use workspace::searchable::Direction;
 
 use super::Any;
@@ -1139,11 +1140,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<Task<Result<Vec<Location>>>> {
         let provider = self.semantics_provider.clone()?;
-        let selection = self.selections.newest_anchor();
-        let multi_buffer = self.buffer.read(cx);
-        let multi_buffer_snapshot = multi_buffer.snapshot(cx);
-        let head = selection.map(|anchor| anchor.to_offset(&multi_buffer_snapshot)).head();
-
+        let head = self.definition_query_offset(cx);
         let (buffer, head) = self.semantics_position(head, cx)?;
         let definitions = provider.definitions(&buffer, head, kind, cx)?;
         Some(cx.spawn(async move |editor, cx| {
@@ -1994,6 +1991,15 @@ impl Editor {
         multi_buffer.text_anchor_for_position(position, cx)
     }
 
+    /// Where a definition query looks: the newest selection's head, or for a forward selection
+    /// its last selected character, since the head sits just past the selected symbol.
+    fn definition_query_offset(&self, cx: &mut Context<Self>) -> MultiBufferOffset {
+        let snapshot = self.display_snapshot(cx);
+        let selection = self.selections.newest::<MultiBufferOffset>(&snapshot);
+        let last_selected = || snapshot.buffer_snapshot().reversed_chars_at(selection.head()).next();
+        selection_query_offset(&selection, last_selected)
+    }
+
     fn go_to_definition_of_kind(
         &self,
         kind: GotoDefinitionKind,
@@ -2003,7 +2009,7 @@ impl Editor {
         let Some(provider) = self.semantics_provider.clone() else {
             return Task::ready(Ok(Navigated::No));
         };
-        let head = self.selections.newest::<MultiBufferOffset>(&self.display_snapshot(cx)).head();
+        let head = self.definition_query_offset(cx);
         let Some((buffer, head)) = self.semantics_position(head, cx) else {
             return Task::ready(Ok(Navigated::No));
         };
@@ -2142,5 +2148,46 @@ impl Editor {
                 s.select_ranges([destination..destination]);
             });
         }
+    }
+}
+
+fn selection_query_offset(
+    selection: &Selection<MultiBufferOffset>,
+    last_selected: impl FnOnce() -> Option<char>,
+) -> MultiBufferOffset {
+    let head = selection.head();
+    if selection.is_empty() || selection.reversed {
+        return head;
+    }
+    match last_selected() {
+        Some(ch) => head - ch.len_utf8(),
+        None => head,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use multi_buffer::MultiBufferOffset;
+    use text::Selection;
+    use text::SelectionGoal;
+
+    use super::selection_query_offset;
+
+    fn selection(start: usize, end: usize, reversed: bool) -> Selection<MultiBufferOffset> {
+        Selection {
+            id: 0,
+            start: MultiBufferOffset(start),
+            end: MultiBufferOffset(end),
+            reversed,
+            goal: SelectionGoal::None,
+        }
+    }
+
+    #[test]
+    fn selection_query_offset_uses_the_last_selected_character() {
+        assert_eq!(selection_query_offset(&selection(3, 3, false), || Some('x')), MultiBufferOffset(3));
+        assert_eq!(selection_query_offset(&selection(3, 8, true), || Some('x')), MultiBufferOffset(3));
+        assert_eq!(selection_query_offset(&selection(3, 8, false), || Some('x')), MultiBufferOffset(7));
+        assert_eq!(selection_query_offset(&selection(3, 8, false), || Some('é')), MultiBufferOffset(6));
     }
 }
