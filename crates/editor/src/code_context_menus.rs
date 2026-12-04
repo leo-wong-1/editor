@@ -1145,24 +1145,25 @@ impl CompletionsMenu {
         let default_query = Arc::clone(&query);
 
         let matches_task = cx.background_spawn(async move {
-            let queries_and_candidates = match_candidates
+            // Each batch filters by the text from its `match_start`, and is ranked by it too.
+            let batch_queries = match_candidates
                 .iter()
-                .map(|(query_start, candidates)| {
+                .map(|(query_start, _)| {
                     let query_for_batch = match query_start {
                         Some(start) => Arc::from(buffer_snapshot.text_for_range(*start..query_end).collect::<String>()),
                         None => Arc::clone(&default_query),
                     };
-                    (query_for_batch, candidates)
+                    (*query_start, query_for_batch)
                 })
                 .collect_vec();
 
             let mut filter_match_results = vec![];
             let mut label_match_results = iter::repeat_n(None, label_match_candidates.len()).collect::<Box<[_]>>();
-            for (query, match_candidates) in queries_and_candidates {
-                let case = Case::smart_if_uppercase_in(&query);
+            for ((_, query), (_, match_candidates)) in batch_queries.iter().zip(match_candidates.iter()) {
+                let case = Case::smart_if_uppercase_in(query);
                 let filter_matches = fuzzy::match_strings_async(
                     match_candidates,
-                    &query,
+                    query,
                     case,
                     LengthPenalty::Off,
                     1000,
@@ -1193,7 +1194,7 @@ impl CompletionsMenu {
                 }
                 let label_matches = fuzzy::match_strings_async(
                     &matching_label_candidates,
-                    &query,
+                    query,
                     case,
                     LengthPenalty::Off,
                     matching_label_candidates.len(),
@@ -1207,20 +1208,28 @@ impl CompletionsMenu {
                 }
                 filter_match_results.extend(filter_matches);
             }
-            CompletionMatchResults { filter_matches: filter_match_results, label_matches: label_match_results }
+            (
+                CompletionMatchResults { filter_matches: filter_match_results, label_matches: label_match_results },
+                batch_queries,
+            )
         });
 
         let completions = Rc::clone(&self.completions);
         let sort_completions = self.sort_completions;
         cx.foreground_executor().spawn(async move {
-            let mut results = matches_task.await;
+            let (mut results, batch_queries) = matches_task.await;
 
             let completions_ref = completions.borrow();
 
             if sort_completions {
                 results.filter_matches = Self::sort_string_matches(
                     results.filter_matches,
-                    Some(&query), // used for non-snippets only
+                    |match_start| {
+                        batch_queries
+                            .iter()
+                            .find(|(start, _)| *start == match_start)
+                            .map_or(&*query, |(_, query)| query)
+                    },
                     &completions_ref,
                 );
             }
@@ -1271,9 +1280,10 @@ impl CompletionsMenu {
         self.handle_selection_changed(provider.as_deref(), cx);
     }
 
-    fn sort_string_matches(
+    /// `query_for_start` gives the query a completion was filtered by, from its `match_start`.
+    fn sort_string_matches<'query>(
         matches: Vec<StringMatch>,
-        query: Option<&str>,
+        query_for_start: impl Fn(Option<text::Anchor>) -> &'query str,
         completions: &[Completion],
     ) -> Vec<StringMatch> {
         let mut matches = matches;
@@ -1294,11 +1304,11 @@ impl CompletionsMenu {
             },
         }
 
-        let query_start_lower = query.as_ref().and_then(|q| q.chars().next()).and_then(|c| c.to_lowercase().next());
-
         // The key allocates, so build it once per match.
         matches.sort_by_cached_key(|string_match| {
             let completion = &completions[string_match.candidate_id];
+            let query = query_for_start(completion.match_start);
+            let query_start_lower = query.chars().next().and_then(|c| c.to_lowercase().next());
 
             let sort_text = match &completion.source {
                 CompletionSource::Lsp { lsp_completion, .. } => lsp_completion.sort_text.as_deref(),
@@ -1323,9 +1333,9 @@ impl CompletionsMenu {
                 MatchTier::OtherMatch { sort_score }
             } else {
                 let sort_positions = string_match.positions.clone();
-                let sort_exact_case_matches = Reverse(exact_case_match_count(query.unwrap_or_default(), string_match));
+                let sort_exact_case_matches = Reverse(exact_case_match_count(query, string_match));
                 // This exact matching won't work for multi-word snippets, but it's fine
-                let sort_exact = Reverse(if Some(completion.filter_text()) == query { 1 } else { 0 });
+                let sort_exact = Reverse(if completion.filter_text() == query { 1 } else { 0 });
 
                 MatchTier::WordStartMatch {
                     sort_exact,
@@ -1826,7 +1836,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
 
-        let sorted = CompletionsMenu::sort_string_matches(matches, Some("print"), &completions);
+        let sorted = CompletionsMenu::sort_string_matches(matches, |_| "print", &completions);
 
         // The exact match goes first and the match that doesn't start a word goes last;
         // equal labels keep their input order.
@@ -1835,5 +1845,31 @@ mod tests {
             expected.extend((0..completions.len()).filter(|&ix| completions[ix].label.text == function));
         }
         assert_eq!(sorted.iter().map(|m| m.candidate_id).collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn sort_ranks_by_the_query_each_completion_was_filtered_by() {
+        let start = Anchor::min_min_range_for_buffer(BufferId::new(1).unwrap()).start;
+        let completions =
+            ["Print", "print"].map(|label| Completion { match_start: Some(start), ..completion(label) }).to_vec();
+        let matches = completions
+            .iter()
+            .enumerate()
+            .map(|(candidate_id, completion)| StringMatch {
+                candidate_id,
+                score: 1.,
+                positions: Vec::new(),
+                string: completion.label.text.clone().into(),
+            })
+            .collect::<Vec<_>>();
+
+        // The word under the cursor ("x") would rank neither as a word start match; the
+        // completions' own query makes "print" the exact match.
+        let sorted = CompletionsMenu::sort_string_matches(
+            matches,
+            |match_start| if match_start == Some(start) { "print" } else { "x" },
+            &completions,
+        );
+        assert_eq!(sorted.iter().map(|m| m.candidate_id).collect::<Vec<_>>(), [1, 0]);
     }
 }
