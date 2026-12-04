@@ -12,6 +12,7 @@ use crate::FocusHandle;
 use crate::FocusId;
 use crate::GlobalElementId;
 use crate::Pixels;
+use crate::Point;
 use crate::SharedString;
 use crate::Window;
 use crate::px;
@@ -110,6 +111,24 @@ impl Window {
         }
         let focus = focus.map(|handle| handle.id);
         self.next_frame.ui_elements.push(UiElement { id: id.clone(), bounds, clickable, focus });
+    }
+
+    /// How many texts this frame has painted so far.
+    pub(crate) const fn ui_text_count(&self) -> usize {
+        self.next_frame.ui_texts.len()
+    }
+
+    /// The texts this frame painted from the `start`th on.
+    pub(crate) fn ui_texts_since(&self, start: usize) -> Vec<UiText> {
+        self.next_frame.ui_texts[start..].to_vec()
+    }
+
+    /// Adds `texts` again, moved by `offset` and clipped to `mask`.
+    pub(crate) fn replay_ui_texts(&mut self, texts: &[UiText], offset: Point<Pixels>, mask: &Bounds<Pixels>) {
+        self.next_frame.ui_texts.extend(texts.iter().filter_map(|text| {
+            let bounds = (text.bounds + offset).intersect(mask);
+            (!bounds.is_empty()).then(|| UiText { id: text.id.clone(), text: text.text.clone(), bounds })
+        }));
     }
 
     pub(crate) fn record_ui_text(&mut self, text: &SharedString, bounds: Bounds<Pixels>) {

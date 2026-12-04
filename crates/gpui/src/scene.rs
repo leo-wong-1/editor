@@ -55,6 +55,38 @@ pub struct Scene {
     pub monochrome_sprites: Vec<MonochromeSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
     animations: Vec<SpriteAnimation>,
+    pinned: Pinned,
+}
+
+/// Primitives so far that were clipped away where a move along an axis could
+/// bring them into view. A stretch of the scene with any can't be recorded
+/// and replayed moved along that axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Pinned {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+}
+
+impl Pinned {
+    /// Counts a primitive at `bounds` that `mask` clips away. One that the mask
+    /// misses along x stays clipped however far it moves along y, and likewise
+    /// for y; an empty one is never visible.
+    fn clip<T>(&mut self, bounds: &Bounds<T>, mask: &Bounds<T>)
+    where
+        T: PartialOrd + Add<T, Output = T> + Sub<Output = T> + Clone + Debug + Default + PartialEq,
+    {
+        if bounds.is_empty() {
+            return;
+        }
+        let overlaps_x = bounds.left() < mask.right() && mask.left() < bounds.right();
+        let overlaps_y = bounds.top() < mask.bottom() && mask.top() < bounds.bottom();
+        if overlaps_y || !overlaps_x {
+            self.x += 1;
+        }
+        if overlaps_x || !overlaps_y {
+            self.y += 1;
+        }
+    }
 }
 
 impl Scene {
@@ -69,6 +101,16 @@ impl Scene {
         self.monochrome_sprites.clear();
         self.polychrome_sprites.clear();
         self.animations.clear();
+        self.pinned = Pinned::default();
+    }
+
+    pub(crate) const fn pinned(&self) -> Pinned {
+        self.pinned
+    }
+
+    /// Counts a primitive the caller left out because `mask` clips it away.
+    pub(crate) fn skip_clipped(&mut self, bounds: &Bounds<Pixels>, mask: &Bounds<Pixels>) {
+        self.pinned.clip(bounds, mask);
     }
 
     /// Inserts a sprite that [`Self::advance_animations`] keeps turning.
@@ -122,6 +164,8 @@ impl Scene {
         let clipped_bounds = primitive.bounds().intersect(&primitive.content_mask().bounds);
 
         if clipped_bounds.is_empty() {
+            // lint: expect(module_cycle)
+            self.pinned.clip(primitive.bounds(), &primitive.content_mask().bounds);
             return;
         }
 
@@ -170,6 +214,42 @@ impl Scene {
                     }
                 }
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
+                PaintOperation::EndLayer => self.pop_layer(),
+            }
+        }
+    }
+
+    /// A copy of the operations from `start` on, for [`Self::replay_moved`].
+    /// `None` when one of them is an animated sprite, which only its own scene
+    /// can replay.
+    pub(crate) fn record(&self, start: usize) -> Option<SceneRecording> {
+        let operations = &self.paint_operations[start..];
+        let mut moves_with_bounds = true;
+        for operation in operations {
+            match operation {
+                PaintOperation::Primitive(Primitive::MonochromeSprite(sprite)) if sprite.animation != 0 => return None,
+                PaintOperation::Primitive(Primitive::MonochromeSprite(sprite)) => {
+                    moves_with_bounds &= sprite.transformation == TransformationMatrix::unit();
+                }
+                PaintOperation::Primitive(Primitive::Path(_)) => moves_with_bounds = false,
+                PaintOperation::Primitive(_) | PaintOperation::StartLayer(_) | PaintOperation::EndLayer => {}
+            }
+        }
+        Some(SceneRecording { operations: operations.to_vec(), moves_with_bounds })
+    }
+
+    /// Adds `recording` again, moved by `offset`. The content masks stay.
+    pub(crate) fn replay_moved(&mut self, recording: &SceneRecording, offset: Point<ScaledPixels>) {
+        debug_assert!(recording.moves_with_bounds || offset == Point::default());
+        for operation in &recording.operations {
+            match operation {
+                PaintOperation::Primitive(primitive) => {
+                    let mut primitive = primitive.clone();
+                    let bounds = primitive.bounds_mut();
+                    *bounds = *bounds + offset;
+                    self.insert_primitive(primitive);
+                }
+                PaintOperation::StartLayer(bounds) => self.push_layer(*bounds + offset),
                 PaintOperation::EndLayer => self.pop_layer(),
             }
         }
@@ -225,10 +305,19 @@ enum PrimitiveKind {
     PolychromeSprite,
 }
 
+#[derive(Clone)]
 enum PaintOperation {
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
+}
+
+/// A stretch of a scene's operations, kept to be added to later scenes.
+pub(crate) struct SceneRecording {
+    operations: Vec<PaintOperation>,
+    /// Whether moving every primitive's bounds moves the primitive: false with
+    /// a path or a transformed sprite.
+    pub(crate) moves_with_bounds: bool,
 }
 
 #[derive(Clone)]
@@ -250,6 +339,17 @@ impl Primitive {
             Primitive::Underline(underline) => &underline.bounds,
             Primitive::MonochromeSprite(sprite) => &sprite.bounds,
             Primitive::PolychromeSprite(sprite) => &sprite.bounds,
+        }
+    }
+
+    const fn bounds_mut(&mut self) -> &mut Bounds<ScaledPixels> {
+        match self {
+            Primitive::Shadow(shadow) => &mut shadow.bounds,
+            Primitive::Quad(quad) => &mut quad.bounds,
+            Primitive::Path(path) => &mut path.bounds,
+            Primitive::Underline(underline) => &mut underline.bounds,
+            Primitive::MonochromeSprite(sprite) => &mut sprite.bounds,
+            Primitive::PolychromeSprite(sprite) => &mut sprite.bounds,
         }
     }
 
@@ -760,6 +860,7 @@ mod tests {
     use std::time::Duration;
 
     use super::MonochromeSprite;
+    use super::Pinned;
     use super::Scene;
     use super::SpriteAnimation;
     use super::TransformationMatrix;
@@ -810,6 +911,70 @@ mod tests {
             .filter(|sprite| sprite.animation != 0)
             .map(|sprite| sprite.bounds.origin.x.0)
             .collect()
+    }
+
+    #[test]
+    fn replay_moved_moves_primitives_and_layers() {
+        let mut scene = Scene::default();
+        scene.insert_primitive(sprite(80., true));
+        scene.push_layer(sprite(0., true).bounds);
+        scene.insert_primitive(sprite(0., true));
+        scene.pop_layer();
+        scene.insert_primitive(sprite(40., true));
+        let recording = scene.record(1).unwrap();
+        assert!(recording.moves_with_bounds);
+
+        let mut next = Scene::default();
+        next.replay_moved(&recording, point(ScaledPixels(0.), ScaledPixels(12.)));
+        assert_eq!(next.len(), scene.len() - 1);
+        let moved: Vec<(f32, f32)> =
+            next.monochrome_sprites.iter().map(|sprite| (sprite.bounds.origin.x.0, sprite.bounds.origin.y.0)).collect();
+        assert_eq!(moved, [(0., 12.), (40., 12.)]);
+        assert_eq!(next.pinned(), Pinned::default());
+
+        // The content mask stays: a primitive moved out of it is dropped, and
+        // comes back when the recording is replayed inside it again.
+        let mut far = Scene::default();
+        far.replay_moved(&recording, point(ScaledPixels(0.), ScaledPixels(16.)));
+        assert!(far.monochrome_sprites.is_empty());
+        assert_eq!(far.pinned(), Pinned { x: 0, y: 2 });
+        far.replay_moved(&recording, point(ScaledPixels(0.), ScaledPixels(0.)));
+        assert_eq!(far.monochrome_sprites.len(), 2);
+    }
+
+    #[test]
+    fn record_refuses_animations_and_marks_what_does_not_move() {
+        let mut scene = Scene::default();
+        scene.insert_primitive(sprite(0., true));
+        let mut turned = sprite(8., true);
+        turned.transformation = TransformationMatrix::unit().rotate(crate::Radians(1.));
+        scene.insert_primitive(turned);
+        assert!(scene.record(0).is_some_and(|recording| !recording.moves_with_bounds));
+        scene.insert_animated_sprite(sprite(4., true), spin());
+        assert!(scene.record(0).is_none());
+        assert!(scene.record(scene.len()).is_some_and(|recording| recording.moves_with_bounds));
+    }
+
+    #[test]
+    fn clipped_primitives_pin_the_axis_that_could_reveal_them() {
+        let mask = Bounds { origin: point(px(0.), px(0.)), size: size(px(100.), px(100.)) };
+        let pinned = |x: f32, y: f32, width: f32| {
+            let mut pinned = Pinned::default();
+            pinned.clip(&Bounds { origin: point(px(x), px(y)), size: size(px(width), px(10.)) }, &mask);
+            (pinned.x, pinned.y)
+        };
+        // Past the right edge: scrolling vertically never shows it.
+        assert_eq!(pinned(120., 40., 10.), (1, 0));
+        // Above the top edge: scrolling vertically can.
+        assert_eq!(pinned(40., -20., 10.), (0, 1));
+        assert_eq!(pinned(120., -20., 10.), (1, 1));
+        assert_eq!(pinned(40., -20., 0.), (0, 0), "empty");
+
+        let mut scene = Scene::default();
+        let mut right = sprite(200., true);
+        right.content_mask = ContentMask { bounds: sprite(0., true).bounds };
+        scene.insert_primitive(right);
+        assert_eq!(scene.pinned(), Pinned { x: 1, y: 0 });
     }
 
     #[test]

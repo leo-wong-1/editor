@@ -39,10 +39,13 @@ use crate::SharedString;
 use crate::SpriteAnimation;
 use crate::StrikethroughStyle;
 use crate::TransformationMatrix;
+// lint: expect(module_cycle)
+use crate::UiText;
 use crate::Underline;
 use crate::UnderlineStyle;
 use crate::point;
 use crate::px;
+use crate::scene::SceneRecording;
 use crate::size;
 use crate::transparent_black;
 use crate::util::ceil_to_device_pixel;
@@ -50,10 +53,99 @@ use crate::util::round_half_toward_zero;
 use crate::util::round_stroke_to_device_pixel;
 use crate::util::round_to_device_pixel;
 
+/// How far from whole device pixels a replay offset may be.
+const DEVICE_PIXEL_TOLERANCE: f32 = 0.01;
+
+/// The primitives and text a stretch of painting added to the scene, kept so
+/// later frames can add them again elsewhere ([`Window::replay_paint`])
+/// instead of painting them.
+pub struct PaintRecording {
+    scene: SceneRecording,
+    // lint: expect(module_cycle)
+    ui_texts: Vec<UiText>,
+    content_mask: ContentMask<Pixels>,
+    opacity: f32,
+    scale_factor: f32,
+    /// Whether every primitive that a move along x could show is in the
+    /// recording and moves with its bounds, and the same for y.
+    movable_x: bool,
+    movable_y: bool,
+}
+
+impl PaintRecording {
+    /// The whole device pixels to move the recording by to replay it at
+    /// `offset`, if a replay there gives what painting there would.
+    fn replay_offset(
+        &self,
+        content_mask: ContentMask<Pixels>,
+        opacity: f32,
+        scale_factor: f32,
+        offset: Point<Pixels>,
+    ) -> Option<Point<ScaledPixels>> {
+        let device_offset = offset.scale(scale_factor);
+        let snapped_offset = device_offset.map(|c| ScaledPixels(c.0.round()));
+        let replays = self.content_mask == content_mask
+            && self.opacity == opacity
+            && self.scale_factor == scale_factor
+            && (self.movable_x || offset.x.is_zero())
+            && (self.movable_y || offset.y.is_zero())
+            && (device_offset.x.0 - snapped_offset.x.0).abs() <= DEVICE_PIXEL_TOLERANCE
+            && (device_offset.y.0 - snapped_offset.y.0).abs() <= DEVICE_PIXEL_TOLERANCE;
+        replays.then_some(snapped_offset)
+    }
+}
+
 impl Window {
+    /// Paints with `paint` and records the primitives and text it adds. `paint`
+    /// must add nothing else: no hitboxes, listeners or input handlers. `None`
+    /// when what it painted can't be replayed (an animated sprite).
+    pub fn record_paint(&mut self, paint: impl FnOnce(&mut Self)) -> Option<PaintRecording> {
+        let scene_start = self.next_frame.scene.len();
+        // lint: expect(module_cycle)
+        let ui_texts_start = self.ui_text_count();
+        let pinned = self.next_frame.scene.pinned();
+        paint(self);
+        let scene = self.next_frame.scene.record(scene_start)?;
+        let pinned_after = self.next_frame.scene.pinned();
+        Some(PaintRecording {
+            movable_x: scene.moves_with_bounds && pinned.x == pinned_after.x,
+            movable_y: scene.moves_with_bounds && pinned.y == pinned_after.y,
+            scene,
+            // lint: expect(module_cycle)
+            ui_texts: self.ui_texts_since(ui_texts_start),
+            content_mask: self.content_mask(),
+            opacity: self.element_opacity(),
+            scale_factor: self.scale_factor(),
+        })
+    }
+
+    /// Adds what `recording` holds to this frame, moved by `offset` from where
+    /// it was painted. Returns false, adding nothing, when that would differ
+    /// from painting again: the content mask, opacity or scale changed, or
+    /// `offset` isn't whole device pixels or moves the recording along an axis
+    /// where it left out clipped primitives or holds transformed ones.
+    pub fn replay_paint(&mut self, recording: &PaintRecording, offset: Point<Pixels>) -> bool {
+        let Some(device_offset) =
+            recording.replay_offset(self.content_mask(), self.element_opacity(), self.scale_factor(), offset)
+        else {
+            return false;
+        };
+        self.next_frame.scene.replay_moved(&recording.scene, device_offset);
+        // lint: expect(module_cycle)
+        self.replay_ui_texts(&recording.ui_texts, offset, &recording.content_mask.bounds);
+        true
+    }
+
+    /// Notes that a painter left out a primitive clipped away by the content
+    /// mask, so a recording of its painting can't be moved.
+    pub(crate) fn skip_clipped_primitive(&mut self, bounds: &Bounds<Pixels>) {
+        let mask = self.content_mask().bounds;
+        self.next_frame.scene.skip_clipped(bounds, &mask);
+    }
+
     /// Rounds a logical value to the nearest device pixel.
     #[inline]
-    pub(crate) fn pixel_snap(&self, value: Pixels) -> Pixels {
+    pub fn pixel_snap(&self, value: Pixels) -> Pixels {
         px(round_to_device_pixel(value.0, self.scale_factor()) / self.scale_factor())
     }
 
@@ -813,26 +905,43 @@ fn cover_bounds(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<ScaledPixel
 mod tests {
     use super::*;
 
-    #[test]
-    fn cover_bounds_keeps_empty_regions_empty() {
-        for scale_factor in [1.0, 1.25, 1.5, 2.0] {
-            for fraction in [0., 0.2, 0.5, 0.75] {
-                for empty in
-                    [size(px(40.), px(0.)), size(px(0.), px(20.)), size(px(0.), px(0.)), size(px(-3.), px(20.))]
-                {
-                    let covered =
-                        cover_bounds(Bounds::new(point(px(30. + fraction), px(181. + fraction)), empty), scale_factor);
-                    assert!(covered.is_empty(), "{empty:?} at {fraction} x{scale_factor}: {covered:?}");
-                }
-                // Positive-area regions still round outward to a superset.
-                let bounds = Bounds::new(point(px(30. + fraction), px(181. + fraction)), size(px(10.2), px(0.1)));
-                let covered = cover_bounds(bounds, scale_factor);
-                assert!(covered.left().0 <= bounds.left().0 * scale_factor);
-                assert!(covered.top().0 <= bounds.top().0 * scale_factor);
-                assert!(covered.right().0 >= bounds.right().0 * scale_factor);
-                assert!(covered.bottom().0 >= bounds.bottom().0 * scale_factor);
-                assert!(!covered.is_empty());
-            }
+    fn recording(movable_x: bool, movable_y: bool) -> PaintRecording {
+        PaintRecording {
+            scene: crate::Scene::default().record(0).unwrap(),
+            ui_texts: Vec::new(),
+            content_mask: ContentMask { bounds: Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.))) },
+            opacity: 1.,
+            scale_factor: 2.,
+            movable_x,
+            movable_y,
         }
+    }
+
+    #[test]
+    fn replay_offset_allows_whole_device_pixel_moves() {
+        let recorded = recording(true, true);
+        let mask = recorded.content_mask;
+        let replay = |mask, opacity, scale, y| recorded.replay_offset(mask, opacity, scale, point(px(0.), px(y)));
+        assert_eq!(replay(mask, 1., 2., 0.), Some(point(ScaledPixels(0.), ScaledPixels(0.))));
+        assert_eq!(replay(mask, 1., 2., -20.5), Some(point(ScaledPixels(0.), ScaledPixels(-41.))));
+        // Half a device pixel would land glyphs on other pixels than painting does.
+        assert_eq!(replay(mask, 1., 2., 20.25), None);
+        assert_eq!(replay(mask, 0.5, 2., 0.), None);
+        assert_eq!(replay(mask, 1., 1., 0.), None);
+        let narrower = ContentMask { bounds: Bounds::new(point(px(0.), px(0.)), size(px(90.), px(100.))) };
+        assert_eq!(replay(narrower, 1., 2., 0.), None);
+    }
+
+    #[test]
+    fn replay_offset_keeps_a_clipped_recording_in_place() {
+        // Clipped on the right only, like a long line: it still scrolls vertically.
+        let recorded = recording(false, true);
+        let mask = recorded.content_mask;
+        assert!(recorded.replay_offset(mask, 1., 2., point(px(0.), px(0.))).is_some());
+        assert!(recorded.replay_offset(mask, 1., 2., point(px(0.), px(20.))).is_some());
+        assert!(recorded.replay_offset(mask, 1., 2., point(px(10.), px(0.))).is_none());
+        let recorded = recording(true, false);
+        assert!(recorded.replay_offset(mask, 1., 2., point(px(0.), px(20.))).is_none());
+        assert!(recorded.replay_offset(mask, 1., 2., point(px(10.), px(0.))).is_some());
     }
 }

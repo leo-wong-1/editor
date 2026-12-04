@@ -122,6 +122,22 @@
   recorded it (`ViewElementState::frame_number`), because a view inside a
   reused view isn't visited and its recorded ranges go stale; it then renders
   once and is cacheable again. `Window::refresh` still redraws every view.
+- An element can keep part of its own paint: `Window::record_paint` returns
+  a copy of the primitives (and automation text) a closure painted, and
+  `Window::replay_paint` adds them to a later frame moved by an offset, or
+  declines so the caller paints. It covers primitives only, no hitboxes or
+  listeners. The recording owns its primitives, so it outlives frames its
+  element is skipped in (a reused cached view). A replay is declined unless
+  the content mask, opacity and scale factor are the same and the offset is
+  whole device pixels. A move along an axis also needs every primitive that
+  the move could bring into view to be in the recording, so `Scene` counts
+  primitives clipped away per axis (`Pinned`): a line clipped at the right
+  edge still moves vertically. Paths and transformed sprites don't move;
+  animated sprites aren't recorded. The editor uses it for its rows
+  (`editor.md`).
+  - Replaying still inserts every primitive into the scene (clip test, draw
+    order, sort), so it saves computing the primitives, not adding them:
+    about 15% of a scroll frame's instructions (`memo/research/performance.md`).
 - A notify during a draw marks the view dirty for the next frame only. A
   parent that finds out in its own prepaint that a cached child must render
   again calls `Window::invalidate_cached_view` before prepainting the child

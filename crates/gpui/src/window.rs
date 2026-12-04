@@ -138,6 +138,7 @@ pub use hitbox::HitboxBehavior;
 pub use hitbox::HitboxId;
 pub use hitbox::WindowControlArea;
 pub use paint::PaintQuad;
+pub use paint::PaintRecording;
 pub use paint::fill;
 pub use paint::outline;
 pub use paint::quad;

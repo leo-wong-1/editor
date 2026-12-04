@@ -5,6 +5,7 @@ mod gutter;
 mod header;
 mod inline_diagnostics;
 mod line;
+mod line_cache;
 mod minimap;
 mod mouse;
 mod popovers;
@@ -80,9 +81,10 @@ use language::language_settings::WHITESPACE_TAB;
 use line::LineFragment;
 pub(crate) use line::LineWithInvisibles;
 use line::PointDiagnostic;
+pub(crate) use line_cache::LineCache;
 pub(crate) use minimap::MinimapInputs;
 use minimap::MinimapLayout;
-pub(crate) use minimap::MinimapRowCache;
+pub(crate) use minimap::MinimapRefresh;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferRow;
@@ -93,7 +95,6 @@ use scrollbar::EditorScrollbars;
 use scrollbar::ScrollbarLayout;
 use scrollbar::ScrollbarLayoutInformation;
 use smallvec::SmallVec;
-use smallvec::smallvec;
 use sum_tree::Bias;
 use text::BufferId;
 use theme::CursorColors;
@@ -562,15 +563,7 @@ impl EditorElement {
                     };
                     let line = window.text_system().shape_line(SharedString::new(line), font_size, &[run], None);
 
-                    LineWithInvisibles {
-                        width: line.width,
-                        len: line.len,
-                        fragments: smallvec![LineFragment::Text(line)],
-                        invisibles: Vec::new(),
-                        diagnostic_underline_severity_ranges: Vec::new(),
-                        point_diagnostics: Vec::new(),
-                        font_size,
-                    }
+                    LineWithInvisibles::from_shaped(line, font_size)
                 })
                 .collect()
         } else {
@@ -1088,10 +1081,7 @@ impl EditorElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        for (ix, line_with_invisibles) in layout.position_map.line_layouts.iter().enumerate() {
-            let row = DisplayRow(layout.visible_display_row_range.start.0 + ix as u32);
-            line_with_invisibles.draw(layout, row, layout.content_origin, invisible_display_ranges, window, cx);
-        }
+        self.paint_lines_recorded(invisible_display_ranges, layout, window, cx);
 
         for line_element in &mut layout.line_elements {
             line_element.paint(window, cx);
@@ -1789,20 +1779,17 @@ impl Element for EditorElement {
                         self.style.background,
                     );
 
-                    let mut line_layouts = if is_minimap {
-                        self.layout_minimap_lines(start_row..end_row, &snapshot, is_row_soft_wrapped, window, cx)
-                    } else {
-                        Self::layout_lines(
-                            start_row..end_row,
-                            &snapshot,
-                            &self.style,
-                            is_row_soft_wrapped,
-                            &bg_segments_per_row,
-                            spotlight.then_some(self.style.text.color),
-                            window,
-                            cx,
-                        )
-                    };
+                    // Selection contrast tweaks depend on the visible range, not the row, and the
+                    // minimap's blocks don't need them.
+                    let mut line_layouts = self.layout_lines_cached(
+                        start_row..end_row,
+                        &snapshot,
+                        is_row_soft_wrapped,
+                        if is_minimap { &[] } else { &bg_segments_per_row },
+                        (spotlight && !is_minimap).then_some(self.style.text.color),
+                        window,
+                        cx,
+                    );
                     let new_renderer_widths = (!is_minimap).then(|| {
                         line_layouts.iter().flat_map(|layout| &layout.fragments).filter_map(|fragment| {
                             if let LineFragment::Element { id, size, .. } = fragment {

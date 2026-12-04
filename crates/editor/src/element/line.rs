@@ -2,14 +2,18 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::mem;
+use std::ops::Deref;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AvailableSpace;
 use gpui::Bounds;
+use gpui::Font;
 use gpui::FontId;
+use gpui::HighlightStyle;
 use gpui::Hsla;
 use gpui::Pixels;
 use gpui::ScaledPixels;
@@ -18,6 +22,7 @@ use gpui::SharedString;
 use gpui::Size;
 use gpui::TextAlign;
 use gpui::TextRun;
+use gpui::TextStyle;
 use gpui::UnderlineStyle;
 use gpui::Window;
 use gpui::point;
@@ -26,6 +31,7 @@ use gpui::size;
 use gpui::underline_y_offset;
 use gpui_util::ResultExt as _;
 use smallvec::SmallVec;
+use smallvec::smallvec;
 use ui::utils::ensure_highlight_contrast;
 use ui::utils::spotlight_highlights;
 
@@ -44,21 +50,44 @@ use crate::display_map::HighlightedChunk;
 use crate::scroll::ScrollOffset;
 use crate::scroll::ScrollPixelOffset;
 
+/// What a row is laid out to from its chunks and style alone. Shared with the
+/// row cache ([`super::line_cache::LineCache`]), so nothing here changes after layout.
 #[derive(Debug)]
-pub(crate) struct LineWithInvisibles {
+pub(crate) struct LineContent {
     pub(super) fragments: SmallVec<[LineFragment; 1]>,
-    pub(super) invisibles: Vec<Invisible>,
-    pub(super) diagnostic_underline_severity_ranges: Vec<(Range<usize>, lsp_types::DiagnosticSeverity)>,
-    pub(super) point_diagnostics: Vec<PointDiagnostic>,
+    invisibles: Vec<Invisible>,
+    diagnostic_underline_severity_ranges: Vec<(Range<usize>, lsp_types::DiagnosticSeverity)>,
     pub(super) len: usize,
     pub(crate) width: Pixels,
     pub(super) font_size: Pixels,
 }
 
+/// A laid-out row with what one frame adds to it.
+pub(crate) struct LineWithInvisibles {
+    content: Rc<LineContent>,
+    /// The rendered elements of the `Element` fragments, in order; prepaint takes them.
+    elements: SmallVec<[AnyElement; 1]>,
+    point_diagnostics: Vec<PointDiagnostic>,
+}
+
+impl Deref for LineWithInvisibles {
+    type Target = LineContent;
+
+    fn deref(&self) -> &LineContent {
+        &self.content
+    }
+}
+
+impl fmt::Debug for LineWithInvisibles {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.content.fmt(f)
+    }
+}
+
 #[allow(clippy::large_enum_variant)]
 pub(super) enum LineFragment {
     Text(ShapedLine),
-    Element { id: ChunkRendererId, element: Option<AnyElement>, size: Size<Pixels>, len: usize },
+    Element { id: ChunkRendererId, size: Size<Pixels>, len: usize },
 }
 
 impl fmt::Debug for LineFragment {
@@ -107,6 +136,45 @@ fn line_text_runs<'a>(
     }
 }
 
+/// The run that `text_style` highlighted with `highlight` shapes `len` bytes with: what
+/// `text_style.clone().highlight(highlight).to_run(len)` gives, without copying the style
+/// for every chunk. `font` is `text_style.font()`.
+fn highlighted_run(text_style: &TextStyle, font: &Font, highlight: Option<HighlightStyle>, len: usize) -> TextRun {
+    let mut run = TextRun {
+        len,
+        font: font.clone(),
+        color: text_style.color,
+        background_color: text_style.background_color,
+        underline: text_style.underline,
+        strikethrough: text_style.strikethrough,
+    };
+    let Some(highlight) = highlight else {
+        return run;
+    };
+    if let Some(weight) = highlight.font_weight {
+        run.font.weight = weight;
+    }
+    if let Some(style) = highlight.font_style {
+        run.font.style = style;
+    }
+    if let Some(color) = highlight.color {
+        run.color = run.color.blend(color);
+    }
+    if let Some(factor) = highlight.fade_out {
+        run.color.fade_out(factor);
+    }
+    run.background_color = highlight.background_color.or(run.background_color);
+    run.underline = highlight.underline.or(run.underline);
+    run.strikethrough = highlight.strikethrough.or(run.strikethrough);
+    run
+}
+
+impl LineContent {
+    fn is_cacheable(&self) -> bool {
+        self.fragments.iter().all(|fragment| matches!(fragment, LineFragment::Text(_)))
+    }
+}
+
 impl LineWithInvisibles {
     pub(super) fn from_chunks<'a>(
         chunks: impl Iterator<Item = HighlightedChunk<'a>>,
@@ -123,6 +191,7 @@ impl LineWithInvisibles {
         let text_style = &editor_style.text;
         let mut layouts = Vec::with_capacity(max_line_count);
         let mut fragments: SmallVec<[LineFragment; 1]> = SmallVec::new();
+        let mut elements: SmallVec<[AnyElement; 1]> = SmallVec::new();
         let mut line = String::new();
         // Byte offset into the logical line used to position invisible markers.
         // Unlike `line`, this is not cleared when we flush `shape_line` for
@@ -137,6 +206,7 @@ impl LineWithInvisibles {
         let mut row = 0;
         let mut line_exceeded_max_len = false;
         let font_size = text_style.font_size.to_pixels(window.rem_size());
+        let font = text_style.font();
 
         let ellipsis = SharedString::from("⋯");
 
@@ -203,26 +273,13 @@ impl LineWithInvisibles {
                         line_byte_offset += highlighted_chunk.text.len();
                         fragments.push(LineFragment::Element {
                             id: renderer.id,
-                            element: Some(element),
                             size,
                             len: highlighted_chunk.text.len(),
                         });
+                        elements.push(element);
                     }
                     ChunkReplacement::Str(x) => {
-                        let text_style = if let Some(style) = highlighted_chunk.style {
-                            Cow::Owned(text_style.clone().highlight(style))
-                        } else {
-                            Cow::Borrowed(text_style)
-                        };
-
-                        let run = TextRun {
-                            len: x.len(),
-                            font: text_style.font(),
-                            color: text_style.color,
-                            background_color: text_style.background_color,
-                            underline: text_style.underline,
-                            strikethrough: text_style.strikethrough,
-                        };
+                        let run = highlighted_run(text_style, &font, highlighted_chunk.style, x.len());
 
                         let line_layout = shape_editor_line(x, font_size, &[run], editor_mode, window)
                             .with_len(highlighted_chunk.text.len());
@@ -249,13 +306,18 @@ impl LineWithInvisibles {
 
                         fragments.push(LineFragment::Text(shaped_line));
                         layouts.push(Self {
-                            width: mem::take(&mut width),
-                            len: mem::take(&mut len),
-                            fragments: mem::take(&mut fragments),
-                            invisibles: mem::take(&mut invisibles),
-                            diagnostic_underline_severity_ranges: mem::take(&mut diagnostic_underline_severity_ranges),
+                            content: Rc::new(LineContent {
+                                width: mem::take(&mut width),
+                                len: mem::take(&mut len),
+                                fragments: mem::take(&mut fragments),
+                                invisibles: mem::take(&mut invisibles),
+                                diagnostic_underline_severity_ranges: mem::take(
+                                    &mut diagnostic_underline_severity_ranges,
+                                ),
+                                font_size,
+                            }),
+                            elements: mem::take(&mut elements),
                             point_diagnostics: Vec::new(),
-                            font_size,
                         });
 
                         line.clear();
@@ -270,12 +332,6 @@ impl LineWithInvisibles {
                     }
 
                     if !line_chunk.is_empty() && !line_exceeded_max_len {
-                        let text_style = if let Some(style) = highlighted_chunk.style {
-                            Cow::Owned(text_style.clone().highlight(style))
-                        } else {
-                            Cow::Borrowed(text_style)
-                        };
-
                         let current_line_len = len + line.len();
                         if current_line_len + line_chunk.len() > max_line_len {
                             let mut chunk_len = max_line_len - current_line_len;
@@ -290,14 +346,7 @@ impl LineWithInvisibles {
                             continue;
                         }
 
-                        styles.push(TextRun {
-                            len: line_chunk.len(),
-                            font: text_style.font(),
-                            color: text_style.color,
-                            background_color: text_style.background_color,
-                            underline: text_style.underline,
-                            strikethrough: text_style.strikethrough,
-                        });
+                        styles.push(highlighted_run(text_style, &font, highlighted_chunk.style, line_chunk.len()));
 
                         if let Some(severity) = highlighted_chunk.diagnostic_underline_severity {
                             diagnostic_underline_severity_ranges
@@ -339,25 +388,33 @@ impl LineWithInvisibles {
         layouts
     }
 
-    /// A copy for caching, unless the line holds rendered elements, which can't be copied.
-    pub(super) fn cacheable_clone(&self) -> Option<LineWithInvisibles> {
-        let fragments = self
-            .fragments
-            .iter()
-            .map(|fragment| match fragment {
-                LineFragment::Text(line) => Some(LineFragment::Text(line.clone())),
-                LineFragment::Element { .. } => None,
-            })
-            .collect::<Option<SmallVec<[LineFragment; 1]>>>()?;
-        Some(LineWithInvisibles {
-            fragments,
-            invisibles: self.invisibles.clone(),
-            diagnostic_underline_severity_ranges: self.diagnostic_underline_severity_ranges.clone(),
-            point_diagnostics: self.point_diagnostics.clone(),
-            len: self.len,
-            width: self.width,
-            font_size: self.font_size,
-        })
+    /// A line of one shaped fragment, as the placeholder of an empty editor is.
+    pub(super) fn from_shaped(line: ShapedLine, font_size: Pixels) -> LineWithInvisibles {
+        Self::from_content(Rc::new(LineContent {
+            width: line.width,
+            len: line.len,
+            fragments: smallvec![LineFragment::Text(line)],
+            invisibles: Vec::new(),
+            diagnostic_underline_severity_ranges: Vec::new(),
+            font_size,
+        }))
+    }
+
+    /// A line over content laid out earlier.
+    pub(super) fn from_content(content: Rc<LineContent>) -> LineWithInvisibles {
+        debug_assert!(content.is_cacheable());
+        LineWithInvisibles { content, elements: SmallVec::new(), point_diagnostics: Vec::new() }
+    }
+
+    /// Whether the line is laid out from this very content.
+    pub(super) fn has_content(&self, content: &Rc<LineContent>) -> bool {
+        Rc::ptr_eq(&self.content, content)
+    }
+
+    /// The content to keep for later frames, unless the line holds rendered
+    /// elements: those are rendered anew in every frame.
+    pub(super) fn cacheable_content(&self) -> Option<Rc<LineContent>> {
+        self.content.is_cacheable().then(|| Rc::clone(&self.content))
     }
 
     pub(super) fn add_point_diagnostic(&mut self, point_diagnostic: PointDiagnostic) {
@@ -390,13 +447,14 @@ impl LineWithInvisibles {
         let line_y = f32::from(line_height) * Pixels::from(row.as_f64() - scroll_position.y);
         let mut fragment_origin = content_origin
             + point(self.alignment_offset(text_align, content_width) - Pixels::from(scroll_pixel_position.x), line_y);
-        for fragment in &mut self.fragments {
+        let mut elements = mem::take(&mut self.elements).into_iter();
+        for fragment in &self.content.fragments {
             match fragment {
                 LineFragment::Text(line) => {
                     fragment_origin.x += line.width;
                 }
-                LineFragment::Element { element, size, .. } => {
-                    let mut element = element.take().expect("you can't prepaint LineWithInvisibles twice");
+                LineFragment::Element { size, .. } => {
+                    let mut element = elements.next().expect("you can't prepaint LineWithInvisibles twice");
 
                     // Center the element vertically within the line.
                     let mut element_origin = fragment_origin;
@@ -410,6 +468,34 @@ impl LineWithInvisibles {
         }
     }
 
+    /// Where the row's text starts. The row sits on a whole device pixel, as
+    /// the quads around it do, so a painted row can be replayed after a scroll.
+    pub(super) fn origin(
+        &self,
+        layout: &EditorLayout,
+        row: DisplayRow,
+        content_origin: gpui::Point<Pixels>,
+        window: &Window,
+    ) -> gpui::Point<Pixels> {
+        let line_y = layout.position_map.line_height * (row.as_f64() - layout.position_map.scroll_position.y) as f32;
+        point(
+            content_origin.x + self.alignment_offset(layout.text_align, layout.content_width)
+                - Pixels::from(layout.position_map.scroll_pixel_position.x),
+            window.pixel_snap(content_origin.y + line_y),
+        )
+    }
+
+    /// Whitespace is only drawn inside selections.
+    fn draws_invisibles(&self, selection_ranges: &[Range<DisplayPoint>], row: DisplayRow) -> bool {
+        !self.invisibles.is_empty() && row_in_ranges(selection_ranges, row)
+    }
+
+    /// Whether [`Self::draw`] paints nothing but the row's own text, which then
+    /// depends only on the row's content, its origin and the line height.
+    pub(super) fn draws_only_text(&self, selection_ranges: &[Range<DisplayPoint>], row: DisplayRow) -> bool {
+        self.point_diagnostics.is_empty() && !self.draws_invisibles(selection_ranges, row)
+    }
+
     pub(super) fn draw(
         &self,
         layout: &EditorLayout,
@@ -419,14 +505,9 @@ impl LineWithInvisibles {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let line_y = layout.position_map.line_height * (row.as_f64() - layout.position_map.scroll_position.y) as f32;
         let line_height = layout.position_map.line_height;
-        let mut fragment_origin = content_origin
-            + point(
-                self.alignment_offset(layout.text_align, layout.content_width)
-                    - Pixels::from(layout.position_map.scroll_pixel_position.x),
-                line_y,
-            );
+        let line_origin = self.origin(layout, row, content_origin, window);
+        let mut fragment_origin = line_origin;
         let mut points = self
             .point_diagnostics
             .iter()
@@ -581,7 +662,7 @@ impl LineWithInvisibles {
             ));
         }
 
-        self.draw_invisibles(selection_ranges, layout, content_origin, line_y, row, line_height, window, cx);
+        self.draw_invisibles(selection_ranges, layout, line_origin, row, line_height, window, cx);
         DiagnosticUnderline::paint_all(&underlines, window);
     }
 
@@ -620,23 +701,15 @@ impl LineWithInvisibles {
         &self,
         selection_ranges: &[Range<DisplayPoint>],
         layout: &EditorLayout,
-        content_origin: gpui::Point<Pixels>,
-        line_y: Pixels,
+        line_origin: gpui::Point<Pixels>,
         row: DisplayRow,
         line_height: Pixels,
         window: &mut Window,
         cx: &mut App,
     ) {
-        // Whitespace is only drawn inside selections.
-        if self.invisibles.is_empty() || !row_in_ranges(selection_ranges, row) {
+        if !self.draws_invisibles(selection_ranges, row) {
             return;
         }
-        let line_origin = content_origin
-            + point(
-                self.alignment_offset(layout.text_align, layout.content_width)
-                    - Pixels::from(layout.position_map.scroll_pixel_position.x),
-                line_y,
-            );
         for invisible in &self.invisibles {
             let (token_offset, token_end_offset, invisible_symbol) = match invisible {
                 Invisible::Tab { line_start_offset, line_end_offset } => {
@@ -753,7 +826,7 @@ impl LineWithInvisibles {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Invisible {
+enum Invisible {
     /// A tab character.
     ///
     /// A tab character is internally represented by spaces (configured by the user's tab width)
@@ -874,15 +947,56 @@ fn row_in_ranges(ranges: &[Range<DisplayPoint>], row: DisplayRow) -> bool {
 mod tests {
     use std::borrow::Cow;
 
+    use gpui::FontStyle;
+    use gpui::FontWeight;
+    use gpui::HighlightStyle;
+    use gpui::StrikethroughStyle;
     use gpui::TextRun;
+    use gpui::TextStyle;
+    use gpui::UnderlineStyle;
     use gpui::font;
     use gpui::hsla;
+    use gpui::px;
     use ui::utils::SPOTLIGHT_DIM;
 
+    use super::highlighted_run;
     use super::line_text_runs;
     use super::row_in_ranges;
     use crate::DisplayPoint;
     use crate::DisplayRow;
+
+    #[test]
+    fn highlighted_run_matches_a_highlighted_text_style() {
+        let text_style = TextStyle {
+            color: hsla(0.1, 0.5, 0.5, 1.),
+            background_color: Some(hsla(0.2, 0.5, 0.5, 1.)),
+            underline: Some(UnderlineStyle { thickness: px(1.), ..Default::default() }),
+            ..Default::default()
+        };
+        let highlights = [
+            HighlightStyle::default(),
+            HighlightStyle { color: Some(hsla(0.6, 1., 0.5, 0.5)), ..Default::default() },
+            HighlightStyle { color: Some(hsla(0.6, 1., 0.5, 1.)), fade_out: Some(0.4), ..Default::default() },
+            HighlightStyle { fade_out: Some(0.4), ..Default::default() },
+            HighlightStyle {
+                font_weight: Some(FontWeight::BOLD),
+                font_style: Some(FontStyle::Italic),
+                background_color: Some(hsla(0.8, 1., 0.5, 1.)),
+                underline: Some(UnderlineStyle { thickness: px(2.), wavy: true, ..Default::default() }),
+                strikethrough: Some(StrikethroughStyle { thickness: px(1.), ..Default::default() }),
+                ..Default::default()
+            },
+        ];
+        let font = text_style.font();
+        assert_eq!(highlighted_run(&text_style, &font, None, 3), text_style.to_run(3));
+        for highlight in highlights {
+            assert_eq!(
+                highlighted_run(&text_style, &font, Some(highlight), 7),
+                text_style.clone().highlight(highlight).to_run(7),
+                "{highlight:?}"
+            );
+        }
+    }
 
     #[test]
     fn row_in_ranges_matches_rows_a_selection_touches() {

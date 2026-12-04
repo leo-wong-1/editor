@@ -402,6 +402,7 @@ pub use window::HitboxId;
 pub use window::ManagedView;
 pub(crate) use window::PaintIndex;
 pub use window::PaintQuad;
+pub use window::PaintRecording;
 pub(crate) use window::PrepaintStateIndex;
 pub(crate) use window::TooltipId;
 pub use window::WeakFocusHandle;

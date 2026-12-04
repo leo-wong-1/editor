@@ -122,18 +122,60 @@
   characters is one faded quad in its syntax color, on a one-cell-per-character
   grid (`WindowTextSystem::layout_monospace_line`, `ShapedLine::paint_blocks`).
   Its lines are never shaped by CoreText and it paints far fewer primitives.
-  Laid-out minimap rows are kept across frames (`MinimapRowCache`) while the
-  display snapshot would produce the same chunks (`same_chunks_as`: buffer
-  edit/non-text counts, display map layer versions, highlights by content), so
-  scrolling or a cursor blink only lays out rows that come into view. The
-  theme isn't part of that check: the editor drops the cache when it is
-  styled with another theme.
+- Laid-out rows are kept across frames (`LineCache`, one per editor, so the
+  minimap has its own) while the display snapshot would produce the same
+  chunks (`same_chunks_as`: buffer edit/non-text counts, display map layer
+  versions, highlights by content) in the same style (`LineStyle`: text
+  style, font size, syntax theme, search spotlight and the other
+  `EditorStyle` fields a row is laid out from). A frame then lays out only
+  the rows that scrolled into view; a cursor move, blink or animation frame
+  lays out none.
+  - A row's laid-out content (`LineContent`) is immutable and shared by
+    reference between the cache and the frame's lines; what a frame adds to a
+    row (point diagnostics, rendered inline elements) lives beside it in
+    `LineWithInvisibles`.
+  - A row is laid out again when the highlight fills its text colors were
+    contrast-adjusted against (selections, search matches, word diffs)
+    differ from the ones it was cached with.
+  - Rows with rendered inline elements (fold placeholders, chunk renderers)
+    are never cached: the elements are rendered in every frame.
+  - Rows are kept within twice the visible row count of the viewport.
+  - The theme isn't part of the check: the editor drops the cache when it is
+    styled with another theme. Anything else a row comes to be laid out from
+    must be added to `same_chunks_as` or `LineStyle`, or rows go stale.
+  - An edit, a reparse or new semantic tokens still drop every row, the
+    minimap's several hundred included; nothing says which rows changed.
+- A row's painted text is kept with its cached row and moved, not painted
+  again, when the row is drawn elsewhere (`paint_lines_recorded`,
+  `Window::replay_paint` in `gpui/rendering.md`). A scroll frame then paints
+  only the rows it exposes and a cursor frame paints none; the minimap's
+  blocks go the same way.
+  - Every row's text starts on a whole device pixel (`LineWithInvisibles::origin`),
+    as the selection and cursor quads around it already did, so a row moves
+    by whole device pixels and a moved row equals a painted one.
+  - A row is painted again when its content, x origin or line height
+    changed, when it paints more than its text (whitespace markers inside a
+    selection, point diagnostics), or when it was recorded partly clipped at
+    the top or bottom edge and has moved since.
+  - Trade-offs: a glyph whose baseline lands within float error of half a
+    device pixel may sit one device pixel off after a move, until the row
+    is painted again; and each kept row holds a copy of its primitives (a
+    few MB for an editor and its minimap).
+- A minimap draws changed text at most every 250 ms
+  (`MINIMAP_CONTENT_REFRESH_INTERVAL`, `MinimapRefresh`): one keystroke
+  changes the display snapshot several times (edit, reparse, semantic
+  tokens, diagnostics) and each would lay out every minimap row. The first
+  change starts the interval, the minimap keeps its last picture until it
+  ends, then renders once with whatever is current. So the minimap's text
+  trails typing by up to 250 ms; its markers and thumb, which the parent
+  paints, do not. Every other input (below) still renders it in the same
+  frame.
 - The minimap is a cached view and nothing notifies it. Its parent editor
   compares what the minimap draws from it (`MinimapInputs`) in every prepaint
   and has it rendered again in that frame (`Window::invalidate_cached_view`)
-  when one changed: the display snapshot (`same_chunks_as`), non-empty
-  selections, background highlights by content, the parent's focus, or the
-  minimap's scroll position. Empty cursors are not an input: the minimap draws
+  when one changed: non-empty selections, background highlights by content,
+  the parent's focus, or the minimap's scroll position; and, at the interval
+  above, the display snapshot (`same_chunks_as`). Empty cursors are not an input: the minimap draws
   no active line of its own, the parent's cursor marker shows it. So a cursor
   move, blink or hover redraws the editor without rendering the minimap.
   Anything else a minimap is made to draw from its parent must be added to

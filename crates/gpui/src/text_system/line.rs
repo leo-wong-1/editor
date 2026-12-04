@@ -549,6 +549,9 @@ fn paint_line(
                             color,
                         )?;
                     }
+                } else {
+                    // lint: expect(module_cycle)
+                    window.skip_clipped_primitive(&max_glyph_bounds);
                 }
             }
         }

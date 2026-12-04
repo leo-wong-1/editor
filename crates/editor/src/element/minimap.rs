@@ -3,9 +3,9 @@
 //! scroll widget, since there's no vertical scrollbar.
 
 use std::cmp::Reverse;
-use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
 use buffer_diff::DiffHunkStatusKind;
 use gpui::AbsoluteLength;
@@ -17,11 +17,11 @@ use gpui::Axis as ScrollbarAxis;
 use gpui::BorderStyle;
 use gpui::Bounds;
 use gpui::ContentMask;
+use gpui::Context;
 use gpui::Corners;
 use gpui::CursorStyle;
 use gpui::DispatchPhase;
 use gpui::Edges;
-use gpui::Font;
 use gpui::HitboxBehavior;
 use gpui::Hsla;
 use gpui::IntoElement as _;
@@ -35,6 +35,7 @@ use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::StyleRefinement;
 use gpui::Styled as _;
+use gpui::Task;
 use gpui::Window;
 use gpui::div;
 use gpui::point;
@@ -51,7 +52,6 @@ use workspace::item::ItemBufferKind;
 use super::ColoredRange;
 use super::EditorElement;
 use super::EditorLayout;
-use super::LineWithInvisibles;
 use super::ScrollbarLayout;
 use super::ScrollbarLayoutInformation;
 use crate::DisplayRow;
@@ -61,60 +61,12 @@ use crate::EditorSnapshot;
 use crate::MINIMAP_FONT_SIZE;
 use crate::Point;
 use crate::RowExt as _;
-use crate::RowRangeExt as _;
 use crate::Selection;
 use crate::display_map::HighlightKey;
 use crate::display_map::ToDisplayPoint as _;
 use crate::scroll::ScrollOffset;
 use crate::scroll::ScrollPixelOffset;
 use crate::scroll::ScrollbarThumbState;
-
-/// Rows kept around the visible ones, as a multiple of the visible row count.
-const MINIMAP_ROW_CACHE_MARGIN: u32 = 2;
-
-/// Laid-out rows by display row.
-struct RowCache<L> {
-    rows: FxHashMap<u32, L>,
-}
-
-impl<L> Default for RowCache<L> {
-    fn default() -> RowCache<L> {
-        RowCache { rows: FxHashMap::default() }
-    }
-}
-
-impl<L> RowCache<L> {
-    /// Contiguous runs of `rows` that aren't cached.
-    fn missing(&self, rows: Range<u32>) -> Vec<Range<u32>> {
-        let mut missing: Vec<Range<u32>> = Vec::new();
-        for row in rows {
-            if self.rows.contains_key(&row) {
-                continue;
-            }
-            match missing.last_mut() {
-                Some(run) if run.end == row => run.end += 1,
-                _ => missing.push(row..row + 1),
-            }
-        }
-        missing
-    }
-
-    /// Drop rows more than `margin` rows away from `rows`.
-    fn retain_near(&mut self, rows: Range<u32>, margin: u32) {
-        let keep = rows.start.saturating_sub(margin)..rows.end.saturating_add(margin);
-        self.rows.retain(|row, _| keep.contains(row));
-    }
-}
-
-/// Minimap rows laid out from one display snapshot, reused while later
-/// snapshots lay out the same chunks ([`DisplaySnapshot::same_chunks_as`]).
-/// Scrolling the minimap then only lays out the rows it brings into view.
-#[derive(Default)]
-pub(crate) struct MinimapRowCache {
-    snapshot: Option<DisplaySnapshot>,
-    font: Option<(Font, Pixels)>,
-    rows: RowCache<LineWithInvisibles>,
-}
 
 type DrawnSelections = (Arc<[Selection<Anchor>]>, Option<Selection<Anchor>>);
 type HighlightRanges = Arc<[Range<Anchor>]>;
@@ -160,24 +112,77 @@ fn same_background_highlights<F>(
         })
 }
 
+/// How long a minimap may show text older than its editor's. A change to the
+/// text or its highlighting lays out every minimap row again, and one
+/// keystroke brings several (the edit, the reparse, semantic tokens,
+/// diagnostics), so they are drawn together at most this often.
+const MINIMAP_CONTENT_REFRESH_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Where a minimap stands on drawing its editor's changed text.
+#[derive(Default)]
+pub(crate) enum MinimapRefresh {
+    /// It shows the text it was last compared with.
+    #[default]
+    Idle,
+    /// The text changed; the task makes the refresh due.
+    Scheduled(#[expect(dead_code, reason = "held to keep the timer running")] Task<()>),
+    /// The interval passed: the next frame renders the minimap.
+    Due,
+}
+
+impl MinimapRefresh {
+    /// Whether a minimap whose editor's text changed is rendered in this frame.
+    const fn renders_changed_content(&self) -> bool {
+        matches!(self, MinimapRefresh::Due)
+    }
+
+    const fn is_scheduled(&self) -> bool {
+        matches!(self, MinimapRefresh::Scheduled(_))
+    }
+}
+
 impl Editor {
     /// Records what the minimap is about to draw from this editor and returns
-    /// whether that differs from what it drew last.
-    fn update_minimap_inputs(&mut self, snapshot: &DisplaySnapshot, window: &Window) -> bool {
+    /// whether it has to render: when `force`d, when anything but the text
+    /// changed, or when changed text is due ([`MinimapRefresh`]).
+    fn update_minimap_inputs(
+        &mut self,
+        snapshot: &DisplaySnapshot,
+        force: bool,
+        window: &Window,
+        cx: &Context<Editor>,
+    ) -> bool {
         let selections = drawn_selections(
             &self.selections.disjoint_anchors_arc(),
             self.selections.pending_anchor(),
             self.selections.line_mode(),
         );
         let focused = self.is_focused(window);
-        if let Some(inputs) = &self.minimap_inputs
+        if !force
+            && let Some(inputs) = &self.minimap_inputs
             && inputs.focused == focused
             && same_drawn_selections(inputs.selections.as_ref(), selections.as_ref())
             && same_background_highlights(&inputs.background_highlights, &self.background_highlights)
-            && snapshot.same_chunks_as(&inputs.snapshot)
         {
-            return false;
+            if snapshot.same_chunks_as(&inputs.snapshot) {
+                return false;
+            }
+            if !self.minimap_refresh.renders_changed_content() {
+                if !self.minimap_refresh.is_scheduled() {
+                    self.minimap_refresh = MinimapRefresh::Scheduled(cx.spawn(async move |editor, cx| {
+                        cx.background_executor().timer(MINIMAP_CONTENT_REFRESH_INTERVAL).await;
+                        editor
+                            .update(cx, |editor, cx| {
+                                editor.minimap_refresh = MinimapRefresh::Due;
+                                cx.notify();
+                            })
+                            .ok();
+                    }));
+                }
+                return false;
+            }
         }
+        self.minimap_refresh = MinimapRefresh::Idle;
         self.minimap_inputs = Some(MinimapInputs {
             snapshot: snapshot.clone(),
             selections,
@@ -193,61 +198,6 @@ impl Editor {
 }
 
 impl EditorElement {
-    /// The minimap's [`EditorElement::layout_lines`], reusing rows laid out in earlier frames.
-    pub(super) fn layout_minimap_lines(
-        &self,
-        rows: Range<DisplayRow>,
-        snapshot: &EditorSnapshot,
-        is_row_soft_wrapped: impl Copy + Fn(usize) -> bool,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Vec<LineWithInvisibles> {
-        let layout = |rows: Range<DisplayRow>, window: &mut Window, cx: &mut App| {
-            // Selection contrast tweaks depend on the visible range, not the row; blocks don't need them.
-            Self::layout_lines(rows, snapshot, &self.style, is_row_soft_wrapped, &[], None, window, cx)
-        };
-        if snapshot.is_empty() {
-            return layout(rows, window, cx);
-        }
-
-        let font = (self.style.text.font(), self.style.text.font_size.to_pixels(window.rem_size()));
-        let mut cache = self.editor.update(cx, |editor, _| mem::take(&mut editor.minimap_rows));
-        let unchanged = cache.font.as_ref() == Some(&font)
-            && cache.snapshot.as_ref().is_some_and(|cached| snapshot.display_snapshot.same_chunks_as(cached));
-        if !unchanged {
-            cache = MinimapRowCache {
-                snapshot: Some(snapshot.display_snapshot.clone()),
-                font: Some(font),
-                rows: RowCache::default(),
-            };
-        }
-
-        let mut fresh: FxHashMap<u32, LineWithInvisibles> = FxHashMap::default();
-        for missing in cache.rows.missing(rows.start.0..rows.end.0) {
-            let lines = layout(DisplayRow(missing.start)..DisplayRow(missing.end), window, cx);
-            fresh.extend(missing.zip(lines));
-        }
-        let mut lines = Vec::with_capacity(rows.len());
-        for row in rows.start.0..rows.end.0 {
-            if let Some(line) = fresh.remove(&row) {
-                if let Some(copy) = line.cacheable_clone() {
-                    cache.rows.rows.insert(row, copy);
-                }
-                lines.push(line);
-            } else if let Some(line) = cache.rows.rows.get(&row).and_then(LineWithInvisibles::cacheable_clone) {
-                lines.push(line);
-            }
-        }
-        if lines.len() != rows.len() {
-            // Callers index lines by row, so never hand back a gap.
-            self.editor.update(cx, |editor, _| editor.minimap_rows = MinimapRowCache::default());
-            return layout(rows, window, cx);
-        }
-        cache.rows.retain_near(rows.start.0..rows.end.0, rows.len() as u32 * MINIMAP_ROW_CACHE_MARGIN);
-        self.editor.update(cx, |editor, _| editor.minimap_rows = cache);
-        lines
-    }
-
     pub(super) fn layout_minimap(
         &self,
         snapshot: &EditorSnapshot,
@@ -325,9 +275,10 @@ impl EditorElement {
 
         let scrolled = minimap_editor
             .update(cx, |editor, cx| editor.set_scroll_position(point(0., minimap_scroll_top), window, cx));
-        let inputs_changed =
-            self.editor.update(cx, |editor, _| editor.update_minimap_inputs(&snapshot.display_snapshot, window));
-        if scrolled.0 || inputs_changed {
+        let render = self
+            .editor
+            .update(cx, |editor, cx| editor.update_minimap_inputs(&snapshot.display_snapshot, scrolled.0, window, cx));
+        if render {
             window.invalidate_cached_view(minimap_editor.entity_id());
         }
 
@@ -861,37 +812,26 @@ mod tests {
     use rustc_hash::FxHashMap;
     use text::SelectionGoal;
 
-    use super::RowCache;
+    use super::MinimapRefresh;
     use super::drawn_selections;
     use super::same_background_highlights;
     use super::same_drawn_selections;
     use crate::Selection;
     use crate::display_map::HighlightKey;
 
-    fn cache(rows: &[u32]) -> RowCache<()> {
-        let mut cache = RowCache::default();
-        cache.rows.extend(rows.iter().map(|row| (*row, ())));
-        cache
-    }
-
-    #[test]
-    fn missing_groups_uncached_rows_into_runs() {
-        assert_eq!(cache(&[]).missing(3..6), vec![3..6]);
-        assert_eq!(cache(&[3, 4, 5]).missing(3..6), Vec::<std::ops::Range<u32>>::new());
-        assert_eq!(cache(&[4, 7]).missing(2..9), vec![2..4, 5..7, 8..9]);
-    }
-
-    #[test]
-    fn retain_near_drops_rows_beyond_the_margin() {
-        let mut cache = cache(&[0, 5, 10, 20, 31, 40]);
-        cache.retain_near(20..30, 10);
-        let mut kept: Vec<u32> = cache.rows.keys().copied().collect();
-        kept.sort_unstable();
-        assert_eq!(kept, vec![10, 20, 31]);
-    }
-
     fn selection(start: Anchor, end: Anchor) -> Selection<Anchor> {
         Selection { id: 0, start, end, reversed: false, goal: SelectionGoal::None }
+    }
+
+    #[test]
+    fn changed_content_renders_only_once_due() {
+        assert!(!MinimapRefresh::Idle.renders_changed_content());
+        assert!(!MinimapRefresh::Idle.is_scheduled());
+        assert!(MinimapRefresh::Due.renders_changed_content());
+        assert!(!MinimapRefresh::Due.is_scheduled());
+        let scheduled = MinimapRefresh::Scheduled(gpui::Task::ready(()));
+        assert!(!scheduled.renders_changed_content());
+        assert!(scheduled.is_scheduled());
     }
 
     #[test]

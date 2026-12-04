@@ -312,11 +312,12 @@ pub use element::CursorLayout;
 pub use element::EditorElement;
 pub use element::HighlightedRange;
 pub use element::HighlightedRangeLine;
+use element::LineCache;
 use element::LineWithInvisibles;
 pub use element::MATCH_BOX_CORNER_RADIUS;
 pub use element::MATCH_BOX_INSET;
 use element::MinimapInputs;
-use element::MinimapRowCache;
+use element::MinimapRefresh;
 use element::PositionMap;
 pub use element::install_actions;
 use futures::FutureExt;
@@ -1183,10 +1184,11 @@ pub struct Editor {
     toggle_fold_multiple_buffers: Task<()>,
     _scroll_cursor_center_top_bottom_task: Task<()>,
     minimap: Option<Entity<Self>>,
-    /// Rows this editor laid out as a minimap, reused across frames.
-    minimap_rows: MinimapRowCache,
+    /// Rows this editor laid out, reused across frames.
+    line_cache: LineCache,
     /// What this editor's minimap drew from it when the minimap last rendered.
     minimap_inputs: Option<MinimapInputs>,
+    minimap_refresh: MinimapRefresh,
     change_list: ChangeList,
     number_deleted_lines: bool,
 
@@ -2081,8 +2083,9 @@ impl Editor {
             diff_hunk_renderer: None,
             diff_hunk_action_target: None,
             minimap: None,
-            minimap_rows: MinimapRowCache::default(),
+            line_cache: LineCache::default(),
             minimap_inputs: None,
+            minimap_refresh: MinimapRefresh::Idle,
             change_list: ChangeList::new(),
             mode,
             folding_newlines: Task::ready(()),

@@ -7,7 +7,7 @@ use super::Editor;
 use super::EditorStyle;
 use super::HighlightKey;
 // lint: expect(module_cycle)
-use super::MinimapRowCache;
+use super::LineCache;
 use super::MinimapVisibility;
 use super::Pixels;
 use super::Point;
@@ -57,9 +57,9 @@ impl Editor {
         let theme_changed = self.style.as_ref().is_some_and(|old| !std::ptr::eq(old.syntax, style.syntax));
         self.style = Some(style);
         if theme_changed {
-            // Laid-out minimap rows and marker quads hold the old colours.
+            // Laid-out rows and marker quads hold the old colours.
             // lint: expect(module_cycle)
-            self.minimap_rows = MinimapRowCache::default();
+            self.line_cache = LineCache::default();
             self.scrollbar_marker_state.dirty = true;
             cx.defer_in(window, |this, _, cx| this.refresh_theme_colors(cx));
         }
