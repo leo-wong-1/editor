@@ -6,10 +6,10 @@ use gpui::FontStyle;
 use gpui::FontWeight;
 use gpui::HighlightStyle;
 use gpui::Hsla;
+use gpui::SharedString;
 use gpui::WindowBackgroundAppearance;
 use gpui::rgb;
 use gpui::transparent_black;
-use gpui_shared_string::SharedString;
 
 use crate::AccentColors;
 use crate::Appearance;

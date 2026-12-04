@@ -36,6 +36,7 @@ use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::Render;
+use gpui::SharedString;
 use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
@@ -48,7 +49,6 @@ use gpui::div;
 use gpui::point;
 use gpui::px;
 use gpui::relative;
-use gpui_shared_string::SharedString;
 use icons::SvgIcon;
 use theme::built_in::BUFFER_LINE_HEIGHT;
 

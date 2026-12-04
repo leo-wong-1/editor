@@ -1,6 +1,6 @@
 use gpui::InteractiveElement;
+use gpui::SharedString;
 use gpui::Styled;
-use gpui_shared_string::SharedString;
 
 /// A trait for elements that can be made visible on hover by
 /// tracking a specific group.

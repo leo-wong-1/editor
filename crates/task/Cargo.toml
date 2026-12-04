@@ -8,7 +8,7 @@ doctest = false
 path = "src/task.rs"
 
 [dependencies]
-gpui_shared_string.workspace = true
+gpui.workspace = true
 rustc-hash.workspace = true
 
 [lints]

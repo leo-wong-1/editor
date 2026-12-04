@@ -4,8 +4,8 @@ mod styles;
 mod syntax_theme;
 
 use gpui::Hsla;
+use gpui::SharedString;
 use gpui::WindowBackgroundAppearance;
-use gpui_shared_string::SharedString;
 
 pub use crate::built_in::theme;
 pub use crate::styles::AccentColors;

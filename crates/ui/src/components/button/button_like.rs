@@ -18,6 +18,7 @@ use gpui::MouseUpEvent;
 use gpui::ParentElement;
 use gpui::Rems;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::StyleRefinement;
 use gpui::Styled as _;
@@ -25,7 +26,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::relative;
 use gpui::transparent_black;
-use gpui_shared_string::SharedString;
 use smallvec::SmallVec;
 
 use crate::Color;

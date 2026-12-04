@@ -3,11 +3,11 @@ use std::iter;
 use std::mem;
 use std::sync::Arc;
 
-use gpui_shared_string::SharedString;
 use rustc_hash::FxHashMap;
 
 use crate::FontId;
 use crate::Pixels;
+use crate::SharedString;
 use crate::TextRun;
 use crate::TextSystem;
 use crate::px;

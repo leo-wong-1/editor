@@ -9,7 +9,6 @@ name = "theme_test"
 path = "src/main.rs"
 
 [dependencies]
-gpui_shared_string.workspace = true
 gpui.workspace = true
 gpui_macos = { workspace = true, features = ["runtime_shaders"] }
 theme.workspace = true

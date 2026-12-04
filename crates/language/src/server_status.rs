@@ -1,4 +1,4 @@
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use serde::Deserialize;
 use serde::Serialize;
 

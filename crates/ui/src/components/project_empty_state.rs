@@ -6,10 +6,10 @@ use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui::div;
-use gpui_shared_string::SharedString;
 
 use crate::Button;
 use crate::Color;

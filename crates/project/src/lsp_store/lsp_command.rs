@@ -12,7 +12,7 @@ use gpui::App;
 use gpui::AsyncApp;
 use gpui::Entity;
 use gpui::FluentBuilder as _;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::BufferSnapshot;

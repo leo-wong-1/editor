@@ -24,7 +24,6 @@ use derive_more::Deref;
 use derive_more::FromStr;
 use derive_more::Sub;
 pub use font_features::FontFeatures;
-use gpui_shared_string::SharedString;
 use itertools::Itertools as _;
 pub(crate) use line::DecorationRun;
 pub use line::ShapedLine;
@@ -61,6 +60,7 @@ use crate::Pixels;
 use crate::PlatformTextSystem;
 use crate::Point;
 use crate::Result;
+use crate::SharedString;
 use crate::Size;
 // lint: expect(module_cycle)
 use crate::StrikethroughStyle;

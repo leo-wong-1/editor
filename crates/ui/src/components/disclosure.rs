@@ -7,8 +7,8 @@ use gpui::ElementId;
 use gpui::FluentBuilder as _;
 use gpui::IntoElement;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Window;
-use gpui_shared_string::SharedString;
 use icons::SvgIcon;
 
 use crate::ButtonCommon as _;

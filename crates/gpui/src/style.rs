@@ -4,7 +4,6 @@ use std::iter;
 use std::mem;
 use std::ops::Range;
 
-use gpui_shared_string::SharedString;
 use refineable::Refineable;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
@@ -36,6 +35,7 @@ use crate::Pixels;
 use crate::Point;
 use crate::PointRefinement;
 use crate::Rgba;
+use crate::SharedString;
 use crate::Size;
 use crate::SizeRefinement;
 // lint: expect(module_cycle)

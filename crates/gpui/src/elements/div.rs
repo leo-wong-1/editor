@@ -27,7 +27,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 use refineable::Refineable as _;
 use rustc_hash::FxHashMap;
@@ -78,6 +77,7 @@ use crate::Pixels;
 use crate::Point;
 use crate::Render;
 use crate::ScrollWheelEvent;
+use crate::SharedString;
 use crate::Size;
 use crate::Style;
 use crate::StyleRefinement;

@@ -9,7 +9,6 @@ path = "src/command_palette.rs"
 
 [dependencies]
 gpui_util.workspace = true
-gpui_shared_string.workspace = true
 actions.workspace = true
 async-channel.workspace = true
 fuzzy.workspace = true

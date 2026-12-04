@@ -1,7 +1,6 @@
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 
 use crate::App;
@@ -16,6 +15,7 @@ use crate::LayoutId;
 use crate::Pixels;
 use crate::Point;
 use crate::Radians;
+use crate::SharedString;
 use crate::Size;
 use crate::SpriteAnimation;
 use crate::StyleRefinement;

@@ -18,7 +18,6 @@ fuzzy.workspace = true
 getrandom = "0.4"
 git.workspace = true
 gpui.workspace = true
-gpui_shared_string.workspace = true
 gpui_util.workspace = true
 icons.workspace = true
 language.workspace = true

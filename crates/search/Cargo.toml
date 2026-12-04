@@ -12,7 +12,6 @@ sum_tree.workspace = true
 rope.workspace = true
 gpui_util.workspace = true
 icons.workspace = true
-gpui_shared_string.workspace = true
 actions.workspace = true
 async_macos.workspace = true
 anyhow.workspace = true

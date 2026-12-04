@@ -16,7 +16,6 @@ dependencies = [
  "anyhow",
  "editor",
  "gpui",
- "gpui_shared_string",
  "icons",
  "language",
  "lsp",
@@ -415,7 +414,6 @@ dependencies = [
  "async-channel",
  "fuzzy",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "picker",
  "theme",
@@ -561,7 +559,6 @@ dependencies = [
  "async_macos",
  "editor",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "itertools",
@@ -627,7 +624,6 @@ dependencies = [
  "go_to_line",
  "gpui",
  "gpui_macos",
- "gpui_shared_string",
  "gpui_util",
  "image_viewer",
  "language",
@@ -680,7 +676,6 @@ dependencies = [
  "fuzzy",
  "git",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "indexmap",
@@ -859,7 +854,6 @@ dependencies = [
  "futures",
  "fuzzy",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "language",
@@ -1074,7 +1068,6 @@ name = "fuzzy"
 version = "0.1.0"
 dependencies = [
  "gpui",
- "gpui_shared_string",
  "nucleo-matcher",
  "path",
 ]
@@ -1111,7 +1104,6 @@ dependencies = [
  "file_content",
  "futures",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "log",
  "path",
@@ -1145,7 +1137,6 @@ dependencies = [
  "git",
  "git_ui_core",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "indexmap",
@@ -1190,7 +1181,6 @@ dependencies = [
  "getrandom",
  "git",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "language",
@@ -1229,7 +1219,6 @@ dependencies = [
  "actions",
  "editor",
  "gpui",
- "gpui_shared_string",
  "language",
  "multi_buffer",
  "rope",
@@ -1252,7 +1241,6 @@ dependencies = [
  "etagere",
  "futures",
  "gpui_macros",
- "gpui_shared_string",
  "gpui_util",
  "image",
  "inventory",
@@ -1271,6 +1259,7 @@ dependencies = [
  "skrifa",
  "slotmap",
  "smallvec",
+ "smol_str",
  "strum",
  "sum_tree",
  "taffy",
@@ -1291,7 +1280,6 @@ dependencies = [
  "etagere",
  "futures",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "image",
  "itertools",
@@ -1319,14 +1307,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "gpui_shared_string"
-version = "0.1.0"
-dependencies = [
- "serde",
- "smol_str",
 ]
 
 [[package]]
@@ -1576,7 +1556,6 @@ dependencies = [
  "editor",
  "file_icons",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "language",
@@ -1683,7 +1662,6 @@ dependencies = [
  "futures",
  "globset",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "imara-diff",
  "lexer",
@@ -1717,7 +1695,6 @@ dependencies = [
  "file_icons",
  "fuzzy",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "language",
  "picker",
@@ -1735,7 +1712,6 @@ dependencies = [
  "fs",
  "gpui",
  "gpui_macos",
- "gpui_shared_string",
  "language",
  "languages",
  "lexer",
@@ -1753,7 +1729,6 @@ dependencies = [
  "anyhow",
  "editor",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "itertools",
@@ -1785,7 +1760,6 @@ dependencies = [
  "fs",
  "futures",
  "gpui",
- "gpui_shared_string",
  "itertools",
  "language",
  "lexer",
@@ -1914,7 +1888,6 @@ dependencies = [
  "async_macos",
  "futures",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "log",
  "lsp_types",
@@ -1932,7 +1905,6 @@ dependencies = [
  "editor",
  "fuzzy",
  "gpui",
- "gpui_shared_string",
  "language",
  "log",
  "lsp",
@@ -1954,7 +1926,6 @@ dependencies = [
  "file_icons",
  "fuzzy",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "language",
  "log",
@@ -2037,7 +2008,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "language",
@@ -2062,7 +2032,6 @@ dependencies = [
  "anyhow",
  "editor",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "language",
@@ -2175,7 +2144,6 @@ name = "notifications"
 version = "0.1.0"
 dependencies = [
  "gpui",
- "gpui_shared_string",
  "icons",
  "theme",
  "ui",
@@ -2383,7 +2351,6 @@ dependencies = [
  "fuzzy",
  "git",
  "gpui",
- "gpui_shared_string",
  "icons",
  "indexmap",
  "language",
@@ -2494,7 +2461,6 @@ dependencies = [
  "anyhow",
  "editor",
  "gpui",
- "gpui_shared_string",
  "icons",
  "language",
  "project",
@@ -2607,7 +2573,6 @@ dependencies = [
  "git",
  "globset",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "image",
  "indexmap",
@@ -2649,7 +2614,6 @@ dependencies = [
  "git",
  "git_ui_core",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "itertools",
@@ -2738,7 +2702,6 @@ dependencies = [
  "fs",
  "fuzzy",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "language",
@@ -2929,7 +2892,6 @@ dependencies = [
  "file_icons",
  "futures",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "itertools",
@@ -3188,7 +3150,6 @@ dependencies = [
  "actions",
  "file_icons",
  "gpui",
- "gpui_shared_string",
  "icons",
  "language",
  "multi_buffer",
@@ -3271,7 +3232,7 @@ dependencies = [
 name = "task"
 version = "0.1.0"
 dependencies = [
- "gpui_shared_string",
+ "gpui",
  "rustc-hash",
 ]
 
@@ -3345,7 +3306,6 @@ dependencies = [
  "editor",
  "futures",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "itertools",
@@ -3384,7 +3344,6 @@ name = "theme"
 version = "0.1.0"
 dependencies = [
  "gpui",
- "gpui_shared_string",
 ]
 
 [[package]]
@@ -3393,7 +3352,6 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_macos",
- "gpui_shared_string",
  "theme",
  "ui",
 ]
@@ -3507,7 +3465,6 @@ dependencies = [
  "git",
  "git_ui_core",
  "gpui",
- "gpui_shared_string",
  "icons",
  "project",
  "recent_projects",
@@ -3607,7 +3564,6 @@ dependencies = [
  "actions",
  "gpui",
  "gpui_macros",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "itertools",
@@ -4106,7 +4062,6 @@ dependencies = [
  "fs",
  "futures",
  "gpui",
- "gpui_shared_string",
  "gpui_util",
  "icons",
  "itertools",

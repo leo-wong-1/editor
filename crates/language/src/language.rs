@@ -78,7 +78,7 @@ pub use file::LocalFile;
 use gpui::App;
 use gpui::AsyncApp;
 use gpui::Entity;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 pub use highlight_map::HighlightId;
 use highlight_map::HighlightMap;
 pub use language_config::BlockCommentConfig;

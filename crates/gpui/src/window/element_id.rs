@@ -8,7 +8,6 @@ use std::ops;
 use std::path;
 use std::sync::Arc;
 
-use gpui_shared_string::SharedString;
 use smallvec::SmallVec;
 
 use super::FocusHandle;
@@ -16,6 +15,7 @@ use super::FocusId;
 use crate::EntityId;
 // lint: expect(module_cycle)
 use crate::GlobalElementId;
+use crate::SharedString;
 
 /// The ids of the elements being drawn, root first, with the hash of every
 /// prefix alongside: a [`GlobalElementId`] for the current element is then

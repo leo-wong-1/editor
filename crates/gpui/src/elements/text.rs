@@ -5,7 +5,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_shared_string::SharedString;
 use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use smallvec::SmallVec;
@@ -22,6 +21,7 @@ use crate::LayoutId;
 use crate::MeasureState;
 use crate::Pixels;
 use crate::Point;
+use crate::SharedString;
 use crate::Size;
 use crate::TextOverflow;
 use crate::TextRun;

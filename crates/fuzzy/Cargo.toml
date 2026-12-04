@@ -9,7 +9,6 @@ path = "src/fuzzy.rs"
 
 [dependencies]
 gpui.workspace = true
-gpui_shared_string.workspace = true
 nucleo = { package = "nucleo-matcher", version = "0.3" }
 path.workspace = true
 

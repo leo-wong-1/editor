@@ -7,8 +7,8 @@ use gpui::Hsla;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Window;
-use gpui_shared_string::SharedString;
 use icons::SvgIcon;
 
 use super::button_like::ButtonCommon;

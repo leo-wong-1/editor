@@ -3,11 +3,11 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::Rems;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 use gpui::rems;
-use gpui_shared_string::SharedString;
 
 use crate::font;
 use crate::rems_from_px;

@@ -12,7 +12,6 @@ actions.workspace = true
 git.workspace = true
 git_ui_core.workspace = true
 gpui.workspace = true
-gpui_shared_string.workspace = true
 icons.workspace = true
 project.workspace = true
 recent_projects.workspace = true

@@ -9,7 +9,6 @@ path = "src/markdown.rs"
 
 [dependencies]
 gpui_util.workspace = true
-gpui_shared_string.workspace = true
 rope.workspace = true
 icons.workspace = true
 refineable.workspace = true

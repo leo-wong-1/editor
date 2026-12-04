@@ -187,7 +187,7 @@ mod no_action {
     /// dispatch the named action, regardless of that action's context.
     ///
     #[derive(Clone, PartialEq, Eq)]
-    pub(crate) struct Unbind(pub(crate) gpui_shared_string::SharedString);
+    pub(crate) struct Unbind(pub(crate) crate::SharedString);
     action!(ed, Unbind, no_build);
 
     /// Returns whether or not this action represents a removed key binding.

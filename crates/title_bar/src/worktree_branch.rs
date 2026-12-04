@@ -9,7 +9,7 @@ use gpui::Entity;
 use gpui::FluentBuilder as _;
 use gpui::IntoElement as _;
 use gpui::ParentElement as _;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use icons::SvgIcon;
 use project::git_store::Repository;
 use ui::Button;
@@ -160,7 +160,7 @@ impl TitleBar {
 mod tests {
     use git::status::GitSummary;
     use git::status::TrackedSummary;
-    use gpui_shared_string::SharedString;
+    use gpui::SharedString;
     use ui::Color;
 
     use super::branch_status_icon;

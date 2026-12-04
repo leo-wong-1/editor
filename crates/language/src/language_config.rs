@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use regex::Regex;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;

@@ -3,7 +3,8 @@ use std::fmt;
 
 use anyhow::Context as _;
 use anyhow::Result;
-use gpui_shared_string::SharedString;
+
+use crate::SharedString;
 
 /// A datastructure for resolving whether an action should be dispatched
 /// at this point in the element tree. Contains a set of identifiers

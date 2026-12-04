@@ -1,7 +1,7 @@
 use std::borrow::Borrow;
 use std::sync::Arc;
 
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use path::rel_path::RelPath;
 
 /// Represents a manifest query; given a path to a file, the manifest provider is tasked with finding a path to the directory containing the manifest for that file.

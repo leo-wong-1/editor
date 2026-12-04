@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncApp;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use language::ClientCommand;
 use language::CodeLabel;
 use language::ContextProvider;

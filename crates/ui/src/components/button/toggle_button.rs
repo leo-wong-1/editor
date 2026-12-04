@@ -8,11 +8,11 @@ use gpui::FluentBuilder as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui::div;
 use gpui::relative;
-use gpui_shared_string::SharedString;
 
 use crate::ButtonCommon as _;
 use crate::ButtonLike;

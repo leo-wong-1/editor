@@ -12,7 +12,6 @@ path = "src/ui.rs"
 actions.workspace = true
 gpui.workspace = true
 gpui_macros.workspace = true
-gpui_shared_string.workspace = true
 gpui_util.workspace = true
 icons.workspace = true
 itertools.workspace = true

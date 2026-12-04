@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui::App;
 use gpui::Global;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use language::ManifestName;
 use language::ManifestProvider;
 use parking_lot::RwLock;

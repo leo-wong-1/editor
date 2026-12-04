@@ -19,6 +19,7 @@ use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Stateful;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
@@ -28,7 +29,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::transparent_black;
 use gpui::uniform_list;
-use gpui_shared_string::SharedString;
 
 use crate::HeaderResizeInfo;
 use crate::RedistributableColumnsState;

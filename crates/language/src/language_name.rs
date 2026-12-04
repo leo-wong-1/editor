@@ -2,7 +2,7 @@ use std::borrow::Borrow;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::SeqCst;
 
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use serde::Deserialize;
 use serde::Serialize;
 

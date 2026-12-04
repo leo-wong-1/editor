@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use linkify::LinkFinder;
 use pulldown_cmark::Alignment;
 use pulldown_cmark::CowStr;

@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::HighlightStyle;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use text::ToPoint;
 use theme::SyntaxTheme;
 

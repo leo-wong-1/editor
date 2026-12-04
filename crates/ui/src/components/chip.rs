@@ -7,10 +7,10 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Window;
-use gpui_shared_string::SharedString;
 use icons::SvgIcon;
 
 use crate::Color;

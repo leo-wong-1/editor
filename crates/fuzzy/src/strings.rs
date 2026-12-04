@@ -6,7 +6,7 @@ use std::sync::atomic;
 use std::sync::atomic::AtomicBool;
 
 use gpui::BackgroundExecutor;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use nucleo::Utf32Str;
 
 use crate::Cancelled;

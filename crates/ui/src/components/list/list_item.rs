@@ -14,6 +14,7 @@ use gpui::MouseDownEvent;
 use gpui::ParentElement;
 use gpui::Pixels;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Window;
@@ -21,7 +22,6 @@ use gpui::div;
 use gpui::px;
 use gpui::relative;
 use gpui::rems;
-use gpui_shared_string::SharedString;
 use smallvec::SmallVec;
 
 use crate::Disclosure;

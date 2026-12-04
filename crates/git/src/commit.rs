@@ -3,7 +3,7 @@ use std::str::FromStr as _;
 
 use anyhow::Context as _;
 use anyhow::Result;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 

@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use gpui::App;
+use gpui::SharedString;
 use gpui::Task;
-use gpui_shared_string::SharedString;
 use lsp::LanguageServerName;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;

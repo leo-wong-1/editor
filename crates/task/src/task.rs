@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use rustc_hash::FxHashMap;
 
 /// Everything needed to spawn a task in a terminal tab.

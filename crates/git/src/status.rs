@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use anyhow::anyhow;
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 use gpui_util::ResultExt as _;
 use path::rel_path::RelPath;
 use rustc_hash::FxHashMap;

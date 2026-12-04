@@ -8,8 +8,8 @@ use gpui::ElementId;
 use gpui::Entity;
 use gpui::IntoElement;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Window;
-use gpui_shared_string::SharedString;
 
 use crate::ButtonCommon as _;
 use crate::Color;

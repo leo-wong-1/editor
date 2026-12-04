@@ -15,4 +15,3 @@
 
 # framework
 - replace anyhow and thiserror with exception
-- replace gpui_shared_string with static string pool?

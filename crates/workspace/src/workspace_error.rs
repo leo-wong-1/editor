@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use gpui_shared_string::SharedString;
+use gpui::SharedString;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorSeverity {

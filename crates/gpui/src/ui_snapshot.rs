@@ -4,7 +4,6 @@
 //! together with the rest of their paint output.
 
 use anyhow::Result;
-use gpui_shared_string::SharedString;
 use image::RgbaImage;
 
 use crate::App;
@@ -13,6 +12,7 @@ use crate::FocusHandle;
 use crate::FocusId;
 use crate::GlobalElementId;
 use crate::Pixels;
+use crate::SharedString;
 use crate::Window;
 use crate::px;
 

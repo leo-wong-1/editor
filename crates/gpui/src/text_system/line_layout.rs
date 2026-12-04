@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use gpui_shared_string::SharedString;
 use lru::LruCache;
 use rustc_hash::FxBuildHasher;
 use rustc_hash::FxHashMap;
@@ -23,6 +22,7 @@ use crate::Pixels;
 // lint: expect(module_cycle)
 use crate::PlatformTextSystem;
 use crate::Point;
+use crate::SharedString;
 use crate::Size;
 use crate::point;
 use crate::px;

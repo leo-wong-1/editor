@@ -6,11 +6,11 @@ use gpui::HighlightStyle;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::StyleRefinement;
 use gpui::Styled as _;
 use gpui::StyledText;
 use gpui::Window;
-use gpui_shared_string::SharedString;
 
 use crate::Color;
 use crate::LabelCommon;

@@ -14,10 +14,10 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui::div;
-use gpui_shared_string::SharedString;
 
 use crate::Color;
 use crate::KeyBinding;

@@ -9,7 +9,6 @@ path = "src/theme.rs"
 
 [dependencies]
 gpui.workspace = true
-gpui_shared_string.workspace = true
 
 [lints]
 workspace = true

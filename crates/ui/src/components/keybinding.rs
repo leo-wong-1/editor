@@ -10,11 +10,11 @@ use gpui::KeybindingKeystroke;
 use gpui::Modifiers;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
+use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Window;
 use gpui::div;
 use gpui::relative;
-use gpui_shared_string::SharedString;
 use icons::SvgIcon;
 
 use crate::Color;
