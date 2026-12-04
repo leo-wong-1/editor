@@ -2403,7 +2403,6 @@ impl Pane {
             .flatten();
 
         let total_items = self.items.len();
-        let has_multibuffer_items = self.items.iter().any(|item| item.buffer_kind(cx) == ItemBufferKind::Multibuffer);
         let has_items_to_left = ix > 0;
         let has_items_to_right = ix < total_items - 1;
         let is_pinned = self.is_tab_pinned(ix);
@@ -2428,6 +2427,8 @@ impl Pane {
                 let close_items_to_the_right_action = CloseItemsToTheRight { close_pinned: false };
                 let close_all_items_action = CloseAllItems { save_intent: None, close_pinned: false };
                 if let Some(pane) = pane.upgrade() {
+                    let has_multibuffer_items =
+                        pane.read(cx).items.iter().any(|item| item.buffer_kind(cx) == ItemBufferKind::Multibuffer);
                     menu = menu
                         .item(ContextMenuItem::Entry(
                             ContextMenuEntry::new("Close")
