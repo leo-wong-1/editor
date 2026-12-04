@@ -163,6 +163,7 @@ static BUFFER_SEARCH_BAR_ACTIONS: std::sync::LazyLock<gpui::ActionTable<BufferSe
         t.add(BufferSearchBar::previous_history_query);
         t.add(BufferSearchBar::next_history_query);
         t.add(BufferSearchBar::dismiss);
+        t.add(|this, action: &FocusEditor, window, cx| this.focus_editor(action, window, cx));
         t.add(BufferSearchBar::select_next_match);
         t.add(BufferSearchBar::select_prev_match);
         t.add(|this, _: &CopyPath, window, cx| {
