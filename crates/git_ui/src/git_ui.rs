@@ -637,7 +637,7 @@ fn copy_branch_name(workspace: &Workspace, cx: &mut Context<Workspace>) {
 struct RefPickerModal {
     editor: Entity<Editor>,
     repo: Entity<Repository>,
-    workspace: Entity<Workspace>,
+    workspace: WeakEntity<Workspace>,
     commit_details: Option<CommitDetails>,
     lookup_task: Option<Task<()>>,
     _editor_subscription: Subscription,
@@ -646,7 +646,7 @@ struct RefPickerModal {
 impl RefPickerModal {
     fn new(
         repo: Entity<Repository>,
-        workspace: Entity<Workspace>,
+        workspace: WeakEntity<Workspace>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -741,7 +741,7 @@ impl RefPickerModal {
                         workspace.update(cx, |workspace, cx| {
                             let error = anyhow::anyhow!("View commit failed");
                             Self::show_git_error_toast(&git_ref_string, error, workspace, cx);
-                        });
+                        })?;
                     }
                 }
 
@@ -834,8 +834,8 @@ fn show_ref_picker(workspace: &mut Workspace, _: &git::ViewCommit, window: &mut 
         return;
     };
 
-    let workspace_entity = cx.entity();
-    workspace.toggle_modal(window, cx, |window, cx| RefPickerModal::new(repo, workspace_entity, window, cx));
+    let workspace_handle = cx.weak_entity();
+    workspace.toggle_modal(window, cx, |window, cx| RefPickerModal::new(repo, workspace_handle, window, cx));
 }
 
 /// What the remote button does for a branch, by how it stands against its
