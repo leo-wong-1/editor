@@ -603,7 +603,7 @@ dependencies = [
 
 [[package]]
 name = "ed"
-version = "2.24.0"
+version = "2.25.0"
 dependencies = [
  "actions",
  "activity_indicator",
