@@ -605,6 +605,7 @@ impl Editor {
     /// history pane while in that mode, any other in `workspace_pane`.
     /// Activating the tab reads the pane's items, so none of them may be
     /// being updated: `open_buffers_in_workspace` defers for those callers.
+    /// Returns the tab's editor.
     pub fn open_buffer_in_workspace(
         workspace: &mut Workspace,
         buffer: Entity<language::Buffer>,
@@ -614,7 +615,7 @@ impl Editor {
         workspace_pane: &Entity<Pane>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) {
+    ) -> Entity<Self> {
         let buffer_read = buffer.read(cx);
         let (has_file, is_project_file) = if let Some(file) = buffer_read.file() {
             (true, worktree::File::from_dyn(Some(file)).is_some())
@@ -670,6 +671,7 @@ impl Editor {
             });
             editor.nav_history = nav_history;
         });
+        editor
     }
 }
 

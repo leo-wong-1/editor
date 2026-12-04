@@ -72,6 +72,7 @@ use project::ProjectPath;
 use project::git_store::CommitDiff;
 use project::git_store::CommitFile;
 use project::git_store::Repository;
+use project::git_store::RepositoryId;
 use project::git_store::UnshallowState;
 use rope::Point;
 use rope::Rope;
@@ -166,21 +167,14 @@ pub(crate) struct CommitView {
     _follow_selection_task: Option<Task<()>>,
     _load_diff_task: Task<Result<()>>,
     _details_subscription: Subscription,
-    _revision_subscriptions: Vec<Subscription>,
-}
-
-/// Keeps a commit view alive while one of its revision tabs is open, since the
-/// revision's sidebar acts through it and it may not be open as a tab.
-struct CommitViewOwner(Entity<CommitView>);
-
-impl Addon for CommitViewOwner {
-    fn to_any(&self) -> &dyn Any {
-        self
-    }
+    _workspace_subscription: Subscription,
 }
 
 pub(crate) struct GitBlob {
     pub(crate) path: RepoPath,
+    pub(crate) repository_id: RepositoryId,
+    /// The full sha of the commit this file is at.
+    pub(crate) sha: SharedString,
     pub(crate) worktree_id: WorktreeId,
     pub(crate) is_deleted: bool,
     pub(crate) is_binary: bool,
@@ -277,27 +271,158 @@ pub(crate) fn open_file_in_project(
 
 struct ProjectFileNotFound;
 
+/// Brings forward the tab already showing `path` of `repository_id` at commit
+/// `sha`: that revision's blame for `blame`, its revision tab otherwise.
+pub(crate) fn activate_revision_tab(
+    workspace: &mut Workspace,
+    repository_id: RepositoryId,
+    sha: &str,
+    path: &RepoPath,
+    blame: bool,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> bool {
+    let history_panes = workspace.git_history_panes();
+    let found = history_panes.iter().copied().chain(workspace.panes()).find_map(|pane| {
+        let ix = pane.read(cx).items().position(|item| {
+            let Some(editor) = item.downcast::<Editor>() else {
+                return false;
+            };
+            let editor = editor.read(cx);
+            let has_blame = editor.blame().is_some_and(|git_blame| git_blame.read(cx).highlighted_sha().is_some());
+            let file = editor.buffer().read(cx).as_singleton().and_then(|buffer| buffer.read(cx).file().cloned());
+            has_blame == blame
+                && file.is_some_and(|file| {
+                    GitBlob::of(file.as_ref()).is_some_and(|blob| blob.is_revision(repository_id, sha, path))
+                })
+        })?;
+        Some((pane.clone(), ix, history_panes.contains(&pane)))
+    });
+    let Some((pane, ix, in_history)) = found else {
+        return false;
+    };
+    if in_history {
+        workspace.set_active_git_history_pane(&pane, window, cx);
+    }
+    pane.update(cx, |pane, cx| pane.activate_item(ix, true, true, window, cx));
+    true
+}
+
+/// Opens `repo_path` of commit `sha` on its own, building only that file: its
+/// revision tab at the first change, or its file diff for `file_diff`. Nothing
+/// opens for a path the commit doesn't change, nor for a binary file's
+/// revision. `commit_diff` is the commit's already loaded diff, if any.
+/// Tabs are opened from a spawned task, as the caller may be a pane's item
+/// being updated (the graph).
+pub(crate) fn open_commit_file(
+    sha: SharedString,
+    repository: Entity<Repository>,
+    workspace: WeakEntity<Workspace>,
+    repo_path: RepoPath,
+    file_diff: bool,
+    commit_diff: Option<Arc<CommitDiff>>,
+    window: &Window,
+    cx: &App,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            let workspace = workspace.upgrade().context("workspace dropped")?;
+            let activated = workspace.update_in(cx, |workspace, window, cx| {
+                workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
+                activate_commit_file_tab(workspace, &repository, &sha, &repo_path, file_diff, window, cx)
+            })?;
+            if activated {
+                return Ok(());
+            }
+            let commit_diff = match commit_diff {
+                Some(commit_diff) => commit_diff,
+                None => Arc::new(
+                    repository
+                        .update(cx, |repository, cx| repository.load_commit_diff(sha.to_string(), false, cx))
+                        .await?,
+                ),
+            };
+            let Some(file) = commit_diff.files.iter().find(|file| file.path == repo_path) else {
+                return Ok(());
+            };
+            if file.is_binary && !file_diff {
+                return Ok(());
+            }
+            let (project, language_registry) = workspace.read_with(cx, |workspace, cx| {
+                let project = workspace.project().clone();
+                let language_registry = Arc::clone(project.read(cx).languages());
+                (project, language_registry)
+            });
+            let loaded = load_commit_file(file, &sha, &repository, &project, &language_registry, cx.clone()).await?;
+            let diff_stat = file_diff_stats(file);
+            cx.update(|window, cx| {
+                let activated = workspace.update(cx, |workspace, cx| {
+                    activate_commit_file_tab(workspace, &repository, &sha, &repo_path, file_diff, window, cx)
+                });
+                if activated {
+                    return;
+                }
+                let semantics_provider =
+                    Rc::new(RevisionSemanticsProvider::new(project.downgrade(), repository.downgrade()));
+                let pane = workspace.read(cx).git_history_pane().clone();
+                if file_diff {
+                    let source = CommitFileSource { sha, diff_stat };
+                    let file_diff = SoloDiffView::open_or_focus_commit_file(
+                        source,
+                        repository,
+                        repo_path,
+                        loaded.buffer,
+                        loaded.buffer_diff,
+                        semantics_provider,
+                        pane,
+                        workspace,
+                        window,
+                        cx,
+                    );
+                    window.focus(&file_diff.focus_handle(cx), cx);
+                } else {
+                    let point = loaded.excerpt_ranges.first().map_or(Point::zero(), |range| range.start);
+                    let offset = BufferOffset(loaded.buffer.read(cx).point_to_offset(point));
+                    let editor = workspace.update(cx, |workspace, cx| {
+                        let buffer = loaded.buffer;
+                        Editor::open_buffer_in_workspace(
+                            workspace,
+                            buffer,
+                            vec![offset..offset],
+                            None,
+                            false,
+                            &pane,
+                            window,
+                            cx,
+                        )
+                    });
+                    editor.update(cx, |editor, _| editor.set_semantics_provider(Some(semantics_provider)));
+                }
+            })
+        })
+        .detach_and_log_err(cx);
+}
+
+/// Brings forward the revision tab, or the file diff for `file_diff`, already
+/// showing `repo_path` at commit `sha`.
+fn activate_commit_file_tab(
+    workspace: &mut Workspace,
+    repository: &Entity<Repository>,
+    sha: &str,
+    repo_path: &RepoPath,
+    file_diff: bool,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> bool {
+    if file_diff {
+        SoloDiffView::focus_commit_file(workspace, repository, repo_path, sha, window, cx).is_some()
+    } else {
+        activate_revision_tab(workspace, repository.read(cx).id, sha, repo_path, false, window, cx)
+    }
+}
+
 fn project_file_not_found_message(repo_path: &RepoPath) -> String {
     format!("{} is not in the project. It may have been moved or deleted.", repo_path.display())
-}
-
-/// The changed file a commit view shows once that file is built.
-#[derive(Debug, PartialEq)]
-enum InitialFile {
-    /// Scroll the diff to the file, leaving focus in the sidebar when set.
-    Scroll(RepoPath, bool),
-    Revision(RepoPath),
-    FileDiff(RepoPath),
-}
-
-impl InitialFile {
-    const fn path(&self) -> &RepoPath {
-        match self {
-            InitialFile::Scroll(repo_path, _) | InitialFile::Revision(repo_path) | InitialFile::FileDiff(repo_path) => {
-                repo_path
-            }
-        }
-    }
 }
 
 /// How many changed files a commit view builds at once.
@@ -358,7 +483,7 @@ impl Addon for CommitDiffAddon {
             let commit_view = self.commit_view.clone();
             menu.entry("Open File Diff", None, move |window, cx| {
                 if let Some(commit_view) = commit_view.upgrade() {
-                    CommitView::open_file_diff(&commit_view, &repo_path, false, window, cx);
+                    CommitView::open_file_diff(&commit_view, &repo_path, window, cx);
                 }
             })
         })
@@ -432,7 +557,6 @@ impl CommitView {
         window: &Window,
         cx: &App,
     ) {
-        let initial_file = Some(InitialFile::Scroll(repo_path, focus_sidebar));
         CommitView::open_with_options(
             commit_sha,
             repo,
@@ -440,59 +564,7 @@ impl CommitView {
             None,
             None,
             false,
-            initial_file,
-            commit_diff,
-            window,
-            cx,
-        );
-    }
-
-    /// Opens the commit view and `repo_path`'s revision tab as soon as its
-    /// diff is built. `commit_diff` is the commit's already loaded diff, if any.
-    pub(crate) fn open_revision(
-        commit_sha: String,
-        repo: WeakEntity<Repository>,
-        workspace: WeakEntity<Workspace>,
-        repo_path: RepoPath,
-        commit_diff: Option<Arc<CommitDiff>>,
-        window: &Window,
-        cx: &App,
-    ) {
-        let initial_file = Some(InitialFile::Revision(repo_path));
-        CommitView::open_with_options(
-            commit_sha,
-            repo,
-            workspace,
-            None,
-            None,
-            false,
-            initial_file,
-            commit_diff,
-            window,
-            cx,
-        );
-    }
-
-    /// Opens the commit view and `repo_path`'s file diff as soon as its diff
-    /// is built. `commit_diff` is the commit's already loaded diff, if any.
-    pub(crate) fn open_file_diff_at(
-        commit_sha: String,
-        repo: WeakEntity<Repository>,
-        workspace: WeakEntity<Workspace>,
-        repo_path: RepoPath,
-        commit_diff: Option<Arc<CommitDiff>>,
-        window: &Window,
-        cx: &App,
-    ) {
-        let initial_file = Some(InitialFile::FileDiff(repo_path));
-        CommitView::open_with_options(
-            commit_sha,
-            repo,
-            workspace,
-            None,
-            None,
-            false,
-            initial_file,
+            Some((repo_path, focus_sidebar)),
             commit_diff,
             window,
             cx,
@@ -506,7 +578,7 @@ impl CommitView {
         stash: Option<usize>,
         file_filter: Option<RepoPath>,
         ignore_shallow_boundary: bool,
-        initial_file: Option<InitialFile>,
+        scroll_to: Option<(RepoPath, bool)>,
         loaded_diff: Option<Arc<CommitDiff>>,
         window: &Window,
         cx: &App,
@@ -514,8 +586,6 @@ impl CommitView {
         window
             .spawn(cx, async move |cx| {
                 let repo = repo.upgrade()?;
-                // From the graph, a revision or file diff opens without the commit view's tab.
-                let as_tab = !matches!(initial_file, Some(InitialFile::Revision(_) | InitialFile::FileDiff(_)));
                 // A commit never changes, so the view built for it is shown
                 // again. Loading past a shallow boundary builds another diff.
                 let existing = if ignore_shallow_boundary {
@@ -541,7 +611,7 @@ impl CommitView {
                     let (commit_diff, commit_details) = futures::join!(commit_diff, commit_details);
                     let commit_diff = commit_diff.log_err()?;
                     let commit_details = commit_details.log_err()?;
-                    let first_file = initial_file.as_ref().map(|file| file.path().clone());
+                    let first_file = scroll_to.as_ref().map(|(repo_path, _)| repo_path.clone());
                     workspace
                         .update_in(cx, |workspace, window, cx| {
                             let project = workspace.project().clone();
@@ -567,26 +637,26 @@ impl CommitView {
                 };
                 workspace
                     .update_in(cx, |workspace, window, cx| {
-                        if as_tab {
-                            Self::show_tab(&commit_view, workspace, window, cx);
-                        }
+                        Self::show_tab(&commit_view, workspace, window, cx);
                         workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
                     })
                     .log_err()?;
-                // A view without a tab is held here until the file's tab holds
-                // it, so it is released when no tab opens (e.g. a binary file).
-                if let Some(initial_file) = initial_file {
-                    let ready = commit_view.update(cx, |view, cx| view.file_ready(initial_file.path(), cx));
+                if let Some((repo_path, focus_sidebar)) = scroll_to {
+                    let ready = commit_view.update(cx, |view, cx| view.file_ready(&repo_path, cx));
                     ready.await.ok();
-                    cx.update(|window, cx| Self::show_file(&commit_view, &initial_file, window, cx)).log_err()?;
+                    cx.update(|window, cx| {
+                        let details = commit_view.read(cx).details.clone();
+                        details.update(cx, |details, cx| details.reveal_file(&repo_path, cx));
+                        Self::scroll_to_file(&commit_view, &repo_path, focus_sidebar, window, cx);
+                    })
+                    .log_err()?;
                 }
                 Some(())
             })
             .detach();
     }
 
-    /// The view already built for this commit, whether it has a tab or is
-    /// only held by its revision and file diff tabs.
+    /// The view already open for this commit.
     fn find(
         workspace: &Workspace,
         repository: &Entity<Repository>,
@@ -595,17 +665,14 @@ impl CommitView {
         file_filter: Option<&RepoPath>,
         cx: &App,
     ) -> Option<Entity<Self>> {
-        workspace.git_history_panes().into_iter().flat_map(|pane| pane.read(cx).items()).find_map(|item| {
-            let commit_view = item
-                .downcast::<CommitView>()
-                .or_else(|| item.downcast::<Editor>()?.read(cx).addon::<CommitViewOwner>().map(|owner| owner.0.clone()))
-                .or_else(|| item.downcast::<SoloDiffView>()?.read(cx).commit_view()?.clone().downcast().ok())?;
-            let view = commit_view.read(cx);
-            (view.repository == *repository
-                && view.commit.sha.as_ref() == sha
-                && view.stash == stash
-                && view.file_filter.as_ref() == file_filter)
-                .then_some(commit_view)
+        workspace.git_history_panes().into_iter().find_map(|pane| {
+            pane.read(cx).items_of_type::<CommitView>().find(|commit_view| {
+                let view = commit_view.read(cx);
+                view.repository == *repository
+                    && view.commit.sha.as_ref() == sha
+                    && view.stash == stash
+                    && view.file_filter.as_ref() == file_filter
+            })
         })
     }
 
@@ -677,11 +744,11 @@ impl CommitView {
                 Self::handle_details_event(&this, event, window, cx);
             }
         });
-        let workspace_subscription = cx.subscribe_in(&workspace_entity, window, |view, _, event, window, cx| {
+        let workspace_subscription = cx.subscribe(&workspace_entity, |view, _, event, cx| {
             if let workspace::Event::GitHistoryItemAdded { item } = event
                 && let Some(editor) = item.downcast::<Editor>()
             {
-                view.adopt_revision_editor(&editor, window, cx);
+                view.adopt_revision_editor(&editor, cx);
             }
         });
 
@@ -716,14 +783,13 @@ impl CommitView {
         // rest of the commit.
         let load_diff_task = cx.spawn_in(window, async move |this, cx| {
             let result = async {
-                let short_sha = commit_sha.get(0..git::SHORT_SHA_LENGTH).unwrap_or(&commit_sha);
                 let order = file_load_order(&commit_diff.files, file_filter_clone.as_ref(), first_file.as_ref());
                 let file_cx = cx.clone();
                 let mut loaded_files = stream::iter(order)
                     .map(|ix| {
                         load_commit_file(
                             &commit_diff.files[ix],
-                            short_sha,
+                            &commit_sha,
                             &repository_clone,
                             &project_clone,
                             &language_registry,
@@ -809,7 +875,7 @@ impl CommitView {
             _follow_selection_task: None,
             _load_diff_task: load_diff_task,
             _details_subscription: details_subscription,
-            _revision_subscriptions: vec![workspace_subscription],
+            _workspace_subscription: workspace_subscription,
         }
     }
 
@@ -925,35 +991,17 @@ impl CommitView {
             )
     }
 
-    /// Gives a tab showing one of this commit's file revisions the commit's
-    /// sidebar, revealing that file whenever the tab is focused, and the
-    /// diff's go to definition through the file's current version.
-    fn adopt_revision_editor(&mut self, editor: &Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(buffer) = self.revision_buffer(editor, cx) else {
+    /// Gives a tab showing one of this commit's file revisions, however it
+    /// was opened, the diff's go to definition through the file's current version.
+    fn adopt_revision_editor(&self, editor: &Entity<Editor>, cx: &mut Context<Self>) {
+        let Some(buffer) = editor.read(cx).buffer().read(cx).as_singleton() else {
             return;
         };
-        let Some(file) = buffer.read(cx).file() else {
+        if self.multibuffer.read(cx).buffer(buffer.read(cx).buffer_id()).is_none() {
             return;
-        };
-        let repo_path = RepoPath::from_rel_path(file.path());
+        }
         let provider = Rc::clone(&self.semantics_provider);
-        let owner = cx.entity();
-        editor.update(cx, |editor, _| {
-            editor.set_side_card(Some(self.details.clone().into()));
-            editor.set_semantics_provider(Some(provider));
-            editor.register_addon(CommitViewOwner(owner));
-        });
-        self.details.update(cx, |details, cx| details.reveal_file(&repo_path, cx));
-        let focus_handle = editor.read(cx).focus_handle(cx);
-        self._revision_subscriptions.push(cx.on_focus_in(&focus_handle, window, move |this, _, cx| {
-            this.details.update(cx, |details, cx| details.reveal_file(&repo_path, cx));
-        }));
-    }
-
-    /// The buffer of `editor` when it shows one of this commit's file revisions.
-    fn revision_buffer(&self, editor: &Entity<Editor>, cx: &App) -> Option<Entity<Buffer>> {
-        let buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
-        self.multibuffer.read(cx).buffer(buffer.read(cx).buffer_id())
+        editor.update(cx, |editor, _| editor.set_semantics_provider(Some(provider)));
     }
 
     /// The buffer of `repo_path` at this commit, once that file is built.
@@ -974,36 +1022,6 @@ impl CommitView {
         ready
     }
 
-    /// Whether the active history tab is another tab showing this commit's
-    /// sidebar: one of its file revisions, or a preview of one.
-    fn is_sidebar_beside_other_tab(this: &Entity<Self>, cx: &App) -> bool {
-        let view = this.read(cx);
-        let Some(workspace) = view.workspace.upgrade() else {
-            return false;
-        };
-        let Some(active_item) = workspace.read(cx).git_history_pane().read(cx).active_item() else {
-            return false;
-        };
-        shows_sidebar_beside_other_tab(
-            active_item.item_id(),
-            active_item.side_card(cx).map(|side_card| side_card.entity_id()),
-            this.entity_id(),
-            view.details.entity_id(),
-        )
-    }
-
-    /// Whether the active history tab is a file diff of this commit, so a
-    /// click on a changed file keeps showing file diffs.
-    fn is_file_diff_active(&self, cx: &App) -> bool {
-        let Some(workspace) = self.workspace.upgrade() else {
-            return false;
-        };
-        let active_item = workspace.read(cx).git_history_pane().read(cx).active_item();
-        active_item
-            .and_then(|item| item.downcast::<SoloDiffView>())
-            .is_some_and(|view| view.read(cx).commit_sha() == Some(self.commit.sha.as_ref()))
-    }
-
     // The functions below open and activate tabs, which reads this view and
     // updates the workspace. So they take the view's handle and run with
     // neither being updated, instead of deferring the tab work.
@@ -1015,28 +1033,20 @@ impl CommitView {
         };
         match event {
             CommitDetailsEvent::OpenFile(repo_path) => {
-                let focus_sidebar = true;
                 reveal(repo_path, cx);
-                if this.read(cx).is_file_diff_active(cx) {
-                    Self::open_file_diff(this, repo_path, focus_sidebar, window, cx);
-                } else if Self::is_sidebar_beside_other_tab(this, cx) {
-                    Self::open_file_revision(this, repo_path, focus_sidebar, window, cx);
-                } else {
-                    Self::scroll_to_file(this, repo_path, focus_sidebar, window, cx);
-                }
+                Self::scroll_to_file(this, repo_path, true, window, cx);
             }
-            // Arrowing through the files moves the diff along, as the git panel
-            // does. A revision or file diff tab stays until a file is opened.
+            // Arrowing through the files moves the diff along, as the git panel does.
             CommitDetailsEvent::SelectFile(repo_path) => {
                 Self::follow_selection(this, repo_path, window, cx);
             }
             CommitDetailsEvent::OpenRevision(repo_path) => {
                 reveal(repo_path, cx);
-                Self::open_file_revision(this, repo_path, false, window, cx);
+                Self::open_file_revision(this, repo_path, window, cx);
             }
             CommitDetailsEvent::OpenFileDiff(repo_path) => {
                 reveal(repo_path, cx);
-                Self::open_file_diff(this, repo_path, false, window, cx);
+                Self::open_file_diff(this, repo_path, window, cx);
             }
             CommitDetailsEvent::OpenDiff(repo_path) => {
                 reveal(repo_path, cx);
@@ -1051,19 +1061,10 @@ impl CommitView {
         }
     }
 
-    /// Whether the diff follows the sidebar's selection: not while a revision
-    /// or file diff tab is in front.
-    fn follows_selection(this: &Entity<Self>, cx: &App) -> bool {
-        !this.read(cx).is_file_diff_active(cx) && !Self::is_sidebar_beside_other_tab(this, cx)
-    }
-
     /// Scrolls the diff to `repo_path` as it is selected in the sidebar. A
     /// file not built yet is scrolled to once it is, if it is still the
     /// selection of the focused sidebar; a newer selection replaces the wait.
     fn follow_selection(this: &Entity<Self>, repo_path: &RepoPath, window: &mut Window, cx: &mut App) {
-        if !Self::follows_selection(this, cx) {
-            return;
-        }
         let view = this.read(cx);
         let task = if view.loaded || view.file_buffer(repo_path, cx).is_some() {
             Self::scroll_to_file(this, repo_path, true, window, cx);
@@ -1078,10 +1079,7 @@ impl CommitView {
                         return;
                     };
                     let details = this.read(cx).details.read(cx);
-                    if details.selected_path() == Some(&repo_path)
-                        && details.focus_handle(cx).is_focused(window)
-                        && Self::follows_selection(&this, cx)
-                    {
+                    if details.selected_path() == Some(&repo_path) && details.focus_handle(cx).is_focused(window) {
                         Self::scroll_to_file(&this, &repo_path, true, window, cx);
                     }
                 })
@@ -1091,31 +1089,10 @@ impl CommitView {
         this.update(cx, |view, _| view._follow_selection_task = task);
     }
 
-    /// Shows `file` as it was asked for when the view was opened. Nothing
-    /// opens for a file the commit does not have.
-    fn show_file(this: &Entity<Self>, file: &InitialFile, window: &mut Window, cx: &mut App) {
-        let details = this.read(cx).details.clone();
-        details.update(cx, |details, cx| details.reveal_file(file.path(), cx));
-        match file {
-            InitialFile::Scroll(repo_path, focus_sidebar) => {
-                Self::scroll_to_file(this, repo_path, *focus_sidebar, window, cx);
-            }
-            InitialFile::Revision(repo_path) => Self::open_file_revision(this, repo_path, false, window, cx),
-            InitialFile::FileDiff(repo_path) => Self::open_file_diff(this, repo_path, false, window, cx),
-        }
-    }
-
     /// Opens `repo_path` at this commit as a solo diff against its parent,
     /// showing the whole file, in the pane holding this commit view. Reuses
     /// the file's buffer and diff, so that file has to be built.
-    /// Focus goes to the file diff, or stays in the sidebar for `focus_sidebar`.
-    fn open_file_diff(
-        this: &Entity<Self>,
-        repo_path: &RepoPath,
-        focus_sidebar: bool,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    fn open_file_diff(this: &Entity<Self>, repo_path: &RepoPath, window: &mut Window, cx: &mut App) {
         let view = this.read(cx);
         let Some(buffer) = view.file_buffer(repo_path, cx) else {
             return;
@@ -1132,13 +1109,7 @@ impl CommitView {
             .diff()
             .and_then(|commit_diff| commit_diff.files.iter().find(|file| &file.path == repo_path).map(file_diff_stats))
             .unwrap_or_default();
-        let source = CommitFileSource {
-            sha: view.commit.sha.clone(),
-            details: view.details.clone(),
-            diff_stat,
-            commit_view: this.clone().into(),
-        };
-        let sidebar_focus = focus_sidebar.then(|| view.details.focus_handle(cx));
+        let source = CommitFileSource { sha: view.commit.sha.clone(), diff_stat };
         let pane = workspace
             .read(cx)
             .pane_for_item_id(this.entity_id())
@@ -1157,12 +1128,11 @@ impl CommitView {
             window,
             cx,
         );
-        window.focus(&sidebar_focus.unwrap_or_else(|| file_diff.focus_handle(cx)), cx);
+        window.focus(&file_diff.focus_handle(cx), cx);
     }
 
     /// Moves the diff's cursor to `repo_path`, scrolls its header to the top
-    /// and brings the commit view's tab forward (the click may come from the
-    /// sidebar of a revision in front of it, or of one opened without it).
+    /// and brings the commit view's tab forward.
     /// The scroll is anchored inside the file, so files inserted above it
     /// while the diff is still loading don't push it out of view. Focus goes
     /// to the diff, or stays in the sidebar for `focus_sidebar`.
@@ -1199,16 +1169,10 @@ impl CommitView {
         window.focus(&focus_handle, cx);
     }
 
-    /// Opens `repo_path`'s revision tab at its first hunk, moving the diff's
-    /// cursor there too. Nothing opens for a binary file. Focus goes to the
-    /// revision, or stays in the sidebar for `focus_sidebar`.
-    fn open_file_revision(
-        this: &Entity<Self>,
-        repo_path: &RepoPath,
-        focus_sidebar: bool,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    /// Opens `repo_path`'s revision tab at its first hunk, or brings forward
+    /// the one already open for this commit's file, moving the diff's cursor
+    /// there too. Nothing opens for a binary file. Focus goes to the revision.
+    fn open_file_revision(this: &Entity<Self>, repo_path: &RepoPath, window: &mut Window, cx: &mut App) {
         let view = this.read(cx);
         let path_key = PathKey::with_sort_prefix(FILE_NAMESPACE_SORT_PREFIX, Arc::clone(repo_path.as_ref()));
         let multibuffer = view.multibuffer.read(cx);
@@ -1225,21 +1189,21 @@ impl CommitView {
             return;
         };
         let offset = BufferOffset(buffer.read(cx).point_to_offset(point));
-        let sidebar_focus = focus_sidebar.then(|| view.details.focus_handle(cx));
+        let (repository_id, sha) = (view.repository.read(cx).id, view.commit.sha.clone());
         let editor = view.editor.read(cx).rhs_editor().clone();
         editor.update(cx, |editor, cx| {
             editor.change_selections(SelectionEffects::scroll(Autoscroll::focused()), window, cx, |s| {
                 s.select_ranges([position..position]);
             });
         });
-        // The tab is given this commit's sidebar as the workspace reports it added.
+        // The tab gets go to definition as the workspace reports it added.
         workspace.update(cx, |workspace, cx| {
+            if activate_revision_tab(workspace, repository_id, &sha, repo_path, false, window, cx) {
+                return;
+            }
             let pane = workspace.active_pane().clone();
             Editor::open_buffer_in_workspace(workspace, buffer, vec![offset..offset], None, false, &pane, window, cx);
         });
-        if let Some(sidebar_focus) = sidebar_focus {
-            window.focus(&sidebar_focus, cx);
-        }
     }
 
     fn reveal_file_in_project(&self, repo_path: &RepoPath, window: &mut Window, cx: &mut Context<Self>) {
@@ -1415,6 +1379,18 @@ impl CommitView {
     }
 }
 
+impl GitBlob {
+    /// `file` when it is a file at a commit.
+    pub(crate) fn of(file: &dyn File) -> Option<&Self> {
+        (file as &dyn Any).downcast_ref()
+    }
+
+    /// Whether this is `path` of the repository `repository_id` at commit `sha`.
+    fn is_revision(&self, repository_id: RepositoryId, sha: &str, path: &RepoPath) -> bool {
+        self.repository_id == repository_id && self.sha == sha && &self.path == path
+    }
+}
+
 impl File for GitBlob {
     fn as_local(&self) -> Option<&dyn language::LocalFile> {
         None
@@ -1449,7 +1425,7 @@ impl File for GitBlob {
 /// of its hunks.
 async fn load_commit_file(
     file: &CommitFile,
-    short_sha: &str,
+    sha: &str,
     repository: &Entity<Repository>,
     project: &Entity<Project>,
     language_registry: &Arc<LanguageRegistry>,
@@ -1459,15 +1435,19 @@ async fn load_commit_file(
     let new_text =
         if is_binary { "(binary file not shown)".to_owned() } else { file.new_text.clone().unwrap_or_default() };
     let old_text = if is_binary { None } else { file.old_text.clone() };
-    let worktree_id = repository
-        .read_with(&cx, |repository, cx| worktree_id_for_repo_path(repository, project.read(cx), &file.path, cx))
-        .context("project has no worktrees")?;
+    let (worktree_id, repository_id) = repository.read_with(&cx, |repository, cx| {
+        (worktree_id_for_repo_path(repository, project.read(cx), &file.path, cx), repository.id)
+    });
+    let worktree_id = worktree_id.context("project has no worktrees")?;
     let file_name = file.path.file_name().map_or_else(|| file.path.display().to_owned(), |name| name.to_owned());
+    let short_sha = sha.get(0..git::SHORT_SHA_LENGTH).unwrap_or(sha);
     let blob = Arc::new(GitBlob {
         path: file.path.clone(),
         is_deleted: file.new_text.is_none(),
         is_binary,
         worktree_id,
+        repository_id,
+        sha: SharedString::new(sha),
         display_name: format!("{short_sha} - {file_name}"),
     }) as Arc<dyn File>;
 
@@ -1769,18 +1749,6 @@ fn stash_matches_index(sha: &str, stash_index: usize, repo: &Repository) -> bool
     repo.stash_entries.entries.get(stash_index).is_some_and(|entry| entry.oid.to_string() == sha)
 }
 
-/// Whether a click on a file in the commit sidebar should open its revision
-/// rather than scroll the commit view: the active tab shows this commit's
-/// sidebar (`details_id`) but isn't the commit view itself.
-fn shows_sidebar_beside_other_tab(
-    active_item_id: EntityId,
-    side_card_id: Option<EntityId>,
-    commit_view_id: EntityId,
-    details_id: EntityId,
-) -> bool {
-    active_item_id != commit_view_id && side_card_id == Some(details_id)
-}
-
 #[cfg(test)]
 mod tests {
     use editor::Addon as _;
@@ -1790,10 +1758,9 @@ mod tests {
     use rustc_hash::FxHashMap;
 
     use super::CommitDiffAddon;
-    use super::InitialFile;
+    use super::GitBlob;
     use super::file_load_order;
     use super::project_file_not_found_message;
-    use super::shows_sidebar_beside_other_tab;
 
     fn commit_file(path: &str) -> CommitFile {
         CommitFile {
@@ -1805,15 +1772,71 @@ mod tests {
     }
 
     #[test]
-    fn shows_sidebar_beside_other_tab_works() {
-        let [commit_view, details, revision, other_details] = [1_u64, 2, 3, 4].map(gpui::EntityId::from);
-        // A revision or preview showing this commit's sidebar opens revisions.
-        assert!(shows_sidebar_beside_other_tab(revision, Some(details), commit_view, details));
-        // The commit view itself scrolls its diff.
-        assert!(!shows_sidebar_beside_other_tab(commit_view, Some(details), commit_view, details));
-        // Another commit's sidebar, or none, isn't this commit's.
-        assert!(!shows_sidebar_beside_other_tab(revision, Some(other_details), commit_view, details));
-        assert!(!shows_sidebar_beside_other_tab(revision, None, commit_view, details));
+    fn git_blob_of_works() {
+        use std::path::PathBuf;
+        use std::sync::Arc;
+
+        use language::DiskState;
+        use language::File;
+        use language::WorktreeId;
+        use path::rel_path::RelPath;
+        use project::git_store::RepositoryId;
+
+        let blob = GitBlob {
+            path: RepoPath::new("src/lib.rs").unwrap(),
+            repository_id: RepositoryId(7),
+            sha: "abc123".into(),
+            worktree_id: WorktreeId::from_usize(1),
+            is_deleted: false,
+            is_binary: false,
+            display_name: "lib.rs".to_owned(),
+        };
+        assert_eq!(GitBlob::of(&blob).map(|blob| blob.repository_id), Some(RepositoryId(7)));
+
+        struct OtherFile(RepoPath);
+        impl File for OtherFile {
+            fn as_local(&self) -> Option<&dyn language::LocalFile> {
+                None
+            }
+            fn disk_state(&self) -> DiskState {
+                DiskState::New
+            }
+            fn path(&self) -> &Arc<RelPath> {
+                self.0.as_ref()
+            }
+            fn full_path(&self, _: &gpui::App) -> PathBuf {
+                PathBuf::new()
+            }
+            fn file_name<'a>(&'a self, _: &'a gpui::App) -> &'a str {
+                ""
+            }
+            fn worktree_id(&self, _: &gpui::App) -> WorktreeId {
+                WorktreeId::from_usize(1)
+            }
+        }
+        assert!(GitBlob::of(&OtherFile(RepoPath::new("a").unwrap())).is_none());
+    }
+
+    #[test]
+    fn git_blob_is_revision_works() {
+        use language::WorktreeId;
+        use project::git_store::RepositoryId;
+
+        let path = RepoPath::new("src/lib.rs").unwrap();
+        let blob = GitBlob {
+            path: path.clone(),
+            repository_id: RepositoryId(7),
+            sha: "abc123".into(),
+            worktree_id: WorktreeId::from_usize(1),
+            is_deleted: false,
+            is_binary: false,
+            display_name: "abc123 - lib.rs".to_owned(),
+        };
+        assert!(blob.is_revision(RepositoryId(7), "abc123", &path));
+        assert!(!blob.is_revision(RepositoryId(8), "abc123", &path));
+        assert!(!blob.is_revision(RepositoryId(7), "abc124", &path));
+        assert!(!blob.is_revision(RepositoryId(7), "abc", &path));
+        assert!(!blob.is_revision(RepositoryId(7), "abc123", &RepoPath::new("src/main.rs").unwrap()));
     }
 
     #[test]
@@ -1829,14 +1852,6 @@ mod tests {
     fn commit_diff_addon_open_file_label() {
         let addon = CommitDiffAddon { file_statuses: FxHashMap::default(), commit_view: WeakEntity::new_invalid() };
         assert_eq!(addon.open_file_label(), Some("Open Revision"));
-    }
-
-    #[test]
-    fn initial_file_path() {
-        let path = RepoPath::new("src/lib.rs").unwrap();
-        assert_eq!(InitialFile::Scroll(path.clone(), true).path(), &path);
-        assert_eq!(InitialFile::Revision(path.clone()).path(), &path);
-        assert_eq!(InitialFile::FileDiff(path.clone()).path(), &path);
     }
 
     #[test]

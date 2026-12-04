@@ -19,7 +19,6 @@ use editor::SelectionEffects;
 use editor::items::open_resolved_target;
 use editor::scroll::Autoscroll;
 use gpui::AnyElement;
-use gpui::AnyView;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::ClipboardItem;
@@ -1100,11 +1099,6 @@ impl Item for MarkdownPreviewView {
         } else {
             None
         }
-    }
-
-    /// A preview of a Git History revision keeps that commit's sidebar.
-    fn side_card(&self, cx: &App) -> Option<AnyView> {
-        Item::side_card(self.active_editor.as_ref()?.editor.read(cx), cx)
     }
 
     fn tab_icon(&self, _window: &Window, _cx: &App) -> Option<Icon> {

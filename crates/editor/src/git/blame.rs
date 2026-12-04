@@ -312,7 +312,7 @@ impl GitBlame {
         }
     }
 
-    pub fn repository(&self, cx: &App, id: BufferId) -> Option<Entity<Repository>> {
+    pub(crate) fn repository(&self, cx: &App, id: BufferId) -> Option<Entity<Repository>> {
         if let GitBlameKind::Static { repository, .. } = &self.kind {
             return Some(repository.clone());
         }

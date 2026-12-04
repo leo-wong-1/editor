@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -13,7 +12,6 @@ use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::ClipboardItem;
-use gpui::Context;
 use gpui::Element as _;
 use gpui::Entity;
 use gpui::FluentBuilder as _;
@@ -43,6 +41,7 @@ use crate::commit_tooltip::CommitTooltip;
 use crate::commit_tooltip::blamed_repo_path;
 use crate::commit_view::CommitView;
 use crate::commit_view::GitBlob;
+use crate::commit_view::activate_revision_tab;
 use crate::commit_view::build_buffer;
 use crate::commit_view::worktree_id_for_repo_path;
 
@@ -265,8 +264,10 @@ fn open_buffer_blame_at_revision(
                 let file_name = path.file_name().map_or_else(|| path.display().to_owned(), |name| name.to_owned());
                 let display_name = format!("{file_name} @ {}", revision.display_short());
 
+                let repository_id = repository.read_with(cx, |repository, _| repository.id);
+                let sha = SharedString::from(revision.to_string());
                 let activated_existing = workspace.update_in(cx, |workspace, window, cx| {
-                    activate_existing_blame_editor(workspace, &repository, &path, revision, window, cx)
+                    activate_revision_tab(workspace, repository_id, &sha, &path, true, window, cx)
                 })?;
                 if activated_existing {
                     return Ok(());
@@ -279,6 +280,8 @@ fn open_buffer_blame_at_revision(
                 let file = Arc::new(GitBlob {
                     path: path.clone(),
                     worktree_id,
+                    repository_id,
+                    sha: sha.clone(),
                     is_deleted: false,
                     is_binary: false,
                     display_name: display_name.clone(),
@@ -287,7 +290,7 @@ fn open_buffer_blame_at_revision(
                 let buffer = build_buffer(content, file, &language_registry, cx).await?;
 
                 workspace.update_in(cx, |workspace, window, cx| {
-                    if activate_existing_blame_editor(workspace, &repository, &path, revision, window, cx) {
+                    if activate_revision_tab(workspace, repository_id, &sha, &path, true, window, cx) {
                         return;
                     }
 
@@ -309,47 +312,6 @@ fn open_buffer_blame_at_revision(
             }
         })
         .detach_and_notify_err(workspace, window, cx);
-}
-
-fn activate_existing_blame_editor(
-    workspace: &mut Workspace,
-    repository: &Entity<Repository>,
-    path: &RepoPath,
-    revision: Oid,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) -> bool {
-    match existing_blame_editor(workspace, repository, path, revision, cx) {
-        Some(existing) => {
-            workspace.activate_item(&existing, true, true, window, cx);
-            true
-        }
-        None => false,
-    }
-}
-
-fn existing_blame_editor(
-    workspace: &Workspace,
-    repository: &Entity<Repository>,
-    path: &RepoPath,
-    revision: Oid,
-    cx: &App,
-) -> Option<Entity<Editor>> {
-    workspace.panes().iter().flat_map(|pane| pane.read(cx).items()).find_map(|item| {
-        let editor = item.downcast::<Editor>()?;
-        let blame = editor.read(cx).blame()?;
-        if blame.read(cx).highlighted_sha() != Some(revision) {
-            return None;
-        }
-        let buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
-        let buffer_id = buffer.read(cx).buffer_id();
-        if blame.read(cx).repository(cx, buffer_id).as_ref() != Some(repository) {
-            return None;
-        }
-        let file = buffer.read(cx).file()?;
-        let blob = (file.as_ref() as &dyn Any).downcast_ref::<GitBlob>()?;
-        (blob.path == *path).then_some(editor)
-    })
 }
 
 fn blame_entry_relative_timestamp(blame_entry: &BlameEntry) -> String {

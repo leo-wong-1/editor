@@ -159,7 +159,9 @@ use crate::commit_details_panel::ref_chip;
 use crate::commit_details_panel::render_ref_chip;
 use crate::commit_details_panel::search_match_ranges;
 use crate::commit_view::CommitView;
+use crate::commit_view::GitBlob;
 use crate::commit_view::OpenAtCommit;
+use crate::commit_view::open_commit_file;
 use crate::commit_view::open_file_in_project;
 use crate::delete_tag;
 use crate::git_action_tooltip;
@@ -168,6 +170,7 @@ use crate::git_panel::RemoteOperationChanged;
 use crate::primary_remote_action;
 use crate::remote_action_menu;
 use crate::remote_operation_tooltip;
+use crate::solo_diff_view::SoloDiffView;
 
 const COMMIT_CIRCLE_RADIUS: Pixels = px(4.5);
 const COMMIT_CIRCLE_STROKE_WIDTH: Pixels = px(1.5);
@@ -823,20 +826,27 @@ fn commit_graph_repo(
     requested_repo_id.or(active_repo_id)
 }
 
-/// The repository a history tab belongs to: a graph's own, otherwise that of
-/// the commit in its sidebar (commit views, revisions and their previews).
+/// The repository a history tab belongs to: a graph's, a commit view's, a
+/// commit file diff's, or a revision's (or a preview of one).
 fn history_item_repo_id(item: &dyn ItemHandle, cx: &App) -> Option<RepositoryId> {
     if let Some(graph) = item.downcast::<GitGraph>() {
         return Some(graph.read(cx).repo_id);
     }
-    let details = item.side_card(cx)?.downcast::<CommitDetailsPanel>().ok()?;
-    details.read(cx).repository_id(cx)
+    if let Some(file_diff) = item.downcast::<SoloDiffView>() {
+        return Some(file_diff.read(cx).repository_id());
+    }
+    if let Some(details) = item.side_card(cx).and_then(|card| card.downcast::<CommitDetailsPanel>().ok()) {
+        return details.read(cx).repository_id(cx);
+    }
+    let editor = item.act_as::<Editor>(cx)?;
+    let buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
+    let file = buffer.read(cx).file()?;
+    GitBlob::of(file.as_ref()).map(|blob| blob.repository_id)
 }
 
 /// Opens, behind `item`, its repository's graph unless already open, so a
 /// repository graph is always the first tab and Git History is left only
-/// through the mode switch. A tab of unknown repository (a revision before
-/// its commit sidebar is adopted) comes from a commit view that already did this.
+/// through the mode switch.
 fn ensure_repository_graph(
     workspace: &Workspace,
     item: &dyn ItemHandle,
@@ -1811,31 +1821,18 @@ impl GitGraph {
                     cx,
                 );
             }
-            CommitDetailsEvent::OpenRevision(repo_path) => {
+            CommitDetailsEvent::OpenRevision(repo_path) | CommitDetailsEvent::OpenFileDiff(repo_path) => {
                 let (Some(sha), Some(repository)) = (self.commit_details.read(cx).sha(), self.get_repository(cx))
                 else {
                     return;
                 };
-                CommitView::open_revision(
-                    sha.to_string(),
-                    repository.downgrade(),
+                let file_diff = matches!(event, CommitDetailsEvent::OpenFileDiff(_));
+                open_commit_file(
+                    sha.to_string().into(),
+                    repository,
                     self.workspace.clone(),
                     repo_path.clone(),
-                    self.commit_details.read(cx).diff(),
-                    window,
-                    cx,
-                );
-            }
-            CommitDetailsEvent::OpenFileDiff(repo_path) => {
-                let (Some(sha), Some(repository)) = (self.commit_details.read(cx).sha(), self.get_repository(cx))
-                else {
-                    return;
-                };
-                CommitView::open_file_diff_at(
-                    sha.to_string(),
-                    repository.downgrade(),
-                    self.workspace.clone(),
-                    repo_path.clone(),
+                    file_diff,
                     self.commit_details.read(cx).diff(),
                     window,
                     cx,

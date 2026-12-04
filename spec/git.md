@@ -266,9 +266,7 @@ blobs with no language server, so they are not mixed into editor panes.
   "Open File" elsewhere) on a
   commit diff excerpt opens that revision as a read-only tab in the active
   history pane, since it can't use workspace features. Buffers that are
-  project files still open in the editor. The revision tab keeps its commit's
-  sidebar, with the file revealed (folders expanded, row highlighted) whenever
-  the tab is focused. It shows the minimap like any editor: "active editor"
+  project files still open in the editor. It shows the minimap like any editor: "active editor"
   means the active item of the pane shown in the current mode (the active
   history pane in Git History mode), not the last active editor pane.
 - Revisions get go to definition (cmd+hover underline, cmd+click, shift for
@@ -289,8 +287,11 @@ blobs with no language server, so they are not mixed into editor panes.
   Format, Code Actions, Cut and Paste.
 - Focusing a dock panel or an editor pane (opening a file, Reveal File in Project
   from a commit, File Finder, …) switches back to Editor mode.
-- A preview (e.g. Markdown) of a revision keeps its commit's sidebar,
-  since the sidebar follows the commit the active tab belongs to.
+- Revision and file diff tabs have no sidebar: the changed files tree
+  navigates the commit, so it belongs to the commit view and the graph only.
+  Opening one file is drilling into it; other files are reached by going back
+  to the commit tab. The history panes take the full width while such a tab is
+  active, and closing the commit tab frees the commit's whole diff.
 - The commit details panel (author, refs, email, SHA, message, changed files)
   is a flat, resizable sidebar on the left, like the project panel, with the
   history tabs to its right. Its width is shared by every history tab. It
@@ -317,7 +318,7 @@ blobs with no language server, so they are not mixed into editor panes.
   - `up` / `down` / `cmd-up` / `cmd-down` move the selection; in a commit
     view the diff follows (as the git panel moves the uncommitted diff; a
     file still being built is scrolled to once ready, if still selected), in
-    the graph or beside a revision / file diff tab nothing opens. `left` /
+    the graph nothing opens. `left` /
     `right` collapse / expand as in the git panel. `enter` (`menu::Confirm`)
     is "Open Diff" (toggles a folder) and `cmd-enter`
     (`menu::SecondaryConfirm`) is "Open File Diff", the git panel's keys for
@@ -328,10 +329,6 @@ blobs with no language server, so they are not mixed into editor panes.
     File in Project) act on the clicked file. From the graph the focus moves
     to the opened commit view's sidebar. Closing the context menu returns
     focus to the list.
-  - Trade-off: a revision tab takes focus as it opens and the sidebar takes
-    it back after (a flag on the commit view), rather than threading "don't
-    focus" through the editor's open path. If that open never happens, the
-    next focus of a revision tab is handed to the sidebar once.
 - In a file history graph (Open File History), the sidebar reveals
   that file in each selected commit's changed files (folders expanded, row
   highlighted, scrolled into view once the files load). Opening a commit from
@@ -371,11 +368,6 @@ blobs with no language server, so they are not mixed into editor panes.
   "Open Git Blame Commit") scrolls to the blamed file the same way.
 - The commit message keeps its line breaks (soft breaks render as hard
   breaks), since commit bodies are hard-wrapped.
-- While one of the commit's revision tabs, or a preview of one, is active,
-  clicking a changed file opens that file's revision instead (like "Open Revision" on its excerpt, so it
-  follows the preview-tab settings and lands on the first hunk). The click
-  always acts on the visible tab's mode: diff stays diff, revision stays
-  revision.
 
 ## Changed files context menu
 
@@ -386,8 +378,7 @@ then reveal.
 
 - Sidebar: "Open Diff" / "Open File Diff" / "Open Revision" | "Copy Path" /
   "Copy Relative Path" | "Reveal File in Project". Clicking a file is "Open
-  Diff" (as the git panel's click), unless a revision or file diff tab is
-  active (see Commit view).
+  Diff" (as the git panel's click).
 - Buffer header: "Open File Diff" / "Open Revision" | "Copy Path" / "Copy
   Relative Path" | "Reveal File in Project" | "Fold All" / "Unfold All". "Open
   Diff" is left out: the header is already in it. Its filename click is "Open
@@ -395,21 +386,24 @@ then reveal.
 - "Open Diff": the commit view scrolled to that file (from the graph it opens
   the commit view first).
 - "Open Revision": opens the file's revision tab at that commit.
-- From the graph, "Open Revision" and "Open File Diff" open only that one tab.
-  They are built from the commit view's buffers, so a commit view is still
-  made, but not added as a tab: the revision or file diff tab keeps it alive
-  (its sidebar acts through it). "Open Diff" from such a tab's sidebar adds
-  the commit view as a tab then.
-- A commit never changes, so one commit view is built per commit (same
-  repository, stash entry and file filter) and every open reuses it, tab or
-  not: nothing is read from git again and a file's revision or diff tab is
-  focused rather than duplicated. "Load Full Snapshot" past a shallow
-  boundary is the exception: it builds a new view, which takes the old tab's
-  place.
-- Ownership: a commit view lives as long as its tab or any tab built from
-  it. While it has neither (opened from the graph, its file not built yet),
-  the open request holds it and waits for that file; if no tab opens (binary
-  file, file not in the commit, build error) the view is released.
+- From the graph, "Open Revision" and "Open File Diff" open only that one tab,
+  with no commit view: only that file is built, from the commit's diff the
+  sidebar already loaded. A revision opened this way gets its own go to
+  definition provider.
+- A commit never changes, so one commit view tab is kept per commit (same
+  repository, stash entry and file filter) and every open reuses it: nothing
+  is read from git again. "Load Full Snapshot" past a shallow boundary is the
+  exception: it builds a new view, which takes the old tab's place.
+- A file's revision or file diff tab is focused rather than duplicated, found
+  by repository + commit + path (the revision's file records all three), so
+  it is reused whichever commit view or graph opened it, and the existing tab
+  is checked before anything is built. Blame at a revision is deduped the
+  same way, kept apart from plain revision tabs.
+- Ownership: a commit view lives as long as its tab; revision and file diff
+  tabs don't keep it alive.
+- A history tab's repository (kept when switching back into Git History) is
+  the graph's, the commit view's, the file diff's, or for a revision (and its
+  preview) the one recorded on the revision's file.
 - Tabs are opened and activated with neither the commit view nor the
   workspace being updated (both are read to do so): the sidebar's events and
   the open request run at that level, rather than deferring the tab work
@@ -419,10 +413,8 @@ then reveal.
   against its parent, showing the whole file (the same view as the git
   panel's "Open File Diff", toggle "Show Changes Only" included), as a tab in
   the history pane. It reuses the commit view's buffer and diff, is
-  read-only with no staging toolbar, keeps the commit's sidebar like a
-  revision tab, and reopening it focuses the existing tab. While it is the
-  active tab, clicking a changed file opens that file's diff (the click acts
-  on the visible tab's mode).
+  read-only with no staging toolbar, and reopening it focuses the existing
+  tab.
 - "Copy Relative Path" is relative to the repository in the sidebar (as in
   the git panel) and to the worktree in the header (as in any editor); they
   differ only for a repository nested inside a worktree.
