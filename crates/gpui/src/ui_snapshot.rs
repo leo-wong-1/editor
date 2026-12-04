@@ -126,8 +126,8 @@ impl Window {
     /// Adds `texts` again, moved by `offset` and clipped to `mask`.
     pub(crate) fn replay_ui_texts(&mut self, texts: &[UiText], offset: Point<Pixels>, mask: &Bounds<Pixels>) {
         self.next_frame.ui_texts.extend(texts.iter().filter_map(|text| {
-            let bounds = (text.bounds + offset).intersect(mask);
-            (!bounds.is_empty()).then(|| UiText { id: text.id.clone(), text: text.text.clone(), bounds })
+            let bounds = replayed_text_bounds(text.bounds, offset, mask)?;
+            Some(UiText { id: text.id.clone(), text: text.text.clone(), bounds })
         }));
     }
 
@@ -139,5 +139,35 @@ impl Window {
         }
         let id = self.element_id_stack.global_id();
         self.next_frame.ui_texts.push(UiText { id, text: text.clone(), bounds });
+    }
+}
+
+/// Where text recorded at `bounds` counts as content once moved by `offset`
+/// and clipped to `mask`, by the same rule as [`Window::record_ui_text`].
+fn replayed_text_bounds(
+    bounds: Bounds<Pixels>,
+    offset: Point<Pixels>,
+    mask: &Bounds<Pixels>,
+) -> Option<Bounds<Pixels>> {
+    let bounds = (bounds + offset).intersect(mask);
+    (!bounds.is_empty() && bounds.size.height >= MIN_READABLE_TEXT_HEIGHT).then_some(bounds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::point;
+    use crate::size;
+
+    #[test]
+    fn replayed_text_bounds_drops_unreadable_slivers() {
+        let mask = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.)));
+        let row = Bounds::new(point(px(10.), px(40.)), size(px(50.), px(20.)));
+        let replayed = |y: f32| replayed_text_bounds(row, point(px(0.), px(y)), &mask);
+        assert_eq!(replayed(20.), Some(row + point(px(0.), px(20.))));
+        // 12 px stay inside the mask.
+        assert_eq!(replayed(48.).map(|bounds| bounds.size.height), Some(px(12.)));
+        assert_eq!(replayed(56.), None, "a 4 px sliver");
+        assert_eq!(replayed(80.), None, "outside the mask");
     }
 }

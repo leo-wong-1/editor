@@ -132,7 +132,12 @@
   whole device pixels. A move along an axis also needs every primitive that
   the move could bring into view to be in the recording, so `Scene` counts
   primitives clipped away per axis (`Pinned`): a line clipped at the right
-  edge still moves vertically. Paths and transformed sprites don't move;
+  edge still moves vertically. A layer the mask cuts short counts the same
+  way on the axis it is cut on (its bounds and the automation text recorded
+  with them are clipped), so a row half under the viewport edge is painted
+  again when it moves. Replayed automation text follows the rule painted text
+  does: clipped to the mask and dropped below the readable height. Paths and
+  transformed sprites don't move;
   animated sprites aren't recorded. The editor uses it for its rows
   (`editor.md`).
   - Replaying still inserts every primitive into the scene (clip test, draw

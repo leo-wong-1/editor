@@ -292,6 +292,7 @@ impl Window {
     pub fn paint_layer<R>(&mut self, bounds: Bounds<Pixels>, f: impl FnOnce(&mut Self) -> R) -> R {
         let content_mask = self.content_mask();
         let clipped_bounds = bounds.intersect(&content_mask.bounds);
+        self.next_frame.scene.cut_layer(&bounds, &content_mask.bounds);
         if !clipped_bounds.is_empty() {
             self.next_frame.scene.push_layer(self.cover_bounds(clipped_bounds));
         }
@@ -904,6 +905,29 @@ fn cover_bounds(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<ScaledPixel
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_bounds_keeps_empty_regions_empty() {
+        for scale_factor in [1.0, 1.25, 1.5, 2.0] {
+            for fraction in [0., 0.2, 0.5, 0.75] {
+                for empty in
+                    [size(px(40.), px(0.)), size(px(0.), px(20.)), size(px(0.), px(0.)), size(px(-3.), px(20.))]
+                {
+                    let covered =
+                        cover_bounds(Bounds::new(point(px(30. + fraction), px(181. + fraction)), empty), scale_factor);
+                    assert!(covered.is_empty(), "{empty:?} at {fraction} x{scale_factor}: {covered:?}");
+                }
+                // Positive-area regions still round outward to a superset.
+                let bounds = Bounds::new(point(px(30. + fraction), px(181. + fraction)), size(px(10.2), px(0.1)));
+                let covered = cover_bounds(bounds, scale_factor);
+                assert!(covered.left().0 <= bounds.left().0 * scale_factor);
+                assert!(covered.top().0 <= bounds.top().0 * scale_factor);
+                assert!(covered.right().0 >= bounds.right().0 * scale_factor);
+                assert!(covered.bottom().0 >= bounds.bottom().0 * scale_factor);
+                assert!(!covered.is_empty());
+            }
+        }
+    }
 
     fn recording(movable_x: bool, movable_y: bool) -> PaintRecording {
         PaintRecording {

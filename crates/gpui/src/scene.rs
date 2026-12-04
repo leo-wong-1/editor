@@ -87,6 +87,21 @@ impl Pinned {
             self.y += 1;
         }
     }
+
+    /// Counts a layer at `bounds` that `mask` cuts short: moved along the axis
+    /// it is cut on, painting it again would cover a different extent.
+    fn cut<T: PartialOrd + Add<T, Output = T> + Clone + Debug + Default + PartialEq>(
+        &mut self,
+        bounds: &Bounds<T>,
+        mask: &Bounds<T>,
+    ) {
+        if bounds.left() < mask.left() || bounds.right() > mask.right() {
+            self.x += 1;
+        }
+        if bounds.top() < mask.top() || bounds.bottom() > mask.bottom() {
+            self.y += 1;
+        }
+    }
 }
 
 impl Scene {
@@ -111,6 +126,12 @@ impl Scene {
     /// Counts a primitive the caller left out because `mask` clips it away.
     pub(crate) fn skip_clipped(&mut self, bounds: &Bounds<Pixels>, mask: &Bounds<Pixels>) {
         self.pinned.clip(bounds, mask);
+    }
+
+    /// Counts a layer the caller clipped to `mask`, and whatever it recorded
+    /// clipped to the same bounds (the text a line publishes).
+    pub(crate) fn cut_layer(&mut self, bounds: &Bounds<Pixels>, mask: &Bounds<Pixels>) {
+        self.pinned.cut(bounds, mask);
     }
 
     /// Inserts a sprite that [`Self::advance_animations`] keeps turning.
@@ -969,6 +990,19 @@ mod tests {
         assert_eq!(pinned(40., -20., 10.), (0, 1));
         assert_eq!(pinned(120., -20., 10.), (1, 1));
         assert_eq!(pinned(40., -20., 0.), (0, 0), "empty");
+
+        let cut = |x: f32, y: f32| {
+            let mut pinned = Pinned::default();
+            pinned.cut(&Bounds { origin: point(px(x), px(y)), size: size(px(50.), px(20.)) }, &mask);
+            (pinned.x, pinned.y)
+        };
+        assert_eq!(cut(10., 40.), (0, 0));
+        // A long line running past the right edge still scrolls vertically.
+        assert_eq!(cut(80., 40.), (1, 0));
+        // A row half above the top edge, or half below the bottom one, doesn't.
+        assert_eq!(cut(10., -8.), (0, 1));
+        assert_eq!(cut(10., 92.), (0, 1));
+        assert_eq!(cut(-10., 120.), (1, 1));
 
         let mut scene = Scene::default();
         let mut right = sprite(200., true);
