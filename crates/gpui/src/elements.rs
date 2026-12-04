@@ -1,6 +1,7 @@
 mod anchored;
 mod animation;
 mod canvas;
+mod container_query;
 mod deferred;
 mod div;
 mod image_cache;
@@ -20,6 +21,7 @@ pub use animation::ease_in_out;
 pub use animation::ease_out_quint;
 pub use animation::pulsating_between;
 pub use canvas::canvas;
+pub use container_query::container_query;
 pub use deferred::Deferred;
 pub use deferred::deferred;
 pub use div::Div;

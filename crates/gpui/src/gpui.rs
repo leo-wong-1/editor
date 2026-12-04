@@ -143,6 +143,7 @@ pub use elements::UniformListDecoration;
 pub use elements::UniformListScrollHandle;
 pub use elements::anchored;
 pub use elements::canvas;
+pub use elements::container_query;
 pub use elements::deferred;
 pub use elements::div;
 pub use elements::ease_in_out;

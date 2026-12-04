@@ -31,6 +31,7 @@ use gpui::AnyElement;
 use gpui::AnyView;
 use gpui::App;
 use gpui::AppContext as _;
+use gpui::AvailableSpace;
 use gpui::Bounds;
 use gpui::ClickEvent;
 use gpui::ClipboardItem;
@@ -67,6 +68,7 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::anchored;
+use gpui::container_query;
 use gpui::deferred;
 use gpui::div;
 use gpui::point;
@@ -161,6 +163,7 @@ use crate::commit_details_panel::CommitDetailsPanel;
 use crate::commit_details_panel::ToggleChangedFilesView;
 use crate::commit_details_panel::format_timestamp;
 use crate::commit_details_panel::is_head_ref;
+use crate::commit_details_panel::ref_chip;
 use crate::commit_details_panel::render_ref_chip;
 use crate::commit_details_panel::search_match_ranges;
 use crate::commit_view::CommitView;
@@ -185,6 +188,55 @@ const REF_LABEL_GUTTER_MAX_WIDTH: Pixels = px(280.0);
 const COMMIT_TAG_LIST_WIDTH_IN_REMS: Rems = rems(10.);
 const TABLE_COLUMN_COUNT: usize = 4;
 const ROW_VERTICAL_PADDING: Pixels = px(4.0);
+const REF_CHIP_GAP: Rems = rems(0.25);
+const REF_LABEL_PADDING: Rems = rems(0.375);
+
+enum RefChipMeasurement {
+    Reference(usize),
+    /// The `+N` badge for this many hidden refs.
+    Overflow(usize),
+}
+
+/// How many leading refs fit in `available_width` (device pixels), followed by
+/// a `+N` badge when some are hidden. The first ref is always shown, and a long
+/// ref is never skipped to show shorter ones after it.
+fn fitting_ref_count(
+    ref_count: usize,
+    available_width: i32,
+    gap: i32,
+    mut measure: impl FnMut(RefChipMeasurement) -> i32,
+) -> usize {
+    if ref_count <= 1 {
+        return ref_count;
+    }
+    let mut prefix_width = 0;
+    let mut visible_count = 1;
+    for index in 0..ref_count {
+        if index > 0 {
+            prefix_width += gap;
+        }
+        prefix_width += measure(RefChipMeasurement::Reference(index));
+        if prefix_width > available_width {
+            break;
+        }
+        let count = index + 1;
+        if count == ref_count {
+            // All refs fit without a badge, even if a shorter prefix plus badge didn't.
+            return count;
+        }
+        if prefix_width + gap + measure(RefChipMeasurement::Overflow(ref_count - count)) <= available_width {
+            visible_count = count;
+        }
+    }
+    visible_count
+}
+
+/// Moves the checked-out branch's ref first, keeping the others in order.
+fn prioritize_head_ref(ref_names: &mut [SharedString], head_branch_name: Option<&SharedString>) {
+    if let Some(index) = ref_names.iter().position(|name| is_head_ref(name, head_branch_name)) {
+        ref_names[..=index].rotate_right(1);
+    }
+}
 
 struct CommitTagPicker {
     picker: Entity<Picker<CommitTagPickerDelegate>>,
@@ -1644,6 +1696,69 @@ impl GitGraph {
         })
     }
 
+    /// Shows as many of a commit's refs as fit in `width`, then a `+N` badge
+    /// for the rest. Chips are measured at their natural width in device
+    /// pixels so fractional scales don't flip exact fits.
+    fn render_fitting_ref_chips(
+        &self,
+        ref_names: Vec<SharedString>,
+        head_branch_name: Option<&SharedString>,
+        accent_color: Hsla,
+        background: Hsla,
+        commit_idx: usize,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let max_content = gpui::size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+        let scale_factor = window.scale_factor();
+        let device_pixels = |width: Pixels| (width.as_f32() * scale_factor).round() as i32;
+        let rem_size = window.rem_size();
+        let gap = device_pixels(window.pixel_snap(REF_CHIP_GAP.to_pixels(rem_size)));
+        // The dashed connector after the chips needs at least the gap.
+        let available_width =
+            device_pixels(width) - device_pixels(window.pixel_snap(REF_LABEL_PADDING.to_pixels(rem_size))) - gap;
+        let visible_count = fitting_ref_count(ref_names.len(), available_width, gap, |chip| {
+            let chip = match chip {
+                RefChipMeasurement::Reference(index) => {
+                    let name = &ref_names[index];
+                    ref_chip(name.clone(), accent_color, is_head_ref(name, head_branch_name), background)
+                }
+                RefChipMeasurement::Overflow(hidden_count) => {
+                    Chip::new(format!("+{hidden_count}")).label_size(LabelSize::Small)
+                }
+            };
+            device_pixels(chip.into_any_element().layout_as_root(max_content, window, cx).width)
+        });
+
+        h_flex()
+            .h_full()
+            .w_full()
+            .min_w_0()
+            .gap(REF_CHIP_GAP)
+            .pl(REF_LABEL_PADDING)
+            .children(ref_names.iter().take(visible_count).enumerate().map(|(index, name)| {
+                div().min_w_0().when(index > 0, |this| this.flex_none()).child(self.render_ref_chip(
+                    name.clone(),
+                    accent_color,
+                    is_head_ref(name, head_branch_name),
+                    commit_idx,
+                    background,
+                    cx,
+                ))
+            }))
+            .when(visible_count < ref_names.len(), |this| {
+                this.child(self.render_ref_count_chip(
+                    ref_names[visible_count..].to_vec(),
+                    accent_color,
+                    commit_idx,
+                    cx,
+                ))
+            })
+            .child(Self::render_dashed_connector(accent_color.opacity(0.5)))
+            .into_any_element()
+    }
+
     fn render_ref_count_chip(
         &self,
         hidden_refs: Vec<SharedString>,
@@ -2983,27 +3098,10 @@ impl GitGraph {
             let visible_row_idx = absolute_idx - first_visible_row;
             let top = visible_row_idx as f32 * row_height - vertical_scroll_offset;
             let accent_color = accent_colors.color_for_index(commit.color_idx as u32);
-            let ref_names = commit.data.ref_names.clone();
-
-            // When a commit carries multiple refs we only render a single badge
-            // (preferring the checked-out branch, falling back to the first ref)
-            // plus a "+N" counter, so the gutter stays legible instead of
-            // cramming several truncated chips together.
-            let (primary_name, is_head) =
-                match ref_names.iter().find(|name| is_head_ref(name.as_ref(), head_branch_name.as_ref())) {
-                    Some(head_ref) => (head_ref.clone(), true),
-                    None => match ref_names.first() {
-                        Some(first) => (first.clone(), false),
-                        None => continue,
-                    },
-                };
-
-            let primary_chip =
-                self.render_ref_chip(primary_name.clone(), accent_color, is_head, absolute_idx, background, cx);
-
-            let hidden_refs = ref_names.iter().filter(|name| *name != &primary_name).cloned().collect::<Vec<_>>();
-            let count_chip = (!hidden_refs.is_empty())
-                .then(|| self.render_ref_count_chip(hidden_refs, accent_color, absolute_idx, cx));
+            let mut ref_names = commit.data.ref_names.clone();
+            prioritize_head_ref(&mut ref_names, head_branch_name.as_ref());
+            let head_branch_name = head_branch_name.clone();
+            let graph = cx.weak_entity();
 
             elements.push(
                 div()
@@ -3012,19 +3110,22 @@ impl GitGraph {
                     .left_0()
                     .w_full()
                     .h(row_height)
-                    .child(
-                        h_flex()
-                            .h_full()
-                            .w_full()
-                            .min_w_0()
-                            .items_center()
-                            .justify_start()
-                            .gap_1()
-                            .pl_1p5()
-                            .child(primary_chip)
-                            .children(count_chip)
-                            .child(Self::render_dashed_connector(accent_color.opacity(0.5))),
-                    )
+                    .child(container_query(move |size, window, cx| {
+                        graph
+                            .update(cx, |graph, cx| {
+                                graph.render_fitting_ref_chips(
+                                    ref_names,
+                                    head_branch_name.as_ref(),
+                                    accent_color,
+                                    background,
+                                    absolute_idx,
+                                    size.width,
+                                    window,
+                                    cx,
+                                )
+                            })
+                            .unwrap_or_else(|_| gpui::Empty.into_any_element())
+                    }))
                     .into_any_element(),
             );
         }
@@ -3421,7 +3522,7 @@ impl Render for GitGraph {
                                                     .id("graph-column")
                                                     .map(|this| {
                                                         if table_collapsed {
-                                                            this.w(graph_content_width)
+                                                            this.w(gutter_width + graph_content_width)
                                                         } else {
                                                             this.w(DefiniteLength::Fraction(graph_fraction))
                                                         }
@@ -3448,19 +3549,25 @@ impl Render for GitGraph {
                                                             div()
                                                                 .relative()
                                                                 .h_full()
-                                                                .w(gutter_width)
-                                                                .max_w(relative(0.5))
-                                                                .flex_shrink_0()
+                                                                .flex_1()
+                                                                .min_w_0()
                                                                 .overflow_hidden()
                                                                 .child(self.render_graph_ref_labels(window, cx)),
                                                         )
                                                     })
+                                                    // With refs, the lanes hug the right edge and the
+                                                    // labels take the rest of the column.
                                                     .child(
                                                         div()
                                                             .relative()
-                                                            .flex_1()
+                                                            .map(|this| {
+                                                                if gutter_width > px(0.) {
+                                                                    this.flex_shrink_0().w(graph_content_width)
+                                                                } else {
+                                                                    this.flex_1().min_w_0()
+                                                                }
+                                                            })
                                                             .h_full()
-                                                            .min_w_0()
                                                             .overflow_hidden()
                                                             .child(graph_canvas),
                                                     ),
@@ -3616,6 +3723,7 @@ mod tests {
     use git::repository::Branch;
 
     use super::LogSource;
+    use super::RefChipMeasurement;
     use super::RepoPath;
     use super::RepositoryId;
     use super::SharedString;
@@ -3623,6 +3731,7 @@ mod tests {
     use super::commit_graph_repo;
     use super::commit_hash_match_range;
     use super::enter_runs_search;
+    use super::fitting_ref_count;
     use super::graph_data_source;
     use super::history_reveal_path;
     use super::is_repository_graph;
@@ -3631,8 +3740,53 @@ mod tests {
     use super::loaded_index;
     use super::new_commits_label;
     use super::newest_commit_to_select;
+    use super::prioritize_head_ref;
     use super::search_text_style;
     use super::step_match_index;
+
+    fn fit(widths: &[i32], available_width: i32, gap: i32, mut badge_width: impl FnMut(usize) -> i32) -> usize {
+        fitting_ref_count(widths.len(), available_width, gap, |chip| match chip {
+            RefChipMeasurement::Reference(index) => widths[index],
+            RefChipMeasurement::Overflow(hidden_count) => badge_width(hidden_count),
+        })
+    }
+
+    #[test]
+    fn fitting_ref_count_fits_a_prefix_and_its_badge() {
+        let widths = [40, 50, 80];
+        assert_eq!(fit(&widths, 178, 4, |_| 20), 3);
+        assert_eq!(fit(&widths, 177, 4, |_| 20), 2);
+        assert_eq!(fit(&widths, 118, 4, |_| 20), 2);
+        assert_eq!(fit(&widths, 117, 4, |_| 20), 1);
+        // The first ref is always shown.
+        assert_eq!(fit(&widths, 0, 4, |_| 20), 1);
+        for ref_count in 0..=1 {
+            assert_eq!(fitting_ref_count(ref_count, 0, 4, |_| panic!("measured a lone ref")), ref_count);
+        }
+        // All refs fit, although two refs and the badge would not.
+        assert_eq!(fit(&[10; 3], 38, 4, |_| 40), 3);
+        // A long ref isn't skipped to show a later short one.
+        assert_eq!(fit(&[10, 1000, 10], 100, 4, |_| 20), 1);
+        // The badge is measured for each hidden count, as its digits change its width.
+        let mut measured = Vec::new();
+        let count = fit(&[10; 12], 55, 4, |hidden_count| {
+            measured.push(hidden_count);
+            if hidden_count >= 10 { 30 } else { 10 }
+        });
+        assert_eq!(count, 3);
+        assert!(measured.contains(&10) && measured.contains(&9));
+    }
+
+    #[test]
+    fn prioritize_head_ref_keeps_the_others_in_order() {
+        let mut refs = ["alpha", "tag: v1", "HEAD -> main", "beta"].map(SharedString::from);
+        prioritize_head_ref(&mut refs, Some(&"main".into()));
+        assert_eq!(refs, ["HEAD -> main", "alpha", "tag: v1", "beta"].map(SharedString::from));
+        let original = refs.clone();
+        prioritize_head_ref(&mut refs, None);
+        assert_eq!(refs, original);
+        prioritize_head_ref(&mut [], Some(&"main".into()));
+    }
 
     #[test]
     fn search_text_style_is_the_buffer_font_in_the_given_color() {

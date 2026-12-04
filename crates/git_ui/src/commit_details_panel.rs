@@ -971,6 +971,22 @@ pub(crate) fn is_head_ref(ref_name: &str, head_branch_name: Option<&SharedString
         .is_some_and(|head| ref_name == head.as_ref() || ref_name.strip_prefix("HEAD -> ") == Some(head.as_ref()))
 }
 
+/// The chip `render_ref_chip` shows, also used to measure it.
+pub(crate) fn ref_chip(name: SharedString, accent_color: Hsla, is_head: bool, background: Hsla) -> Chip {
+    Chip::new(name).label_size(LabelSize::Small).truncate().map(|chip| {
+        if is_head {
+            chip.icon(icons::CHECK)
+                .bg_color(background.blend(accent_color.opacity(0.25)))
+                .border_color(accent_color.opacity(0.5))
+        } else {
+            chip.icon(icons::GIT_BRANCH)
+                .icon_color(Color::Custom(accent_color))
+                .bg_color(background.blend(accent_color.opacity(0.08)))
+                .border_color(accent_color.opacity(0.25))
+        }
+    })
+}
+
 pub(crate) fn render_ref_chip(
     name: SharedString,
     id: SharedString,
@@ -985,18 +1001,7 @@ pub(crate) fn render_ref_chip(
         .id(id)
         .min_w_0()
         .overflow_hidden()
-        .child(Chip::new(name).label_size(LabelSize::Small).truncate().map(|chip| {
-            if is_head {
-                chip.icon(icons::CHECK)
-                    .bg_color(background.blend(accent_color.opacity(0.25)))
-                    .border_color(accent_color.opacity(0.5))
-            } else {
-                chip.icon(icons::GIT_BRANCH)
-                    .icon_color(Color::Custom(accent_color))
-                    .bg_color(background.blend(accent_color.opacity(0.08)))
-                    .border_color(accent_color.opacity(0.25))
-            }
-        }))
+        .child(ref_chip(name, accent_color, is_head, background))
         .on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, window, cx| {
             cx.stop_propagation();
             on_secondary_click(event.position, window, cx);

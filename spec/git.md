@@ -477,6 +477,15 @@ then reveal.
   filter is session-only, is dropped when its branch disappears, and is
   cleared when opening the graph at a specific commit (e.g. "Show in Git
   History"), since that commit may not be on the branch.
+- The Graph column puts the lanes on its right edge (at their content width)
+  and gives the rest to the ref labels, so refs get the space; without any
+  refs the lanes take the whole column. A commit shows as many of its refs as
+  fit (the checked-out branch first, the rest in order), then a `+N` badge
+  whose tooltip and context menu list only the hidden ones. A long ref is
+  never skipped to show shorter ones after it; the first ref always shows,
+  truncated if needed. Chips are measured at their natural width in device
+  pixels, and the fit uses the width the row was laid out at
+  (`gpui::container_query`), so a resize refits in the same frame.
 - Right-clicking a commit: "Copy SHA" copies the short SHA (the full one is
   in the commit details sidebar), "Create Tag…" and, for each tag on the
   commit, "Delete Tag". Right-clicking a tag chip offers "Delete Tag" too.

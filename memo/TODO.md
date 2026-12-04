@@ -1,7 +1,6 @@
 # macos
 - no support for hard click touchpad (lookup), add or put right click menu
 - port: Add macOS Quick Look to the Project Panel (#67202)?
-- port: Git graph references (#66932)
 - verify Markdown preview theming (#67779)
 - verify Project search seed from a split diff (#67732)
 
