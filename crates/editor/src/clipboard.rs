@@ -332,8 +332,9 @@ impl Editor {
             let max_point = buffer.max_point();
             let mut is_first = true;
             let mut prev_selection_was_entire_line = false;
+            let line_mode = self.selections.line_mode();
             for selection in &mut selections {
-                let is_entire_line = (selection.is_empty() && cut_no_selection_line) || self.selections.line_mode();
+                let is_entire_line = (selection.is_empty() && cut_no_selection_line) || line_mode;
                 if is_entire_line {
                     selection.start = Point::new(selection.start.row, 0);
                     if !selection.is_empty() && selection.end.column == 0 {
@@ -349,16 +350,24 @@ impl Editor {
                     text += "\n";
                 }
                 prev_selection_was_entire_line = is_entire_line;
-                let mut len = 0;
-                for chunk in buffer.text_for_range(selection.start..selection.end) {
+                let clipboard_range = selection.range();
+                let clipboard_start = text.len();
+                for chunk in buffer.text_for_range(clipboard_range.clone()) {
                     text.push_str(chunk);
-                    len += chunk.len();
+                }
+
+                // The last line has no trailing newline, so cutting it takes the previous row's
+                // newline instead, and the clipboard gets one so it pastes as a whole line.
+                if cuts_preceding_newline(is_entire_line, line_mode, selection.start.row, max_point.row) {
+                    text.push('\n');
+                    let previous_row = selection.start.row - 1;
+                    selection.start = Point::new(previous_row, buffer.line_len(MultiBufferRow(previous_row)));
                 }
 
                 clipboard_selections.push(ClipboardSelection::for_buffer(
-                    len,
+                    text.len() - clipboard_start,
                     is_entire_line,
-                    selection.range(),
+                    clipboard_range,
                     buffer,
                     self.project.as_ref(),
                     cx,
@@ -636,4 +645,25 @@ fn is_standalone_url(text: &str) -> bool {
     let mut finder = linkify::LinkFinder::new();
     finder.kinds(&[linkify::LinkKind::Url]);
     finder.links(text).next().is_some_and(|link| link.start() == 0 && link.end() == text.len())
+}
+
+/// Whether cutting a whole line also takes the newline before it: only on the buffer's last
+/// row (which has no newline of its own) and not in line mode, which would take the previous
+/// row's text too.
+const fn cuts_preceding_newline(is_entire_line: bool, line_mode: bool, start_row: u32, max_row: u32) -> bool {
+    is_entire_line && !line_mode && start_row == max_row && start_row > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cuts_preceding_newline;
+
+    #[test]
+    fn cuts_preceding_newline_only_on_the_last_row() {
+        assert!(cuts_preceding_newline(true, false, 4, 4));
+        assert!(!cuts_preceding_newline(true, false, 3, 4));
+        assert!(!cuts_preceding_newline(true, false, 0, 0));
+        assert!(!cuts_preceding_newline(true, true, 4, 4));
+        assert!(!cuts_preceding_newline(false, false, 4, 4));
+    }
 }
