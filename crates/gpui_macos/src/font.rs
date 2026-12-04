@@ -94,12 +94,6 @@ pub(crate) fn from_core_graphics_font(font: &CGFont) -> CFRetained<CTFont> {
     unsafe { CTFont::with_graphics_font(font, LOAD_POINT_SIZE, ptr::null(), None) }
 }
 
-/// Whether glyphs take the color raster path: the font has `COLR`, `CBDT` or `sbix` tables.
-/// Detection is per font, so a font mixing color and monochrome glyphs draws both in color.
-pub(crate) fn has_color_glyphs(font: &CTFont) -> bool {
-    [*b"COLR", *b"CBDT", *b"sbix"].into_iter().any(|tag| unsafe { font.has_table(u32::from_be_bytes(tag)) })
-}
-
 fn units_per_point(font: &CTFont) -> f64 {
     f64::from(unsafe { font.units_per_em() }) / unsafe { font.size() }
 }
@@ -312,20 +306,12 @@ mod tests {
     use super::STRETCH_MAPPING;
     use super::STRETCH_NORMAL;
     use super::WEIGHT_MAPPING;
-    use super::family_fonts;
     use super::find_best_match;
-    use super::has_color_glyphs;
     use super::piecewise_linear_find_index;
     use super::piecewise_linear_lookup;
 
     fn face(style: FontStyle, weight: f32) -> FontProperties {
         FontProperties { style, weight, stretch: STRETCH_NORMAL }
-    }
-
-    #[test]
-    fn has_color_glyphs_reads_font_tables() {
-        assert!(family_fonts("Apple Color Emoji").unwrap().iter().all(|font| has_color_glyphs(font)));
-        assert!(!family_fonts("Menlo").unwrap().iter().any(|font| has_color_glyphs(font)));
     }
 
     #[test]

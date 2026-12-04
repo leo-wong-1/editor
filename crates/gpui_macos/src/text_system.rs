@@ -85,6 +85,12 @@ struct AppleTextSystemState {
     sized_fonts: FxHashMap<(FontId, u32), SyncFont>,
 }
 
+/// Whether glyphs take the color raster path: the font has `COLR`, `CBDT` or `sbix` tables.
+/// Detection is per font, so a font mixing color and monochrome glyphs draws both in color.
+fn has_color_glyphs(font: &CTFont) -> bool {
+    [*b"COLR", *b"CBDT", *b"sbix"].into_iter().any(|tag| unsafe { font.has_table(u32::from_be_bytes(tag)) })
+}
+
 /// Font sizes can animate, so the sized font cache is cleared rather than left to grow.
 const MAX_SIZED_FONTS: usize = 256;
 
@@ -241,7 +247,7 @@ impl AppleTextSystemState {
             let font_id = FontId(self.fonts.len());
             font_ids.push(font_id);
             self.font_ids_by_postscript_name.insert(postscript_name, font_id);
-            self.has_color_glyphs.push(font::has_color_glyphs(&font));
+            self.has_color_glyphs.push(has_color_glyphs(&font));
             self.fonts.push(SyncFont(font));
         }
         Ok(font_ids)
@@ -264,7 +270,7 @@ impl AppleTextSystemState {
             self.font_ids_by_postscript_name.insert(postscript_name, font_id);
             let graphics_font = unsafe { requested_font.graphics_font(ptr::null_mut()) };
             let font = font::from_core_graphics_font(&graphics_font);
-            self.has_color_glyphs.push(font::has_color_glyphs(&font));
+            self.has_color_glyphs.push(has_color_glyphs(&font));
             self.fonts.push(SyncFont(font));
             font_id
         }
@@ -558,25 +564,38 @@ mod tests {
     use gpui::PlatformTextSystem as _;
     use gpui::font;
     use gpui::px;
+    use objc2_core_foundation::CFRetained;
 
     use super::AppleTextSystem;
     use super::MAX_SIZED_FONTS;
+    use super::has_color_glyphs;
+    use crate::font::family_fonts;
+
+    #[test]
+    fn has_color_glyphs_reads_font_tables() {
+        assert!(family_fonts("Apple Color Emoji").unwrap().iter().all(|font| has_color_glyphs(font)));
+        assert!(!family_fonts("Menlo").unwrap().iter().any(|font| has_color_glyphs(font)));
+    }
 
     #[test]
     fn layout_line_reuses_sized_fonts() {
         let fonts = AppleTextSystem::new();
         let font_id = fonts.font_id(&font("Menlo")).unwrap();
         let runs = [FontRun { font_id, len: 2 }, FontRun { font_id, len: 3 }];
+        let sized_fonts = || {
+            let state = fonts.0.read();
+            let mut sized: Vec<_> =
+                state.sized_fonts.iter().map(|(key, font)| (*key, CFRetained::as_ptr(&font.0))).collect();
+            sized.sort_by_key(|((font_id, size), _)| (font_id.0, *size));
+            sized
+        };
         fonts.layout_line("fi fl", px(16.), &runs);
-        let first: Vec<_> = fonts.0.read().sized_fonts.iter().map(|(key, font)| (*key, &*font.0 as *const _)).collect();
+        let first = sized_fonts();
         fonts.layout_line("fi fl", px(16.), &runs);
 
         // The exact size, and its `next_up()` neighbour for the second run.
         assert_eq!(first.len(), 2);
-        let state = fonts.0.read();
-        for (key, font) in first {
-            assert!(std::ptr::eq(&*state.sized_fonts[&key].0, font));
-        }
+        assert_eq!(sized_fonts(), first);
     }
 
     #[test]
