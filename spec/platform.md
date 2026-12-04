@@ -284,8 +284,9 @@ from the installed app only resolve the panic location itself.
   recreated when the window is visible again and on screen changes, and
   invalidated when the window is dropped.
 - Glyphs are always rasterized as grayscale coverage masks (monochrome atlas)
-  or colour emoji (polychrome atlas). There is no subpixel/LCD text pipeline
-  and no text rendering mode setting.
+  or in colour (polychrome atlas). A font draws in colour when it has `COLR`,
+  `CBDT` or `sbix` tables, decided per font, not per glyph. There is no
+  subpixel/LCD text pipeline and no text rendering mode setting.
 - The window-sized path render targets are allocated by the first frame that
   draws paths and released when the drawable size changes, so a window without
   paths holds none.
@@ -326,6 +327,9 @@ from the installed app only resolve the panic location itself.
   family follows CSS font matching (stretch, then style, then weight), with
   Core Text's normalized weights mapped to CSS weights as font-kit did, so the
   same face is chosen for a given weight and style.
+- The text system keeps the sized `CTFont`s it shapes with (per font id and
+  size, cleared at 256), since Core Text rebuilds its glyph advance cache for
+  every new `CTFont`.
 - Each window owns its `WindowTextSystem` (`Rc`, not `Send`). Its line layout
   cache uses `RefCell`s with no locks, and is keyed by the text itself; there is
   no hash-keyed layout API.

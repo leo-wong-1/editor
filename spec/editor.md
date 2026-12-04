@@ -67,7 +67,8 @@
   - Navigation: when go to definition (action or cmd-click) finds nothing
     else, it tries go to declaration, so an impl item jumps to its trait
     item (rust-analyzer), and then falls back to find all references. It
-    centers the target. There is no Go to Declaration action. Results open in a multibuffer
+    centers the target. With text selected forward, it looks up the last
+    selected character rather than the position after it. There is no Go to Declaration action. Results open in a multibuffer
     unless the action asks for the picker (`open_results_in`).
   - LSP: diagnostics down to hints; inline code actions; document colors as
     inlays only; document links on.

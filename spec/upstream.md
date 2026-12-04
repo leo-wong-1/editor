@@ -80,8 +80,8 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed upstream commit: `e09d1f01` (2026-12-01). The next pass
-  starts at `git log --reverse e09d1f01..upstream/main`.
+- Last reviewed upstream commit: `e0c88ef2` (2026-12-04). The next pass
+  starts at `git log --reverse e0c88ef2..upstream/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -121,5 +121,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 - `BoundsTree`: only the two insertion fixes from #67446 are taken (enlargement
   cost, splitting full nodes), in the fork's own tree. The paged SoA layout,
   size tiers and subsumption were not.
+- Open candidates from the `e0c88ef2` pass: #67202 (Quick Look in the
+  project panel), #67752 (hunk controls kept off the cursor line), #67779
+  (Markdown preview follows the theme), #67732 (project search seed from a
+  split diff selection), #67329 (reopen LSP buffers when a worktree root
+  moves).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
