@@ -63,7 +63,8 @@
     Double-click in a multibuffer selects a word like in a single file.
   - Search: starts with no options set, searches as you type, wraps around,
     no smartcase, and the status bar search button is always shown. Search
-    seeds its query from the word under the cursor.
+    seeds its query from the word under the cursor; in a split diff, project
+    search seeds from the side last focused, like buffer search.
   - Navigation: when go to definition (action or cmd-click) finds nothing
     else, it tries go to declaration, so an impl item jumps to its trait
     item (rust-analyzer), and then falls back to find all references. It

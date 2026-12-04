@@ -29,6 +29,7 @@ use editor::HighlightKey;
 use editor::MAX_TAB_TITLE_LEN;
 use editor::SearchResultsStatus;
 use editor::SelectionEffects;
+use editor::SplittableEditor;
 use editor::actions::FoldAll;
 use editor::actions::SelectAll;
 use editor::actions::UnfoldAll;
@@ -1571,7 +1572,11 @@ impl ProjectSearchView {
                 return Some(QuerySeed::Query(buffer_search_query));
             }
 
-            let editor = item.act_as::<Editor>(cx)?;
+            // A split diff answers `Editor` with its right side; seed from the side last focused.
+            let editor = match item.act_as::<SplittableEditor>(cx) {
+                Some(split) => split.read(cx).focused_editor().clone(),
+                None => item.act_as::<Editor>(cx)?,
+            };
             let query = editor.query_suggestion(None, window, cx);
             if query.is_empty() { None } else { Some(QuerySeed::Text(query)) }
         });

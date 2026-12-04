@@ -122,9 +122,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   cost, splitting full nodes), in the fork's own tree. The paged SoA layout,
   size tiers and subsumption were not.
 - Open candidates from the `e0c88ef2` pass: #67202 (Quick Look in the
-  project panel), #67752 (hunk controls kept off the cursor line), #67779
-  (Markdown preview follows the theme), #67732 (project search seed from a
-  split diff selection), #67329 (reopen LSP buffers when a worktree root
-  moves).
+  project panel), #67752 (hunk controls kept off the cursor line), #67329
+  (reopen LSP buffers when a worktree root moves).
+- Not applicable: #67779 (Markdown preview follows its own theme): the fork
+  has one theme and no preview theme setting. Done in the fork's own code:
+  #67732 (project search seed from the focused side of a split diff).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
