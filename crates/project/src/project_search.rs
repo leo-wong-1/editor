@@ -465,7 +465,7 @@ impl Search {
             let mut matched_buffers = 0;
             let mut matches = 0;
             while let Ok(next_buffer_matches) = rx.recv().await {
-                let Ok((buffer, ranges)) = next_buffer_matches.await else {
+                let Ok((buffer, mut ranges)) = next_buffer_matches.await else {
                     continue;
                 };
 
@@ -473,11 +473,10 @@ impl Search {
                     _ = tx.send(SearchResult::LimitReached).await;
                     break;
                 }
+                // A buffer cut short at the limit may have no buffer after it to report that.
+                let truncated = cap_buffer_ranges(&mut ranges);
                 matched_buffers += 1;
                 matches += ranges.len();
-
-                // A buffer cut short at the limit may have no buffer after it to report that.
-                let truncated = ranges.len() > Search::MAX_SEARCH_RESULT_RANGES;
                 tx.send(SearchResult::Buffer { buffer, ranges }).await?;
                 if truncated {
                     _ = tx.send(SearchResult::LimitReached).await;
@@ -869,11 +868,30 @@ fn glob_literal_prefix(glob: &str) -> PathBuf {
     prefix
 }
 
+/// The worker collects one range past the limit only to tell a full buffer from a truncated one.
+fn cap_buffer_ranges<T>(ranges: &mut Vec<T>) -> bool {
+    let truncated = ranges.len() > Search::MAX_SEARCH_RESULT_RANGES;
+    ranges.truncate(Search::MAX_SEARCH_RESULT_RANGES);
+    truncated
+}
+
 #[cfg(test)]
 mod tests {
 
     use super::PathBuf;
+    use super::Search;
+    use super::cap_buffer_ranges;
     use super::glob_literal_prefix;
+
+    #[test]
+    fn cap_buffer_ranges_drops_the_lookahead_and_reports_truncation() {
+        let limit = Search::MAX_SEARCH_RESULT_RANGES;
+        for (collected, kept, truncated) in [(0, 0, false), (limit, limit, false), (limit + 1, limit, true)] {
+            let mut ranges = vec![(); collected];
+            assert_eq!(cap_buffer_ranges(&mut ranges), truncated, "{collected} collected");
+            assert_eq!(ranges.len(), kept, "{collected} collected");
+        }
+    }
 
     #[test]
     fn glob_literal_prefix_stops_at_first_glob_component() {

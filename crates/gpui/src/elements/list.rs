@@ -316,16 +316,15 @@ impl ListState {
 
         // Rebuild the tree, replacing items in the range with
         // Unmeasured copies that keep their focus handles.
-        let invalidated: Vec<_> = {
+        let invalidated = {
             let mut cursor = state.items.cursor::<Count>(());
             cursor.seek(&Count(range.start), Bias::Right);
-            cursor
-                .slice(&Count(range.end), Bias::Right)
-                .iter()
-                .map(|item| ListItem::Unmeasured { size_hint: item.size_hint(), focus_handle: item.focus_handle() })
-                .collect()
+            cursor.slice(&Count(range.end), Bias::Right)
         };
-        state.items = replace_item_range(&state.items, range, invalidated);
+        let unmeasured = invalidated
+            .iter()
+            .map(|item| ListItem::Unmeasured { size_hint: item.size_hint(), focus_handle: item.focus_handle() });
+        state.items = replace_item_range(&state.items, range, unmeasured);
         state.measuring_behavior.reset();
     }
 

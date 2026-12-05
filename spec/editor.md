@@ -360,6 +360,10 @@
     the unchanged search in place; the spinner takes its place while a search
     runs. Unsaved edits in the results are offered for saving first; a
     failed save leaves the results in place.
+  - Project search shows at most 10,000 matches (5,000 files), also within
+    one file; the count gets a `+` only when matches were left out. Replace
+    All replaces the matches shown; when some were left out it searches
+    again so the rest show up for another Replace All.
     Trade-off: no re-run on file change, which would cost a full project
     search per burst of writes and move results under the reader.
   - The pill is drawn on the editor background with a strong border, so it
