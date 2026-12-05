@@ -107,6 +107,8 @@ pub(crate) struct RenderedLine {
     pub(crate) highlights: SmallVec<[(Range<usize>, Hsla); 1]>,
     /// Inline code chip ranges intersecting this line, in rendered indices.
     pub(crate) code_chips: SmallVec<[(Range<usize>, Hsla); 1]>,
+    /// An invisible placeholder that maps an element's source for hit-testing; it is not text.
+    pub(crate) is_source_anchor: bool,
 }
 
 impl RenderedLine {
@@ -501,9 +503,14 @@ impl RenderedText {
         self.document_end.or_else(|| self.lines.last().map(|line| line.source_end)).unwrap_or(0)
     }
 
+    /// The lines that are text: source anchors are left out of copies, IME and selection bounds.
+    fn visible_lines(&self) -> impl Iterator<Item = &Rc<RenderedLine>> {
+        self.lines.iter().filter(|line| !line.is_source_anchor)
+    }
+
     pub(crate) fn bounds_for_source_range(&self, range: Range<usize>) -> Vec<Bounds<Pixels>> {
         let mut all_bounds = Vec::new();
-        for line in self.lines.iter() {
+        for line in self.visible_lines() {
             let Some(first_mapping) = line.source_mappings.first() else {
                 continue;
             };
@@ -535,8 +542,9 @@ impl RenderedText {
     fn source_index_for_utf16_index(&self, utf16_index: usize) -> usize {
         let mut line_start_utf16 = 0;
         let mut last_source_end = 0;
+        let line_count = self.visible_lines().count();
 
-        for (line_index, line) in self.lines.iter().enumerate() {
+        for (line_index, line) in self.visible_lines().enumerate() {
             let line_text = line.layout.text();
             let line_utf16_len = line_text.encode_utf16().count();
             let line_end_utf16 = line_start_utf16 + line_utf16_len;
@@ -552,7 +560,7 @@ impl RenderedText {
             }
 
             line_start_utf16 = line_end_utf16;
-            if line_index + 1 < self.lines.len() {
+            if line_index + 1 < line_count {
                 line_start_utf16 += 1;
             }
         }
@@ -570,7 +578,7 @@ impl RenderedText {
         adjusted_range: &mut Option<Range<usize>>,
     ) -> String {
         let mut rendered_text = String::new();
-        for (line_index, line) in self.lines.iter().enumerate() {
+        for (line_index, line) in self.visible_lines().enumerate() {
             if line_index > 0 {
                 rendered_text.push('\n');
             }
@@ -724,7 +732,7 @@ impl RenderedText {
     pub(crate) fn text_for_range(&self, range: Range<usize>) -> String {
         let mut accumulator = String::new();
 
-        for line in self.lines.iter() {
+        for line in self.visible_lines() {
             if range.start > line.source_end {
                 continue;
             }
@@ -788,6 +796,30 @@ mod tests {
             push_source_mappings(&mut mappings, *rendered_start, text, source_range);
         }
         mappings
+    }
+
+    fn line(source: Range<usize>, is_source_anchor: bool) -> Rc<RenderedLine> {
+        Rc::new(RenderedLine {
+            layout: StyledText::new("").layout().clone(),
+            visible_bounds: Cell::new(None),
+            source_mappings: vec![SourceMapping { rendered_index: 0, source_index: source.start }],
+            source_end: source.end,
+            language: None,
+            text_align: TextAlign::Left,
+            highlights: SmallVec::new(),
+            code_chips: SmallVec::new(),
+            is_source_anchor,
+        })
+    }
+
+    #[test]
+    fn visible_lines_skip_source_anchors() {
+        let text = RenderedText {
+            lines: [line(0..5, false), line(7..20, true), line(22..30, false)].into_iter().collect(),
+            ..RenderedText::default()
+        };
+        let sources = text.visible_lines().map(|line| line.source_end).collect::<Vec<_>>();
+        assert_eq!(sources, [5, 30]);
     }
 
     #[test]

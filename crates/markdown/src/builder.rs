@@ -519,6 +519,7 @@ impl MarkdownElementBuilder {
             text_align: TextAlign::Left,
             highlights: SmallVec::new(),
             code_chips: SmallVec::new(),
+            is_source_anchor: true,
         }));
         div().absolute().top_0().left_0().opacity(0.).child(styled_text).into_any_element()
     }
@@ -563,6 +564,7 @@ impl MarkdownElementBuilder {
             text_align,
             highlights,
             code_chips: line.code_chips.into_iter().collect(),
+            is_source_anchor: false,
         });
         self.rendered_lines.push(Rc::clone(&rendered_line));
         self.append_child(RenderedLineElement { text, line: rendered_line }.into_any_element());

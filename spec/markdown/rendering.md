@@ -23,6 +23,9 @@
   Copy and select-all cover the whole document, with Copy's text derived
   from the parse instead of the layout. Other callers (popovers, docs) lay
   out the whole document in one element as before.
+- A block a caller renders itself (e.g. a mermaid diagram) maps its source
+  through an invisible anchor line, used only for hit testing: it is not part
+  of copied text, IME text or selection bounds.
 - Container nesting (blockquotes, lists, HTML blocks, ...) is capped at 64
   levels; deeper containers fold into the innermost one. GPUI layout, prepaint,
   paint and taffy recurse once per element on the main thread stack (no
