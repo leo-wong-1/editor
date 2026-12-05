@@ -242,20 +242,6 @@ pub(crate) struct CloseAllItems {
 }
 gpui::action!(pane, CloseAllItems);
 
-/// Closes all items to the right of the current item.
-#[derive(Clone, PartialEq, Eq, Default)]
-struct CloseItemsToTheRight {
-    close_pinned: bool,
-}
-gpui::action!(pane, CloseItemsToTheRight);
-
-/// Closes all items to the left of the current item.
-#[derive(Clone, PartialEq, Eq, Default)]
-struct CloseItemsToTheLeft {
-    close_pinned: bool,
-}
-gpui::action!(pane, CloseItemsToTheLeft);
-
 /// Reveals the current item in the project panel.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct RevealInProjectPanel {
@@ -588,12 +574,6 @@ pub struct DraggedTab {
 }
 
 impl EventEmitter<Event> for Pane {}
-
-#[derive(Copy, Clone)]
-enum Side {
-    Left,
-    Right,
-}
 
 #[derive(Copy, Clone)]
 enum PinOperation {
@@ -1489,47 +1469,6 @@ impl Pane {
         })
     }
 
-    fn close_items_to_the_left_by_id(
-        &self,
-        item_id: Option<EntityId>,
-        action: &CloseItemsToTheLeft,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> Task<Result<()>> {
-        self.close_items_to_the_side_by_id(item_id, Side::Left, action.close_pinned, window, cx)
-    }
-
-    fn close_items_to_the_right_by_id(
-        &self,
-        item_id: Option<EntityId>,
-        action: &CloseItemsToTheRight,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> Task<Result<()>> {
-        self.close_items_to_the_side_by_id(item_id, Side::Right, action.close_pinned, window, cx)
-    }
-
-    fn close_items_to_the_side_by_id(
-        &self,
-        item_id: Option<EntityId>,
-        side: Side,
-        close_pinned: bool,
-        window: &Window,
-        cx: &Context<Self>,
-    ) -> Task<Result<()>> {
-        if self.items.is_empty() {
-            return Task::ready(Ok(()));
-        }
-
-        let item_id = item_id.unwrap_or_else(|| self.active_item_id());
-        let to_the_side_item_ids = self.to_the_side_item_ids(item_id, side);
-        let pinned_item_ids = self.pinned_item_ids();
-
-        self.close_items(window, cx, SaveIntent::Close, &move |item_id| {
-            to_the_side_item_ids.contains(&item_id) && (close_pinned || !pinned_item_ids.contains(&item_id))
-        })
-    }
-
     pub(crate) fn close_all_items(
         &self,
         action: &CloseAllItems,
@@ -2385,8 +2324,6 @@ impl Pane {
             .flatten();
 
         let total_items = self.items.len();
-        let has_items_to_left = ix > 0;
-        let has_items_to_right = ix < total_items - 1;
         let is_pinned = self.is_tab_pinned(ix);
         let read_only_tabs = self.read_only_tabs;
 
@@ -2405,8 +2342,6 @@ impl Pane {
                 let close_active_item_action = CloseActiveItem { save_intent: None, close_pinned: true };
                 let close_inactive_items_action = CloseOtherItems { save_intent: None, close_pinned: false };
                 let close_multibuffers_action = CloseMultibufferItems { save_intent: None, close_pinned: false };
-                let close_items_to_the_left_action = CloseItemsToTheLeft { close_pinned: false };
-                let close_items_to_the_right_action = CloseItemsToTheRight { close_pinned: false };
                 let close_all_items_action = CloseAllItems { save_intent: None, close_pinned: false };
                 if let Some(pane) = pane.upgrade() {
                     let has_multibuffer_items =
@@ -2441,36 +2376,6 @@ impl Pane {
                                     })),
                             )
                         }))
-                        .separator()
-                        .item(ContextMenuItem::Entry(
-                            ContextMenuEntry::new("Close Left")
-                                .action(Box::new(close_items_to_the_left_action.clone()))
-                                .disabled(!has_items_to_left)
-                                .handler(window.handler_for(&pane, move |pane, window, cx| {
-                                    pane.close_items_to_the_left_by_id(
-                                        Some(item_id),
-                                        &close_items_to_the_left_action,
-                                        window,
-                                        cx,
-                                    )
-                                    .detach_and_log_err(cx);
-                                })),
-                        ))
-                        .item(ContextMenuItem::Entry(
-                            ContextMenuEntry::new("Close Right")
-                                .action(Box::new(close_items_to_the_right_action.clone()))
-                                .disabled(!has_items_to_right)
-                                .handler(window.handler_for(&pane, move |pane, window, cx| {
-                                    pane.close_items_to_the_right_by_id(
-                                        Some(item_id),
-                                        &close_items_to_the_right_action,
-                                        window,
-                                        cx,
-                                    )
-                                    .detach_and_log_err(cx);
-                                })),
-                        ))
-                        .separator()
                         .entry(
                             "Close All",
                             Some(Box::new(close_all_items_action.clone())),
@@ -2479,145 +2384,126 @@ impl Pane {
                             }),
                         );
 
-                    let pin_tab_entries = |menu: ContextMenu| {
-                        if is_permanent {
-                            return menu;
-                        }
-                        menu.separator().map(|this| {
-                            if is_pinned {
-                                this.entry(
-                                    "Unpin Tab",
-                                    Some(TogglePinTab.boxed_clone()),
-                                    window.handler_for(&pane, move |pane, window, cx| {
-                                        pane.unpin_tab_at(ix, window, cx);
-                                    }),
-                                )
-                            } else {
-                                this.entry(
-                                    "Pin Tab",
-                                    Some(TogglePinTab.boxed_clone()),
-                                    window.handler_for(&pane, move |pane, window, cx| {
+                    // Tab state: pin and the item's own entries (terminal Rename).
+                    menu = menu.when(!is_permanent || !extra_actions.is_empty(), ContextMenu::separator).when(
+                        !is_permanent,
+                        |menu| {
+                            let (label, pin) = if is_pinned { ("Unpin Tab", false) } else { ("Pin Tab", true) };
+                            menu.entry(
+                                label,
+                                Some(TogglePinTab.boxed_clone()),
+                                window.handler_for(&pane, move |pane, window, cx| {
+                                    if pin {
                                         pane.pin_tab_at(ix, window, cx);
-                                    }),
-                                )
-                            }
-                        })
-                    };
-
-                    if let Some(entry) = single_entry_to_resolve {
-                        let project_path =
-                            pane.read(cx).item_for_entry(entry, cx).and_then(|item| item.project_path(cx));
-                        let worktree = project_path.as_ref().and_then(|project_path| {
-                            pane.read(cx).project.upgrade()?.read(cx).worktree_for_id(project_path.worktree_id, cx)
-                        });
-                        let has_relative_path = worktree.as_ref().is_some_and(|worktree| {
-                            worktree.read(cx).root_entry().is_some_and(worktree::Entry::is_dir)
-                        });
-
-                        let entry_abs_path = pane.read(cx).entry_abs_path(entry, cx);
-                        let reveal_path = entry_abs_path.clone();
-                        let parent_abs_path =
-                            entry_abs_path.as_deref().and_then(|abs_path| Some(abs_path.parent()?.to_path_buf()));
-                        let relative_path = project_path
-                            .as_ref()
-                            .map(|project_path| Arc::clone(&project_path.path))
-                            .filter(|_| has_relative_path);
-
-                        let visible_in_project_panel =
-                            relative_path.is_some() && worktree.is_some_and(|worktree| worktree.read(cx).is_visible());
-                        let entry_id = entry.to_usize() as u64;
-
-                        menu = menu
-                            .separator()
-                            .when_some(entry_abs_path, |menu, abs_path| {
-                                menu.entry(
-                                    "Copy Path",
-                                    Some(Box::new(CopyPath)),
-                                    window.handler_for(&pane, move |_, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            abs_path.to_string_lossy().into_owned(),
-                                        ));
-                                    }),
-                                )
-                            })
-                            .when_some(relative_path, |menu, relative_path| {
-                                menu.entry(
-                                    "Copy Relative Path",
-                                    Some(Box::new(CopyRelativePath)),
-                                    window.handler_for(&pane, move |_, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            relative_path.display().to_owned(),
-                                        ));
-                                    }),
-                                )
-                            })
-                            .map(|menu| {
-                                menu.when_some(reveal_path, |menu, reveal_path| {
-                                    menu.separator().entry(
-                                        utils::reveal_in_file_manager_label(),
-                                        Some(Box::new(RevealInFileManager)),
-                                        window.handler_for(&pane, move |pane, _, cx| {
-                                            if let Some(project) = pane.project.upgrade() {
-                                                project.update(cx, |project, cx| {
-                                                    project.reveal_path(&reveal_path, cx);
-                                                });
-                                            } else {
-                                                cx.reveal_path(&reveal_path);
-                                            }
-                                        }),
-                                    )
-                                })
-                            })
-                            .map(pin_tab_entries)
-                            .when(visible_in_project_panel, |menu| {
-                                menu.entry(
-                                    "Reveal In Project Panel",
-                                    Some(Box::new(RevealInProjectPanel::default())),
-                                    window.handler_for(&pane, move |pane, _, cx| {
-                                        pane.project
-                                            .update(cx, |_, cx| {
-                                                cx.emit(project::Event::RevealInProjectPanel(
-                                                    ProjectEntryId::from_usize(entry_id as usize),
-                                                ));
-                                            })
-                                            .ok();
-                                    }),
-                                )
-                            })
-                            .when_some(parent_abs_path, |menu, parent_abs_path| {
-                                menu.entry(
-                                    "Open in Terminal",
-                                    Some(Box::new(OpenInTerminal)),
-                                    window.handler_for(&pane, move |_, window, cx| {
-                                        window.dispatch_action(
-                                            OpenTerminal { working_directory: parent_abs_path.clone() }.boxed_clone(),
-                                            cx,
-                                        );
-                                    }),
-                                )
-                            });
-                    } else {
-                        menu = menu.map(pin_tab_entries);
-                    }
-                }
-
-                // Add custom item-specific actions
-                if !extra_actions.is_empty() || has_preview {
-                    menu = menu.separator();
-                }
-                if has_preview && let Some(pane) = pane.upgrade() {
-                    let item_handle = item_handle.boxed_clone();
-                    menu = menu.entry(
-                        "Open Preview",
-                        // lint: expect(module_cycle)
-                        Some(Box::new(preview::OpenPreview)),
-                        window.handler_for(&pane, move |pane, window, cx| {
-                            pane.open_preview(item_handle.boxed_clone(), false, window, cx);
-                        }),
+                                    } else {
+                                        pane.unpin_tab_at(ix, window, cx);
+                                    }
+                                }),
+                            )
+                        },
                     );
-                }
-                for (label, action) in extra_actions {
-                    menu = menu.action(label, action);
+                    for (label, action) in extra_actions {
+                        menu = menu.action(label, action);
+                    }
+
+                    let (abs_path, relative_path, reveal_entry) = match single_entry_to_resolve {
+                        Some(entry) => {
+                            let project_path =
+                                pane.read(cx).item_for_entry(entry, cx).and_then(|item| item.project_path(cx));
+                            let worktree = project_path.as_ref().and_then(|project_path| {
+                                pane.read(cx).project.upgrade()?.read(cx).worktree_for_id(project_path.worktree_id, cx)
+                            });
+                            let has_relative_path = worktree.as_ref().is_some_and(|worktree| {
+                                worktree.read(cx).root_entry().is_some_and(worktree::Entry::is_dir)
+                            });
+                            let relative_path = project_path
+                                .as_ref()
+                                .map(|project_path| Arc::clone(&project_path.path))
+                                .filter(|_| has_relative_path);
+                            let reveal_entry = (relative_path.is_some()
+                                && worktree.is_some_and(|worktree| worktree.read(cx).is_visible()))
+                            .then_some(entry);
+                            (pane.read(cx).entry_abs_path(entry, cx), relative_path, reveal_entry)
+                        }
+                        None => (None, None, None),
+                    };
+                    let parent_abs_path =
+                        abs_path.as_deref().and_then(|abs_path| Some(abs_path.parent()?.to_path_buf()));
+                    let has_copy_entries = abs_path.is_some() || relative_path.is_some();
+                    let has_place_entries = reveal_entry.is_some() || abs_path.is_some() || has_preview;
+
+                    menu = menu
+                        .when(has_copy_entries, ContextMenu::separator)
+                        .when_some(abs_path.clone(), |menu, abs_path| {
+                            menu.entry(
+                                "Copy Path",
+                                Some(Box::new(CopyPath)),
+                                window.handler_for(&pane, move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        abs_path.to_string_lossy().into_owned(),
+                                    ));
+                                }),
+                            )
+                        })
+                        .when_some(relative_path, |menu, relative_path| {
+                            menu.entry(
+                                "Copy Relative Path",
+                                Some(Box::new(CopyRelativePath)),
+                                window.handler_for(&pane, move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        relative_path.display().to_owned(),
+                                    ));
+                                }),
+                            )
+                        })
+                        .when(has_place_entries, ContextMenu::separator)
+                        .when_some(reveal_entry, |menu, entry| {
+                            menu.entry(
+                                "Reveal In Project Panel",
+                                Some(Box::new(RevealInProjectPanel::default())),
+                                window.handler_for(&pane, move |pane, _, cx| {
+                                    pane.project
+                                        .update(cx, |_, cx| cx.emit(project::Event::RevealInProjectPanel(entry)))
+                                        .ok();
+                                }),
+                            )
+                        })
+                        .when_some(abs_path, |menu, abs_path| {
+                            menu.entry(
+                                utils::reveal_in_file_manager_label(),
+                                Some(Box::new(RevealInFileManager)),
+                                window.handler_for(&pane, move |pane, _, cx| {
+                                    if let Some(project) = pane.project.upgrade() {
+                                        project.update(cx, |project, cx| project.reveal_path(&abs_path, cx));
+                                    } else {
+                                        cx.reveal_path(&abs_path);
+                                    }
+                                }),
+                            )
+                        })
+                        .when(has_preview, |menu| {
+                            let item_handle = item_handle.boxed_clone();
+                            menu.entry(
+                                "Open Preview",
+                                // lint: expect(module_cycle)
+                                Some(Box::new(preview::OpenPreview)),
+                                window.handler_for(&pane, move |pane, window, cx| {
+                                    pane.open_preview(item_handle.boxed_clone(), false, window, cx);
+                                }),
+                            )
+                        })
+                        .when_some(parent_abs_path, |menu, parent_abs_path| {
+                            menu.entry(
+                                "Open in Terminal",
+                                Some(Box::new(OpenInTerminal)),
+                                window.handler_for(&pane, move |_, window, cx| {
+                                    window.dispatch_action(
+                                        OpenTerminal { working_directory: parent_abs_path.clone() }.boxed_clone(),
+                                        cx,
+                                    );
+                                }),
+                            )
+                        });
                 }
 
                 menu.context(menu_context)
@@ -3018,17 +2904,6 @@ impl Pane {
             .collect()
     }
 
-    fn to_the_side_item_ids(&self, item_id: EntityId, side: Side) -> Vec<EntityId> {
-        match side {
-            Side::Left => {
-                self.items().take_while(|item| item.item_id() != item_id).map(|item| item.item_id()).collect()
-            }
-            Side::Right => {
-                self.items().rev().take_while(|item| item.item_id() != item_id).map(|item| item.item_id()).collect()
-            }
-        }
-    }
-
     fn multibuffer_item_ids(&self, cx: &Context<Pane>) -> Vec<EntityId> {
         self.items()
             .filter(|item| item.buffer_kind(cx) == ItemBufferKind::Multibuffer)
@@ -3256,12 +3131,6 @@ fn add_actions(t: &mut ActionTable<Pane>) {
     });
     t.add(|pane, action: &CloseOtherItems, window, cx| {
         pane.close_other_items(action, None, window, cx).detach_and_log_err(cx);
-    });
-    t.add(|pane, action: &CloseItemsToTheLeft, window, cx| {
-        pane.close_items_to_the_left_by_id(None, action, window, cx).detach_and_log_err(cx);
-    });
-    t.add(|pane, action: &CloseItemsToTheRight, window, cx| {
-        pane.close_items_to_the_right_by_id(None, action, window, cx).detach_and_log_err(cx);
     });
     t.add(|pane, action: &CloseAllItems, window, cx| {
         pane.close_all_items(action, window, cx).detach_and_log_err(cx);

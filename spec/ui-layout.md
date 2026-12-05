@@ -40,6 +40,12 @@ changes to GPUI's clipping. Theme: see `theme.md`.
   work, one separator each. Lose-work commands go last; one without a prompt
   sits alone. Exceptions: the tab menu starts with Close, the project panel
   with New File.
+- File surfaces outside the trees (tab, multibuffer header, editor) order
+  copy before places: Copy Path, Copy Relative Path | Reveal In Project
+  Panel, Reveal in Finder, (Open Preview,) Open in Terminal.
+- Tab menu: Close, Close Others, (Close Multibuffers,) Close All | Pin Tab
+  and the item's own entries (terminal Rename) | copy | places. No Close
+  Left / Close Right: rarely used, they crowded the close group.
 - Hide entries that never apply to the target; disable ones that can't run now.
 - Every context menu closes on focus loss, including the window going inactive.
 

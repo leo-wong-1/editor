@@ -232,14 +232,15 @@
   `OpenExcerpts` action, and it always opens one buffer with one cursor at
   the clicked spot, never the multibuffer's selections.
 - A multibuffer header's menu (right click anywhere on the header, or its
-  "⋮" button) ends with a "Fold All" / "Unfold All"
-  group (every file in the multibuffer). Addons can replace its project-tree
-  entries (Reveal In Project Panel, Open in Terminal) via
+  "⋮" button): open | Copy Path, Copy Relative Path | Reveal In Project
+  Panel, Reveal in Finder, Open in Terminal | Fold All, Unfold All, and for
+  find-references results Hide/Show Test References (the last group acts on
+  the whole multibuffer). Addons can replace the reveal group via
   `buffer_header_reveal_entries`, e.g. the commit diff's "Reveal File in
   Project".
 - Find-references results can hide references in test code:
-  `editor::ToggleTestReferences`, also "Hide/Show Test References" at the end
-  of the header context menu (there is no toolbar row or button for it). While
+  `editor::ToggleTestReferences`, also "Hide/Show Test References" in the
+  header context menu's last group (there is no toolbar row or button for it). While
   hidden the tab title reads "Non-test refs to X". A reference is test code
   when its file's path looks like a test (`language::is_test_path`), else
   when it sits inside a Rust item under a test attribute

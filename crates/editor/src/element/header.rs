@@ -2,6 +2,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use actions::editor::RevealInFileManager;
 use buffer_diff::BufferDiffSnapshot;
 use file_icons::FileIcons;
 use git::status::FileStatus;
@@ -58,6 +59,7 @@ use ui::h_flex;
 use ui::rems_from_px;
 use ui::right_click_menu;
 use ui::text_for_keystroke;
+use ui::utils;
 use ui::utils::WithRemSize;
 use ui::v_flex;
 use workspace::CopyPath;
@@ -496,8 +498,7 @@ pub(crate) fn render_buffer_header(
         .menu(move |window, cx| build_menu(window, cx))
 }
 
-/// Shared by right click and the menu button: open entries (addons first), file entries (copy, then
-/// reveal), then whole-multibuffer entries.
+/// Shared by right click and the menu button: open | copy | reveal | whole-multibuffer view entries.
 fn build_header_menu(
     editor: &Entity<Editor>,
     file: Option<Arc<dyn File>>,
@@ -561,6 +562,7 @@ fn build_header_menu(
                 shows_project_file_actions && relative_path.is_some() && worktree.is_visible();
             let reveal_in_project_panel = entry_for_path.filter(|_| visible_in_project_panel).map(|entry| entry.id);
             let parent_abs_path = parent_abs_path.filter(|_| shows_project_file_actions);
+            let reveal_abs_path = abs_path.clone().filter(|_| shows_project_file_actions);
             menu = menu
                 .when_some(abs_path, |menu, abs_path| {
                     menu.entry(
@@ -582,7 +584,7 @@ fn build_header_menu(
                 })
                 .when(
                     reveal_in_project_panel.is_some()
-                        || parent_abs_path.is_some()
+                        || reveal_abs_path.is_some()
                         || addon_reveal_entries.as_ref().is_some_and(|entries| !entries.is_empty()),
                     ContextMenu::separator,
                 )
@@ -596,6 +598,17 @@ fn build_header_menu(
                                 project.update(cx, |_, cx| {
                                     cx.emit(project::Event::RevealInProjectPanel(entry_id));
                                 });
+                            }
+                        }),
+                    )
+                })
+                .when_some(reveal_abs_path, |menu, abs_path| {
+                    menu.entry(
+                        utils::reveal_in_file_manager_label(),
+                        Some(Box::new(RevealInFileManager)),
+                        window.handler_for(&editor, move |editor, _, cx| {
+                            if let Some(project) = &editor.project {
+                                project.update(cx, |project, cx| project.reveal_path(&abs_path, cx));
                             }
                         }),
                     )
@@ -620,7 +633,7 @@ fn build_header_menu(
             .action("Fold All", Box::new(FoldAll))
             .action("Unfold All", Box::new(UnfoldAll))
             .when_some(hides_tests, |menu, hidden| {
-                menu.separator().action(test_references_label(hidden), Box::new(ToggleTestReferences))
+                menu.action(test_references_label(hidden), Box::new(ToggleTestReferences))
             })
             .context(menu_context)
     })
