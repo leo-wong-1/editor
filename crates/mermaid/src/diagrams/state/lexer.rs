@@ -1,8 +1,5 @@
-//! The state lexer: a state machine equivalent to Mermaid's Jison lexer. Port of Pele's
-//! `src/diagrams/state/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes: every delimiter is ASCII, and
-//! non-ASCII characters are decoded whole wherever `\s` looks at them, so token boundaries match.
+//! A state machine equivalent to Mermaid's Jison lexer, ported from Pele's `state/lexer.ts` on
+//! UTF-8 bytes: delimiters are ASCII and non-ASCII decodes whole, so token boundaries match.
 
 use super::tokens::T;
 use crate::text::label::trim;

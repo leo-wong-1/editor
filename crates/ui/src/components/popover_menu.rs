@@ -304,12 +304,8 @@ fn show_menu<M: ManagedView>(
         })
         .detach();
 
-    // Since menus are rendered in a deferred fashion, their focus handles are
-    // not linked in the dispatch tree until after the deferred draw callback
-    // runs. We need to wait for that to happen before focusing it, so that
-    // calling `contains_focused` on the parent's focus handle returns `true`
-    // when the menu is focused. This prevents the pane's tab bar buttons from
-    // flickering when opening popover menus.
+    // Deferred menus join the dispatch tree only after the deferred draw, so focus on the next frame
+    // for the parent's `contains_focused` to hold, which keeps tab bar buttons from flickering.
     let focus_handle = new_menu.focus_handle(cx);
     window.on_next_frame(move |window, _cx| {
         window.on_next_frame(move |window, cx| {
@@ -404,7 +400,7 @@ impl<M: ManagedView> Element for PopoverMenu<M> {
                     style.size = size(relative(1.).into(), Length::Auto);
                 }
 
-                let layout_id = window.request_layout(style, menu_layout_id.into_iter().chain(child_layout_id), cx);
+                let layout_id = window.request_layout(&style, menu_layout_id.into_iter().chain(child_layout_id), cx);
 
                 (
                     (

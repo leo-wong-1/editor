@@ -63,8 +63,8 @@ pub fn decode_text(bytes: Vec<u8>) -> Result<String> {
 
     match String::from_utf8(bytes) {
         Ok(text) if !text.contains('\x1b') => Ok(text),
-        Ok(text) => Ok(decode_with_detected_encoding(text.into_bytes())),
-        Err(error) => Ok(decode_with_detected_encoding(error.into_bytes())),
+        Ok(text) => Ok(decode_with_detected_encoding(text.as_bytes())),
+        Err(error) => Ok(decode_with_detected_encoding(error.as_bytes())),
     }
 }
 
@@ -168,11 +168,7 @@ impl ByteContent {
     }
 }
 
-/// Classifies the first [`FILE_ANALYSIS_BYTES`] of a file.
-///
-/// Heuristic check using null byte distribution plus a generic text-likeness
-/// heuristic. This prefers UTF-16 when many bytes are NUL and otherwise
-/// distinguishes between text-like and binary-like content.
+/// Prefers UTF-16 when many bytes are NUL, otherwise uses a text-likeness heuristic.
 fn analyze_byte_content(bytes: &[u8]) -> ByteContent {
     if bytes.len() < 2 {
         return ByteContent::Unknown;
@@ -256,11 +252,11 @@ fn decode_block(decoder: &mut Decoder, block: &[u8], last: bool, output: &mut Ve
     Ok(())
 }
 
-fn decode_with_detected_encoding(bytes: Vec<u8>) -> String {
+fn decode_with_detected_encoding(bytes: &[u8]) -> String {
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
-    detector.feed(&bytes, true);
+    detector.feed(bytes, true);
     let encoding = detector.guess(None, Utf8Detection::Allow);
-    let (text, _, _) = encoding.decode(&bytes);
+    let (text, _, _) = encoding.decode(bytes);
     text.into_owned()
 }
 
@@ -339,10 +335,8 @@ fn is_safetensors_header(bytes: &[u8]) -> bool {
     bytes.get(3..8) == Some(&[0, 0, 0, 0, 0]) && bytes.get(8) == Some(&b'{')
 }
 
-// Null byte skew alone is not enough to identify UTF-16 -- binary formats with
-// small 16-bit values (like PCM audio) produce the same pattern. Decode the
-// bytes as UTF-16 and reject if too many code units land in control character
-// ranges or form unpaired surrogates, which real text almost never contains.
+// NUL skew alone also matches binary with small 16-bit values (e.g. PCM audio), so reject
+// decodes with many control-range code units or unpaired surrogates, which real text lacks.
 fn is_plausible_utf16_text(bytes: &[u8], little_endian: bool) -> bool {
     let mut suspicious_count = 0_usize;
     let mut word_like_count = 0_usize;
@@ -357,8 +351,8 @@ fn is_plausible_utf16_text(bytes: &[u8], little_endian: bool) -> bool {
             0x0020 | 0x0030..=0x0039 | 0x0041..=0x005A | 0x0061..=0x007A => {
                 word_like_count += 1;
             }
-            // C0/C1 control characters and non-characters
-            0x0000..=0x001F | 0x007F..=0x009F | 0xFFFE | 0xFFFF => suspicious_count += 1,
+            // C0/C1 control characters, non-characters, and low surrogates without a preceding high surrogate
+            0x0000..=0x001F | 0x007F..=0x009F | 0xFFFE | 0xFFFF | 0xDC00..=0xDFFF => suspicious_count += 1,
             0xD800..=0xDBFF => {
                 let next_offset = i + 2;
                 let has_low_surrogate =
@@ -371,8 +365,6 @@ fn is_plausible_utf16_text(bytes: &[u8], little_endian: bool) -> bool {
                     suspicious_count += 1;
                 }
             }
-            // Lone low surrogate without a preceding high surrogate
-            0xDC00..=0xDFFF => suspicious_count += 1,
             0x0100.. => word_like_count += 1,
             _ => {}
         }
@@ -388,16 +380,8 @@ fn is_plausible_utf16_text(bytes: &[u8], little_endian: bool) -> bool {
     // small 16-bit values typically exceeds 5%. 2% provides a safe margin.
     let low_control_ratio = suspicious_count * 100 < total * 2;
 
-    // Binary formats that interleave short ASCII fragments with small
-    // length/type fields (e.g. game asset formats) can dodge the control
-    // character check above while barely containing any real words: their
-    // code units land on ASCII punctuation and Latin-1 symbol values rather
-    // than letters, digits, or spaces. Real text is overwhelmingly made of
-    // word characters, so require a minimum share of them. Code units above
-    // the Latin-1 range (and surrogate pairs) also count as word-like so
-    // that scripts such as Cyrillic or Greek, whose letters are non-ASCII,
-    // are still recognized -- tag bytes paired with a zero byte can never
-    // land there.
+    // Binary interleaving ASCII fragments with tag bytes dodges the control check but has few word chars;
+    // code units above Latin-1 count as word-like so non-ASCII scripts still pass.
     let enough_word_chars = word_like_count * 100 >= total * 30;
 
     low_control_ratio && enough_word_chars
@@ -430,13 +414,13 @@ mod tests {
     #[test]
     fn decode_with_detected_encoding_detects_shift_jis() {
         let (bytes, _, _) = SHIFT_JIS.encode(JAPANESE);
-        let decoded = decode_with_detected_encoding(bytes.into_owned());
+        let decoded = decode_with_detected_encoding(&bytes);
         assert_eq!(decoded, JAPANESE);
     }
 
     #[test]
     fn decode_with_detected_encoding_allows_utf8() {
-        let decoded = decode_with_detected_encoding(JAPANESE.as_bytes().to_vec());
+        let decoded = decode_with_detected_encoding(JAPANESE.as_bytes());
         assert_eq!(decoded, JAPANESE);
     }
 }

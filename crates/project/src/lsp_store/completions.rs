@@ -78,7 +78,7 @@ async fn populate_labels_for_completions(
 ) -> Vec<Completion> {
     let lsp_completions = new_completions
         .iter()
-        .filter_map(|new_completion| new_completion.source.lsp_completion(true).map(|x| x.into_owned()))
+        .filter_map(|new_completion| new_completion.source.lsp_completion(true).map(Cow::into_owned))
         .collect::<Vec<_>>();
 
     let mut labels = if let Some((language, lsp_adapter)) = language.as_ref().zip(lsp_adapter) {
@@ -171,14 +171,8 @@ impl From<lsp_types::Documentation> for CompletionDocumentation {
     }
 }
 
-/// Completion items are displayed in a `UniformList`.
-/// Usually, those items are single-line strings, but in LSP responses,
-/// completion items `label`, `detail` and `label_details.description` may contain newlines or long spaces.
-/// Many language plugins construct these items by joining these parts together, and we may use `CodeLabel::fallback_for_completion` that uses `label` at least.
-/// All that may lead to a newline being inserted into resulting `CodeLabel.text`, which will force `UniformList` to bloat each entry to occupy more space,
-/// breaking the completions menu presentation.
-///
-/// Sanitize the text to ensure there are no newlines, or, if there are some, remove them and also remove long space sequences if there were newlines.
+/// Completion parts may contain newlines or long spaces, which make `UniformList` entries bloat;
+/// strip newlines, and long space runs when there were newlines.
 fn ensure_uniform_list_compatible_label(label: &mut CodeLabel) {
     let mut new_text = String::with_capacity(label.text.len());
     let mut offset_map = vec![0; label.text.len() + 1];
@@ -386,6 +380,7 @@ impl LspStore {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn resolve_completions(
         &self,
         buffer: Entity<Buffer>,
@@ -510,27 +505,8 @@ impl LspStore {
             **lsp_completion = resolved_completion;
             *resolved = true;
 
-            // We must not use any data such as sortText, filterText, insertText and textEdit to edit `Completion` since they are not supposed to change during resolve.
-            // Refer: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_completion
-            //
-            // We still re-derive new_text here as a workaround for the specific
-            // VS Code TypeScript completion resolve flow that vtsls wraps:
-            // https://github.com/microsoft/vscode/blob/838b48504cd9a2338e2ca9e854da9cec990c4d57/extensions/typescript-language-features/src/languageFeatures/completions.ts#L218
-            //
-            // Some servers (e.g. vtsls with completeFunctionCalls) update
-            // insertText/textEdit during resolve to add snippet content like
-            // function call parentheses.
-            //
-            // vtsls resolve flow:
-            //   https://github.com/yioneko/vtsls/blob/fecf52324a30e72dfab1537047556076720c1a5f/packages/service/src/service/completion.ts#L228-L244
-            // vtsls converter (isSnippet / insertTextFormat):
-            //   https://github.com/yioneko/vtsls/blob/28e075105d7711d635ebf8aefc971bb8e1d2fe65/packages/service/src/utils/converter.ts#L149-L200
-            //
-            // NB: We only update the text content here, NOT the replace/insert
-            // ranges on `Completion`. Those ranges were converted to anchors from
-            // the original response and stay valid across buffer edits. The LSP
-            // ranges in the resolved text_edit are stale when completions are
-            // cached across keystrokes (see #34094).
+            // The spec forbids resolve changing insert text, but vtsls (completeFunctionCalls) adds snippet text
+            // then, so take the text only; ranges stay as original anchors, resolved ones go stale when cached.
             let resolved_new_text = lsp_completion
                 .text_edit
                 .as_ref()
@@ -568,9 +544,8 @@ impl LspStore {
 
         let mut new_label = match completion_item {
             Some(completion_item) => {
-                // Some language servers always return `detail` lazily via resolve, regardless of
-                // the resolvable properties ed advertises. Regenerate labels here to handle this.
-                // See: https://github.com/yioneko/vtsls/issues/213
+                // Some servers (e.g. vtsls) return `detail` only via resolve regardless of what we advertise,
+                // so regenerate labels here.
                 let language = snapshot.language();
                 match language {
                     Some(language) => {
@@ -648,12 +623,8 @@ impl LspStore {
                     buffer.start_transaction();
 
                     for (range, text) in edits {
-                        // Zero-width additional edits (e.g. auto-imports at file start, or
-                        // rust-analyzer's ref-match `&` insertions) only overlap the primary
-                        // edit when they fall strictly inside it. Touching its boundary is fine.
-                        //
-                        // Ref: https://github.com/zed-industries/zed/issues/26136
-                        // Ref: https://github.com/zed-industries/zed/issues/56973
+                        // Zero-width additional edits (auto-imports, rust-analyzer `&`) overlap the primary edit
+                        // only when strictly inside it; touching its boundary is fine.
                         let is_insertion = range.start.cmp(&range.end, buffer).is_eq();
                         let has_overlap = if is_insertion {
                             let insert_offset = range.start.to_offset(buffer);

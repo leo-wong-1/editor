@@ -56,7 +56,7 @@ impl TabBar {
     where
         Self: Sized,
     {
-        self.start_children_mut().extend(start_children.into_iter().map(|child| child.into_any_element()));
+        self.start_children_mut().extend(start_children.into_iter().map(IntoElement::into_any_element));
         self
     }
 
@@ -68,7 +68,7 @@ impl TabBar {
     where
         Self: Sized,
     {
-        self.end_children_mut().extend(end_children.into_iter().map(|child| child.into_any_element()));
+        self.end_children_mut().extend(end_children.into_iter().map(IntoElement::into_any_element));
         self
     }
 }

@@ -38,12 +38,8 @@ use control::WindowInfo;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-/// Drive a running `ed` for automated GUI testing.
-///
-/// Start the app with `edctl launch` (or with `ED_CONTROL=1` in its environment),
-/// then inspect it with `tree`, `state` and `screenshot`, and drive it with
-/// `action`, `keys`, `type` and `click`. Commands that change the UI return once
-/// the window has stopped redrawing.
+/// Drive a running `ed` for automated GUI testing. Commands that change the UI
+/// return once the window has stopped redrawing.
 #[derive(Parser)]
 #[command(name = "edctl")]
 struct Cli {
@@ -246,7 +242,7 @@ fn main() {
 
 fn run(cli: Cli) -> Result<()> {
     if let CliCommand::Launch { app, fresh, user_data_dir, timeout, args } = cli.command {
-        return launch(app, fresh, user_data_dir, timeout, args);
+        return launch(app, fresh, user_data_dir, timeout, &args);
     }
 
     let client = Client { socket: resolve_socket(cli.socket)?, window: cli.window };
@@ -585,7 +581,7 @@ fn launch(
     fresh: bool,
     user_data_dir: Option<PathBuf>,
     timeout: f32,
-    args: Vec<String>,
+    args: &[String],
 ) -> Result<()> {
     let app = match app {
         Some(app) => app,
@@ -605,7 +601,7 @@ fn launch(
         command.arg("--user-data-dir").arg(dir);
     }
     command
-        .args(&args)
+        .args(args)
         .env(control::ENABLE_ENV, "1")
         .env_remove(control::SOCKET_ENV)
         .stdin(Stdio::null())

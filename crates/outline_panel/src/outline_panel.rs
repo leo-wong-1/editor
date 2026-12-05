@@ -18,6 +18,7 @@ use actions::menu::SelectFirst;
 use actions::menu::SelectLast;
 use actions::menu::SelectNext;
 use actions::menu::SelectPrevious;
+use buffer_diff::BufferDiffSnapshot;
 use editor::DisplayPoint;
 use editor::Editor;
 use editor::EditorEvent;
@@ -65,7 +66,7 @@ use gpui::ScrollStrategy;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::StyledText;
 use gpui::Subscription;
 use gpui::Task;
@@ -256,7 +257,7 @@ impl SearchState {
     fn new(
         kind: SearchKind,
         query: String,
-        previous_matches: FxHashMap<Range<multi_buffer::Anchor>, Arc<OnceLock<SearchData>>>,
+        previous_matches: &FxHashMap<Range<multi_buffer::Anchor>, Arc<OnceLock<SearchData>>>,
         new_matches: Vec<Range<multi_buffer::Anchor>>,
         theme: &'static SyntaxTheme,
         window: &Window,
@@ -456,8 +457,7 @@ impl BufferOutlines {
 
     fn iter_outlines(&self) -> impl Iterator<Item = &Outline> {
         match &self.outlines {
-            OutlineState::Outlines(outlines) => outlines.iter(),
-            OutlineState::Invalidated(outlines) => outlines.iter(),
+            OutlineState::Outlines(outlines) | OutlineState::Invalidated(outlines) => outlines.iter(),
             OutlineState::NotFetched => [].iter(),
         }
     }
@@ -465,8 +465,7 @@ impl BufferOutlines {
     const fn should_fetch_outlines(&self) -> bool {
         match &self.outlines {
             OutlineState::Outlines(_) => false,
-            OutlineState::Invalidated(_) => true,
-            OutlineState::NotFetched => true,
+            OutlineState::Invalidated(_) | OutlineState::NotFetched => true,
         }
     }
 
@@ -772,7 +771,7 @@ impl SearchData {
         let entire_context_text =
             multi_buffer_snapshot.text_for_range(context_offset_range.clone()).collect::<String>();
         let left_whitespaces_offset =
-            entire_context_text.chars().take_while(|c| c.is_whitespace()).map(|c| c.len_utf8()).sum::<usize>();
+            entire_context_text.chars().take_while(|c| c.is_whitespace()).map(char::len_utf8).sum::<usize>();
 
         let mut extended_context_left_border = context_left_border;
         extended_context_left_border.column = extended_context_left_border.column.saturating_sub(1);
@@ -950,7 +949,7 @@ fn is_deleted_file(file: &File, status: Option<FileStatus>, has_base_text: bool)
         DiskState::Deleted => true,
         DiskState::Historic { was_deleted } => was_deleted,
         DiskState::Present { .. } => false,
-        DiskState::New => status.is_some_and(|status| status.is_deleted()) || has_base_text,
+        DiskState::New => status.is_some_and(FileStatus::is_deleted) || has_base_text,
     }
 }
 
@@ -983,6 +982,15 @@ pub fn init(workspace_actions: &mut WorkspaceActions) {
             workspace.close_panel::<OutlinePanel>(window, cx);
         }
     });
+}
+
+#[derive(Debug)]
+struct ParentStats {
+    path: Arc<RelPath>,
+    folded: bool,
+    expanded: bool,
+    depth: usize,
+    worktree_id: WorktreeId,
 }
 
 impl OutlinePanel {
@@ -1022,7 +1030,12 @@ impl OutlinePanel {
                             workspace_active_editor(workspace.read(cx), cx)
                         {
                             if outline_panel.should_replace_active_item(new_active_item.as_ref()) {
-                                outline_panel.replace_active_editor(new_active_item, new_active_editor, window, cx);
+                                outline_panel.replace_active_editor(
+                                    new_active_item.as_ref(),
+                                    new_active_editor,
+                                    window,
+                                    cx,
+                                );
                             }
                         } else {
                             outline_panel.clear_previous(window, cx);
@@ -1076,7 +1089,7 @@ impl OutlinePanel {
                 outline_children_cache: FxHashMap::default(),
             };
             if let Some((item, editor)) = workspace_active_editor(workspace, cx) {
-                outline_panel.replace_active_editor(item, editor, window, cx);
+                outline_panel.replace_active_editor(item.as_ref(), editor, window, cx);
             }
             outline_panel
         })
@@ -1410,12 +1423,12 @@ impl OutlinePanel {
     fn deploy_context_menu(
         &mut self,
         position: Point<Pixels>,
-        entry: PanelEntry,
+        entry: &PanelEntry,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.select_entry(entry.clone(), true, window, cx);
-        let is_root = match &entry {
+        let is_root = match entry {
             PanelEntry::Fs(
                 FsEntry::File(FsEntryFile { entry, .. }) | FsEntry::Directory(FsEntryDirectory { entry, .. }),
             ) => entry.path.is_empty(),
@@ -1425,8 +1438,8 @@ impl OutlinePanel {
             PanelEntry::Fs(FsEntry::ExternalFile(_)) => false,
             PanelEntry::Outline(_) | PanelEntry::Search(_) => return,
         };
-        let is_foldable = !is_root && self.is_foldable(&entry);
-        let is_unfoldable = !is_root && self.is_unfoldable(&entry);
+        let is_foldable = !is_root && self.is_foldable(entry);
+        let is_unfoldable = !is_root && self.is_unfoldable(entry);
 
         let context_menu = ContextMenu::build(window, cx, |menu, _, _| {
             menu.context(self.focus_handle.clone())
@@ -1628,12 +1641,7 @@ impl OutlinePanel {
 
         for buffer in self.buffers.values() {
             match &buffer.outlines {
-                OutlineState::Outlines(outlines) => {
-                    for outline in outlines {
-                        to_uncollapse.insert(CollapsedEntry::Outline(outline.range.clone()));
-                    }
-                }
-                OutlineState::Invalidated(outlines) => {
+                OutlineState::Outlines(outlines) | OutlineState::Invalidated(outlines) => {
                     for outline in outlines {
                         to_uncollapse.insert(CollapsedEntry::Outline(outline.range.clone()));
                     }
@@ -1843,7 +1851,7 @@ impl OutlinePanel {
             if let (Some(abs_path), Some(PanelEntry::Fs(FsEntry::File(..) | FsEntry::ExternalFile(..)))) =
                 (&abs_path, selected_entry)
             {
-                abs_path.parent().map(|p| p.to_owned())
+                abs_path.parent().map(ToOwned::to_owned)
             } else {
                 abs_path
             };
@@ -1940,8 +1948,7 @@ impl OutlinePanel {
             .buffers
             .get(&excerpt.context.start.buffer_id)
             .and_then(|buffer| match &buffer.outlines {
-                OutlineState::Outlines(outlines) => Some(outlines),
-                OutlineState::Invalidated(outlines) => Some(outlines),
+                OutlineState::Outlines(outlines) | OutlineState::Invalidated(outlines) => Some(outlines),
                 OutlineState::NotFetched => None,
             })
             .is_some_and(|outlines| !outlines.is_empty());
@@ -2337,15 +2344,15 @@ impl OutlinePanel {
                     .indent_step_size(INDENT_SIZE)
                     .toggle_state(is_active)
                     .child(
-                        h_flex().child(h_flex().min_w(px(16.)).justify_center().child(icon_element)).child(
-                            h_flex().h_6().child(label_element).ml_1().when(is_deleted, |this| this.line_through()),
-                        ),
+                        h_flex()
+                            .child(h_flex().min_w(px(16.)).justify_center().child(icon_element))
+                            .child(h_flex().h_6().child(label_element).ml_1().when(is_deleted, Styled::line_through)),
                     )
                     .on_secondary_mouse_down(cx.listener(move |outline_panel, event: &MouseDownEvent, window, cx| {
                         // Stop propagation to prevent the catch-all context menu for the project
                         // panel from being deployed.
                         cx.stop_propagation();
-                        outline_panel.deploy_context_menu(event.position, rendered_entry.clone(), window, cx);
+                        outline_panel.deploy_context_menu(event.position, &rendered_entry, window, cx);
                     })),
             )
             .border_1()
@@ -2427,7 +2434,7 @@ impl OutlinePanel {
                                         status,
                                         snapshot
                                             .diff_for_buffer_id(buffer_id)
-                                            .is_some_and(|diff| diff.base_text_exists()),
+                                            .is_some_and(BufferDiffSnapshot::base_text_exists),
                                     )
                                 });
                                 let file = file.and_then(|file| {
@@ -2653,7 +2660,7 @@ impl OutlinePanel {
 
     fn replace_active_editor(
         &mut self,
-        new_active_item: Box<dyn ItemHandle>,
+        new_active_item: &dyn ItemHandle,
         new_active_editor: Entity<Editor>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -2755,14 +2762,14 @@ impl OutlinePanel {
                     }
                 })
             }
-            ItemsDisplayMode::Outline => self.outline_location(anchor, editor_snapshot, selection_display_point, cx),
+            ItemsDisplayMode::Outline => self.outline_location(anchor, &editor_snapshot, selection_display_point, cx),
         }
     }
 
     fn outline_location(
         &self,
         selection_anchor: Anchor,
-        editor_snapshot: editor::EditorSnapshot,
+        editor_snapshot: &editor::EditorSnapshot,
         selection_display_point: DisplayPoint,
         cx: &App,
     ) -> Option<PanelEntry> {
@@ -2789,7 +2796,7 @@ impl OutlinePanel {
             .buffers
             .get(&selection_anchor.buffer_id)
             .into_iter()
-            .flat_map(|buffer| buffer.iter_outlines())
+            .flat_map(BufferOutlines::iter_outlines)
             .filter_map(|outline| {
                 let snapshot = buffer_snapshot?;
                 let (start, end) = if outline.range.start.cmp(&outline.range.end, snapshot).is_gt() {
@@ -2805,7 +2812,7 @@ impl OutlinePanel {
                 }
                 let range = multi_buffer_snapshot.anchor_range_in_buffer(outline.range.clone())?;
                 Some((
-                    range.start.to_display_point(&editor_snapshot)..range.end.to_display_point(&editor_snapshot),
+                    range.start.to_display_point(editor_snapshot)..range.end.to_display_point(editor_snapshot),
                     outline,
                 ))
             })
@@ -2861,10 +2868,8 @@ impl OutlinePanel {
                     selection_display_point - outline_range.end
                 };
 
-                // An outline item's range can extend to the same row the next
-                // item starts on, so when the cursor is at the start of that
-                // row, prefer the item that starts there over any item whose
-                // range merely overlaps that row.
+                // A range can end on the row the next item starts on, so at that row's start
+                // prefer the item starting there over one merely overlapping it.
                 let cursor_not_at_outline_start = outline_range.start != selection_display_point;
                 (cursor_not_at_outline_start, cmp::Reverse(outline.depth), distance_from_start, distance_from_end)
             })
@@ -3049,8 +3054,9 @@ impl OutlinePanel {
                 let buffer_snapshot = self.buffer_snapshot_for_id(*buffer_id, cx)?;
                 Some(Arc::clone(buffer_snapshot.file()?.path()))
             }
-            FsEntry::Directory(FsEntryDirectory { entry, .. }) => Some(Arc::clone(&entry.path)),
-            FsEntry::File(FsEntryFile { entry, .. }) => Some(Arc::clone(&entry.path)),
+            FsEntry::Directory(FsEntryDirectory { entry, .. }) | FsEntry::File(FsEntryFile { entry, .. }) => {
+                Some(Arc::clone(&entry.path))
+            }
         }
     }
 
@@ -3199,15 +3205,6 @@ impl OutlinePanel {
             let Ok(()) = outline_panel.update(cx, |outline_panel, cx| {
                 let mut folded_dirs_entry = None::<(usize, FoldedDirsEntry)>;
                 let track_matches = query.is_some();
-
-                #[derive(Debug)]
-                struct ParentStats {
-                    path: Arc<RelPath>,
-                    folded: bool,
-                    expanded: bool,
-                    depth: usize,
-                    worktree_id: WorktreeId,
-                }
 
                 let search_precomputed = if let ItemsDisplayMode::Search(search_state) = &outline_panel.mode {
                     let multi_buffer_snapshot = active_editor.read(cx).buffer().read(cx).snapshot(cx);
@@ -3711,7 +3708,7 @@ impl OutlinePanel {
                 self.mode = ItemsDisplayMode::Search(SearchState::new(
                     kind,
                     new_search_query,
-                    previous_matches,
+                    &previous_matches,
                     new_search_matches,
                     theme::theme().syntax(),
                     window,
@@ -3939,7 +3936,7 @@ impl OutlinePanel {
                 self.workspace.upgrade().and_then(|workspace| workspace_active_editor(workspace.read(cx), cx))
             && self.should_replace_active_item(active_item.as_ref())
         {
-            self.replace_active_editor(active_item, active_editor, window, cx);
+            self.replace_active_editor(active_item.as_ref(), active_editor, window, cx);
         }
 
         cx.notify();
@@ -3974,11 +3971,7 @@ impl OutlinePanel {
         let item_text_chars = match entry {
             PanelEntry::Fs(fs_entry) => self.fs_entry_label(fs_entry, cx).map_or_default(|label| label.len()),
             PanelEntry::FoldedDirs(folded_dirs) => {
-                folded_dirs
-                    .entries
-                    .iter()
-                    .map(|dir| dir.path.file_name().map_or_default(|name| name.len()))
-                    .sum::<usize>()
+                folded_dirs.entries.iter().map(|dir| dir.path.file_name().map_or_default(str::len)).sum::<usize>()
                     + folded_dirs.entries.len().saturating_sub(1) * "/".len()
             }
             PanelEntry::Outline(OutlineEntry::Excerpt(excerpt)) => {
@@ -4049,7 +4042,7 @@ impl OutlinePanel {
                         outline_panel.rendered_entries_len = range.end - range.start;
                         let entries = outline_panel.cached_entries.get(range);
                         entries
-                            .map_or_default(|entries| entries.to_vec())
+                            .map_or_default(<[CachedEntry]>::to_vec)
                             .into_iter()
                             .filter_map(|cached_entry| match cached_entry.entry {
                                 PanelEntry::Fs(entry) => Some(outline_panel.render_entry(
@@ -4300,7 +4293,7 @@ impl Panel for OutlinePanel {
                                 .and_then(|workspace| workspace_active_editor(workspace.read(cx), cx))
                         {
                             if outline_panel.should_replace_active_item(active_item.as_ref()) {
-                                outline_panel.replace_active_editor(active_item, active_editor, window, cx);
+                                outline_panel.replace_active_editor(active_item.as_ref(), active_editor, window, cx);
                             } else {
                                 outline_panel.update_fs_entries(active_editor, None, window, cx);
                             }
@@ -4383,9 +4376,9 @@ impl Render for OutlinePanel {
                 MouseButton::Right,
                 cx.listener(move |outline_panel, event: &MouseDownEvent, window, cx| {
                     if let Some(entry) = outline_panel.selected_entry().cloned() {
-                        outline_panel.deploy_context_menu(event.position, entry, window, cx);
+                        outline_panel.deploy_context_menu(event.position, &entry, window, cx);
                     } else if let Some(entry) = outline_panel.fs_entries.first().cloned() {
-                        outline_panel.deploy_context_menu(event.position, PanelEntry::Fs(entry), window, cx);
+                        outline_panel.deploy_context_menu(event.position, &PanelEntry::Fs(entry), window, cx);
                     }
                 }),
             )

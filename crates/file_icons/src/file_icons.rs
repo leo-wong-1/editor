@@ -59,10 +59,8 @@ impl FileIcons {
             return icon;
         }
 
-        // this _should_ only happen when the file is hidden (has leading '.')
-        // and is not a "special" file we have an icon (e.g. not `.eslint.config.js`)
-        // that should be caught above. In the remaining cases, we want to check
-        // for a normal supported extension e.g. `.data.json` -> `json`
+        // A hidden file with no special icon: fall back to its last extension,
+        // e.g. `.data.json` -> `json`.
         if let Some(extension) = path.extension().and_then(|ext| ext.to_str())
             && let Some(icon) = get_icon_from_suffix(extension)
         {
@@ -72,7 +70,7 @@ impl FileIcons {
     }
 
     fn get_icon_for_type(typ: &str) -> Option<SvgIcon> {
-        ICONS.file_icons.get(typ).copied()
+        ICONS.by_key.get(typ).copied()
     }
 
     pub fn get_folder_icon(expanded: bool, path: &Path) -> SvgIcon {

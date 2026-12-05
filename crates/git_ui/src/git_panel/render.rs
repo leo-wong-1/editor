@@ -133,6 +133,7 @@ use crate::render_remote_button;
 
 /// Label of the context-menu entry that reverts the selection. Untracked
 /// entries are deleted (moved to the system trash), matching the project panel.
+#[expect(clippy::match_same_arms, reason = "label table, arm order matters")]
 fn restore_title(target_kind: SelectionTargetKind, all_created: bool, all_deleted: bool, file_count: usize) -> String {
     let file_label = if file_count == 1 { "File" } else { "Files" };
     match (target_kind, all_created, all_deleted) {
@@ -155,7 +156,7 @@ fn git_panel_context_menu(
     has_new_changes: bool,
     has_stash_items: bool,
     can_stash: bool,
-    focus_handle: FocusHandle,
+    focus_handle: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ContextMenu> {
@@ -346,7 +347,7 @@ impl GitPanel {
                     .logical_indices
                     .get(ix)
                     .and_then(|&entry_ix| self.entries.get(entry_ix))
-                    .map_or(0, |entry| entry.depth())
+                    .map_or(0, GitListEntry::depth)
             })
             .collect()
     }
@@ -406,7 +407,7 @@ impl GitPanel {
                 move |window, cx| {
                     Some(ContextMenu::build(window, cx, |context_menu, _, _| {
                         context_menu
-                            .when_some(keybinding_target.clone(), |el, keybinding_target| el.context(keybinding_target))
+                            .when_some(keybinding_target.clone(), ContextMenu::context)
                             .when(has_previous_commit, |this| {
                                 this.toggleable_entry("Amend", amend, IconPosition::Start, Some(Box::new(Amend)), {
                                     let git_panel = git_panel.clone();
@@ -466,7 +467,7 @@ impl GitPanel {
                     has_new_changes,
                     has_stash_items,
                     can_stash,
-                    focus_handle.clone(),
+                    &focus_handle,
                     window,
                     cx,
                 ))
@@ -556,7 +557,6 @@ impl GitPanel {
         )
     }
 
-    /// The branch the remote button acts on and the operation in progress.
     /// `None` when remote operations don't apply: no repository, a detached
     /// HEAD, or a rebase stopped on conflicts.
     pub(crate) fn remote_button_state(
@@ -1071,6 +1071,7 @@ impl GitPanel {
         )
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn render_entries(
         &self,
         repo: Entity<Repository>,
@@ -1179,13 +1180,8 @@ impl GitPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<ContextMenu> {
-        // It is possible for the `target_kind` to be `Multiple` but
-        // `file_count` to be 1, for example, in the case where a marked
-        // directory and its only single descendant are marked. In that case,
-        // even though there's two rows marked, there's a single file that is
-        // being affected.
-        // As such, we need to ensure we show the correct label, depending on
-        // the actual `file_count`.
+        // `Multiple` rows can still be one file (a marked directory and its only
+        // descendant), so the label follows `file_count`.
         let file_label = if file_count == 1 { "File" } else { "Files" };
 
         let stage_title = match (target_kind, will_unstage) {
@@ -1317,7 +1313,7 @@ impl GitPanel {
             has_new_changes,
             has_stash_items,
             !self.rebase_in_progress(cx),
-            self.focus_handle.clone(),
+            &self.focus_handle,
             window,
             cx,
         );
@@ -1425,7 +1421,7 @@ impl GitPanel {
                 this.child(self.path_formatted(
                     entry.parent_dir(),
                     path_color,
-                    display_name,
+                    &display_name,
                     label_color,
                     status.is_deleted(),
                 ))
@@ -1666,7 +1662,7 @@ impl GitPanel {
         &self,
         directory: Option<String>,
         path_color: Color,
-        file_name: String,
+        file_name: &str,
         label_color: Color,
         strikethrough: bool,
     ) -> Div {

@@ -24,13 +24,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed architecture model: Pele's `ArchitectureDb`.
 pub(crate) use db::ArchitectureDb as Model;
 
-/// Parses preprocessed architecture `source`, as Pele's `architecture.parse` does. `title` comes
-/// from front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and a semantic error for a model Mermaid's
-/// database refuses.
+/// As Pele's `architecture.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     if let Some(title) = title.filter(|title| !title.is_empty()) {

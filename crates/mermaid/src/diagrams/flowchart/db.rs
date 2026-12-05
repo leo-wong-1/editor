@@ -1,8 +1,5 @@
-//! The flowchart model builder, equivalent to Mermaid's `FlowDB`. Port of Pele's
-//! `src/diagrams/flowchart/db.ts`.
-//!
-//! Pele's `FlowDb` keeps nodes and classes in `Map`s. Here each is a `Vec` in insertion
-//! order with a `BTreeMap` index for lookups, so iteration order never depends on hashing.
+//! Equivalent to Mermaid's `FlowDB` (Pele's `flowchart/db.ts`). Nodes and classes are insertion-
+//! ordered `Vec`s with a `BTreeMap` index, so iteration order never depends on hashing.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;

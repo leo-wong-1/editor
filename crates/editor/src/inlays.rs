@@ -1,16 +1,5 @@
-//! The logic, responsible for managing [`Inlay`]s in the editor.
-//!
-//! Inlays are "not real" text that gets mixed into the "real" buffer's text.
-//! They are attached to a certain [`Anchor`], and display certain contents (usually, strings)
-//! between real text around that anchor.
-//!
-//! Inlay examples in ed:
-//! * inlay hints, received from LSP
-//! * document color values, if configured to be displayed as inlays
-//! * ... anything else, potentially.
-//!
-//! Editor uses [`crate::DisplayMap`] and [`crate::display_map::InlayMap`] to manage what's rendered inside the editor, using
-//! [`InlaySplice`] to update this state.
+//! Inlays: non-buffer text attached to an [`Anchor`] (LSP hints, document colors), applied to the
+//! display map through [`InlaySplice`].
 
 /// Logic, related to managing LSP inlay hint inlays.
 pub(crate) mod inlay_hints;
@@ -24,10 +13,8 @@ use crate::HighlightKey;
 use crate::display_map::Inlay;
 use crate::display_map::InlayHighlight;
 
-/// A splice to send into the `inlay_map` for updating the visible inlays on the screen.
-/// "Visible" inlays may not be displayed in the buffer right away, but those are ready to be displayed on further buffer scroll, pane item activations, etc. right away without additional LSP queries or settings changes.
-/// The data in the cache is never used directly for displaying inlays on the screen, to avoid races with updates from LSP queries and sync overhead.
-/// Splice is picked to help avoid extra hint flickering and "jumps" on the screen.
+/// Splices are built from, but never displayed straight out of, the cache to avoid races with LSP
+/// updates; they include hints ready for later scrolling, to avoid flicker.
 #[derive(Debug, Default)]
 pub(crate) struct InlaySplice {
     pub(crate) to_remove: Vec<InlayId>,

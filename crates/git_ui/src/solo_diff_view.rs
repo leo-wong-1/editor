@@ -112,6 +112,7 @@ pub(crate) struct CommitFileSource {
 }
 
 impl SoloDiffView {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn open_or_focus(
         entry: GitStatusEntry,
         repository: Entity<Repository>,
@@ -157,9 +158,8 @@ impl SoloDiffView {
         })
     }
 
-    /// Opens (or focuses) `repo_path`'s diff at commit `source.sha` against
-    /// its parent, in the history pane `pane`. `buffer` and `diff` are the
-    /// commit view's, so nothing is read from git again.
+    /// `buffer` and `diff` are the commit view's, so nothing is read from git again.
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn open_or_focus_commit_file(
         source: CommitFileSource,
         repository: Entity<Repository>,
@@ -218,6 +218,7 @@ impl SoloDiffView {
         Some(existing)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         project: Entity<Project>,
         repository: Entity<Repository>,
@@ -336,7 +337,7 @@ impl SoloDiffView {
 
         self.editor.update(cx, |editor, cx| {
             let path = PathKey::for_buffer(&self.buffer, cx);
-            editor.remove_excerpts_for_path(path.clone(), cx);
+            editor.remove_excerpts_for_path(&path, cx);
             editor.update_excerpts_for_path(
                 path,
                 self.buffer.clone(),

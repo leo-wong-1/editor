@@ -67,15 +67,8 @@ impl LspStore {
         cx.emit(LspStoreEvent::RefreshDocumentSymbols { server_id: for_server });
     }
 
-    /// Returns a task that resolves to the document symbol outline items for
-    /// the given buffer.
-    ///
-    /// Caches results per buffer version so repeated calls for the same version
-    /// return immediately. Deduplicates concurrent in-flight requests.
-    ///
-    /// The returned items contain text and ranges but no syntax highlights.
-    /// Callers (e.g. the editor) are responsible for applying highlights
-    /// via the buffer's lexer tokens and the active theme.
+    /// Cached per buffer version and deduped in flight; items carry no highlights, callers apply them
+    /// from lexer tokens and the active theme.
     pub fn fetch_document_symbols(
         &mut self,
         buffer: &Entity<Buffer>,
@@ -132,7 +125,7 @@ impl LspStore {
 
                     let fetched = lsp_store
                         .update(cx, |lsp_store, cx| {
-                            lsp_store.fetch_document_symbols_for_buffer(&buffer, servers_to_query, cx)
+                            lsp_store.fetch_document_symbols_for_buffer(&buffer, servers_to_query.as_ref(), cx)
                         })
                         .map_err(Arc::new)?
                         .await
@@ -209,10 +202,10 @@ impl LspStore {
     fn fetch_document_symbols_for_buffer(
         &self,
         buffer: &Entity<Buffer>,
-        for_servers: Option<FxHashSet<LanguageServerId>>,
+        for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, Vec<DocumentSymbol>>>>> {
-        let symbols_task = self.request_filtered_lsp_locally(buffer, GetDocumentSymbols, for_servers.as_ref(), cx);
+        let symbols_task = self.request_filtered_lsp_locally(buffer, &GetDocumentSymbols, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(symbols_task.await.into_iter().collect())) })
     }
 }
@@ -259,9 +252,7 @@ fn flatten_document_symbols(
     }
 }
 
-/// Tries to build an enriched label by including buffer text from the symbol
-/// range start to the selection range end (e.g., "struct Foo" instead of just "Foo").
-/// Only uses same-line prefix to avoid pulling in attributes/decorators.
+/// E.g. "struct Foo" instead of "Foo"; same-line prefix only, to avoid pulling in attributes.
 #[allow(clippy::single_range_in_vec_init)]
 fn enriched_symbol_text(
     name: &str,

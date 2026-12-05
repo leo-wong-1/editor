@@ -1,7 +1,5 @@
-//! Terminal mode: terminal panes filling the window, split like editor panes.
-//! The terminal crate depends on this one, so it plugs in through
-//! [`TerminalModeDelegate`]; the workspace owns the panes, as it does Git
-//! History's, so the window header, zoom and focus work the same in every mode.
+//! Terminal mode. The terminal crate depends on this one, so it plugs in via [`TerminalModeDelegate`];
+//! the workspace owns the panes so header, zoom and focus work the same in every mode.
 
 use std::any::Any;
 use std::mem;
@@ -120,10 +118,8 @@ enum TerminalModeEntry {
     Nothing,
 }
 
-/// A saved layout is restored the first time terminal mode is shown. A
-/// shell starts when the mode is shown without terminals (unless the caller
-/// opens its own), but not on a repeated switch while already shown, so an
-/// emptied mode keeps its "New Terminal" page.
+/// A saved layout is restored on first show; a shell starts when shown empty, but not on a repeated
+/// switch while shown, so an emptied mode keeps its "New Terminal" page.
 const fn terminal_mode_entry(
     pending: bool,
     has_saved_layout: bool,
@@ -270,9 +266,7 @@ impl Workspace {
             .collect()
     }
 
-    /// Rechecks whether a terminal mode terminal runs a process, redrawing the
-    /// mode switch's dot when that changes. Called when a terminal's tab
-    /// changes (its foreground process did) rather than polled.
+    /// Called when a terminal's tab changes (its foreground process did) rather than polled.
     fn refresh_terminal_running_process(&mut self, cx: &mut Context<Workspace>) {
         let running = self
             .terminal_panes()
@@ -314,6 +308,7 @@ impl Workspace {
 
     /// Splits `pane`. Moving a tab needs another left behind; otherwise the
     /// new pane gets a new shell in the directory of `pane`'s active terminal.
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn split_terminal_pane(
         &mut self,
         pane: Entity<Pane>,

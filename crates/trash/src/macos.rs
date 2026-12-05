@@ -1,6 +1,5 @@
 use std::ffi::OsString;
 use std::path::Path;
-use std::path::PathBuf;
 
 use objc2_foundation::NSFileManager;
 use objc2_foundation::NSString;
@@ -10,10 +9,9 @@ use crate::TrashError;
 use crate::TrashItem;
 use crate::restore_from;
 
-/// Trashes with `NSFileManager`, which needs no extra permissions and returns
-/// where the item landed. Unlike Finder, Finder's "Put Back" isn't offered for
-/// it.
-pub(crate) fn delete(path: PathBuf) -> Result<TrashItem, TrashError> {
+/// `NSFileManager` needs no extra permissions and returns where the item landed, but Finder's
+/// "Put Back" isn't offered.
+pub(crate) fn delete(path: &Path) -> Result<TrashItem, TrashError> {
     // APFS and HFS+ file names are always valid UTF-8.
     let path_str =
         path.to_str().ok_or_else(|| TrashError::Unknown { description: format!("{path:?} is not UTF-8") })?;
@@ -35,6 +33,6 @@ pub(crate) fn delete(path: PathBuf) -> Result<TrashItem, TrashError> {
 
 /// Moves the item back by renaming. The trash's `.DS_Store` isn't updated,
 /// which Finder tolerates.
-pub(crate) fn restore(item: TrashItem) -> Result<(), TrashError> {
-    restore_from(Path::new(&item.id), &item)
+pub(crate) fn restore(item: &TrashItem) -> Result<(), TrashError> {
+    restore_from(Path::new(&item.id), item)
 }

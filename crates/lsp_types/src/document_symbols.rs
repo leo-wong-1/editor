@@ -26,11 +26,7 @@ pub struct DocumentSymbolClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hierarchical_document_symbol_support: Option<bool>,
 
-    /// The client supports tags on `SymbolInformation`. Tags are supported on
-    /// `DocumentSymbol` if `hierarchicalDocumentSymbolSupport` is set to true.
-    /// Clients supporting tags have to handle unknown tags gracefully.
-    ///
-    /// @since 3.16.0.
+    /// Tags are supported on `DocumentSymbol` only if `hierarchicalDocumentSymbolSupport` is set.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TagSupport::deserialize_compat")]
     pub tag_support: Option<TagSupport<SymbolTag>>,
 }
@@ -67,10 +63,7 @@ pub struct DocumentSymbolParams {
     pub partial_result_params: PartialResultParams,
 }
 
-/// Represents programming constructs like variables, classes, interfaces etc.
-/// that appear in a document. Document symbols can be hierarchical and they have two ranges:
-/// one that encloses its definition and one that points to its most interesting range,
-/// e.g. the range of an identifier.
+/// Has two ranges: one enclosing its definition and one pointing to its most interesting range.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentSymbol {
@@ -82,18 +75,13 @@ pub struct DocumentSymbol {
     detail: Option<String>,
     /// The kind of this symbol.
     kind: SymbolKind,
-    /// Tags for this completion item.
-    ///
-    /// @since 3.15.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     tags: Option<Vec<SymbolTag>>,
     /// Indicates if this symbol is deprecated.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[deprecated(note = "Use tags instead")]
     deprecated: Option<bool>,
-    /// The range enclosing this symbol not including leading/trailing whitespace but everything else
-    /// like comments. This information is typically used to determine if the the clients cursor is
-    /// inside the symbol to reveal in the symbol in the UI.
+    /// Includes everything but leading/trailing whitespace; used to tell if the cursor is inside the symbol.
     pub range: Range,
     /// The range that should be selected and revealed when this symbol is being picked, e.g the name of a function.
     /// Must be contained by the the `range`.
@@ -114,9 +102,6 @@ pub struct SymbolInformation {
     /// The kind of this symbol.
     pub kind: SymbolKind,
 
-    /// Tags for this completion item.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     tags: Option<Vec<SymbolTag>>,
 

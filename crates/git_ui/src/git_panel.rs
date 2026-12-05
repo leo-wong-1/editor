@@ -65,6 +65,7 @@ use project::git_store::GitStoreEvent;
 use project::git_store::Repository;
 use project::git_store::RepositoryEvent;
 use project::git_store::pending_op;
+use project::git_store::pending_op::PendingOps;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use strum::IntoEnumIterator;
@@ -288,9 +289,7 @@ impl GitPanelViewMode {
 
 #[derive(Default)]
 struct TreeViewState {
-    // Maps visible index to actual entry index.
-    // Length equals the number of visible entries.
-    // This is needed because some entries (like collapsed directories) may be hidden.
+    // Visible index to entry index, as collapsed directories hide entries.
     logical_indices: Vec<usize>,
     expanded_dirs: FxHashMap<RepoPath, bool>,
     directory_descendants: FxHashMap<RepoPath, Vec<GitStatusEntry>>,
@@ -599,13 +598,14 @@ impl GitPanel {
                 GitStoreEvent::IndexWriteError(error) => {
                     this.workspace
                         .update(cx, |workspace, cx| {
-                            workspace.show_error(format!("{error}"), cx);
+                            workspace.show_error(&format!("{error}"), cx);
                         })
                         .ok();
                 }
-                GitStoreEvent::RepositoryUpdated(_, _, _) => {}
-                GitStoreEvent::JobsUpdated | GitStoreEvent::ConflictsUpdated | GitStoreEvent::ActiveWorktreeChanged => {
-                }
+                GitStoreEvent::RepositoryUpdated(..)
+                | GitStoreEvent::JobsUpdated
+                | GitStoreEvent::ConflictsUpdated
+                | GitStoreEvent::ActiveWorktreeChanged => {}
             })
             .detach();
 
@@ -670,10 +670,8 @@ impl GitPanel {
         if self.commit_editor.read(cx).is_focused(window) {
             dispatch_context.add("CommitEditor");
         } else if self.focus_handle.contains_focused(window, cx) || self.context_menu.is_some() {
-            // Preserve the panel's list context while a context menu is open.
-            // Its focus handle may not appear as a descendant of the panel
-            // until the next frame, so `FocusHandle::contains_focused` would
-            // return `false`.
+            // A context menu's focus handle may not be a descendant of the panel until
+            // the next frame, so `contains_focused` can't be relied on here.
             dispatch_context.add("menu");
             dispatch_context.add("ChangesList");
         }
@@ -901,11 +899,8 @@ impl GitPanel {
             self.clear_marks();
             self.set_skip_hooks_enabled(false, cx);
             if self.amend_pending {
-                // Leaving a repository with a pending amend: undo it so the amend
-                // state doesn't carry over to the newly active repository. The
-                // commit editor still holds the previous repository's buffer here
-                // (`reopen_commit_buffer` swaps it asynchronously below), so this
-                // restores the pre-amend draft into that repository's buffer.
+                // Undo a pending amend so it doesn't carry over; the commit editor still holds
+                // the previous repository's buffer here, so the draft is restored there.
                 self.set_amend_pending(false, cx);
             }
             self.reset_git_access();
@@ -1033,7 +1028,7 @@ impl GitPanel {
                     self.single_staged_entry = single_staged_entry;
                 }
             } else if repo.pending_ops_summary().item_summary.staging_count == 1
-                && let Some(ops) = repo.pending_ops().find(|ops| ops.staging())
+                && let Some(ops) = repo.pending_ops().find(PendingOps::staging)
             {
                 self.single_staged_entry = repo.status_for_path(&ops.repo_path).map(|status| GitStatusEntry {
                     repo_path: ops.repo_path.clone(),
@@ -1143,11 +1138,8 @@ impl GitPanel {
         cx.notify();
     }
 
-    // A conflict that has been marked resolved (fully staged) is locked
-    // against toggling: unstaging would rebuild the index entry from HEAD,
-    // silently discarding the unmerged (base/ours/theirs) stages — a
-    // round-trip git can't actually perform. The explicit git::UnstageFile
-    // action remains as an escape hatch.
+    // Unstaging a resolved conflict would rebuild it from HEAD and silently drop the
+    // unmerged stages, so toggling is locked; `git::UnstageFile` remains as an escape hatch.
     fn is_resolved_conflict(&self, ix: usize, cx: &App) -> bool {
         let Some(entry) = self.entries.get(ix).and_then(GitListEntry::status_entry) else {
             return false;
@@ -1211,7 +1203,7 @@ impl GitPanel {
         self.change_entries_by_path().any(|entry| entry.status.is_conflicted() && entry.staging.has_unstaged())
     }
 
-    fn show_error_toast(&self, action: impl Into<SharedString>, e: anyhow::Error, cx: &mut App) {
+    fn show_error_toast(&self, action: impl Into<SharedString>, e: &anyhow::Error, cx: &mut App) {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };

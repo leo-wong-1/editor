@@ -39,6 +39,7 @@ use language::LanguageServerStatusUpdate;
 use language::LocalFile as _;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
+use language::ManifestDelegate;
 use language::ServerHealth;
 use language::ServerNotInstalled;
 use lsp::LSP_REQUEST_TIMEOUT;
@@ -102,9 +103,7 @@ use crate::environment::ProjectEnvironment;
 use crate::manifest_tree::LaunchDisposition;
 use crate::manifest_tree::ManifestQueryDelegate;
 
-/// `experimental/serverStatus`: a rust-analyzer extension reporting server health, handled for every server.
-///
-/// [Spec](https://rust-analyzer.github.io/book/contributing/lsp-extensions.html#server-status).
+/// rust-analyzer's `experimental/serverStatus` health extension, handled for every server.
 struct ServerStatus(!);
 
 #[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -250,7 +249,7 @@ impl LocalLspStore {
                 .find(|adapter| adapter.name() == disposition.server_name)
                 .expect("To find LSP adapter");
             let new_language_server_id =
-                self.start_language_server(worktree_handle, delegate, adapter, key.clone(), language_name.clone(), cx);
+                self.start_language_server(worktree_handle, delegate, &adapter, key.clone(), language_name.clone(), cx);
             if let Some(state) = self.language_server_ids.get_mut(&key) {
                 state.project_roots.insert(Arc::clone(&disposition.path.path));
             }
@@ -258,7 +257,7 @@ impl LocalLspStore {
         }
     }
 
-    fn update_binary_status(&self, server_name: LanguageServerName, status: BinaryStatus) {
+    fn update_binary_status(&self, server_name: &LanguageServerName, status: &BinaryStatus) {
         self.languages.update_lsp_binary_status_for_entity(self.weak.entity_id(), server_name, status);
     }
 
@@ -266,7 +265,7 @@ impl LocalLspStore {
         &mut self,
         worktree_handle: &Entity<Worktree>,
         delegate: Arc<LspAdapterDelegate>,
-        adapter: Arc<CachedLspAdapter>,
+        adapter: &Arc<CachedLspAdapter>,
         key: LanguageServerSeed,
         language_name: LanguageName,
         cx: &App,
@@ -284,11 +283,11 @@ impl LocalLspStore {
         );
 
         let binary =
-            self.get_language_server_binary(Arc::clone(&adapter), Arc::<LspAdapterDelegate>::clone(&delegate), cx);
+            self.get_language_server_binary(Arc::clone(adapter), Arc::<LspAdapterDelegate>::clone(&delegate), cx);
         let pending_workspace_folders = Arc::<Mutex<BTreeSet<Uri>>>::default();
 
         let pending_server = cx.spawn({
-            let adapter = Arc::clone(&adapter);
+            let adapter = Arc::clone(adapter);
             let server_name = adapter.name.clone();
             let stderr_capture = Arc::clone(&stderr_capture);
             let pending_workspace_folders = Arc::clone(&pending_workspace_folders);
@@ -297,7 +296,7 @@ impl LocalLspStore {
 
                 let code_action_kinds = adapter.code_action_kinds();
                 let server = LanguageServer::new(
-                    stderr_capture,
+                    &stderr_capture,
                     server_id,
                     server_name,
                     binary,
@@ -314,7 +313,7 @@ impl LocalLspStore {
             let server_name = adapter.name.0.clone();
             let delegate = delegate as Arc<LspAdapterDelegate>;
             let key = key.clone();
-            let adapter = Arc::clone(&adapter);
+            let adapter = Arc::clone(adapter);
             let lsp_store = self.weak.clone();
             let pending_workspace_folders = Arc::clone(&pending_workspace_folders);
             cx.spawn(async move |cx| {
@@ -339,12 +338,7 @@ impl LocalLspStore {
                         adapter.adapter.prepare_initialize_params(params, cx)
                     })?;
 
-                    Self::setup_lsp_messages(
-                        lsp_store.clone(),
-                        &language_server,
-                        Arc::clone(&delegate),
-                        Arc::clone(&adapter),
-                    );
+                    Self::setup_lsp_messages(lsp_store.clone(), &language_server, &delegate, &adapter);
 
                     let did_change_configuration_params =
                         lsp_types::DidChangeConfigurationParams { settings: workspace_config };
@@ -380,12 +374,12 @@ impl LocalLspStore {
                         lsp_store
                             .update(cx, |lsp_store, cx| {
                                 lsp_store.insert_newly_running_language_server(
-                                    adapter,
-                                    Arc::clone(&server),
+                                    &adapter,
+                                    &server,
                                     server_id,
-                                    key,
+                                    &key,
                                     language_name,
-                                    pending_workspace_folders,
+                                    &pending_workspace_folders,
                                     cx,
                                 );
                             })
@@ -395,7 +389,8 @@ impl LocalLspStore {
                     }
 
                     Err(err) if err.is::<ServerNotInstalled>() => {
-                        delegate.update_status(adapter.name(), BinaryStatus::NotInstalled { message: err.to_string() });
+                        delegate
+                            .update_status(&adapter.name(), &BinaryStatus::NotInstalled { message: err.to_string() });
                         log::info!("{err}");
                         None
                     }
@@ -403,8 +398,8 @@ impl LocalLspStore {
                     Err(err) => {
                         let log = stderr_capture.lock().take().unwrap_or_default();
                         delegate.update_status(
-                            adapter.name(),
-                            BinaryStatus::Failed {
+                            &adapter.name(),
+                            &BinaryStatus::Failed {
                                 error: if log.is_empty() {
                                     format!("{err:#}")
                                 } else {
@@ -423,7 +418,7 @@ impl LocalLspStore {
         };
         let state = LanguageServerState::Starting { startup, pending_workspace_folders };
 
-        self.update_binary_status(adapter.name(), BinaryStatus::Starting);
+        self.update_binary_status(&adapter.name(), &BinaryStatus::Starting);
 
         self.language_servers.insert(server_id, state);
         self.language_server_ids
@@ -471,14 +466,14 @@ impl LocalLspStore {
     fn setup_lsp_messages(
         lsp_store: WeakEntity<LspStore>,
         language_server: &LanguageServer,
-        delegate: Arc<LspAdapterDelegate>,
-        adapter: Arc<CachedLspAdapter>,
+        delegate: &Arc<LspAdapterDelegate>,
+        adapter: &Arc<CachedLspAdapter>,
     ) {
         let name = language_server.name();
         let server_id = language_server.server_id();
         language_server
             .on_notification::<PublishDiagnostics, _>({
-                let adapter = Arc::clone(&adapter);
+                let adapter = Arc::clone(adapter);
                 let this = lsp_store.clone();
                 move |mut params, cx| {
                     let adapter = Arc::clone(&adapter);
@@ -507,7 +502,7 @@ impl LocalLspStore {
         language_server
             .on_request::<WorkspaceConfiguration, _, _>({
                 let adapter = Arc::clone(&adapter.adapter);
-                let delegate = Arc::clone(&delegate);
+                let delegate = Arc::clone(delegate);
                 move |params, cx| {
                     let adapter = Arc::clone(&adapter);
                     let delegate = Arc::clone(&delegate);
@@ -566,9 +561,7 @@ impl LocalLspStore {
                 }
             })
             .detach();
-        // Even though we don't have handling for these requests, respond to them to
-        // avoid stalling any language server like `gopls` which waits for a response
-        // to these requests when initializing.
+        // Unhandled, but servers like `gopls` stall initializing until these get a response.
         language_server
             .on_request::<WorkDoneProgressCreate, _, _>({
                 let this = lsp_store.clone();
@@ -620,7 +613,7 @@ impl LocalLspStore {
                     async move {
                         lsp_store
                             .update(&mut cx, |lsp_store, cx| {
-                                match lsp_store.unregister_server_capabilities(server_id, params, cx) {
+                                match lsp_store.unregister_server_capabilities(server_id, &params, cx) {
                                     Ok(()) => {}
                                     Err(e) => {
                                         log::error!("Failed to unregister server capabilities: {e:#}");
@@ -698,9 +691,8 @@ impl LocalLspStore {
                     async move {
                         lsp_store.update(&mut cx, |lsp_store, cx| {
                             lsp_store.pull_workspace_diagnostics(server_id);
-                            // Respond before pulling: awaiting a round-trip to the same server
-                            // here can deadlock servers that bound their request concurrency
-                            // and await this response.
+                            // Respond before pulling: awaiting a round-trip to the same server here can deadlock
+                            // servers that bound their request concurrency.
                             drop(lsp_store.pull_document_diagnostics_for_server(server_id, None, cx));
                             anyhow::Ok(())
                         })??;
@@ -714,7 +706,7 @@ impl LocalLspStore {
             .on_request::<ShowMessageRequest, _, _>({
                 let lsp_store = lsp_store.clone();
                 let name = name.to_string();
-                let adapter = Arc::clone(&adapter);
+                let adapter = Arc::clone(adapter);
                 move |params, cx| {
                     let lsp_store = lsp_store.clone();
                     let name = name.clone();
@@ -806,7 +798,12 @@ impl LocalLspStore {
                 move |params, cx| {
                     if let Some(this) = this.upgrade() {
                         this.update(cx, |this, cx| {
-                            this.on_lsp_progress(params, server_id, disk_based_diagnostics_progress_token.clone(), cx);
+                            this.on_lsp_progress(
+                                params,
+                                server_id,
+                                disk_based_diagnostics_progress_token.as_deref(),
+                                cx,
+                            );
                         });
                     }
                 }
@@ -1025,12 +1022,13 @@ impl LspStore {
                 } else if let Some(lsp_delegate) =
                     adapters.entry(worktree_id).or_insert_with(|| get_adapter(worktree_id, cx)).clone()
                 {
-                    let delegate = Arc::new(ManifestQueryDelegate::new(worktree.read(cx).snapshot()));
+                    let delegate: Arc<dyn ManifestDelegate> =
+                        Arc::new(ManifestQueryDelegate::new(worktree.read(cx).snapshot()));
                     let path = file.path().parent().map_or_else(|| Arc::clone(file.path()), Arc::from);
                     let worktree_path = ProjectPath { worktree_id, path };
                     let abs_path = file.abs_path(cx);
                     let nodes = rebase
-                        .walk(worktree_path, language.name(), language.manifest(), delegate, cx)
+                        .walk(&worktree_path, language.name(), language.manifest(), &delegate, cx)
                         .collect::<Vec<_>>();
                     for node in nodes {
                         let server_id = node.server_id_or_init(|disposition| {
@@ -1150,16 +1148,8 @@ impl LspStore {
         mut external_refresh_requests: watch::Receiver<()>,
         cx: &Context<Self>,
     ) -> Task<Result<()>> {
-        // Multiple things can happen when workspace settings change:
-        // - We might shut down a language server if it's no longer enabled for a given language (and there are no buffers using it otherwise).
-        // - We might also shut it down when the workspace configuration of all of the users of a given language server converges onto that of the other.
-        // - In the same vein, we might also decide to start a new language server if the workspace configuration *diverges* from the other.
-        // - In the easiest case (where we're not wrangling the lifetime of a language server anyhow), if none of the roots of a single language server diverge in their configuration,
-        // but it is still different to what we had before, we're gonna send out a workspace configuration update.
-        //
-        // Settings-store changes reach this loop via `on_settings_changed` -> `request_workspace_config_refresh`,
-        // which writes to `external_refresh_requests`. Observing `SettingsStore` here as well would cause every
-        // settings change to drive the loop twice and emit duplicate `workspace/didChangeConfiguration` notifications.
+        // Settings changes arrive via `request_workspace_config_refresh`; observing `SettingsStore` here too
+        // would run the loop twice and send duplicate `didChangeConfiguration`.
         cx.spawn(async move |this, cx| {
             // Refresh once up front, then on every request.
             let mut initial = true;
@@ -1180,7 +1170,7 @@ impl LspStore {
         &mut self,
         progress_params: lsp_types::ProgressParams,
         language_server_id: LanguageServerId,
-        disk_based_diagnostics_progress_token: Option<String>,
+        disk_based_diagnostics_progress_token: Option<&str>,
         cx: &mut Context<Self>,
     ) {
         match progress_params.value {
@@ -1207,7 +1197,7 @@ impl LspStore {
                     self.apply_workspace_diagnostic_report(
                         language_server_id,
                         report,
-                        registration_id.map(SharedString::from),
+                        registration_id.map(SharedString::from).as_ref(),
                         cx,
                     );
                 }
@@ -1219,7 +1209,7 @@ impl LspStore {
         &mut self,
         progress: lsp_types::WorkDoneProgress,
         language_server_id: LanguageServerId,
-        disk_based_diagnostics_progress_token: Option<String>,
+        disk_based_diagnostics_progress_token: Option<&str>,
         token: ProgressToken,
         cx: &mut Context<Self>,
     ) {
@@ -1232,7 +1222,7 @@ impl LspStore {
         }
 
         let is_disk_based_diagnostics_progress = if let (Some(disk_based_token), ProgressToken::String(token)) =
-            (&disk_based_diagnostics_progress_token, &token)
+            (disk_based_diagnostics_progress_token, &token)
         {
             token.starts_with(disk_based_token)
         } else {
@@ -1273,7 +1263,7 @@ impl LspStore {
             ),
             lsp_types::WorkDoneProgress::End(_) => {
                 language_server_status.progress_tokens.remove(&token);
-                self.on_lsp_work_end(language_server_id, token.clone(), cx);
+                self.on_lsp_work_end(language_server_id, &token, cx);
                 if is_disk_based_diagnostics_progress {
                     self.disk_based_diagnostics_finished(language_server_id, cx);
                 }
@@ -1334,12 +1324,12 @@ impl LspStore {
     pub(super) fn on_lsp_work_end(
         &mut self,
         language_server_id: LanguageServerId,
-        token: ProgressToken,
+        token: &ProgressToken,
         cx: &mut Context<Self>,
     ) {
         if let Some(status) = self.language_server_statuses.get_mut(&language_server_id) {
             let refresh_inlay_hints =
-                status.pending_work.remove(&token).is_some_and(|work| !work.is_disk_based_diagnostics_progress);
+                status.pending_work.remove(token).is_some_and(|work| !work.is_disk_based_diagnostics_progress);
             if refresh_inlay_hints {
                 self.refresh_inlay_hints_on_work_end(language_server_id, cx);
             }
@@ -1438,7 +1428,7 @@ impl LspStore {
             log::info!("stopping language server {name}");
             {
                 let local = &self.local;
-                local.update_binary_status(name.clone(), BinaryStatus::Stopping);
+                local.update_binary_status(&name, &BinaryStatus::Stopping);
             }
             cx.notify();
 
@@ -1448,7 +1438,7 @@ impl LspStore {
                     .update(cx, |lsp_store, cx| {
                         {
                             let local = &lsp_store.local;
-                            local.update_binary_status(name, BinaryStatus::Stopped);
+                            local.update_binary_status(&name, &BinaryStatus::Stopped);
                         }
                         cx.emit(LspStoreEvent::LanguageServerRemoved(server_id));
                         cx.notify();
@@ -1512,11 +1502,11 @@ impl LspStore {
 
     pub fn stop_language_servers_for_buffers(
         &mut self,
-        buffers: Vec<Entity<Buffer>>,
+        buffers: &[Entity<Buffer>],
         also_stop_servers: FxHashSet<LanguageServerSelector>,
         cx: &mut Context<Self>,
     ) -> Task<Result<()>> {
-        let (stopped_names, task) = self.stop_local_language_servers_for_buffers(&buffers, also_stop_servers, cx);
+        let (stopped_names, task) = self.stop_local_language_servers_for_buffers(buffers, also_stop_servers, cx);
         {
             let local = &mut self.local;
             local.language_server_start_overrides.extend(stopped_names.into_iter().map(|name| (name, false)));
@@ -1550,12 +1540,7 @@ impl LspStore {
                     let local = &mut lsp_store.local;
                     for buffer in buffers {
                         if local.registered_buffers.contains_key(&buffer.read(cx).buffer_id()) {
-                            local.register_buffer_with_language_servers(
-                                &buffer,
-                                only_restart_servers.clone(),
-                                start_mode,
-                                cx,
-                            );
+                            local.register_buffer_with_language_servers(&buffer, &only_restart_servers, start_mode, cx);
                         }
                     }
                 })
@@ -1628,18 +1613,18 @@ impl LspStore {
 
     fn insert_newly_running_language_server(
         &mut self,
-        adapter: Arc<CachedLspAdapter>,
-        language_server: Arc<LanguageServer>,
+        adapter: &Arc<CachedLspAdapter>,
+        language_server: &Arc<LanguageServer>,
         server_id: LanguageServerId,
-        key: LanguageServerSeed,
+        key: &LanguageServerSeed,
         language_name: LanguageName,
-        workspace_folders: Arc<Mutex<BTreeSet<Uri>>>,
+        workspace_folders: &Mutex<BTreeSet<Uri>>,
         cx: &mut Context<Self>,
     ) {
         let local = &mut self.local;
         // If the language server for this key doesn't match the server id, don't store the
         // server. Which will cause it to be dropped, killing the process
-        if local.language_server_ids.get(&key).is_some_and(|state| state.id != server_id) {
+        if local.language_server_ids.get(key).is_some_and(|state| state.id != server_id) {
             return;
         }
 
@@ -1652,10 +1637,10 @@ impl LspStore {
 
         let workspace_diagnostics_refresh_tasks = server_capabilities
             .diagnostic_provider
-            .clone()
+            .as_ref()
             .and_then(|provider| {
                 let workspace_refresher =
-                    lsp_workspace_diagnostics_refresh(None, provider, Arc::clone(&language_server), cx)?;
+                    lsp_workspace_diagnostics_refresh(None, provider, Arc::clone(language_server), cx)?;
 
                 Some((None, workspace_refresher))
             })
@@ -1665,12 +1650,12 @@ impl LspStore {
             server_id,
             LanguageServerState::Running {
                 workspace_diagnostics_refresh_tasks,
-                adapter: Arc::clone(&adapter),
-                server: Arc::clone(&language_server),
+                adapter: Arc::clone(adapter),
+                server: Arc::clone(language_server),
                 simulate_disk_based_diagnostics_completion: None,
             },
         );
-        local.update_binary_status(adapter.name(), BinaryStatus::None);
+        local.update_binary_status(&adapter.name(), &BinaryStatus::None);
         if let Some(file_ops_caps) =
             language_server.capabilities().workspace.as_ref().and_then(|ws| ws.file_operations.as_ref())
         {
@@ -1832,7 +1817,7 @@ impl LspStore {
     pub(crate) fn cancel_language_server_work(
         &self,
         server_id: LanguageServerId,
-        token_to_cancel: Option<ProgressToken>,
+        token_to_cancel: Option<&ProgressToken>,
         _: &Context<Self>,
     ) {
         {
@@ -1841,7 +1826,7 @@ impl LspStore {
             let server = local.language_servers.get(&server_id);
             if let Some((LanguageServerState::Running { server, .. }, status)) = server.zip(status) {
                 for (token, progress) in &status.pending_work {
-                    if let Some(token_to_cancel) = token_to_cancel.as_ref()
+                    if let Some(token_to_cancel) = token_to_cancel
                         && token != token_to_cancel
                     {
                         continue;

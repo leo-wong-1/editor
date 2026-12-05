@@ -27,12 +27,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed C4 model: Pele's `C4Db`.
 pub(crate) use db::C4Db as Model;
 
-/// Parses preprocessed C4 `source`, as Pele's `c4.parse` does. `title` comes from front matter
-/// and is kept when it is not empty.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `c4.parse`; a non-empty front matter `title` is kept.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     if let Some(title) = title.filter(|title| !title.is_empty()) {

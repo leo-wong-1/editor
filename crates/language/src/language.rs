@@ -1,10 +1,5 @@
-//! The `language` crate provides a large chunk of ed's language-related
-//! features (the other big contributors being project and lsp crates that revolve around LSP features).
-//! Namely, this crate:
-//! - Provides [`Language`] and [`LanguageRegistry`], and reads a buffer's syntax (highlights, strings and comments, brackets) from the in-tree lexer.
-//! - Exposes [`LanguageConfig`] that describes how constructs (like brackets or line comments) should be handled by the editor for a source file of a particular language.
-//!
-//! Notably we do *not* assign a single language to a single file; in real world a single file can consist of multiple programming languages - HTML is a good example of that - and `language` crate tends to reflect that status quo in its API.
+//! Languages and their registry; syntax comes from the in-tree lexer. A file is not assigned a
+//! single language: one file can mix several (e.g. HTML), and the API reflects that.
 use std::fmt;
 use std::fmt::Formatter;
 use std::hash::Hasher;
@@ -162,6 +157,7 @@ pub static PLAIN_TEXT: LazyLock<Arc<Language>> = LazyLock::new(|| {
     }))
 });
 
+#[expect(clippy::match_same_arms, reason = "lookup table, unknown kinds map to Null")]
 pub const fn lsp_to_symbol_kind(kind: lsp_types::SymbolKind) -> SymbolKind {
     match kind {
         lsp_types::SymbolKind::FILE => SymbolKind::File,
@@ -194,9 +190,7 @@ pub const fn lsp_to_symbol_kind(kind: lsp_types::SymbolKind) -> SymbolKind {
     }
 }
 
-/// Commands that the client (editor) handles locally rather than forwarding
-/// to the language server. Servers embed these in code lens and code action
-/// responses when they want the editor to perform a well-known UI action.
+/// Well-known UI actions servers embed in code lenses and actions, handled by the editor.
 #[derive(Debug, Clone)]
 pub enum ClientCommand {
     /// Open a location list (references panel / peek view).
@@ -209,9 +203,7 @@ pub struct Location {
     pub range: Range<Anchor>,
 }
 
-/// Context provided to LSP adapters when a user responds to a ShowMessageRequest prompt.
-/// This allows adapters to intercept preference selections (like "Always" or "Never")
-/// and potentially persist them to ed's settings.
+/// Lets adapters intercept preference answers (like "Always" or "Never") and persist them.
 #[derive(Debug, Clone)]
 pub struct PromptResponseContext {
     /// The original message shown to the user.
@@ -220,9 +212,7 @@ pub struct PromptResponseContext {
     pub selected_action: lsp_types::MessageActionItem,
 }
 
-/// Represents a Language Server, with certain cached sync properties.
-/// Uses [`LspAdapter`] under the hood, but calls all 'static' methods
-/// once at startup, and caches the results.
+/// Calls the adapter's static methods once at startup and caches the results.
 pub struct CachedLspAdapter {
     pub name: LanguageServerName,
     pub disk_based_diagnostic_sources: Vec<String>,
@@ -326,9 +316,7 @@ impl std::error::Error for ServerNotInstalled {}
 pub trait LspAdapter: 'static + Send + Sync {
     fn name(&self) -> LanguageServerName;
 
-    /// Locates the language server binary installed by the user (on `PATH` or in the
-    /// project). Language servers are never installed by the editor,
-    /// so returning `None` means the server is not available.
+    /// Language servers are never installed by the editor, so `None` means unavailable.
     async fn check_if_user_installed(
         &self,
         _delegate: &Arc<LspAdapterDelegate>,
@@ -365,9 +353,8 @@ pub trait LspAdapter: 'static + Send + Sync {
         None
     }
 
-    /// Opt-in fallback for when the server finds no definition for `word`: the
-    /// workspace symbol whose name ends with the returned label (its last
-    /// space-separated part) is taken as the definition.
+    /// Fallback when the server finds no definition: the workspace symbol whose name ends with the
+    /// returned label (its last space-separated part).
     fn definition_symbol_label(&self, _word: &str) -> Option<String> {
         None
     }
@@ -412,7 +399,7 @@ pub trait LspAdapter: 'static + Send + Sync {
         None
     }
 
-    /// Returns initialization options that are going to be sent to a LSP server as a part of [`lsp_types::InitializeParams`]
+    /// Sent as part of [`lsp_types::InitializeParams`].
     async fn initialization_options(
         self: Arc<Self>,
         _: &Arc<LspAdapterDelegate>,
@@ -473,15 +460,11 @@ pub trait LspAdapter: 'static + Send + Sync {
         None
     }
 
-    /// Called when a user responds to a ShowMessageRequest from this language server.
-    /// This allows adapters to intercept preference selections (like "Always" or "Never")
-    /// for settings that should be persisted to ed's settings file.
+    /// Lets adapters intercept preference answers (like "Always" or "Never") to persist them.
     fn process_prompt_response(&self, _context: &PromptResponseContext, _cx: &mut AsyncApp) {}
 }
 
-/// Represents a language for the given range. Some languages (e.g. HTML)
-/// interleave several languages together, thus a single buffer might actually contain
-/// several nested scopes.
+/// Some languages (e.g. HTML) interleave others, so one buffer can contain nested scopes.
 #[derive(Clone, Debug)]
 pub struct LanguageScope {
     language: Arc<Language>,
@@ -553,10 +536,8 @@ impl Language {
         LanguageScope { language: Arc::clone(self), override_name: None }
     }
 
-    /// The scope at an offset the lexer found in or at an end of the given
-    /// tokens (the class, and whether the offset is strictly inside): that of
-    /// the first one that applies there. A comment and markup text apply at
-    /// their ends too, a string only inside.
+    /// The first applying token's scope: a comment or markup text applies at its ends too, a
+    /// string only strictly inside.
     fn class_scope(self: &Arc<Self>, classes: impl IntoIterator<Item = (lexer::Class, bool)>) -> LanguageScope {
         let override_name = classes.into_iter().find_map(|(class, inside)| match class {
             lexer::Class::Code => None,
@@ -629,19 +610,12 @@ impl LanguageScope {
         self.language.config.task_list.as_ref()
     }
 
-    /// Returns additional regex patterns that act as prefix markers for creating
-    /// boundaries during rewrapping.
-    ///
-    /// By default, ed treats as paragraph and comment prefixes as boundaries.
+    /// Paragraph and comment prefixes are boundaries by default.
     pub fn rewrap_prefixes(&self) -> &[Regex] {
         &self.language.config.rewrap_prefixes
     }
 
-    /// Returns a list of language-specific word characters.
-    ///
-    /// By default, ed treats alphanumeric characters (and '_') as word characters for
-    /// the purpose of actions like 'move to next word end` or whole-word search.
-    /// It additionally accounts for language's additional word characters.
+    /// Extra word characters beyond alphanumerics and '_', for word motions and whole-word search.
     fn word_characters(&self) -> Option<&FxHashSet<char>> {
         Override::as_option(
             self.config_override().map(|o| &o.word_characters),
@@ -667,12 +641,7 @@ impl LanguageScope {
         )
     }
 
-    /// Returns whether to prefer snippet `label` over `new_text` to replace text when
-    /// completion is accepted.
-    ///
-    /// In cases like when cursor is in string or renaming existing function,
-    /// you don't want to expand function signature instead just want function name
-    /// to replace existing one.
+    /// E.g. in a string or when renaming a function, insert just the name, not its signature.
     pub fn prefers_label_for_snippet_in_completion(&self) -> bool {
         self.config_override().and_then(|o| o.prefer_label_for_snippet).unwrap_or(false)
     }
@@ -730,21 +699,18 @@ pub trait CodeLabelExt {
 impl CodeLabelExt for CodeLabel {
     fn fallback_for_completion(item: &lsp_types::CompletionItem, language: Option<&Language>) -> CodeLabel {
         let highlight_id = item.kind.and_then(|kind| {
-            language?;
             use lsp_types::CompletionItemKind as Kind;
+            language?;
             match kind {
-                Kind::CLASS => highlight_id_for_name("type"),
+                Kind::CLASS | Kind::INTERFACE | Kind::STRUCT => highlight_id_for_name("type"),
                 Kind::CONSTANT => highlight_id_for_name("constant"),
                 Kind::CONSTRUCTOR => highlight_id_for_name("constructor"),
                 Kind::ENUM => highlight_id_for_name("enum").or_else(|| highlight_id_for_name("type")),
                 Kind::ENUM_MEMBER => highlight_id_for_name("variant").or_else(|| highlight_id_for_name("property")),
-                Kind::FIELD => highlight_id_for_name("property"),
+                Kind::FIELD | Kind::PROPERTY => highlight_id_for_name("property"),
                 Kind::FUNCTION => highlight_id_for_name("function"),
-                Kind::INTERFACE => highlight_id_for_name("type"),
                 Kind::METHOD => highlight_id_for_name("function.method").or_else(|| highlight_id_for_name("function")),
                 Kind::OPERATOR => highlight_id_for_name("operator"),
-                Kind::PROPERTY => highlight_id_for_name("property"),
-                Kind::STRUCT => highlight_id_for_name("type"),
                 Kind::VARIABLE => highlight_id_for_name("variable"),
                 Kind::KEYWORD => highlight_id_for_name("keyword"),
                 _ => None,

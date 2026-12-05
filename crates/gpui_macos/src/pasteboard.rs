@@ -178,12 +178,7 @@ impl Pasteboard {
                     self.write_file_urls(paths, Some(string));
                 }
                 _ => {
-                    // Agus NB: We're currently only writing string entries to the clipboard when we have more than one.
-                    //
-                    // This was the existing behavior before I refactored the outer clipboard code:
-                    // https://github.com/zed-industries/zed/blob/65f7412a0265552b06ce122655369d6cc7381dd6/crates/gpui/src/platform/mac/platform.rs#L1060-L1110
-                    //
-                    // Note how `any_images` is always `false`. We should fix that, but that's orthogonal to the refactor.
+                    // Only string entries are written when there is more than one (images unsupported).
 
                     let mut combined = ClipboardString { text: String::new(), metadata: None };
 
@@ -220,9 +215,8 @@ impl Pasteboard {
         }
     }
 
-    /// Writes one `public.file-url` item per path, the way Finder's Copy does, so
-    /// other apps (and other windows of ours) can paste the files themselves.
-    /// The optional string lands on the first item for plain-text consumers.
+    /// One `public.file-url` item per path, like Finder's Copy, so other apps can paste the files;
+    /// the optional string lands on the first item for plain-text consumers.
     unsafe fn write_file_urls(&self, paths: &ExternalPaths, string: Option<&ClipboardString>) {
         unsafe {
             let _: NSInteger = msg_send![&*self.inner, clearContents];

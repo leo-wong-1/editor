@@ -46,23 +46,13 @@ pub fn expand_tilde(path: &str) -> Cow<'_, str> {
 }
 
 pub trait PathExt {
-    /// Compacts a given file path by replacing the user's home directory
-    /// prefix with a tilde (`~`).
-    ///
-    /// # Returns
-    ///
-    /// * A `PathBuf` containing the compacted file path. If the input path
-    ///   does not have the user's home directory prefix, the original path is
-    ///   returned unchanged.
+    /// Replaces the home directory prefix with `~`.
     fn compact(&self) -> PathBuf;
 
     /// Returns a file's extension or, if the file is hidden, its name without the leading dot.
     fn extension_or_hidden_file_name(&self) -> Option<&str>;
 
-    /// Returns a file's "full" joined collection of extensions, in the case where a file does not
-    /// just have a singular extension but instead has multiple (e.g File.tar.gz, Component.stories.tsx).
-    ///
-    /// Will provide back the extensions joined together such as tar.gz or stories.tsx.
+    /// All extensions joined, e.g. `tar.gz` or `stories.tsx`.
     fn multiple_extensions(&self) -> Option<String>;
 
     /// Try to make a shell-safe representation of the path.
@@ -216,22 +206,8 @@ impl Display for NormalizeError {
     }
 }
 
-/// Copied from stdlib where it's unstable.
-///
-/// Normalize a path, including `..` without traversing the filesystem.
-///
-/// Returns an error if normalization would leave leading `..` components.
-///
-/// <div class="warning">
-///
-/// This function always resolves `..` to the "lexical" parent.
-/// That is "a/b/../c" will always resolve to `a/c` which can change the meaning of the path.
-/// In particular, `a/c` and `a/b/../c` are distinct on many systems because `b` may be a symbolic link, so its parent isn't `a`.
-///
-/// </div>
-///
-/// [`path::absolute`](absolute) is an alternative that preserves `..`.
-/// Or [`Path::canonicalize`] can be used to resolve any `..` by querying the filesystem.
+/// Copied from stdlib where it's unstable. Resolves `..` lexically, which can change the
+/// meaning of a path through symlinks; errors on leading `..` components.
 pub fn normalize_lexically(path: &Path) -> Result<PathBuf, NormalizeError> {
     use std::path::Component;
 
@@ -310,14 +286,11 @@ impl PathWithPosition {
         Self { path, row: None, column: None }
     }
 
-    /// Parses a string that possibly has `:row:column` or `(row, column)` suffix.
-    /// Parenthesis format is used by [MSBuild](https://learn.microsoft.com/en-us/visualstudio/msbuild/msbuild-diagnostic-format-for-tasks) compatible tools
-    /// Ignores trailing `:`s, so `test.rs:22:` is parsed as `test.rs:22`.
-    /// If the suffix parsing fails, the whole string is parsed as a path.
-    ///
-    /// Be mindful that `test_file:10:1:` is a valid posix filename.
-    /// `PathWithPosition` class assumes that the ending position-like suffix is **not** part of the filename.
+    /// Also parses MSBuild's `(row, column)` and ignores trailing `:`s. A position-like
+    /// suffix is assumed not part of the filename, though `test_file:10:1:` is valid on posix.
     pub fn parse_str(s: &str) -> Self {
+        static SUFFIX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(ROW_COL_CAPTURE_REGEX).expect("valid regex"));
+
         let trimmed = s.trim();
         let path = Path::new(trimmed);
         let Some(maybe_file_name_with_row_col) = path.file_name().unwrap_or_default().to_str() else {
@@ -327,10 +300,6 @@ impl PathWithPosition {
             return Self { path: Path::new(s).to_path_buf(), row: None, column: None };
         }
 
-        // Let's avoid repeated init cost on this. It is subject to thread contention, but
-        // so far this code isn't called from multiple hot paths. Getting contention here
-        // in the future seems unlikely.
-        static SUFFIX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(ROW_COL_CAPTURE_REGEX).expect("valid regex"));
         if let Some((file_name_end, maybe_row, maybe_column)) =
             SUFFIX_RE.captures(maybe_file_name_with_row_col).and_then(|captures| {
                 let file_name_end = captures.iter().skip(1).flatten().next()?.end();
@@ -343,9 +312,8 @@ impl PathWithPosition {
 
             Self { path: path.with_file_name(&maybe_file_name_with_row_col[..file_name_end]), row, column }
         } else {
-            // The `ROW_COL_CAPTURE_REGEX` deals with separated digits only,
-            // but in reality there could be `foo/bar.py:22:in` inputs which we want to match too.
-            // The regex mentioned is not very extendable with "digit or random string" checks, so do this here instead.
+            // Also match inputs like `foo/bar.py:22:in`, which `ROW_COL_CAPTURE_REGEX`
+            // can't easily express.
             let path = Path::new(s);
             let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
                 return Self::from_path(path.to_path_buf());
@@ -491,40 +459,8 @@ impl Default for PathMatcher {
     }
 }
 
-/// Compares two sequences of consecutive digits for natural sorting.
-///
-/// This function is a core component of natural sorting that handles numeric comparison
-/// in a way that feels natural to humans. It extracts and compares consecutive digit
-/// sequences from two iterators, handling various cases like leading zeros and very large numbers.
-///
-/// # Behavior
-///
-/// The function implements the following comparison rules:
-/// 1. Different numeric values: Compares by actual numeric value (e.g., "2" < "10")
-/// 2. Leading zeros: When values are equal, longer sequence wins (e.g., "002" > "2")
-/// 3. Large numbers: Falls back to string comparison for numbers that would overflow u128
-///
-/// # Examples
-///
-/// ```text
-/// "1" vs "2"      -> Less       (different values)
-/// "2" vs "10"     -> Less       (numeric comparison)
-/// "002" vs "2"    -> Greater    (leading zeros)
-/// "10" vs "010"   -> Less       (leading zeros)
-/// "999..." vs "1000..." -> Less (large number comparison)
-/// ```
-///
-/// # Implementation Details
-///
-/// 1. Extracts consecutive digits into strings
-/// 2. Compares sequence lengths for leading zero handling
-/// 3. For equal lengths, compares digit by digit
-/// 4. For different lengths:
-///    - Attempts numeric comparison first (for numbers up to 2^128 - 1)
-///    - Falls back to string comparison if numbers would overflow
-///
-/// The function advances both iterators past their respective numeric sequences,
-/// regardless of the comparison result.
+/// Equal values order by length so leading zeros sort after ("2" < "002"); numbers that
+/// overflow u128 compare as strings. Advances both iterators past their digits.
 fn compare_numeric_segments<I>(a_iter: &mut Peekable<I>, b_iter: &mut Peekable<I>) -> Ordering
 where
     I: Iterator<Item = char>,
@@ -577,27 +513,8 @@ where
     }
 }
 
-/// Performs natural sorting comparison between two strings.
-///
-/// Natural sorting is an ordering that handles numeric sequences in a way that matches human expectations.
-/// For example, "file2" comes before "file10" (unlike standard lexicographic sorting).
-///
-/// # Characteristics
-///
-/// * Case-sensitive with lowercase priority: When comparing same letters, lowercase comes before uppercase
-/// * Numbers are compared by numeric value, not character by character
-/// * Leading zeros affect ordering when numeric values are equal
-/// * Can handle numbers larger than u128::MAX (falls back to string comparison)
-/// * When strings are equal case-insensitively, lowercase is prioritized (lowercase < uppercase)
-///
-/// # Algorithm
-///
-/// The function works by:
-/// 1. Processing strings character by character in a case-insensitive manner
-/// 2. When encountering digits, treating consecutive digits as a single number
-/// 3. Comparing numbers by their numeric value rather than lexicographically
-/// 4. For non-numeric characters, using case-insensitive comparison
-/// 5. If everything is equal case-insensitively, using case-sensitive comparison as final tie-breaker
+/// Numbers compare by value ("file2" < "file10"), letters case-insensitively, with
+/// lowercase first as the final tie-breaker.
 fn natural_sort(a: &str, b: &str) -> Ordering {
     if a == b {
         return Ordering::Equal;
@@ -632,10 +549,8 @@ fn natural_sort(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// Case-insensitive natural sort without applying the final lowercase/uppercase tie-breaker.
-/// This is useful when comparing individual path components where we want to keep walking
-/// deeper components before deciding on casing.
-/// Compares `a.to_lowercase()` with `b.to_lowercase()`, without allocating for ASCII.
+/// Without the final case tie-breaker, so path components keep walking deeper before
+/// deciding on casing. Doesn't allocate for ASCII.
 fn compare_lowercase(a: &str, b: &str) -> Ordering {
     if a.is_ascii() && b.is_ascii() {
         a.bytes().map(|byte| byte.to_ascii_lowercase()).cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
@@ -659,9 +574,7 @@ fn stem_and_extension(filename: &str) -> (Option<&str>, Option<&str>) {
 
         // Case 2: A dot was found.
         Some((before, after)) => {
-            // This is the crucial check for dotfiles like ".bashrc".
-            // If `before` is empty, the dot was the first character.
-            // In that case, we revert to the "whole name is the stem" logic.
+            // A leading dot (dotfiles like ".bashrc") means the whole name is the stem.
             if before.is_empty() {
                 (Some(filename), None)
             } else {

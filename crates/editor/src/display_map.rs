@@ -1,70 +1,5 @@
-//! This module defines where the text should be displayed in an [`Editor`][Editor].
-//!
-//! Not literally though - rendering, layout and all that jazz is a responsibility of [`EditorElement`][EditorElement].
-//! Instead, [`DisplayMap`] decides where Inlays/Inlay hints are displayed, when
-//! to apply a soft wrap, where to add fold indicators, whether there are any tabs in the buffer that
-//! we display as spaces and where to display custom blocks (like diagnostics).
-//! Seems like a lot? That's because it is. [`DisplayMap`] is conceptually made up
-//! of several smaller structures that form a hierarchy (starting at the bottom):
-//! - [`InlayMap`] that decides where the [`Inlay`]s should be displayed.
-//! - [`FoldMap`] that decides where the fold indicators should be; it also tracks parts of a source file that are currently folded.
-//! - [`TabMap`] that keeps track of hard tabs in a buffer.
-//! - [`WrapMap`] that handles soft wrapping.
-//! - [`BlockMap`] that tracks custom blocks such as diagnostics that should be displayed within buffer.
-//! - [`DisplayMap`] that adds background highlights to the regions of text.
-//!   Each one of those builds on top of preceding map.
-//!
-//! ## Structure of the display map layers
-//!
-//! Each layer in the map (and the multibuffer itself to some extent) has a few
-//! structures that are used to implement the public API available to the layer
-//! above:
-//! - a `Transform` type - this represents a region of text that the layer in
-//!   question is "managing", that it transforms into a more "processed" text
-//!   for the layer above. For example, the inlay map has an `enum Transform`
-//!   that has two variants:
-//!     - `Isomorphic`, representing a region of text that has no inlay hints (i.e.
-//!       is passed through the map transparently)
-//!     - `Inlay`, representing a location where an inlay hint is to be inserted.
-//! - a `TransformSummary` type, which is usually a struct with two fields:
-//!   [`input: TextSummary`][`TextSummary`] and [`output: TextSummary`][`TextSummary`]. Here,
-//!   `input` corresponds to "text in the layer below", and `output` corresponds to the text
-//!   exposed to the layer above. So in the inlay map case, a `Transform::Isomorphic`'s summary is
-//!   just `input = output = summary`, where `summary` is the [`TextSummary`] stored in that
-//!   variant. Conversely, a `Transform::Inlay` always has an empty `input` summary, because it's
-//!   not "replacing" any text that exists on disk. The `output` is the summary of the inlay text
-//!   to be injected. - Various newtype wrappers for co-ordinate spaces (e.g. [`WrapRow`]
-//!   represents a row index, after soft-wrapping (and all lower layers)).
-//! - A `Snapshot` type (e.g. [`InlaySnapshot`]) that captures the state of a layer at a specific
-//!   point in time.
-//! - various APIs which drill through the layers below to work with the underlying text. Notably:
-//!   - `fn text_summary_for_offset()` returns a [`TextSummary`] for the range in the co-ordinate
-//!     space that the map in question is responsible for.
-//!   - `fn <A>_point_to_<B>_point()` converts a point in co-ordinate space `A` into co-ordinate
-//!     space `B`.
-//!   - A [`RowInfo`] iterator (e.g. [`InlayBufferRows`]) and a [`Chunk`] iterator
-//!     (e.g. [`InlayChunks`])
-//!   - A `sync` function (e.g. [`InlayMap::sync`]) that takes a snapshot and list of [`Edit<T>`]s,
-//!     and returns a new snapshot and a list of transformed [`Edit<S>`]s. Note that the generic
-//!     parameter on `Edit` changes, since these methods take in edits in the co-ordinate space of
-//!     the lower layer, and return edits in their own co-ordinate space. The term "edit" is
-//!     slightly misleading, since an [`Edit<T>`] doesn't tell you what changed - rather it can be
-//!     thought of as a "region to invalidate". In theory, it would be correct to always use a
-//!     single edit that covers the entire range. However, this would lead to lots of unnecessary
-//!     recalculation.
-//!
-//! See the docs for the [`inlay_map`] module for a more in-depth explanation of how a single layer
-//! works.
-//!
-//! [Editor]: crate::Editor
-//! [EditorElement]: crate::element::EditorElement
-//! [`TextSummary`]: multi_buffer::MBTextSummary
-//! [`WrapRow`]: wrap_map::WrapRow
-//! [`InlayBufferRows`]: inlay_map::InlayBufferRows
-//! [`InlayChunks`]: inlay_map::InlayChunks
-//! [`Edit<T>`]: text::Edit
-//! [`Edit<S>`]: text::Edit
-//! [`Chunk`]: language::Chunk
+//! Layers, bottom up: inlay -> fold -> tab -> wrap -> block; each maps edits from the layer below into its
+//! own coordinate space (see `inlay_map` for a single layer in depth).
 
 use std::fmt;
 use std::fmt::Formatter;
@@ -201,9 +136,7 @@ pub(crate) use crate::display_map::tab_map::TabMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NavigationOverlayKey(TypeId);
 
-/// Keys for tagging text highlights.
-///
-/// Note the order is important as it determines the priority of the highlights, lower means higher priority.
+/// Order determines highlight priority; lower means higher priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum HighlightKey {
     SemanticToken(u32),
@@ -276,10 +209,6 @@ pub(crate) struct CompanionExcerptPatch {
     target_excerpt_range: Range<MultiBufferPoint>,
 }
 
-/// Decides how text in a [`MultiBuffer`] should be displayed in a buffer, handling inlay hints,
-/// folding, hard tabs, soft wrapping, custom blocks (like diagnostics), and highlighting.
-///
-/// See the [module level documentation](self) for more information.
 pub struct DisplayMap {
     entity_id: EntityId,
     /// The buffer that we are displaying.
@@ -436,10 +365,7 @@ impl DisplayMap {
         cx: &mut Context<Self>,
     ) -> Self {
         let tab_size = Self::tab_size(&buffer, cx);
-        // Important: obtain the snapshot BEFORE creating the subscription.
-        // snapshot() may call sync() which publishes edits. If we subscribe first,
-        // those edits would be captured but the InlayMap would already be at the
-        // post-edit state, causing a desync.
+        // Snapshot before subscribing: snapshot() may sync and publish edits the InlayMap has already applied.
         let buffer_snapshot = buffer.read(cx).snapshot(cx);
         let buffer_subscription = buffer.update(cx, |buffer, _| buffer.subscribe());
         let crease_map = CreaseMap::new(&buffer_snapshot);
@@ -447,7 +373,7 @@ impl DisplayMap {
         let (fold_map, snapshot) = FoldMap::new(snapshot);
         let (tab_map, snapshot) = TabMap::new(snapshot, tab_size);
         let (wrap_map, snapshot) = WrapMap::new(snapshot, font, font_size, wrap_width, cx);
-        let block_map = BlockMap::new(snapshot, buffer_header_height, excerpt_header_height);
+        let block_map = BlockMap::new(&snapshot, buffer_header_height, excerpt_header_height);
 
         cx.observe(&wrap_map, |_, _, cx| cx.notify()).detach();
 
@@ -528,10 +454,8 @@ impl DisplayMap {
         let all_blocks: Vec<_> = self.block_map.blocks_raw().map(Clone::clone).collect();
 
         companion_display_map.update(cx, |companion_display_map, cx| {
-            // Sync folded buffers from RHS to LHS. Also clean up stale
-            // entries: the block map doesn't remove buffers from
-            // `folded_buffers` when they leave the multibuffer, so we
-            // unfold any RHS buffers whose companion mapping is missing.
+            // The block map doesn't drop buffers from `folded_buffers` when they leave the multibuffer, so unfold
+            // RHS buffers whose companion mapping is missing.
             let rhs_snapshot = self.buffer.read(cx).snapshot(cx);
             let mut buffers_to_unfold = Vec::new();
             for my_buffer in self.folded_buffers() {
@@ -559,7 +483,7 @@ impl DisplayMap {
                     continue;
                 };
                 let their_id =
-                    companion_display_map.block_map.insert_block_raw(their_block, companion_wrap_snapshot.buffer());
+                    companion_display_map.block_map.insert_block_raw(&their_block, companion_wrap_snapshot.buffer());
                 companion.update(cx, |companion, _cx| {
                     companion.custom_block_to_balancing_block(self.entity_id).borrow_mut().insert(block.id, their_id);
                 });
@@ -636,9 +560,9 @@ impl DisplayMap {
         let block_snapshot = self.block_map.read(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view);
 
         if let Some((companion_dm, _)) = &self.companion {
-            _ = companion_dm.update(cx, |dm, _cx| {
+            _ = companion_dm.update(cx, |dm, cx| {
                 if let Some((companion_snapshot, companion_edits)) = companion_wrap_data {
-                    let their_companion_ref = dm.companion.as_ref().map(|(_, c)| c.read(_cx));
+                    let their_companion_ref = dm.companion.as_ref().map(|(_, c)| c.read(cx));
                     dm.block_map.read(
                         companion_snapshot,
                         companion_edits,
@@ -709,7 +633,7 @@ impl DisplayMap {
 
         let (snapshot, edits) = self.tab_map.sync(snapshot, edits, tab_size);
         let (snapshot, edits) = self.wrap_map.update(cx, |map, cx| map.sync(snapshot, edits, cx));
-        self.block_map.write(snapshot, edits, None);
+        self.block_map.write(snapshot, &edits, None);
     }
 
     /// Removes any folds with the given ranges.
@@ -734,7 +658,7 @@ impl DisplayMap {
         let (self_new_wrap_snapshot, self_new_wrap_edits) =
             self.wrap_map.update(cx, |map, cx| map.sync(snapshot, edits, cx));
 
-        self.block_map.write(self_new_wrap_snapshot, self_new_wrap_edits, None);
+        self.block_map.write(self_new_wrap_snapshot, &self_new_wrap_edits, None);
     }
 
     /// Removes any folds whose ranges intersect any of the given ranges.
@@ -764,7 +688,7 @@ impl DisplayMap {
             self.wrap_map.update(cx, |map, cx| map.sync(snapshot, edits, cx));
 
         self.block_map
-            .write(self_new_wrap_snapshot.clone(), self_new_wrap_edits, None)
+            .write(self_new_wrap_snapshot.clone(), &self_new_wrap_edits, None)
             .remove_intersecting_replace_blocks(offset_ranges, inclusive);
 
         self_new_wrap_snapshot
@@ -776,7 +700,7 @@ impl DisplayMap {
         let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
 
         Self::with_synced_companion_mut(self.entity_id, self.companion.as_ref(), cx, |companion_view, cx| {
-            self.block_map.write(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view).fold_buffers(
+            self.block_map.write(self_wrap_snapshot.clone(), &self_wrap_edits, companion_view).fold_buffers(
                 buffer_ids.iter().copied(),
                 self.buffer.read(cx),
                 cx,
@@ -790,7 +714,7 @@ impl DisplayMap {
         let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
 
         Self::with_synced_companion_mut(self.entity_id, self.companion.as_ref(), cx, |companion_view, cx| {
-            self.block_map.write(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view).unfold_buffers(
+            self.block_map.write(self_wrap_snapshot.clone(), &self_wrap_edits, companion_view).unfold_buffers(
                 buffer_ids.iter().copied(),
                 self.buffer.read(cx),
                 cx,
@@ -806,9 +730,6 @@ impl DisplayMap {
         &self.block_map.folded_buffers
     }
 
-    /// Replaces the LSP folding-range creases for a single buffer.
-    /// Converts the supplied buffer-anchor ranges into multi-buffer creases
-    /// by mapping them through the appropriate excerpts.
     pub(super) fn set_lsp_folding_ranges(
         &mut self,
         buffer_id: BufferId,
@@ -869,7 +790,7 @@ impl DisplayMap {
     ) -> Vec<CustomBlockId> {
         let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
         Self::with_synced_companion_mut(self.entity_id, self.companion.as_ref(), cx, |companion_view, _cx| {
-            self.block_map.write(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view).insert(blocks)
+            self.block_map.write(self_wrap_snapshot.clone(), &self_wrap_edits, companion_view).insert(blocks)
         })
     }
 
@@ -877,15 +798,15 @@ impl DisplayMap {
         let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
 
         Self::with_synced_companion_mut(self.entity_id, self.companion.as_ref(), cx, |companion_view, _cx| {
-            self.block_map.write(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view).resize(heights);
+            self.block_map.write(self_wrap_snapshot.clone(), &self_wrap_edits, companion_view).resize(heights);
         });
     }
 
-    pub fn remove_blocks(&mut self, ids: FxHashSet<CustomBlockId>, cx: &mut Context<Self>) {
+    pub fn remove_blocks(&mut self, ids: &FxHashSet<CustomBlockId>, cx: &mut Context<Self>) {
         let (self_wrap_snapshot, self_wrap_edits) = self.sync_through_wrap(cx);
 
         Self::with_synced_companion_mut(self.entity_id, self.companion.as_ref(), cx, |companion_view, _cx| {
-            self.block_map.write(self_wrap_snapshot.clone(), self_wrap_edits.clone(), companion_view).remove(ids);
+            self.block_map.write(self_wrap_snapshot.clone(), &self_wrap_edits, companion_view).remove(ids);
         });
     }
 
@@ -1075,6 +996,7 @@ impl DisplayMap {
 }
 
 #[derive(Debug, Default)]
+#[expect(clippy::struct_field_names, reason = "fields are named after their highlight types")]
 pub(crate) struct Highlights<'a> {
     text_highlights: Option<&'a TextHighlights>,
     inlay_highlights: Option<&'a InlayHighlights>,
@@ -1108,9 +1030,7 @@ pub(crate) struct ChunkRenderer {
     pub(crate) render: Arc<dyn Send + Sync + Fn(&mut ChunkRendererContext) -> AnyElement>,
     /// If true, the element is constrained to the shaped width of the text.
     pub(crate) constrain_width: bool,
-    /// The width of the element, as measured during the last layout pass.
-    ///
-    /// This is None if the element has not been laid out yet.
+    /// `None` until laid out.
     measured_width: Option<Pixels>,
 }
 
@@ -1219,6 +1139,7 @@ impl<'a> HighlightedChunk<'a> {
 }
 
 #[derive(Clone)]
+#[expect(clippy::struct_field_names, reason = "block_snapshot is one of several layer snapshots")]
 pub struct DisplaySnapshot {
     pub(crate) display_map_id: EntityId,
     companion_display_snapshot: Option<Arc<DisplaySnapshot>>,
@@ -1286,11 +1207,8 @@ impl DisplaySnapshot {
         })
     }
 
-    /// Whether `highlighted_chunks` yields the same chunks for every row as it
-    /// did for `earlier`, so rows laid out from `earlier` can be reused. Every
-    /// layer under the block map bumps the tab snapshot's version when it
-    /// changes. Highlights are compared by content where identity differs:
-    /// some (spell check) are set again with the same ranges on every scroll.
+    /// Every layer under the block map bumps the tab snapshot version on change. Highlights compare by
+    /// content since some (spell check) are re-set with identical ranges on every scroll.
     pub(crate) fn same_chunks_as(&self, earlier: &DisplaySnapshot) -> bool {
         let buffer = self.buffer_snapshot();
         let earlier_buffer = earlier.buffer_snapshot();
@@ -1425,9 +1343,7 @@ impl DisplaySnapshot {
         DisplayPoint(block_point)
     }
 
-    /// Converts a non-empty buffer range into one contiguous display range.
-    /// Inlays at either boundary are excluded, while inlays between selected
-    /// buffer characters are included.
+    /// Inlays at either boundary are excluded; inlays between selected buffer characters are included.
     pub(crate) fn contiguous_display_point_range_for_buffer_range(
         &self,
         range: Range<MultiBufferOffset>,
@@ -1451,11 +1367,7 @@ impl DisplaySnapshot {
         Some(start..last_ranges.last()?.end)
     }
 
-    /// Returns a converter that maps buffer offset ranges to `DisplayPoint`
-    /// ranges (as in [`Self::isomorphic_display_point_ranges_for_buffer_range`])
-    /// while reusing cursor state across calls. Use this when converting many
-    /// ranges in a single pass; the inputs must be supplied with non-decreasing
-    /// offsets so the underlying cursors only advance forward.
+    /// Inputs must have non-decreasing offsets so cursors only advance.
     pub(crate) fn display_point_converter(&self) -> DisplayPointConverter<'_> {
         DisplayPointConverter {
             inlay_cursor: self.inlay_snapshot().buffer_offset_to_inlay_point_cursor(),
@@ -1595,7 +1507,7 @@ impl DisplaySnapshot {
                     let style = [syntax_highlight_style, chunk_highlight, diagnostic_highlight]
                         .into_iter()
                         .flatten()
-                        .reduce(|acc, highlight| acc.highlight(highlight));
+                        .reduce(HighlightStyle::highlight);
 
                     HighlightedChunk {
                         text: chunk.text,
@@ -1610,9 +1522,7 @@ impl DisplaySnapshot {
             })
     }
 
-    /// Returns combined highlight styles (lexer syntax + semantic tokens)
-    /// for a byte range within the specified buffer.
-    /// Returned ranges are 0-based relative to `buffer_range.start`.
+    /// Lexer syntax plus semantic tokens; ranges are relative to `buffer_range.start`.
     pub(super) fn combined_highlights(
         &self,
         multibuffer_range: Range<MultiBufferOffset>,
@@ -1897,10 +1807,8 @@ impl DisplaySnapshot {
             let max_point = snapshot.max_point();
             let mut closing_row = None;
 
-            // End byte of the smallest syntactic node enclosing `buffer_row`.
-            // Used to tell standalone top-level comments (which terminate the
-            // fold) apart from unindented content inside a multi-line string
-            // or block comment belonging to the folded node (which does not).
+            // Tells standalone top-level comments (which end the fold) from unindented lines in a multi-line string
+            // or block comment of the folded node (which don't).
             let foldable_node_end = {
                 let row_start = Point::new(buffer_row.0, 0);
                 let row_end = Point::new(buffer_row.0, snapshot.line_len(buffer_row));
@@ -2129,16 +2037,8 @@ impl ToDisplayPoint for Anchor {
     }
 }
 
-/// Maps buffer offset ranges to `DisplayPoint` ranges covering only buffer text
-/// (excluding inlay text), reusing cursor state across calls.
-///
-/// Created via [`DisplaySnapshot::display_point_converter`]. Each layer
-/// (inlay -> fold -> tab -> wrap -> block) is backed by a forward-only cursor,
-/// so it is most efficient when ranges are supplied with non-decreasing
-/// offsets. If a range starts before the previous one ended, the cursors are
-/// transparently reset so the result stays correct (at the cost of an extra
-/// seek), which keeps the converter robust to overlapping inputs such as the
-/// base and buffer word diffs of an inline modified hunk.
+/// Forward-only cursors per layer; a range starting before the previous end transparently resets them,
+/// so overlapping inputs (base and buffer word diffs) stay correct at the cost of a seek.
 pub(crate) struct DisplayPointConverter<'a> {
     inlay_cursor: BufferOffsetToInlayPointCursor<'a>,
     fold_point_cursor: FoldPointCursor<'a>,

@@ -1,9 +1,8 @@
 use gpui::App;
 use gpui::Global;
 
-/// How the git panel and the project diff list changed files. Session-wide and
-/// not persisted: every window starts with the tree view. The flat view is
-/// always sorted by path.
+/// Session-wide and not persisted: every window starts with the tree view. The
+/// flat view is always sorted by path.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GitPanelViewOptions {
     pub(crate) tree_view: bool,

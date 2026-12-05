@@ -135,9 +135,7 @@ impl LspInlayHintData {
         self.pending_refresh_acceptance = None;
     }
 
-    /// Like `clear`, but only wipes tracking state for the given buffer IDs.
-    /// Hints belonging to other buffers are left intact so they are neither
-    /// re-fetched nor duplicated on the next `NewLinesShown`.
+    /// Leaves other buffers' hints intact so they are neither re-fetched nor duplicated on `NewLinesShown`.
     fn clear_for_buffers(
         &mut self,
         buffer_ids: &FxHashSet<BufferId>,
@@ -228,7 +226,7 @@ impl Editor {
             inlay_hints.pending_text_edit = None;
             inlay_hints.pending_refresh_acceptance = None;
         }
-        self.refresh_inlay_hints(InlayHintRefreshReason::NewLinesShown, cx);
+        self.refresh_inlay_hints(&InlayHintRefreshReason::NewLinesShown, cx);
         if self.accept_inlay_hint_after_refresh(None, window, cx) {
             return;
         }
@@ -545,18 +543,18 @@ impl Editor {
 
     /// Updates inlay hints for the visible ranges of the singleton buffer(s).
     /// Based on its parameters, either invalidates the previous data, or appends to it.
-    pub(crate) fn refresh_inlay_hints(&mut self, reason: InlayHintRefreshReason, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_inlay_hints(&mut self, reason: &InlayHintRefreshReason, cx: &mut Context<Self>) {
         if !self.lsp_data_enabled() || self.inlay_hints.is_none() {
             return;
         }
         let Some(semantics_provider) = self.semantics_provider() else {
             return;
         };
-        let Some(invalidate_cache) = self.refresh_editor_data(&reason, cx) else {
+        let Some(invalidate_cache) = self.refresh_editor_data(reason, cx) else {
             return;
         };
 
-        let debounce = match &reason {
+        let debounce = match reason {
             InlayHintRefreshReason::BuffersRemoved(_) => None,
             // lint: expect(wildcard_match) only some variants matter here
             _may_need_lsp_call => self.inlay_hints.as_ref().and_then(|inlay_hints| {
@@ -579,7 +577,7 @@ impl Editor {
             InlayHintRefreshReason::NewLinesShown | InlayHintRefreshReason::BuffersRemoved(_) => false,
             InlayHintRefreshReason::BufferEdited(buffer_id) => {
                 let Some(affected_language) =
-                    self.buffer().read(cx).buffer(buffer_id).and_then(|buffer| buffer.read(cx).language().cloned())
+                    self.buffer().read(cx).buffer(*buffer_id).and_then(|buffer| buffer.read(cx).language().cloned())
                 else {
                     return;
                 };
@@ -920,11 +918,12 @@ impl Editor {
                 self.splice_inlays(&to_remove, Vec::new(), cx);
                 return None;
             }
-            InlayHintRefreshReason::ServerRemoved => InvalidationStrategy::BufferEdited,
+            InlayHintRefreshReason::ServerRemoved | InlayHintRefreshReason::BufferEdited(_) => {
+                InvalidationStrategy::BufferEdited
+            }
             InlayHintRefreshReason::NewLinesShown | InlayHintRefreshReason::LanguageServerRegistered => {
                 InvalidationStrategy::None
             }
-            InlayHintRefreshReason::BufferEdited(_) => InvalidationStrategy::BufferEdited,
             InlayHintRefreshReason::RefreshRequested { server_id } => {
                 InvalidationStrategy::RefreshRequested { server_id: *server_id }
             }
@@ -961,7 +960,7 @@ impl Editor {
     fn apply_fetched_hints(
         &mut self,
         buffer_id: BufferId,
-        query_version: Global,
+        query_version: &Global,
         invalidate_cache: InvalidationStrategy,
         new_hints: Vec<(Range<BufferRow>, anyhow::Result<CacheInlayHints>)>,
         cx: &mut Context<Self>,
@@ -985,13 +984,8 @@ impl Editor {
 
         let mut hints_to_remove = Vec::new();
 
-        // If we've received hints from the cache, it means `invalidate_cache` had invalidated whatever possible there,
-        // and most probably there are no more hints with IDs from `visible_inlay_hint_ids` in the cache.
-        // So, if we hover such hints, no resolve will happen.
-        //
-        // Another issue is in the fact that changing one buffer may lead to other buffers' hints changing, so more cache entries may be removed.
-        // Hence, clear all excerpts' hints in the multi buffer: later, the invalidated ones will re-trigger the LSP query, the rest will be restored
-        // from the cache.
+        // Hints from the cache mean `invalidate_cache` dropped what it could, and edits can change other
+        // buffers' hints too; clear all, invalidated ones re-query LSP and the rest restore from cache.
         let invalidating = invalidate_cache.should_invalidate();
         if invalidating {
             let visible_inlay_hint_ids = visible_hints_for_buffer.iter().map(|(inlay, _)| inlay.id);
@@ -1000,12 +994,8 @@ impl Editor {
             }
             hints_to_remove.extend(visible_inlay_hint_ids);
 
-            // When invalidating, this task removes ALL visible hints for the buffer
-            // but only adds back hints for its own chunk ranges. Chunks fetched by
-            // other concurrent tasks (e.g., a scroll task that completed before this
-            // edit task) would have their hints removed but remain marked as "already
-            // fetched" in hint_chunk_fetching, preventing re-fetch on the next
-            // NewLinesShown. Fix: retain only chunks that this task has results for.
+            // This task removes all visible hints but re-adds only its own chunks; chunks other tasks fetched would
+            // stay marked fetched and never refetch, so keep only chunks this task has results for.
             let task_chunk_ranges: FxHashSet<&Range<BufferRow>> = new_hints.iter().map(|(range, _)| range).collect();
             if let Some((_, fetched_chunks)) = inlay_hints.hint_chunk_fetching.get_mut(&buffer_id) {
                 fetched_chunks.retain(|chunk| task_chunk_ranges.contains(chunk));
@@ -1044,7 +1034,7 @@ impl Editor {
                     Err(e) => {
                         log::error!("Failed to query inlays for buffer row range {chunk_range:?}, {e:#}");
                         if let Some((for_version, chunks_fetched)) = chunks_fetched
-                            && for_version == &query_version
+                            && for_version == query_version
                         {
                             chunks_fetched.remove(&chunk_range);
                         }
@@ -1083,9 +1073,8 @@ impl Editor {
         // separately, and each id is inserted at most once per batch.
         let mut seen_ids = rebiased_inlays.iter().map(|inlay| inlay.id).collect::<FxHashSet<InlayId>>();
 
-        // Already displayed hints go first, so they claim the (offset, text) dedup slot and
-        // suppress identical copies from other servers, independently of the servers'
-        // iteration order. The sort is stable: the relative order of the rest is preserved.
+        // Displayed hints go first to claim the (offset, text) dedup slot regardless of server order; the
+        // stable sort keeps the rest in order.
         new_hints.sort_by_key(|(_, hint_id, _, _)| {
             !(inlay_hints.added_hints.contains_key(hint_id) || seen_ids.contains(hint_id))
         });
@@ -1150,12 +1139,8 @@ impl Editor {
     }
 }
 
-/// Makes all hints at the same buffer offset share one bias: `Right` on conflict,
-/// otherwise their common bias. Fetched hints are re-biased in place.
-///
-/// Returns the displayed inlays at offsets that switched to `Right`, already re-biased
-/// and in their current display order. They must be removed and re-inserted before
-/// the fetched hints, so they keep preceding them at equal positions.
+/// Hints at one offset share a bias (`Right` on conflict). Returns displayed inlays switched to `Right`,
+/// in display order; re-insert them before the fetched hints so they keep preceding them.
 fn normalize_hint_biases(
     new_hints: &mut [(LanguageServerId, InlayId, InlayHint, usize)],
     displayed_hints: Vec<(Inlay, Bias, usize)>,
@@ -1262,7 +1247,7 @@ fn spawn_editor_hints_refresh(
         let new_hints = join_all(hint_tasks).await;
         editor
             .update(cx, |editor, cx| {
-                editor.apply_fetched_hints(buffer_id, query_version, invalidate_cache, new_hints, cx);
+                editor.apply_fetched_hints(buffer_id, &query_version, invalidate_cache, new_hints, cx);
             })
             .ok();
         finished_sender.send(()).ok();

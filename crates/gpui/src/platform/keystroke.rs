@@ -25,16 +25,11 @@ pub struct Keystroke {
     /// the state of the modifier keys at the time the keystroke was generated.
     pub modifiers: Modifiers,
 
-    /// key is the character printed on the key that was pressed
-    /// e.g. for option-s, key is "s"
-    /// On layouts that do not have ascii keys (e.g. Thai)
-    /// this will be the ASCII-equivalent character (q instead of ๆ),
-    /// and the typed character will be present in key_char.
+    /// The character printed on the key (option-s gives "s"); on non-ASCII layouts the ASCII
+    /// equivalent, with the typed character in `key_char`.
     pub key: String,
 
-    /// key_char is the character that could have been typed when
-    /// this binding was pressed.
-    /// e.g. for s this is "s", for option-s "ß", and cmd-s None.
+    /// The character this press could have typed: "s" for s, "ß" for option-s, None for cmd-s.
     pub key_char: Option<String>,
 }
 
@@ -67,14 +62,8 @@ const KEYSTROKE_PARSE_EXPECTED_MESSAGE: &str = "Expected a sequence of modifiers
     followed by a key, separated by `-`.";
 
 impl Keystroke {
-    /// When matching a key we cannot know whether the user intended to type
-    /// the key_char or the key itself. On some non-US keyboards keys we use in our
-    /// bindings are behind option (for example `$` is typed `alt-ç` on a Czech keyboard),
-    /// and on some keyboards the IME handler converts a sequence of keys into a
-    /// specific character (for example `"` is typed as `" space` on a brazilian keyboard).
-    ///
-    /// This method assumes that `self` was typed and `target' is in the keymap, and checks
-    /// both possibilities for self against the target.
+    /// Checks both the key and key_char of typed `self` against keymap `target`: on non-US layouts
+    /// bound keys may sit behind option or come out of an IME sequence.
     pub(crate) fn should_match(&self, target: &KeybindingKeystroke) -> bool {
         if let Some(key_char) = self.key_char.as_ref().filter(|key_char| key_char != &&self.key) {
             let ime_modifiers =
@@ -88,11 +77,8 @@ impl Keystroke {
         target.inner.modifiers == self.modifiers && target.inner.key == self.key
     }
 
-    /// key syntax is:
-    /// `[secondary-][ctrl-][alt-][shift-][cmd-][fn-]key[->key_char]`
-    /// key_char syntax is only used for generating test events,
-    /// secondary means "cmd" on macOS and "ctrl" on other platforms
-    /// when matching a key with an key_char set will be matched without it.
+    /// Syntax: `[secondary-][ctrl-][alt-][shift-][cmd-][fn-]key[->key_char]`; `->key_char` is only for
+    /// generating test events and is ignored when matching.
     pub fn parse(source: &str) -> Result<Self, InvalidKeystrokeError> {
         let mut modifiers = Modifiers::none();
         let mut key = None;
@@ -180,9 +166,7 @@ impl Keystroke {
         Ok(Keystroke { modifiers, key, key_char })
     }
 
-    /// Returns a new keystroke with the key_char filled.
-    /// This is used for dispatch_keystroke where we want users to
-    /// be able to simulate typing "space", etc.
+    /// Fills key_char so dispatch_keystroke can simulate typing "space" etc.
     pub(crate) fn with_simulated_ime(mut self) -> Self {
         if self.key_char.is_none()
             && !self.modifiers.platform
@@ -329,9 +313,7 @@ impl Modifiers {
         self.control || self.alt || self.shift || self.platform || self.function
     }
 
-    /// Whether the semantically 'secondary' modifier key is pressed.
-    ///
-    /// This is the command key.
+    /// Whether the 'secondary' modifier (the command key) is pressed.
     pub const fn secondary(&self) -> bool {
         self.platform
     }

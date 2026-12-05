@@ -59,10 +59,8 @@ fn worktree_display_label(
     }
 }
 
-/// A text button in the window header: the mode switch track's height, the tab label's
-/// size, and a muted 14px leading icon, so the project name, worktree and
-/// branch read as one row with the header's icon buttons. While its menu is
-/// open its label is accent, with no fill: a fill only ever means hover.
+/// Sized so project name, worktree and branch read as one row with the header's icon buttons.
+/// An open menu turns the label accent with no fill: a fill only ever means hover.
 pub(crate) fn header_text_button(id: &'static str, label: impl Into<SharedString>) -> Button {
     Button::new(id, label).size(ButtonSize::Medium).height(workspace::TOP_ROW_BUTTON_SIZE.into()).tab_index(0_isize)
 }

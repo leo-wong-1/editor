@@ -14,6 +14,9 @@
   files, no debounce, unstaged filled / staged hollow, hunk buttons shown;
   file name first in panel paths; linked worktrees under
   `<repo parent>/worktrees/<repo name>/`.
+- Force-removing a linked worktree deletes its directory before
+  `git worktree remove --force` (git can drop the entry and leave the folder),
+  then empty parents up to the worktrees base dir.
 - The diff base is always HEAD: gutter, file status colours, `git::Diff`, the
   project diff and per-file stats show working tree vs HEAD. No staged-only or
   unstaged-only views. Staging only selects what a commit takes and marks

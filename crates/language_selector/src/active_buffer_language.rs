@@ -29,14 +29,15 @@ pub struct ActiveBufferLanguage {
     // `None` hides the button; `Some` holds the label to show.
     active_language: Option<SharedString>,
     workspace: WeakEntity<Workspace>,
-    _observe_active_editor: Option<Subscription>,
+    observe_active_editor: Option<Subscription>,
 }
 
 impl ActiveBufferLanguage {
     pub fn new(workspace: &Workspace) -> Self {
-        Self { active_language: None, workspace: workspace.weak_handle(), _observe_active_editor: None }
+        Self { active_language: None, workspace: workspace.weak_handle(), observe_active_editor: None }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn update_language(&mut self, editor: Entity<Editor>, _: &mut Window, cx: &mut Context<Self>) {
         let mut active_language: Option<SharedString> = Some("Unknown".into());
 
@@ -93,11 +94,11 @@ impl StatusItemView for ActiveBufferLanguage {
         cx: &mut Context<Self>,
     ) {
         if let Some(editor) = active_pane_item.and_then(|item| item.act_as::<Editor>(cx)) {
-            self._observe_active_editor = Some(cx.observe_in(&editor, window, Self::update_language));
+            self.observe_active_editor = Some(cx.observe_in(&editor, window, Self::update_language));
             self.update_language(editor, window, cx);
         } else {
             self.active_language = None;
-            self._observe_active_editor = None;
+            self.observe_active_editor = None;
         }
 
         cx.notify();

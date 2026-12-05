@@ -429,8 +429,7 @@ pub(crate) fn render_architecture(model: &ArchitectureDb, config: &Value, option
         edge_labels.push(label);
     }
 
-    // Room around each group, kept on the rows and columns at its edges. A group that shares an
-    // edge with a group inside it stands that much further out. Children come after their
+    // A group sharing an edge with an inner group stands further out. Children come after their
     // parents, so walking backwards settles every group before the one that holds it.
     let mut group_labels: Vec<Label> = Vec::with_capacity(g_count);
     let mut c0 = vec![0; g_count];

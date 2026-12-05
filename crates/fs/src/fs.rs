@@ -82,9 +82,7 @@ pub enum TrashRestoreError {
     NotFound { path: PathBuf },
     #[error("File or directory ({}) already exists at the restore destination.", path.display())]
     Collision { path: PathBuf },
-    // This should never occur, the only way to get a TrashId is to undo
-    // consumes the Change::Trashed. We worry about remoting duplicate messages
-    // we do not want to crash the app then which is why this error is there.
+    // Unreachable in theory (undo consumes Change::Trashed); kept as an error so duplicate messages don't crash.
     #[error("The item was already restored")]
     AlreadyRestored,
     #[error("Unknown error ({description})")]
@@ -145,20 +143,14 @@ pub struct Metadata {
     pub is_writable: bool,
 }
 
-/// Filesystem modification time. The purpose of this newtype is to discourage use of operations
-/// that do not make sense for mtimes. In particular, it is not always valid to compare mtimes using
-/// `<` or `>`, as there are many things that can cause the mtime of a file to be earlier than it
-/// was. See ["mtime comparison considered harmful" - apenwarr](https://apenwarr.ca/log/20181113).
-///
-/// Do not derive Ord, PartialOrd, or arithmetic operation traits.
+/// Not always valid to compare with `<` / `>` (mtimes can go backwards), so don't derive Ord or arithmetic.
+/// See https://apenwarr.ca/log/20181113.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct MTime(SystemTime);
 
 impl MTime {
-    /// Returns the value wrapped by this `MTime`, for presentation to the user. The name including
-    /// "_for_user" is to discourage misuse - this method should not be used when making decisions
-    /// about file dirtiness.
+    /// For presentation only; never use for dirtiness decisions.
     pub const fn timestamp_for_user(self) -> SystemTime {
         self.0
     }
@@ -212,17 +204,8 @@ fn path_to_c_string(path: &Path) -> io::Result<CString> {
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, format!("{err}: {}", path.display())))
 }
 
-// On Unix targets, std::fs::ReadDir panics in its Drop implementation
-// when an unexpected error is returned from closedir(2). We hit this
-// condition in production; one cause seems to be macOS's FSEventStream
-// incorrectly closing fds it doesn't own, resulting in closedir returning
-// EBADF, see https://github.com/zed-industries/zed/issues/59952#issuecomment-5080178879.
-//
-// We also see occasional errors like ENXIO and ETIMEDOUT that seem to
-// come from network or other exotic filesystems.
-//
-// To avoid crashing the app in this situation, we use the rustix analogue of
-// ReadDir, which doesn't have this panic in drop.
+// std::fs::ReadDir panics in Drop when closedir(2) fails (EBADF from FSEventStream, ENXIO/ETIMEDOUT on
+// exotic filesystems), so use rustix's ReadDir which doesn't.
 
 fn read_dir_entries(path: PathBuf) -> Result<impl Send + Iterator<Item = Result<PathBuf>>> {
     use std::ffi::OsStr;
@@ -335,9 +318,7 @@ impl Fs {
                                 || code == libc::EINVAL
                         }) =>
                     {
-                        // For case when filesystem or kernel does not support atomic no-overwrite rename.
-                        // EINVAL is returned by FUSE-based filesystems (e.g. NTFS via ntfs-3g)
-                        // that don't support RENAME_NOREPLACE.
+                        // No atomic no-overwrite rename, e.g. EINVAL from FUSE without RENAME_NOREPLACE.
                         true
                     }
                     Err(error) => return Err(error.into()),
@@ -378,12 +359,8 @@ impl Fs {
     }
 
     pub async fn trash(&self, path: &Path, _options: RemoveOptions) -> Result<TrashId> {
-        // We must make the path absolute or trash will make a weird abomination
-        // of the ed working directory (not usually the worktree) and whatever
-        // the path variable holds.
-        // We deliberately use `std::path::absolute` instead of `canonicalize`
-        // to avoid resolving symlinks. Otherwise trashing a symlink would trash
-        // its target and leave the link behind.
+        // Trash resolves relative paths against the process cwd, not the worktree; `absolute` (not
+        // `canonicalize`) keeps symlinks so trashing a link doesn't trash its target.
         let path = path::absolute(path).context("Could not make the path absolute")?;
 
         let item = unblock(move || trash::delete_with_info(path)).await.context("Could not trash file or dir")?;
@@ -419,9 +396,7 @@ impl Fs {
 
     pub async fn atomic_write(&self, path: PathBuf, data: String) -> Result<()> {
         unblock(move || {
-            // Use the directory of the destination as temp dir to avoid
-            // invalid cross-device link error, and XDG_CACHE_DIR for fallback.
-            // See https://github.com/zed-industries/zed/pull/8437 for more details.
+            // Temp file next to the destination avoids cross-device link errors on persist.
             let mut tmp_file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(app_paths::temp_dir()))?;
             tmp_file.write_all(data.as_bytes())?;
             tmp_file.persist(path)?;
@@ -510,9 +485,7 @@ impl Fs {
                         // TODO: Also FilesystemLoop when that's stable
                         log::warn!("Failed to read symlink target metadata for path {path:?}: {err}");
                     }
-                    // For a broken or recursive symlink, return the symlink metadata. (Or
-                    // as edge cases, a symlink into a directory we can't read, which is hard
-                    // to distinguish from just being broken.)
+                    // Broken or recursive symlink (or one into an unreadable dir): return the link's own metadata.
                     symlink_metadata
                 }
             }
@@ -570,14 +543,12 @@ impl Fs {
     pub fn open_repo(&self, dotgit_path: &Path, git_binary_path: Option<&Path>) -> Result<Arc<dyn GitRepository>> {
         Ok(Arc::new(RealGitRepository::new(
             dotgit_path,
-            git_binary_path.map(|x| x.to_path_buf()),
+            git_binary_path.map(Path::to_path_buf),
             self.executor.clone(),
         )?))
     }
 
-    /// Runs `git config` with the given arguments.
-    /// Will return `Ok` if the commands exit status is `0`, with the stdout
-    /// contents. Otherwise returns `Err` with the stderr contents.
+    /// Returns stdout on success, stderr as the error otherwise.
     pub async fn git_config(&self, abs_work_directory: &Path, args: Vec<String>) -> Result<String> {
         let output = new_command("git")
             .current_dir(abs_work_directory)
@@ -593,10 +564,7 @@ impl Fs {
         String::from_utf8(output.stdout).map_err(Into::into)
     }
 
-    /// Checks whether the file system is case sensitive by attempting to create two files
-    /// that have the same name except for the casing.
-    ///
-    /// It creates both files in a temporary directory it removes at the end.
+    /// Probes by creating two files differing only in case in a temp dir.
     pub async fn is_case_sensitive(&self) -> bool {
         const UNINITIALIZED: u8 = 0;
         const CASE_SENSITIVE: u8 = 1;
@@ -656,7 +624,7 @@ impl Fs {
         Builder::new()
             .name("restore trashed item".to_owned())
             .spawn(move || {
-                let res = trash::restore(item);
+                let res = trash::restore(&item);
                 tx.send(res)
             })
             .expect("The OS can spawn a threads");
@@ -690,9 +658,7 @@ pub async fn copy_recursive<'a>(fs: &'a Fs, source: &'a Path, target: &'a Path, 
     Ok(())
 }
 
-/// Recursively reads all of the paths in the given directory.
-///
-/// Returns a vector of tuples of (path, is_dir).
+/// Returns (path, is_dir) for every entry, recursively.
 async fn read_dir_items<'a>(fs: &'a Fs, source: &'a Path) -> Result<Vec<(PathBuf, bool)>> {
     let mut items = Vec::new();
     read_recursive(fs, source, &mut items).await?;
@@ -720,10 +686,6 @@ fn read_recursive<'a>(fs: &'a Fs, source: &'a Path, output: &'a mut Vec<(PathBuf
     }
     .boxed()
 }
-
-// todo(windows)
-// can we get file id not open the file twice?
-// https://github.com/rust-lang/rust/issues/63010
 
 fn read_regular_file(path: &Path) -> Result<String> {
     anyhow::ensure!(fs::metadata(path).is_ok_and(|metadata| metadata.is_file()), "{path:?} is not a file");

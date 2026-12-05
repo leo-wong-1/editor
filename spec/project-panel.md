@@ -57,6 +57,9 @@
   (`skip_prompt: true`).
 - Undo only works within the session: the mapping from undo entries to trashed
   items is in memory. After a restart, items are restored from the OS trash.
+- Undo/redo take the entry out of the history, run its inverse, and store the
+  change actually performed in its place; an error drops the entry, so the
+  history never gets stuck on one that can't apply.
 - Trashing uses the vendored `crates/trash` (macOS only). It merges
   upstream `trash-rs` fixes with Zed's fork, which is needed because upstream
   can't return the trashed item or restore on macOS:

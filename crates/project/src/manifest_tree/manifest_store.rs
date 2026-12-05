@@ -32,9 +32,7 @@ impl Deref for GlobalManifestProvider {
 impl Global for GlobalManifestProvider {}
 
 impl ManifestProvidersStore {
-    /// Returns the global [`ManifestStore`].
-    ///
-    /// Inserts a default [`ManifestStore`] if one does not yet exist.
+    /// Inserts a default if none exists yet.
     pub fn global(cx: &mut App) -> Self {
         cx.default_global::<GlobalManifestProvider>().0.clone()
     }

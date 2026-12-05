@@ -36,9 +36,7 @@ trait StatusItemViewHandle: Send {
     fn set_active_pane_item(&self, active_pane_item: Option<&dyn ItemHandle>, window: &mut Window, cx: &mut App);
 }
 
-/// The colour of a status bar button that opens a pane item or a modal:
-/// accent while that item is the active one or the modal is open, so every
-/// such button reads the same way.
+/// Accent while the item is active or the modal open, so every such button reads the same way.
 pub const fn status_item_color(active: bool) -> Color {
     if active { Color::Accent } else { Color::Default }
 }
@@ -48,7 +46,7 @@ pub struct StatusBar {
     right_items: Vec<Box<dyn StatusItemViewHandle>>,
     active_pane: Entity<Pane>,
     focus_handle: FocusHandle,
-    _observe_active_pane: Subscription,
+    observe_active_pane: Subscription,
 }
 
 impl Focusable for StatusBar {
@@ -63,9 +61,8 @@ impl Render for StatusBar {
             .id("status-bar")
             .track_focus(&self.focus_handle)
             .key_context("StatusBar")
-            // The controls inside form a tab group so region navigation can
-            // reach them: it lands on the first control, Tab steps through them,
-            // and arrow keys move between them once focus is inside.
+            // A tab group so region navigation reaches the controls: Tab steps through them, arrows
+            // move between them once inside.
             .tab_group()
             .on_key_down(cx.listener(|status_bar, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.modifiers.modified() {
@@ -128,7 +125,7 @@ impl StatusBar {
             right_items: Vec::default(),
             active_pane: active_pane.clone(),
             focus_handle: cx.focus_handle(),
-            _observe_active_pane: cx
+            observe_active_pane: cx
                 .observe_in(active_pane, window, |this, _, window, cx| this.update_active_pane_item(window, cx)),
         };
         this.update_active_pane_item(window, cx);
@@ -169,7 +166,7 @@ impl StatusBar {
 
     pub(crate) fn set_active_pane(&mut self, active_pane: &Entity<Pane>, window: &mut Window, cx: &mut Context<Self>) {
         self.active_pane = active_pane.clone();
-        self._observe_active_pane =
+        self.observe_active_pane =
             cx.observe_in(active_pane, window, |this, _, window, cx| this.update_active_pane_item(window, cx));
         self.update_active_pane_item(window, cx);
     }
@@ -181,10 +178,7 @@ impl StatusBar {
         }
     }
 
-    /// Moves focus between the interactive controls within the status bar in
-    /// response to arrow keys. Navigation is clamped to the status bar so
-    /// arrows move between items and stop at the ends;
-    /// Tab is still used to leave the toolbar.
+    /// Arrow keys are clamped to the status bar and stop at the ends; Tab leaves it.
     fn move_item_focus(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let previous = window.focused(cx);
         if forward {

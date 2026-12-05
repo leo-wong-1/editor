@@ -38,18 +38,21 @@ fn bulk_revert_prompt(tracked_count: usize, untracked_count: usize) -> Option<(S
     }
 }
 
+#[derive(strum::EnumIter, strum::VariantNames)]
+#[strum(serialize_all = "title_case")]
+enum RestoreCancel {
+    RestoreTrackedFiles,
+    Cancel,
+}
+
 impl GitPanel {
     pub(super) fn revert_selected(&mut self, action: &RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.effective_status_entries();
         self.revert_entries(entries, action.skip_prompt, window, cx);
     }
 
-    /// Returns the repo path and whether it represents a directory for the
-    /// currently selected entry, provided the entry can be added to an ignore
-    /// file.
-    ///
-    /// A file is eligible when its status reports it as newly created. A
-    /// directory is eligible only when all of its descendants are newly created.
+    /// The selected entry, if it can be ignored: a newly created file, or a directory
+    /// whose descendants are all newly created. The bool is whether it is a directory.
     fn selected_ignorable_path(&self) -> Option<(RepoPath, bool)> {
         let selected_index = self.selected_entry?;
         let list_entry = self.entries.get(selected_index)?;
@@ -98,7 +101,7 @@ impl GitPanel {
                     && let Some(workspace) = workspace.upgrade()
                 {
                     cx.update(|cx| {
-                        show_error_toast(workspace, "add to .gitignore", error, cx);
+                        show_error_toast(workspace, "add to .gitignore", &error, cx);
                     });
                 }
                 anyhow::Ok(())
@@ -136,7 +139,7 @@ impl GitPanel {
                     && let Some(workspace) = workspace.upgrade()
                 {
                     cx.update(|cx| {
-                        show_error_toast(workspace, "add to .git/info/exclude", error, cx);
+                        show_error_toast(workspace, "add to .git/info/exclude", &error, cx);
                     });
                 }
                 anyhow::Ok(())
@@ -216,7 +219,7 @@ impl GitPanel {
 
                 for path in paths {
                     let task = workspace.update(cx, |workspace, cx| {
-                        workspace.project().update(cx, |project, cx| project.trash_file(path, cx))
+                        workspace.project().update(cx, |project, cx| project.trash_file(&path, cx))
                     })?;
 
                     if let Some(task) = task {
@@ -282,7 +285,7 @@ impl GitPanel {
             this.update_in(cx, |this, window, cx| {
                 if let Err(err) = result {
                     this.update_visible_entries(window, cx);
-                    this.show_error_toast("checkout", err, cx);
+                    this.show_error_toast("checkout", &err, cx);
                 }
             })
             .ok();
@@ -310,19 +313,13 @@ impl GitPanel {
         let mut details = entries
             .iter()
             .filter_map(|entry| entry.repo_path.as_ref().file_name())
-            .map(|filename| filename.to_owned())
+            .map(ToOwned::to_owned)
             .take(5)
             .join("\n");
         if entries.len() > 5 {
             util::write_str!(details, "\nand {} more…", entries.len() - 5);
         }
 
-        #[derive(strum::EnumIter, strum::VariantNames)]
-        #[strum(serialize_all = "title_case")]
-        enum RestoreCancel {
-            RestoreTrackedFiles,
-            Cancel,
-        }
         let prompt = prompt("Discard changes to these files?", Some(&details), window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if matches!(prompt.await, Ok(RestoreCancel::RestoreTrackedFiles)) {
@@ -356,7 +353,7 @@ impl GitPanel {
 
         let mut details = to_delete
             .iter()
-            .map(|entry| entry.repo_path.as_ref().file_name().map_or_default(|f| f.to_owned()))
+            .map(|entry| entry.repo_path.as_ref().file_name().map_or_default(ToOwned::to_owned))
             .take(5)
             .join("\n");
 
@@ -376,7 +373,7 @@ impl GitPanel {
                     .filter_map(|entry| {
                         workspace.project().update(cx, |project, cx| {
                             let project_path = active_repo.read(cx).repo_path_to_project_path(&entry.repo_path, cx)?;
-                            project.trash_file(project_path, cx)
+                            project.trash_file(&project_path, cx)
                         })
                     })
                     .collect::<Vec<_>>()
@@ -387,7 +384,7 @@ impl GitPanel {
             this.update(cx, |this, cx| this.change_file_stage(false, to_unstage, cx))?;
 
             let results = future::join_all(tasks).await;
-            let errors: Vec<anyhow::Error> = results.into_iter().filter_map(|r| r.err()).collect();
+            let errors: Vec<anyhow::Error> = results.into_iter().filter_map(Result::err).collect();
             let failed_count = errors.len();
             if let Some(first_error) = errors.into_iter().next() {
                 return Err(anyhow::anyhow!("Failed to delete {failed_count} of {total_count} files: {first_error:#}"));

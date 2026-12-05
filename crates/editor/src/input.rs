@@ -181,9 +181,7 @@ impl Editor {
                     let auto_surround = self.use_auto_surround;
                     if selection.is_empty() {
                         if is_bracket_pair_start {
-                            // If the inserted text is a suffix of an opening bracket and the
-                            // selection is preceded by the rest of the opening bracket, then
-                            // insert the closing bracket.
+                            // Inserted text completes an opening bracket: insert the closing bracket.
                             let following_text_allows_autoclose = snapshot
                                 .chars_at(selection.start)
                                 .next()
@@ -260,9 +258,7 @@ impl Editor {
                         }
 
                         if let Some(region) = autoclose_region {
-                            // If the selection is followed by an auto-inserted closing bracket,
-                            // then don't insert that closing bracket again; just move the selection
-                            // past the closing bracket.
+                            // Typing an auto-inserted closing bracket just moves past it.
                             let should_skip = selection.end == region.range.end.to_point(&snapshot)
                                 && text.as_ref() == region.pair.end.as_str()
                                 && snapshot.contains_str_at(region.range.end, text.as_ref());
@@ -334,9 +330,6 @@ impl Editor {
 
             let next_is_adjacent = regions.peek().is_some_and(|(next, _)| selection.end == next.start);
 
-            // If not handling any auto-close operation, then just replace the selected
-            // text with the given input and move the selection to the end of the
-            // newly inserted text.
             let anchor = if in_adjacent_group || next_is_adjacent {
                 // After edits the right bias would shift those anchor to the next visible fragment
                 // but we want to resolve to the previous one
@@ -357,7 +350,7 @@ impl Editor {
                     let should_apply_linked_edit = is_word_char || is_dot;
 
                     if should_apply_linked_edit {
-                        linked_edits.push(self, anchor_range, Arc::clone(&text), cx);
+                        linked_edits.push(self, anchor_range, &text, cx);
                     } else {
                         clear_linked_edit_ranges = true;
                     }
@@ -423,8 +416,7 @@ impl Editor {
                         Ordering::Greater => break,
                         Ordering::Equal => match end.cmp(&existing_state.range.end, map.buffer_snapshot()) {
                             Ordering::Less => i += 1,
-                            Ordering::Equal => break,
-                            Ordering::Greater => break,
+                            Ordering::Equal | Ordering::Greater => break,
                         },
                     }
                 }
@@ -444,9 +436,7 @@ impl Editor {
             let trigger_in_words = true;
             if this.hard_wrap.is_some() {
                 let latest: Range<Point> = this.selections.newest(&map).range();
-                // Reuse the post-edit snapshot captured in `map` above; the buffer
-                // is not mutated between there and here (only selections move), so a
-                // fresh `buffer().snapshot(cx)` would be redundant.
+                // `map` is still current: only selections moved since the edit.
                 if latest.is_empty()
                     && map.buffer_snapshot().line_len(MultiBufferRow(latest.start.row)) == latest.start.column
                 {
@@ -578,11 +568,7 @@ impl Editor {
                                     new_text.extend(existing_indent.chars());
                                     new_text.extend(extra_indent.chars());
                                 }
-                                // Extend the edit to the beginning of the line
-                                // to clear auto-indent whitespace that would
-                                // otherwise remain as trailing whitespace. This
-                                // applies to blank lines and lines where only
-                                // indentation remains before the cursor.
+                                // Extend to the line start so auto-indent whitespace isn't left trailing.
                                 if selection_is_empty && full_indent_len > 0 && start_point.column == full_indent_len {
                                     start = buffer.point_to_offset(Point::new(start_point.row, 0));
                                 }
@@ -793,7 +779,7 @@ impl Editor {
 
     /// Collects linked edits for the current selections, pairing each linked
     /// range with `text`.
-    pub(crate) fn linked_edits_for_selections(&self, text: Arc<str>, cx: &App) -> LinkedEdits {
+    pub(crate) fn linked_edits_for_selections(&self, text: &Arc<str>, cx: &App) -> LinkedEdits {
         let multibuffer_snapshot = self.buffer().read(cx).snapshot(cx);
         let mut linked_edits = LinkedEdits::new();
         if !self.linked_edit_ranges.is_empty() {
@@ -802,7 +788,7 @@ impl Editor {
                 else {
                     continue;
                 };
-                linked_edits.push(self, range, Arc::clone(&text), cx);
+                linked_edits.push(self, range, text, cx);
             }
         }
         linked_edits
@@ -1006,7 +992,7 @@ impl Editor {
         if self.read_only(cx) {
             return;
         }
-        self.transact(window, cx, |this, _window, cx| {
+        self.transact(window, cx, |this, window, cx| {
             let mut selections = this.selections.all::<MultiBufferPoint>(&this.display_snapshot(cx));
             let mut edits = Vec::new();
             let snapshot = this.buffer.read(cx).read(cx);
@@ -1139,7 +1125,7 @@ impl Editor {
                     }
                 }
             }
-            this.change_selections(SelectionEffects::default(), _window, cx, |s| s.select(selections));
+            this.change_selections(SelectionEffects::default(), window, cx, |s| s.select(selections));
         });
     }
 
@@ -1158,66 +1144,6 @@ impl Editor {
             let mut suffixes_inserted = Vec::new();
             let ignore_indent = action.ignore_indent;
             let comment_empty_lines = action.comment_empty_lines;
-
-            fn comment_prefix_range(
-                snapshot: &MultiBufferSnapshot,
-                row: MultiBufferRow,
-                comment_prefix: &str,
-                comment_prefix_whitespace: &str,
-                ignore_indent: bool,
-            ) -> Range<Point> {
-                let indent_size = if ignore_indent { 0 } else { snapshot.indent_size_for_line(row).len };
-
-                let start = Point::new(row.0, indent_size);
-
-                let mut line_bytes = snapshot.bytes_in_range(start..snapshot.max_point()).flatten().copied();
-
-                // If this line currently begins with the line comment prefix, then record
-                // the range containing the prefix.
-                if line_bytes.by_ref().take(comment_prefix.len()).eq(comment_prefix.bytes()) {
-                    // Include any whitespace that matches the comment prefix.
-                    let matching_whitespace_len =
-                        line_bytes.zip(comment_prefix_whitespace.bytes()).take_while(|(a, b)| a == b).count() as u32;
-                    let end =
-                        Point::new(start.row, start.column + comment_prefix.len() as u32 + matching_whitespace_len);
-                    start..end
-                } else {
-                    start..start
-                }
-            }
-
-            fn comment_suffix_range(
-                snapshot: &MultiBufferSnapshot,
-                row: MultiBufferRow,
-                comment_suffix: &str,
-                comment_suffix_has_leading_space: bool,
-            ) -> Range<Point> {
-                let end = Point::new(row.0, snapshot.line_len(row));
-                let suffix_start_column = end.column.saturating_sub(comment_suffix.len() as u32);
-
-                let mut line_end_bytes = snapshot
-                    .bytes_in_range(Point::new(end.row, suffix_start_column.saturating_sub(1))..end)
-                    .flatten()
-                    .copied();
-
-                let leading_space_len = if suffix_start_column > 0
-                    && line_end_bytes.next() == Some(b' ')
-                    && comment_suffix_has_leading_space
-                {
-                    1
-                } else {
-                    0
-                };
-
-                // If this line currently begins with the line comment prefix, then record
-                // the range containing the prefix.
-                if line_end_bytes.by_ref().eq(comment_suffix.bytes()) {
-                    let start = Point::new(end.row, suffix_start_column - leading_space_len);
-                    start..end
-                } else {
-                    end..end
-                }
-            }
 
             // TODO: Handle selections that cross excerpts
             for selection in &mut selections {
@@ -1286,14 +1212,8 @@ impl Editor {
                             .max_by_key(|range| range.end.column - range.start.column)
                             .expect("prefixes is non-empty");
 
-                        // Blank rows are left out of the tally. They never carry a marker,
-                        // so counting them would make a commented block that contains one
-                        // look uncommented, and it could then never be uncommented. VS Code
-                        // and IntelliJ exclude them here for the same reason.
-                        // Without this, commenting a block with an empty line in between,
-                        // and then changing the action parameter of
-                        // ToggleComments with `comment_empty_lines: true` would add comment to the block,
-                        // even though it should be uncommented
+                        // Blank rows never carry a marker, so counting them would make a commented block look
+                        // uncommented and impossible to uncomment (VS Code and IntelliJ skip them too).
                         if !is_blank {
                             if prefix_range.is_empty() {
                                 uncommented_lines += 1;
@@ -1624,11 +1544,7 @@ impl Editor {
         )
     }
 
-    /// Replaces the editor's selections with the provided `text`, applying the
-    /// given `autoindent_mode` (`None` will skip autoindentation).
-    ///
-    /// Early returns if the editor is in read-only mode, without applying any
-    /// edits.
+    /// `None` skips autoindent; does nothing in read-only mode.
     fn replace_selections(
         &mut self,
         text: &str,
@@ -1644,11 +1560,8 @@ impl Editor {
         let text: Arc<str> = text.into();
         self.transact(window, cx, |this, window, cx| {
             let old_selections = this.selections.all_adjusted(&this.display_snapshot(cx));
-            let linked_edits = if apply_linked_edits {
-                this.linked_edits_for_selections(Arc::clone(&text), cx)
-            } else {
-                LinkedEdits::new()
-            };
+            let linked_edits =
+                if apply_linked_edits { this.linked_edits_for_selections(&text, cx) } else { LinkedEdits::new() };
 
             let selection_anchors = this.buffer.update(cx, |buffer, cx| {
                 let anchors = {
@@ -1668,7 +1581,7 @@ impl Editor {
             linked_edits.apply(cx);
 
             this.change_selections(SelectionEffects::default(), window, cx, |s| {
-                s.select_anchors(selection_anchors);
+                s.select_anchors(&selection_anchors);
             });
 
             if apply_linked_edits {
@@ -1790,9 +1703,7 @@ impl Editor {
         Some(chars.iter().collect())
     }
 
-    /// Iterate the given selections, and for each one, find the smallest surrounding
-    /// autoclose region. This uses the ordering of the selections and the autoclose
-    /// regions to avoid repeated comparisons.
+    /// Relies on selections and autoclose regions both being ordered to avoid repeated comparisons.
     fn selections_with_autoclose_regions<'a, D: ToOffset + Clone>(
         &'a self,
         selections: impl IntoIterator<Item = Selection<D>>,
@@ -1842,7 +1753,7 @@ impl Editor {
                 bail!("`snippet` is mutually exclusive with `language` and `name`")
             }
         } else if let Some(name) = &action.name {
-            let snippet = snippet::snippets_for(action.language.clone())
+            let snippet = snippet::snippets_for(action.language.as_deref())
                 .into_iter()
                 .find(|snippet| snippet.name == *name)
                 .context("snippet not found")?;
@@ -1852,7 +1763,7 @@ impl Editor {
             bail!("`name` or `snippet` is required")
         };
 
-        self.insert_snippet(&insertion_ranges, snippet, window, cx);
+        self.insert_snippet(&insertion_ranges, &snippet, window, cx);
         Ok(())
     }
 }
@@ -1867,8 +1778,8 @@ pub(super) fn is_list_prefix_row(row: MultiBufferRow, buffer: &MultiBufferSnapsh
     let all_prefixes: Vec<&str> = language
         .task_list()
         .into_iter()
-        .flat_map(|config| config.prefixes.iter().map(|p| p.as_ref()))
-        .chain(language.unordered_list().iter().map(|marker| marker.as_ref()))
+        .flat_map(|config| config.prefixes.iter().map(AsRef::as_ref))
+        .chain(language.unordered_list().iter().map(AsRef::as_ref))
         .collect();
     if let Some(max_prefix_len) = all_prefixes.iter().map(|p| p.len()).max() {
         let candidate: String =
@@ -1919,12 +1830,12 @@ impl NewlineConfig {
         let leading_whitespace_len = buffer
             .reversed_chars_at(range.start)
             .take_while(|c| c.is_whitespace() && *c != '\n')
-            .map(|c| c.len_utf8())
+            .map(char::len_utf8)
             .sum::<usize>();
         let trailing_whitespace_len = buffer
             .chars_at(range.end)
             .take_while(|c| c.is_whitespace() && *c != '\n')
-            .map(|c| c.len_utf8())
+            .map(char::len_utf8)
             .sum::<usize>();
         let range = range.start - leading_whitespace_len..range.end + trailing_whitespace_len;
 
@@ -2018,7 +1929,7 @@ fn documentation_delimiter_for_newline(
 
     let num_of_whitespaces = snapshot.chars_for_range(range.clone()).take_while(|c| c.is_whitespace()).count();
 
-    // It is safe to use a column from MultiBufferPoint in context of a single buffer ranges, because we're only ever looking at a single line at a time.
+    // A multi-buffer column is valid for a single buffer here since only one line is examined.
     let column = start_point.column;
     let cursor_is_after_start_tag = {
         let start_tag_len = start_tag.len();
@@ -2091,9 +2002,7 @@ fn documentation_delimiter_for_newline(
     })
 }
 
-/// The indentation a line inserted at `start_point` should start at, which is
-/// `existing_indent` unless the cursor sits after the closing delimiter of a
-/// multi-line block comment. See [`language::BufferSnapshot::block_comment_closing_indent`].
+/// `existing_indent` unless the cursor follows a multi-line block comment's closing delimiter.
 fn logical_indent_for_newline(
     start_point: Point,
     buffer: &MultiBufferSnapshot,
@@ -2102,10 +2011,8 @@ fn logical_indent_for_newline(
     let Some((snapshot, line_range)) = buffer.buffer_line_for_row(MultiBufferRow(start_point.row)) else {
         return existing_indent;
     };
-    // Columns agree between the multi-buffer and the underlying buffer for a line
-    // an excerpt shows in full, which is the case we care about. For a partial
-    // first line the column comes out too small and the lookup below declines,
-    // leaving the indent alone.
+    // Columns agree for a line an excerpt shows in full; for a partial first line the column is too small
+    // and the lookup declines, keeping the indent.
     let position = Point::new(line_range.start.row, start_point.column);
     snapshot.block_comment_closing_indent(position).unwrap_or(existing_indent)
 }
@@ -2257,24 +2164,16 @@ impl EntityInputHandler for Editor {
         self.transact(window, cx, |this, window, cx| {
             let new_selected_ranges = if let Some(range_utf16) = range_utf16 {
                 if let Some(marked_ranges) = this.marked_text_ranges(cx) {
-                    // During IME composition, macOS reports the replacement range
-                    // relative to the first marked region (the only one visible via
-                    // marked_text_range). The correct targets for replacement are the
-                    // marked ranges themselves — one per cursor — so use them directly.
+                    // During IME composition macOS reports the range relative to the first marked region; the marked
+                    // ranges themselves (one per cursor) are the real targets.
                     Some(marked_ranges)
                 } else if range_utf16.start == range_utf16.end {
-                    // An empty replacement range means "insert at cursor" with no text
-                    // to replace. macOS reports the cursor position from its own
-                    // (single-cursor) view of the buffer, which diverges from our actual
-                    // cursor positions after multi-cursor edits have shifted offsets.
-                    // Treating this as range_utf16=None lets each cursor insert in place.
+                    // macOS reports the cursor from its single-cursor view, which diverges after multi-cursor edits;
+                    // treating it as no range lets each cursor insert in place.
                     None
                 } else {
-                    // Outside of IME composition (e.g. Accessibility Keyboard word
-                    // completion), the range is an absolute document offset for the
-                    // newest cursor. Fan it out to all cursors via
-                    // selection_replacement_ranges, which applies the delta relative
-                    // to the newest selection to every cursor.
+                    // Outside IME (e.g. Accessibility Keyboard completion) the range is absolute for the newest cursor;
+                    // fan its delta out to every cursor.
                     let range_utf16 = MultiBufferOffsetUtf16(OffsetUtf16(range_utf16.start))
                         ..MultiBufferOffsetUtf16(OffsetUtf16(range_utf16.end));
                     Some(this.selection_replacement_ranges(range_utf16, cx))
@@ -2300,10 +2199,8 @@ impl EntityInputHandler for Editor {
             cx.emit(EditorEvent::InputHandled { utf16_range_to_replace: range_to_replace, text: text.into() });
 
             if let Some(new_selected_ranges) = new_selected_ranges {
-                // Only backspace if at least one range covers actual text. When all
-                // ranges are empty (e.g. a trailing-space insertion from Accessibility
-                // Keyboard sends replacementRange=cursor..cursor), backspace would
-                // incorrectly delete the character just before the cursor.
+                // With all ranges empty (Accessibility Keyboard trailing space sends cursor..cursor), backspace would
+                // wrongly delete the previous character.
                 let should_backspace = new_selected_ranges.iter().any(|r| r.start != r.end);
                 this.change_selections(SelectionEffects::no_scroll(), window, cx, |selections| {
                     selections.select_ranges(new_selected_ranges);
@@ -2493,10 +2390,8 @@ impl EntityInputHandler for Editor {
     }
 }
 
-/// Text movements are too greedy, making deletions too greedy too.
-/// Makes deletions more ergonomic by potentially reducing the deletion range based on its text contents:
-/// * whitespace sequences with length >= 2 stop the deletion after removal (despite movement jumping over the word behind the whitespaces)
-/// * brackets stop the deletion after removal (despite movement currently not accounting for these and jumping over)
+/// Movements are greedy; deletion stops after a whitespace run of 2+ or a bracket instead of jumping
+/// over the word behind it.
 fn adjust_greedy_deletion(
     map: &DisplaySnapshot,
     delete_from: DisplayPoint,
@@ -2568,4 +2463,59 @@ fn adjust_greedy_deletion(
     closest_whitespace_end
         .unwrap_or(if is_backward { trimmed_delete_range.start } else { trimmed_delete_range.end })
         .to_display_point(map)
+}
+
+fn comment_prefix_range(
+    snapshot: &MultiBufferSnapshot,
+    row: MultiBufferRow,
+    comment_prefix: &str,
+    comment_prefix_whitespace: &str,
+    ignore_indent: bool,
+) -> Range<Point> {
+    let indent_size = if ignore_indent { 0 } else { snapshot.indent_size_for_line(row).len };
+
+    let start = Point::new(row.0, indent_size);
+
+    let mut line_bytes = snapshot.bytes_in_range(start..snapshot.max_point()).flatten().copied();
+
+    // If this line currently begins with the line comment prefix, then record
+    // the range containing the prefix.
+    if line_bytes.by_ref().take(comment_prefix.len()).eq(comment_prefix.bytes()) {
+        // Include any whitespace that matches the comment prefix.
+        let matching_whitespace_len =
+            line_bytes.zip(comment_prefix_whitespace.bytes()).take_while(|(a, b)| a == b).count() as u32;
+        let end = Point::new(start.row, start.column + comment_prefix.len() as u32 + matching_whitespace_len);
+        start..end
+    } else {
+        start..start
+    }
+}
+
+fn comment_suffix_range(
+    snapshot: &MultiBufferSnapshot,
+    row: MultiBufferRow,
+    comment_suffix: &str,
+    comment_suffix_has_leading_space: bool,
+) -> Range<Point> {
+    let end = Point::new(row.0, snapshot.line_len(row));
+    let suffix_start_column = end.column.saturating_sub(comment_suffix.len() as u32);
+
+    let mut line_end_bytes =
+        snapshot.bytes_in_range(Point::new(end.row, suffix_start_column.saturating_sub(1))..end).flatten().copied();
+
+    let leading_space_len =
+        if suffix_start_column > 0 && line_end_bytes.next() == Some(b' ') && comment_suffix_has_leading_space {
+            1
+        } else {
+            0
+        };
+
+    // If this line currently begins with the line comment prefix, then record
+    // the range containing the prefix.
+    if line_end_bytes.by_ref().eq(comment_suffix.bytes()) {
+        let start = Point::new(end.row, suffix_start_column - leading_space_len);
+        start..end
+    } else {
+        end..end
+    }
 }

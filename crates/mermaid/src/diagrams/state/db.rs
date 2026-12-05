@@ -1,8 +1,5 @@
-//! The state model builder: Mermaid's `StateDB` in its version 2 form, which Mermaid uses for both
-//! `stateDiagram` and `stateDiagram-v2`. Port of Pele's `src/diagrams/state/db.ts`.
-//!
-//! Pele keeps states and classes in `Map`s. Here each is a `Vec` in insertion order with a
-//! `BTreeMap` index for lookups, so iteration order never depends on hashing.
+//! Mermaid's v2 `StateDB`, used for both diagram versions (Pele's `state/db.ts`). States and classes
+//! are insertion-ordered `Vec`s with a `BTreeMap` index, so iteration order never depends on hashing.
 
 pub(super) mod graph;
 
@@ -101,11 +98,7 @@ impl StateDb {
         dir
     }
 
-    /// Stores the parsed document and builds the model from it.
-    ///
-    /// # Errors
-    ///
-    /// Returns a semantic error for a composite state with a description.
+    /// Fails for a composite state with a description.
     pub(crate) fn set_root_doc(&mut self, doc: Vec<Stmt>) -> Result<(), Error> {
         self.root_doc = doc;
         self.translate();
@@ -177,9 +170,8 @@ impl StateDb {
         self.root_doc = doc;
     }
 
-    /// Mermaid's `docTranslator`: gives each `[*]` an id scoped to its parent, and turns a body
-    /// split by `--` into one region per part. Walks the tree with an explicit stack, in Pele's
-    /// order, so deep nesting cannot overflow the call stack.
+    /// Mermaid's `docTranslator`, walked with an explicit stack in Pele's order so deep nesting
+    /// cannot overflow the call stack.
     fn translate(&mut self) {
         // Pele also regroups the root document, but into a copy it then drops. Dividers only lex
         // inside a body, so the root document never has one.
@@ -239,9 +231,8 @@ impl StateDb {
         if regions.is_empty() {
             return current;
         }
-        // Mermaid names the region after the last divider with a random id. Here it continues the
-        // divider numbering. Mermaid also leaves a body that ends with a divider ungrouped and
-        // then fails to draw it. Here the regions before that divider are kept.
+        // Deviates from Mermaid: the last region continues the divider numbering instead of a random
+        // id, and a body ending in a divider keeps its regions instead of failing to draw.
         if !current.is_empty() {
             regions.push(Stmt::State(StateStmt {
                 doc: Some(Doc(current)),

@@ -65,24 +65,14 @@ pub fn source_position_from_fragment(fragment: &str) -> Option<(u32, u32)> {
     Some((line, column))
 }
 
-/// Implements `Display` to format markdown inline code (wrapped in backticks), handling code that
-/// contains backticks and spaces. All whitespace is treated as a single space character. For text
-/// that does not contain whitespace other than ' ', this escaping roundtrips through
-/// pulldown-cmark.
-///
-/// When used in tables, `|` should be escaped like `\|` in the text provided to this function.
+/// All whitespace becomes one space; escaping roundtrips through pulldown-cmark for text with
+/// no other whitespace. In tables, escape `|` as `\|` in the input.
 pub struct MarkdownInlineCode<'a>(pub &'a str);
 
 impl Display for MarkdownInlineCode<'_> {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        // Apache License 2.0, same as this crate.
-        //
-        // Copied from `pulldown-cmark-to-cmark-20.0.0` with modifications:
-        //
-        // * Handling of all whitespace. pulldown-cmark-to-cmark is anticipating
-        // `Code` events parsed by pulldown-cmark.
-        //
-        // https://github.com/Byron/pulldown-cmark-to-cmark/blob/3c850de2d3d1d79f19ca5f375e1089a653cf3ff7/src/lib.rs#L290
+        // Adapted from pulldown-cmark-to-cmark 20.0.0 (Apache 2.0, as this crate) to handle all
+        // whitespace, as it expects pulldown-cmark's `Code` events.
 
         let mut all_whitespace = true;
         let text = self
@@ -107,18 +97,17 @@ impl Display for MarkdownInlineCode<'_> {
             // backticks in a consecutive run.
             let backticks = "`".repeat(count_max_consecutive_chars(&text, '`') + 1);
             let space = match text.as_bytes() {
-                &[b'`', ..] | &[.., b'`'] => " ", // Space needed to separate backtick.
-                &[b' ', .., b' '] => " ",         // Space needed to escape inner space.
-                _ => "",                          // No space needed.
+                // Space needed to separate backtick, or to escape inner space.
+                &[b'`', ..] | &[.., b'`'] | &[b' ', .., b' '] => " ",
+                _ => "",
             };
             write!(formatter, "{backticks}{space}{text}{space}{backticks}")
         }
     }
 }
 
-// Copied from `pulldown-cmark-to-cmark-20.0.0` with changed names.
-// https://github.com/Byron/pulldown-cmark-to-cmark/blob/3c850de2d3d1d79f19ca5f375e1089a653cf3ff7/src/lib.rs#L1063
-// Apache License 2.0, same as this code.
+// Copied from pulldown-cmark-to-cmark 20.0.0 with changed names; Apache License 2.0, as this
+// code.
 fn count_max_consecutive_chars(text: &str, search: char) -> usize {
     let mut in_search_chars = false;
     let mut max_count = 0;

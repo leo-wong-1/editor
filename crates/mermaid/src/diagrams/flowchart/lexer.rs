@@ -1,9 +1,5 @@
-//! The flowchart lexer: a state machine equivalent to Mermaid's Jison lexer. Port of Pele's
-//! `src/diagrams/flowchart/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes: every delimiter is ASCII, and
-//! non-ASCII characters are decoded whole wherever a test (`\s`, `\p{L}`) looks at them, so
-//! token boundaries match. Each regular expression in Pele is a hand-written matcher below.
+//! A state machine equivalent to Mermaid's Jison lexer, ported from Pele's `flowchart/lexer.ts` on
+//! UTF-8 bytes: delimiters are ASCII and `\s`, `\p{L}` decode non-ASCII whole, so boundaries match.
 
 use std::borrow::Cow;
 

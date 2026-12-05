@@ -7,26 +7,14 @@ use crate::UnchangedDocumentDiagnosticReport;
 use crate::Uri;
 use crate::WorkDoneProgressParams;
 
-/// Workspace client capabilities specific to diagnostic pull requests.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticWorkspaceClientCapabilities {
-    /// Whether the client implementation supports a refresh request sent from
-    /// the server to the client.
-    ///
-    /// Note that this event is global and will force the client to refresh all
-    /// pulled diagnostics currently shown. It should be used with absolute care
-    /// and is useful for situation where a server for example detects a project
-    /// wide change that requires such a calculation.
+    /// Forces the client to refresh all pulled diagnostics currently shown, so use it sparingly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refresh_support: Option<bool>,
 }
 
-/// A previous result ID in a workspace pull request.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 pub struct PreviousResultId {
     /// The URI for which the client knows a result ID.
@@ -36,9 +24,6 @@ pub struct PreviousResultId {
     pub value: String,
 }
 
-/// Parameters of the workspace diagnostic request.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceDiagnosticParams {
@@ -57,45 +42,32 @@ pub struct WorkspaceDiagnosticParams {
     pub partial_result_params: PartialResultParams,
 }
 
-/// A full document diagnostic report for a workspace diagnostic result.
-///
-/// @since 3.17.0.
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceFullDocumentDiagnosticReport {
     /// The URI for which diagnostic information is reported.
     pub uri: Uri,
 
-    /// The version number for which the diagnostics are reported.
-    ///
-    /// If the document is not marked as open, `None` can be provided.
+    /// `None` if the document is not marked as open.
     pub version: Option<i64>,
 
     #[serde(flatten)]
     pub full_document_diagnostic_report: FullDocumentDiagnosticReport,
 }
 
-/// An unchanged document diagnostic report for a workspace diagnostic result.
-///
-/// @since 3.17.0.
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceUnchangedDocumentDiagnosticReport {
     /// The URI for which diagnostic information is reported.
     pub uri: Uri,
 
-    /// The version number for which the diagnostics are reported.
-    ///
-    /// If the document is not marked as open, `None` can be provided.
+    /// `None` if the document is not marked as open.
     pub version: Option<i64>,
 
     #[serde(flatten)]
     pub unchanged_document_diagnostic_report: UnchangedDocumentDiagnosticReport,
 }
 
-/// A workspace diagnostic document report.
-///
-/// @since 3.17.0.
 #[derive(Debug, PartialEq, Eq, Deserialize, Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum WorkspaceDocumentDiagnosticReport {
@@ -115,17 +87,11 @@ impl From<WorkspaceUnchangedDocumentDiagnosticReport> for WorkspaceDocumentDiagn
     }
 }
 
-/// A workspace diagnostic report.
-///
-/// @since 3.17.0.
 #[derive(Debug, PartialEq, Eq, Default, Deserialize, Serialize, Clone)]
 pub struct WorkspaceDiagnosticReport {
     pub items: Vec<WorkspaceDocumentDiagnosticReport>,
 }
 
-/// A partial result for a workspace diagnostic report.
-///
-/// @since 3.17.0.
 #[derive(Debug, PartialEq, Eq, Default, Deserialize, Serialize, Clone)]
 pub struct WorkspaceDiagnosticReportPartialResult {
     pub items: Vec<WorkspaceDocumentDiagnosticReport>,

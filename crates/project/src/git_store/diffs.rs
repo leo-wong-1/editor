@@ -93,21 +93,14 @@ impl GitStore {
         cx.background_spawn(async move { task.await.map_err(|e| anyhow!("{e}")) })
     }
 
-    /// Stages the worktree changes covered by `worktree_ranges`, acting on the
-    /// given unstaged (index-vs-worktree) diff. Used by both the unstaged-changes
-    /// view and the uncommitted (gutter) controls: "stage" means the same index
-    /// change regardless of which view it was invoked from, so callers holding an
-    /// uncommitted diff pass its unstaged secondary.
-    ///
-    /// Decomposes the worktree region into the unstaged hunks it covers, so no
-    /// worktree->index projection is needed. Optimistically suppresses the staged
-    /// hunks from the unstaged diff and, if the uncommitted diff happens to be
-    /// open, marks the corresponding uncommitted hunks as staging.
+    /// "Stage" is the same index change from either view, so uncommitted-diff callers pass its unstaged
+    /// secondary; decomposing into unstaged hunks avoids any worktree->index projection.
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn stage_hunks(
         &self,
         buffer: Entity<Buffer>,
         unstaged_diff: Entity<BufferDiff>,
-        worktree_ranges: Vec<Range<Anchor>>,
+        worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if worktree_ranges.is_empty() {
@@ -119,17 +112,11 @@ impl GitStore {
 
         let unstaged_snapshot = unstaged_diff.read(cx).snapshot(cx);
 
-        // Decompose: the unstaged hunks the worktree region covers carry the
-        // index range directly. Sorting by buffer offset also sorts by index
-        // offset, since the hunks are non-overlapping. We read the raw hunks
-        // (ignoring optimistic suppression) so that re-staging a hunk that was
-        // optimistically staged and then unstaged still finds it. The footprints
-        // let the patch drop earlier edits the region covers even where the raw
-        // diff is empty (re-staging a hunk that is staged on disk but
-        // optimistically unstaged).
+        // Raw hunks (ignoring optimistic suppression) so re-staging an optimistically unstaged hunk still
+        // finds it; footprints drop covered earlier edits even where the raw diff is empty.
         let mut unstaged_hunks = Vec::new();
         let mut index_footprints = Vec::new();
-        for range in &worktree_ranges {
+        for range in worktree_ranges {
             unstaged_hunks.extend(unstaged_snapshot.raw_hunks_intersecting_range(range.clone(), &buffer_snapshot));
             index_footprints.push(unstaged_snapshot.base_text_range_for_buffer_range(range.clone(), &buffer_snapshot));
         }
@@ -142,7 +129,7 @@ impl GitStore {
         let mut uncommitted_hunks = Vec::new();
         if let Some(uncommitted_diff) = &uncommitted_diff {
             let uncommitted_snapshot = uncommitted_diff.read(cx).snapshot(cx);
-            for range in &worktree_ranges {
+            for range in worktree_ranges {
                 uncommitted_hunks.extend(
                     uncommitted_snapshot
                         .hunks_intersecting_range(range.clone(), &buffer_snapshot)
@@ -190,15 +177,13 @@ impl GitStore {
         Ok(())
     }
 
-    /// Unstages the worktree changes covered by `worktree_ranges`, acting on the
-    /// given uncommitted (HEAD-vs-worktree) diff, invoked from the uncommitted
-    /// (gutter) controls. Uses the worktree->index projection (the hard part)
-    /// because the acted-on hunks are HEAD-vs-worktree.
+    /// Acted-on hunks are HEAD-vs-worktree, so this needs the worktree->index projection.
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn unstage_uncommitted_hunks(
         &self,
         buffer: Entity<Buffer>,
         uncommitted_diff: Entity<BufferDiff>,
-        worktree_ranges: Vec<Range<Anchor>>,
+        worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if worktree_ranges.is_empty() {
@@ -212,7 +197,7 @@ impl GitStore {
         let unstaged_snapshot = uncommitted_snapshot.secondary_diff().context("diff has no unstaged secondary")?;
 
         let mut hunks = Vec::new();
-        for range in &worktree_ranges {
+        for range in worktree_ranges {
             hunks.extend(uncommitted_snapshot.hunks_intersecting_range(range.clone(), &buffer_snapshot));
         }
         hunks.sort_by_key(|hunk| hunk.buffer_range.start.to_offset(&buffer_snapshot));
@@ -433,8 +418,7 @@ impl GitStore {
             } else {
                 match kind {
                     DiffKind::Unstaged => {
-                        let base_text_buffer =
-                            diff_state.update(cx, |diff_state, cx| diff_state.get_or_create_index_text_buffer(cx));
+                        let base_text_buffer = diff_state.update(cx, BufferGitState::get_or_create_index_text_buffer);
                         cx.new(|cx| {
                             let mut diff = BufferDiff::new_with_base_text_buffer(&text_snapshot, base_text_buffer, cx);
                             if let Some(project) = project.clone() {
@@ -444,8 +428,7 @@ impl GitStore {
                         })
                     }
                     DiffKind::Uncommitted => {
-                        let base_text_buffer =
-                            diff_state.update(cx, |state, cx| state.get_or_create_head_text_buffer(cx));
+                        let base_text_buffer = diff_state.update(cx, BufferGitState::get_or_create_head_text_buffer);
                         cx.new(|cx| {
                             let mut diff = BufferDiff::new_with_base_text_buffer(&text_snapshot, base_text_buffer, cx);
                             if let Some(project) = project.clone() {
@@ -512,6 +495,7 @@ impl GitStore {
         diff_state.read(cx).uncommitted_diff.as_ref()?.upgrade()
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn open_conflict_set(&mut self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Task<Entity<ConflictSet>> {
         let buffer_id = buffer.read(cx).buffer_id();
 
@@ -537,7 +521,7 @@ impl GitStore {
             self.diffs.entry(buffer_id).or_insert_with(|| cx.new(|cx| BufferGitState::new(git_store, cx)));
         let conflict_set = cx.new(|cx| ConflictSet::new(buffer_id, is_unmerged, cx));
 
-        self._subscriptions.push(cx.subscribe(&conflict_set, |_, _, _, cx| {
+        self.subscriptions.push(cx.subscribe(&conflict_set, |_, _, _, cx| {
             cx.emit(GitStoreEvent::ConflictsUpdated);
         }));
 

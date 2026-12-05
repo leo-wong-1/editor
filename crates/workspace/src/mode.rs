@@ -38,9 +38,8 @@ actions!(
     [
         /// Switches the window to Editor mode.
         pub Editor,
-        /// Switches the window to Git History mode for the active repository:
-        /// keeps the active history tab if it belongs to that repository,
-        /// otherwise shows the repository's graph.
+        /// Keeps the active history tab if it belongs to the active repository, otherwise shows
+        /// the repository's graph.
         pub GitHistory,
         /// Switches the window to Terminal mode, starting a shell (or the
         /// saved layout) when it has no terminals yet.
@@ -48,8 +47,8 @@ actions!(
     ]
 );
 
-/// Renders one mode's content, everything above the status bar. The workspace draws only the shown mode's view, cached, so a
-/// mode is laid out only while shown and redraws of the shared chrome reuse it.
+/// Everything above the status bar. Only the shown mode's view is drawn, cached, so a mode is laid
+/// out only while shown and chrome redraws reuse it.
 pub(crate) struct ModeView {
     workspace: WeakEntity<Workspace>,
     mode: WorkspaceMode,
@@ -57,9 +56,8 @@ pub(crate) struct ModeView {
 }
 
 impl ModeView {
-    /// A cached view re-renders only when it or a view inside it notifies, so
-    /// it also follows the workspace state it reads, and `followed` entities
-    /// that aren't always drawn inside it.
+    /// A cached view re-renders only when it or a view inside notifies, so it also follows the
+    /// workspace state it reads, and `followed` entities not always drawn inside it.
     pub(crate) fn new(
         workspace: &Entity<Workspace>,
         mode: WorkspaceMode,

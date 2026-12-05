@@ -5,9 +5,8 @@ use gpui::TextRun;
 use smallvec::SmallVec;
 use theme::contrast::ensure_minimum_contrast;
 
-/// Merges overlapping highlight ranges by splitting at all range boundaries and blending
-/// colors over `base_background` where ranges overlap; later ranges are blended on top.
-/// The result contains non-overlapping ranges ordered from left to right.
+/// Splits at all range boundaries and blends overlaps over `base_background`, later ranges on top,
+/// yielding non-overlapping ranges ordered left to right.
 pub fn merge_highlight_backgrounds<T: Ord + Copy>(
     ranges: impl IntoIterator<Item = (Range<T>, Hsla)>,
     base_background: Hsla,
@@ -70,11 +69,8 @@ pub fn merge_highlight_backgrounds<T: Ord + Copy>(
     processed_ranges
 }
 
-/// Splits `text_runs` at highlight boundaries and adjusts the text color inside each
-/// highlight to keep at least `minimum_apca_contrast` against the highlight background.
-///
-/// `highlights` must be non-overlapping and sorted (see [`merge_highlight_backgrounds`]),
-/// with byte offsets relative to the text that `text_runs` start at `start_offset` of.
+/// Keeps at least `minimum_apca_contrast` against each highlight. `highlights` must be sorted and
+/// non-overlapping (see [`merge_highlight_backgrounds`]), offsets relative to `start_offset`.
 pub fn ensure_highlight_contrast(
     text_runs: &[TextRun],
     highlights: &[(Range<usize>, Hsla)],

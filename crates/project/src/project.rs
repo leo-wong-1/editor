@@ -161,11 +161,7 @@ pub trait ProjectItem: 'static {
     fn is_dirty(&self) -> bool;
 }
 
-/// Semantics-aware entity that is relevant to one or more [`Worktree`] with the files.
-/// `Project` coordinates tasks, language servers, and local or remote worktrees.
-/// Maps [`Worktree`] entries with its own logic using [`ProjectEntryId`] and [`ProjectPath`] structs.
-///
-/// Projects are local or use an explicit remote server connection.
+/// Coordinates worktrees (local or over an explicit remote connection), language servers and tasks.
 pub struct Project {
     active_entry: Option<ProjectEntryId>,
     /// The active path whose entry its worktree hasn't listed yet (e.g. a just-opened
@@ -328,24 +324,17 @@ pub struct InlayHintTextEdits {
 /// The user's intent behind a given completion confirmation.
 #[derive(PartialEq, Eq, Hash, Debug, Clone, Copy)]
 pub enum CompletionIntent {
-    /// The user intends to 'commit' this result, if possible.
-    /// Completion confirmations should run side effects.
-    ///
-    /// For LSP completions, will respect the setting `completions.lsp_insert_mode`.
+    /// Commit the result, running side effects; LSP completions respect `completions.lsp_insert_mode`.
     Complete,
     /// Similar to [Self::Complete], but behaves like `lsp_insert_mode` is set to `insert`.
     CompleteWithInsert,
     /// Similar to [Self::Complete], but behaves like `lsp_insert_mode` is set to `replace`.
     CompleteWithReplace,
-    /// The user intends to continue 'composing' this completion.
-    /// Completion confirmations should not run side effects and
-    /// let the user continue composing their action.
+    /// Keep composing: no side effects.
     Compose,
 }
 
-/// Describes a visual group for a completion item in the menu.
-/// When the group changes between consecutive completions, the menu inserts a divider.
-/// If a label is provided, a non-selectable header row is also rendered.
+/// A group change between consecutive items inserts a divider; a label adds a non-selectable header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionGroup {
     /// Identity of this group, used to detect transitions between consecutive items.
@@ -367,23 +356,16 @@ pub struct Completion {
     pub documentation: Option<CompletionDocumentation>,
     /// Completion data source which it was constructed from.
     pub source: CompletionSource,
-    /// Text starting here and ending at the cursor will be used as the query for filtering this completion.
-    ///
-    /// If None, the start of the surrounding word is used.
+    /// Filter query runs from here to the cursor; `None` means the start of the surrounding word.
     pub match_start: Option<Anchor>,
     /// Key used for de-duplicating snippets. If None, always considered unique.
     pub snippet_deduplication_key: Option<(usize, usize)>,
     /// Whether to adjust indentation (the default) or not.
     pub insert_text_mode: Option<InsertTextMode>,
-    /// An optional callback to invoke when this completion is confirmed.
-    /// Returns whether new completions should be retriggered after the current one.
-    /// If `true` is returned, the editor will show a new completion menu after this completion is confirmed.
-    /// if no confirmation is provided or `false` is returned, the completion will be committed.
+    /// Returns whether to retrigger completions after confirming; otherwise the completion is committed.
     #[allow(clippy::type_complexity)]
     pub confirm: Option<Arc<dyn Send + Sync + Fn(CompletionIntent, &mut Window, &mut App) -> bool>>,
-    /// An optional group for this completion. When the group changes between consecutive
-    /// items, the completion menu inserts a divider. If the group also carries a label,
-    /// a non-selectable header row is rendered below the divider.
+    /// See [`CompletionGroup`].
     pub group: Option<CompletionGroup>,
 }
 
@@ -573,8 +555,7 @@ impl LspAction {
     fn edit(&self) -> Option<&lsp_types::WorkspaceEdit> {
         match self {
             Self::Action(action) => action.edit.as_ref(),
-            Self::Command(_) => None,
-            Self::CodeLens(_) => None,
+            Self::Command(_) | Self::CodeLens(_) => None,
         }
     }
 
@@ -840,7 +821,7 @@ impl Project {
                     worktree_store.clone(),
                     environment.clone(),
                     manifest_tree,
-                    Arc::clone(&languages),
+                    &languages,
                     Arc::clone(&fs),
                     cx,
                 )
@@ -1007,10 +988,7 @@ impl Project {
                     path.strip_prefix(abs_path.as_ref()).ok().and_then(|path| RelPath::new(path).ok())?;
                 // Don't exclude the worktree root itself, only actual subdirectories
                 let is_subpath = !relative_path.is_empty();
-                // Gitignored subtrees aren't scanned, so their contents don't
-                // meaningfully belong to this project (e.g. nested checkouts
-                // in an ignored directory). Treat such paths as not contained
-                // so opening them behaves like opening an unrelated path.
+                // Gitignored subtrees aren't scanned (e.g. nested checkouts), so treat their paths as unrelated.
                 if is_subpath && worktree.is_path_ignored(&relative_path) {
                     return None;
                 }
@@ -1076,10 +1054,7 @@ impl Project {
         self.worktree_store.update(cx, |worktree_store, cx| worktree_store.copy_entry(entry_id, new_project_path, cx))
     }
 
-    /// Renames the project entry with given `entry_id`.
-    ///
-    /// `new_path` is a relative path to worktree root.
-    /// If root entry is renamed then its new root name is used instead.
+    /// `new_path` is worktree-relative; renaming a root entry uses the new root name instead.
     pub fn rename_entry(
         &mut self,
         entry_id: ProjectEntryId,
@@ -1112,15 +1087,9 @@ impl Project {
                 };
                 (root_path.join(old_path.as_std_path()), new_abs_path)
             };
-            let transaction = LspStore::will_rename_entry(
-                lsp_store.clone(),
-                worktree_id,
-                &old_abs_path,
-                &new_abs_path,
-                is_dir,
-                cx.clone(),
-            )
-            .await;
+            let transaction =
+                LspStore::will_rename_entry(lsp_store.clone(), worktree_id, &old_abs_path, &new_abs_path, is_dir, cx)
+                    .await;
 
             let entry = worktree_store
                 .update(cx, |worktree_store, cx| worktree_store.rename_entry(entry_id, new_path.clone(), cx))
@@ -1147,8 +1116,8 @@ impl Project {
     }
 
     #[inline]
-    pub fn trash_file(&mut self, path: ProjectPath, cx: &mut Context<Self>) -> Option<Task<Result<TrashId>>> {
-        let entry = self.entry_for_path(&path, cx)?;
+    pub fn trash_file(&mut self, path: &ProjectPath, cx: &mut Context<Self>) -> Option<Task<Result<TrashId>>> {
+        let entry = self.entry_for_path(path, cx)?;
         self.trash_entry(entry.id, cx)
     }
 
@@ -1261,7 +1230,7 @@ impl Project {
 
     pub fn register_buffer_with_language_servers(&self, buffer: &Entity<Buffer>, cx: &mut App) -> OpenLspBufferHandle {
         self.lsp_store.update(cx, |lsp_store, cx| {
-            lsp_store.register_buffer_with_language_servers(buffer, FxHashSet::default(), cx)
+            lsp_store.register_buffer_with_language_servers(buffer, &FxHashSet::default(), cx)
         })
     }
 
@@ -1273,27 +1242,23 @@ impl Project {
         self.git_store.update(cx, |git_store, cx| git_store.open_uncommitted_diff(buffer, cx))
     }
 
-    /// Stages the worktree changes covered by `worktree_ranges` (in the worktree
-    /// buffer's coordinates), acting on the given unstaged diff. Used by both the
-    /// unstaged-changes view and the uncommitted (gutter) controls.
+    /// `worktree_ranges` are in the worktree buffer's coordinates.
     fn stage_hunks(
         &self,
         buffer: Entity<Buffer>,
         unstaged_diff: Entity<BufferDiff>,
-        worktree_ranges: Vec<Range<Anchor>>,
+        worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.git_store.update(cx, |git_store, cx| git_store.stage_hunks(buffer, unstaged_diff, worktree_ranges, cx))
     }
 
-    /// Unstages the worktree changes covered by `worktree_ranges` (in the worktree
-    /// buffer's coordinates), acting on the given uncommitted diff. Used by the
-    /// uncommitted (gutter) controls.
+    /// `worktree_ranges` are in the worktree buffer's coordinates.
     fn unstage_uncommitted_hunks(
         &self,
         buffer: Entity<Buffer>,
         uncommitted_diff: Entity<BufferDiff>,
-        worktree_ranges: Vec<Range<Anchor>>,
+        worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.git_store.update(cx, |git_store, cx| {
@@ -1314,6 +1279,7 @@ impl Project {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.save_buffer(buffer, cx))
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn save_buffer_as(
         &mut self,
         buffer: Entity<Buffer>,
@@ -1566,7 +1532,7 @@ impl Project {
 
     pub fn stop_language_servers_for_buffers(
         &mut self,
-        buffers: Vec<Entity<Buffer>>,
+        buffers: &[Entity<Buffer>],
         also_restart_servers: FxHashSet<LanguageServerSelector>,
         cx: &mut Context<Self>,
     ) {
@@ -1586,7 +1552,7 @@ impl Project {
     pub fn cancel_language_server_work(
         &mut self,
         server_id: LanguageServerId,
-        token_to_cancel: Option<ProgressToken>,
+        token_to_cancel: Option<&ProgressToken>,
         cx: &mut Context<Self>,
     ) {
         self.lsp_store
@@ -1635,7 +1601,7 @@ impl Project {
         self.lsp_store.read(cx).supports_range_formatting(buffer, cx)
     }
 
-    pub fn definitions<T: ToPointUtf16>(
+    pub fn definitions<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1645,7 +1611,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.definitions(buffer, position, cx))
     }
 
-    pub fn declarations<T: ToPointUtf16>(
+    pub fn declarations<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1655,7 +1621,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.declarations(buffer, position, cx))
     }
 
-    pub fn type_definitions<T: ToPointUtf16>(
+    pub fn type_definitions<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1665,7 +1631,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.type_definitions(buffer, position, cx))
     }
 
-    pub fn implementations<T: ToPointUtf16>(
+    pub fn implementations<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1675,7 +1641,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.implementations(buffer, position, cx))
     }
 
-    pub fn references<T: ToPointUtf16>(
+    pub fn references<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1685,7 +1651,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.references(buffer, position, cx))
     }
 
-    pub fn document_highlights<T: ToPointUtf16>(
+    pub fn document_highlights<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1712,7 +1678,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.open_local_buffer_via_lsp(abs_path, language_server_id, cx))
     }
 
-    pub fn hover<T: ToPointUtf16>(
+    pub fn hover<T: ToPointUtf16 + Copy>(
         &self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1731,7 +1697,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.linked_edits(buffer, position, cx))
     }
 
-    pub fn completions<T: ToOffset + ToPointUtf16>(
+    pub fn completions<T: ToOffset + ToPointUtf16 + Copy>(
         &self,
         buffer: &Entity<Buffer>,
         position: T,
@@ -1775,7 +1741,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.apply_code_action_kind(buffers, kind, push_to_history, cx))
     }
 
-    pub fn prepare_rename<T: ToPointUtf16>(
+    pub fn prepare_rename<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: Entity<Buffer>,
         position: T,
@@ -1785,7 +1751,7 @@ impl Project {
         self.request_lsp(buffer, LanguageServerToQuery::FirstCapable, PrepareRename { position }, cx)
     }
 
-    pub fn perform_rename<T: ToPointUtf16>(
+    pub fn perform_rename<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: Entity<Buffer>,
         position: T,
@@ -1809,7 +1775,7 @@ impl Project {
         self.request_lsp(buffer, server_to_query, request, cx)
     }
 
-    pub fn on_type_format<T: ToPointUtf16>(
+    pub fn on_type_format<T: ToPointUtf16 + Copy>(
         &mut self,
         buffer: Entity<Buffer>,
         position: T,
@@ -1858,21 +1824,7 @@ impl Project {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.request_lsp(buffer_handle, server, request, cx))
     }
 
-    /// Move a worktree to a new position in the worktree order.
-    ///
-    /// The worktree will moved to the opposite side of the destination worktree.
-    ///
-    /// # Example
-    ///
-    /// Given the worktree order `[11, 22, 33]` and a call to move worktree `22` to `33`,
-    /// worktree_order will be updated to produce the indexes `[11, 33, 22]`.
-    ///
-    /// Given the worktree order `[11, 22, 33]` and a call to move worktree `22` to `11`,
-    /// worktree_order will be updated to produce the indexes `[22, 11, 33]`.
-    ///
-    /// # Errors
-    ///
-    /// An error will be returned if the worktree or destination worktree are not found.
+    /// Places `source` on the far side of `destination`: `[11, 22, 33]` moving 22 to 33 gives `[11, 33, 22]`.
     pub fn move_worktree(&mut self, source: WorktreeId, destination: WorktreeId, cx: &mut Context<Self>) -> Result<()> {
         self.worktree_store.update(cx, |worktree_store, cx| worktree_store.move_worktree(source, destination, cx))
     }
@@ -2050,23 +2002,8 @@ impl Project {
         Some(self.worktree_for_id(project_path.worktree_id, cx)?.read(cx).absolutize(&project_path.path))
     }
 
-    /// Attempts to find a `ProjectPath` corresponding to the given path. If the path
-    /// is a *full path*, meaning it starts with the root name of a worktree, we'll locate
-    /// it in that worktree. Otherwise, we'll attempt to find it as a relative path in
-    /// the first visible worktree that has an entry for that relative path.
-    ///
-    /// We use this to resolve edit steps, when there's a chance an LLM may omit the workree
-    /// root name from paths.
-    ///
-    /// # Arguments
-    ///
-    /// * `path` - An absolute path, or a full path that starts with a worktree root name, or a
-    ///   relative path within a visible worktree.
-    /// * `cx` - A reference to the `AppContext`.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Some(ProjectPath)` if a matching worktree is found, otherwise `None`.
+    /// A path starting with a worktree root name resolves there, otherwise as relative in the first visible
+    /// worktree that has it, since LLM edit steps may omit the root name.
     pub fn find_project_path(&self, path: impl AsRef<Path>, cx: &App) -> Option<ProjectPath> {
         let path = path.as_ref();
         let worktree_store = self.worktree_store.read(cx);
@@ -2082,10 +2019,7 @@ impl Project {
                 }
             }
         } else {
-            // First pass: for each worktree, try two interpretations of the path and
-            // return whichever finds an existing entry first:
-            //   (a) Strip the worktree root name as a prefix.
-            //   (b) Treat the path as a literal worktree-relative path.
+            // Per worktree, try stripping the root name prefix, then the literal relative path.
             for worktree in worktree_store.visible_worktrees(cx) {
                 let worktree = worktree.read(cx);
                 if let Ok(relative_path) = path.strip_prefix(worktree.root_name().as_std_path())
@@ -2116,9 +2050,7 @@ impl Project {
         None
     }
 
-    /// If there's only one visible worktree, returns the given worktree-relative path with no prefix.
-    ///
-    /// Otherwise, returns the full path for the project path (obtained by prefixing the worktree-relative path with the name of the worktree).
+    /// No worktree-name prefix when there is only one visible worktree.
     pub fn short_full_path_for_project_path(&self, project_path: &ProjectPath, cx: &App) -> Option<String> {
         if self.visible_worktrees(cx).take(2).count() < 2 {
             return Some(project_path.path.display().to_owned());
@@ -2136,7 +2068,7 @@ impl Project {
     pub fn blame_buffer(
         &self,
         buffer: &Entity<Buffer>,
-        version: Option<clock::Global>,
+        version: Option<&clock::Global>,
         cx: &mut App,
     ) -> Task<Result<Option<Blame>>> {
         self.git_store.update(cx, |git_store, cx| git_store.blame_buffer(buffer, version, cx))
@@ -2393,8 +2325,7 @@ impl ResolvedPath {
 
     const fn is_dir(&self) -> bool {
         match self {
-            Self::ProjectPath { is_dir, .. } => *is_dir,
-            Self::AbsPath { is_dir, .. } => *is_dir,
+            Self::ProjectPath { is_dir, .. } | Self::AbsPath { is_dir, .. } => *is_dir,
         }
     }
 }
@@ -2473,9 +2404,7 @@ impl Completion {
             })
     }
 
-    /// Returns the corresponding color for this completion.
-    ///
-    /// Will return `None` if this completion's kind is not [`CompletionItemKind::COLOR`].
+    /// `None` unless the kind is [`CompletionItemKind::COLOR`].
     pub fn color(&self) -> Option<Hsla> {
         // `lsp_types::CompletionListItemDefaults` has no `kind` field
         let lsp_completion = self.source.lsp_completion(false)?;

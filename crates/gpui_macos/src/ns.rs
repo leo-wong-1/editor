@@ -1,8 +1,5 @@
-//! Raw Objective-C pointer aliases and small Foundation helpers.
-//!
-//! Much of this crate still talks to AppKit through `msg_send!` on untyped
-//! object pointers; these aliases keep those call sites readable. Prefer the
-//! typed `objc2-*` APIs for new code.
+//! Raw Objective-C pointer aliases for the `msg_send!` call sites; prefer the typed `objc2-*`
+//! APIs for new code.
 
 #![allow(non_camel_case_types, non_upper_case_globals)]
 

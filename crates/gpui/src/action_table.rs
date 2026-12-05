@@ -14,16 +14,8 @@ use crate::Window;
 type Handler<V> = Box<dyn Fn(&mut V, &dyn Any, &mut Window, &mut Context<V>) + Send + Sync>;
 type Condition<V> = fn(&V, &App) -> bool;
 
-/// Action handlers for views of type `V`. A table is built once, kept in a `static`,
-/// and attached to the view's dispatch node each frame (`Window::on_action_table`,
-/// `InteractiveElement::action_table`), instead of registering one listener per action per frame.
-/// Handlers therefore cannot hold per-view state; they get the view as an argument.
-///
-/// A handler added with a condition (`add_if`) is skipped while the condition is false, exactly as
-/// if it were not registered: the keystroke falls through to other handlers and the action is not
-/// reported as available. The table's distinct conditions are evaluated once each time the table
-/// is attached, so they read the view as of its last paint. Dispatch and availability queries
-/// only test what the frame recorded; they never read the view.
+/// Per-view-type action handlers kept in a `static` and attached each frame, instead of one listener per action.
+/// `add_if` conditions are evaluated once per attach, so dispatch and availability use the view as of its last paint.
 pub struct ActionTable<V> {
     /// Sorted; handlers for the same type keep registration order.
     types: Vec<TypeId>,

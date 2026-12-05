@@ -201,8 +201,8 @@ fn case_variants(text: &str) -> Vec<String> {
 }
 
 /// The rule's literals, each after every case of every prefix if there are prefixes.
-fn prefixed(prefix: Option<Literals>, literal: Option<Literals>) -> Option<Literals> {
-    let (Some(prefix), Some(literal)) = (&prefix, &literal) else {
+fn prefixed(prefix: Option<&Literals>, literal: Option<Literals>) -> Option<Literals> {
+    let (Some(prefix), Some(literal)) = (prefix, &literal) else {
         return literal;
     };
     let list = |literals: &Literals| match literals {
@@ -295,7 +295,7 @@ fn compile_rule(
     captures: &mut Captures,
 ) -> Result<Built> {
     ensure!(def.prefix.is_none() || def.lit.is_some(), "`prefix` needs `lit`");
-    let literals = literals(prefixed(def.prefix, def.lit))?;
+    let literals = literals(prefixed(def.prefix.as_ref(), def.lit))?;
     let (matcher, starts): (_, Box<dyn Fn(u8) -> bool>) = match (literals.is_empty(), &def.word, &def.scan) {
         (false, None, None) => (Matcher::Literal, Box::new(never)),
         (true, Some(word), None) => {
@@ -592,8 +592,13 @@ mod tests {
 
     #[test]
     fn compile_all_puts_a_grammar_on_its_base() {
-        let base = "name = \"b\"\naliases = [\"bb\"]\n[words.w]\n[mode.main]\nrules = [{ lit = \"x\" }]\n\
-                    [mode.other]\nrules = []";
+        let base = r#"name = "b"
+aliases = ["bb"]
+[words.w]
+[mode.main]
+rules = [{ lit = "x" }]
+[mode.other]
+rules = []"#;
         let derived = "name = \"a\"\naliases = []\nbase = \"b\"\n[mode.main]\nrules = []";
         let grammars = compile_all(&[base, derived]).unwrap();
         // Sorted by name; the derived grammar has its own `main` and the base's other mode.

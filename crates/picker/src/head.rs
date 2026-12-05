@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use editor::Editor;
 use editor::EditorEvent;
 use gpui::App;
@@ -25,7 +23,7 @@ pub(crate) enum Head {
 
 impl Head {
     pub(crate) fn editor<V: 'static>(
-        placeholder_text: Arc<str>,
+        placeholder_text: &str,
         edit_handler: impl FnMut(&mut V, &Entity<Editor>, &EditorEvent, &mut Window, &mut Context<V>) + 'static,
         window: &mut Window,
         cx: &mut Context<V>,
@@ -36,12 +34,12 @@ impl Head {
 
     pub(crate) fn with_editor<V: 'static>(
         editor: Entity<Editor>,
-        placeholder_text: Arc<str>,
+        placeholder_text: &str,
         edit_handler: impl FnMut(&mut V, &Entity<Editor>, &EditorEvent, &mut Window, &mut Context<V>) + 'static,
         window: &mut Window,
         cx: &mut Context<V>,
     ) -> Self {
-        editor.update(cx, |editor, cx| editor.set_placeholder_text(&placeholder_text, window, cx));
+        editor.update(cx, |editor, cx| editor.set_placeholder_text(placeholder_text, window, cx));
         cx.subscribe_in(&editor, window, edit_handler).detach();
         Self::Editor(editor)
     }

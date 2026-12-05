@@ -129,9 +129,6 @@ impl Application {
         Self(App::new_app(platform))
     }
 
-    /// Start the application. The provided callback will be called once the
-    /// app is fully launched.
-    ///
     pub fn run<F>(self, on_finish_launching: F)
     where
         F: 'static + FnOnce(&mut App),
@@ -170,7 +167,6 @@ impl Application {
         self
     }
 
-    /// Returns a handle to the [`BackgroundExecutor`] associated with this app, which can be used to spawn futures in the background.
     pub fn background_executor(&self) -> BackgroundExecutor {
         self.0.borrow().background_executor.clone()
     }
@@ -189,9 +185,7 @@ type ReleaseListener = Box<dyn FnOnce(&mut dyn Any, &mut App) + 'static>;
 // lint: expect(module_cycle)
 type NewEntityListener = Box<dyn FnMut(AnyEntity, &mut Option<&mut Window>, &mut App) + 'static>;
 
-/// Contains the state of the full application, and passed as a reference to a variety of callbacks.
-/// Other [Context] derefs to this type.
-/// You need a reference to an `App` to access the state of a [Entity].
+/// The full application state; [Context] derefs to it.
 pub struct App {
     this: Weak<AppCell>,
     pub(crate) platform: Rc<dyn Platform>,
@@ -225,13 +219,8 @@ pub struct App {
     global_observers: SubscriberSet<TypeId, Handler>,
     quit_observers: SingleSubscriberSet<QuitHandler>,
 
-    /// Per-App element arena. This isolates element allocations between different
-    /// App instances.
-    ///
-    /// Kept in its own allocation because draws reach it through a raw pointer
-    /// (`CURRENT_ELEMENT_ARENA`) while a `&mut App` is live. If it were stored
-    /// inline, those accesses would alias memory the `&mut App` claims
-    /// exclusively, which is undefined behavior.
+    /// Boxed because draws reach it through a raw pointer (`CURRENT_ELEMENT_ARENA`) while `&mut App` is live;
+    /// storing it inline would alias memory the `&mut App` claims exclusively (UB).
     pub(crate) element_arena: Rc<RefCell<Arena>>,
     /// Per-App event arena.
     event_arena: Arena,
@@ -281,7 +270,7 @@ impl App {
         let app = Rc::new_cyclic(|this| {
             RefCell::new(App {
                 this: Weak::clone(this),
-                platform: Rc::clone(&platform),
+                platform,
                 text_system,
                 actions: Rc::new(ActionRegistry::default()),
                 pending_updates: 0,
@@ -327,6 +316,7 @@ impl App {
             })
         });
 
+        let platform = Rc::clone(&app.borrow().platform);
         init_app_menus(platform.as_ref(), &app.borrow());
 
         platform.on_displays_changed(Box::new({
@@ -381,10 +371,7 @@ impl App {
         app
     }
 
-    /// Quit the application gracefully.
-    ///
-    /// Native applications give handlers registered with [`Context::on_app_quit`]
-    /// [`SHUTDOWN_TIMEOUT`] to complete.
+    /// Handlers registered with [`Context::on_app_quit`] get [`SHUTDOWN_TIMEOUT`] to complete.
     fn shutdown(&mut self) {
         // Requested first so the final hang poll overlaps with the quit
         // handlers. It's awaited alongside them, within `SHUTDOWN_TIMEOUT`.
@@ -435,9 +422,7 @@ impl App {
         self.platform.mark_cursor_visible();
     }
 
-    /// Returns whether the cursor is currently visible according to the
-    /// platform. This will report `false` after a keyboard input has hidden
-    /// the cursor and the user has not yet moved the mouse to restore it.
+    /// `false` after keyboard input hid the cursor and before the mouse moves again.
     pub fn is_cursor_visible(&self) -> bool {
         self.platform.is_cursor_visible()
     }
@@ -497,7 +482,7 @@ impl App {
         // lint: expect(module_cycle)
         window_handle: AnyWindowHandle,
         // lint: expect(module_cycle)
-        invalidator: WindowInvalidator,
+        invalidator: &WindowInvalidator,
         entities: &FxHashSet<EntityId>,
     ) {
         // lint: expect(module_cycle)
@@ -590,19 +575,12 @@ impl App {
         )
     }
 
-    /// Returns handles to all open windows in the application.
-    /// Each handle could be downcast to a handle typed for the root view of that window.
-    /// To find all windows of a given type, you could filter on.
     // lint: expect(module_cycle)
     pub fn windows(&self) -> Vec<AnyWindowHandle> {
         self.windows.keys().filter_map(|window_id| self.window_handles.get(&window_id).copied()).collect()
     }
 
-    /// Returns the window handles ordered by their appearance on screen, front to back.
-    ///
-    /// The first window in the returned list is the active/topmost window of the application.
-    ///
-    /// This method returns None if the platform doesn't implement the method yet.
+    /// Front to back; `None` if the platform doesn't implement it.
     // lint: expect(module_cycle)
     pub fn window_stack(&self) -> Option<Vec<AnyWindowHandle>> {
         self.platform.window_stack()
@@ -614,9 +592,6 @@ impl App {
         self.platform.active_window()
     }
 
-    /// Opens a new window with the given option and the root view returned by the given function.
-    /// The function is invoked with a `Window`, which can be used to interact with window-specific
-    /// functionality.
     // lint: expect(module_cycle)
     pub fn open_window<V: 'static + Render>(
         &mut self,
@@ -640,10 +615,8 @@ impl App {
                     // lint: expect(module_cycle)
                     window.defer(cx, |window: &mut Window, cx| window.appearance_changed(cx));
 
-                    // allow a window to draw at least once before returning
-                    // this didn't cause any issues on non windows platforms as it seems we always won the race to on_request_frame
-                    // on windows we quite frequently lose the race and return a window that has never rendered, which leads to a crash
-                    // where DispatchTree::root_node_id asserts on empty nodes
+                    // Draw once before returning: on Windows we can lose the race to on_request_frame, and an
+                    // unrendered window crashes on DispatchTree::root_node_id's empty-node assert.
                     // lint: expect(module_cycle)
                     let clear = window.draw(cx);
                     // lint: expect(module_cycle)
@@ -721,20 +694,12 @@ impl App {
         self.platform.write_to_clipboard(item);
     }
 
-    /// Reads data from macOS's "Find" pasteboard.
-    ///
-    /// Used to share the current search string between apps.
-    ///
-    /// <https://developer.apple.com/documentation/appkit/nspasteboard/name-swift.struct/find>.
+    /// Reads macOS's "Find" pasteboard, which shares the current search string between apps.
     pub fn read_from_find_pasteboard(&self) -> Option<ClipboardItem> {
         self.platform.read_from_find_pasteboard()
     }
 
-    /// Writes data to macOS's "Find" pasteboard.
-    ///
-    /// Used to share the current search string between apps.
-    ///
-    /// <https://developer.apple.com/documentation/appkit/nspasteboard/name-swift.struct/find>.
+    /// Writes macOS's "Find" pasteboard, which shares the current search string between apps.
     pub fn write_to_find_pasteboard(&self, item: ClipboardItem) {
         self.platform.write_to_find_pasteboard(item);
     }
@@ -744,19 +709,12 @@ impl App {
         self.platform.open_url(url);
     }
 
-    /// Displays a platform modal for selecting paths.
-    ///
-    /// When one or more paths are selected, they'll be relayed asynchronously via the returned oneshot channel.
-    /// If cancelled, a `None` will be relayed instead.
+    /// Relays the selected paths asynchronously, or `None` if cancelled.
     pub fn prompt_for_paths(&self, options: PathPromptOptions) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
         self.platform.prompt_for_paths(options)
     }
 
-    /// Displays a platform modal for selecting a new path where a file can be saved.
-    ///
-    /// The provided directory will be used to set the initial location.
-    /// When a path is selected, it is relayed asynchronously via the returned oneshot channel.
-    /// If cancelled, a `None` will be relayed instead.
+    /// Starts in the given directory; relays the chosen path asynchronously, or `None` if cancelled.
     pub fn prompt_for_new_path(
         &self,
         directory: &Path,
@@ -804,9 +762,7 @@ impl App {
         self.pending_effects.push_back(effect);
     }
 
-    /// Called at the end of [`App::update`] to complete any side effects
-    /// such as notifying observers, emitting events, etc. Effects can themselves
-    /// cause effects, so we continue looping until all effects are processed.
+    /// Effects can cause further effects, so this loops until none remain.
     fn flush_effects(&mut self) {
         loop {
             self.release_dropped_entities();
@@ -854,9 +810,7 @@ impl App {
         }
     }
 
-    /// Repeatedly called during `flush_effects` to release any entities whose
-    /// reference count has become zero. We invoke any release observers before dropping
-    /// each entity.
+    /// Runs release observers before dropping each entity whose reference count reached zero.
     fn release_dropped_entities(&mut self) {
         loop {
             let dropped = self.entities.take_dropped();
@@ -939,10 +893,9 @@ impl App {
     }
 
     // lint: expect(module_cycle)
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn apply_entity_created_effect(&mut self, entity: AnyEntity, tid: TypeId, window: Option<WindowId>) {
-        // Seed the entity's current window from its creation context so
-        // `with_window` resolves correctly before the entity has ever been
-        // rendered.
+        // Seed from the creation context so `with_window` resolves before the entity is first rendered.
         if let Some(id) = window {
             self.current_window_by_entity.insert(entity.entity_id(), id);
         }
@@ -961,11 +914,8 @@ impl App {
         });
     }
 
-    /// Run `f` against the entity's *current* window — the most recently
-    /// rendered window that referenced the entity, or its creation window if
-    /// it has yet to be rendered. Returns `None` if the entity has no
-    /// current window, or if that window has been closed, or if it is
-    /// already on the update stack.
+    /// The current window is the last one that rendered the entity, else its creation window.
+    /// `None` if there is none, it was closed, or it is already on the update stack.
     #[inline(always)]
     // lint: expect(module_cycle)
     fn with_window<R>(&mut self, entity_id: EntityId, f: impl FnOnce(&mut Window, &mut App) -> R) -> Option<R> {
@@ -1183,9 +1133,8 @@ impl App {
         self.pending_effects.push_back(Effect::RefreshWindows);
     }
 
-    /// Register the global handler for an action type, replacing any previous one. It runs after
-    /// the window's bubble phase, so only if there are no other handlers or they called
-    /// `cx.propagate()`.
+    /// Replaces any previous handler; runs after the window's bubble phase, so only if nothing else handled it
+    /// or handlers called `cx.propagate()`.
     pub fn on_action<A: Action>(&mut self, listener: impl Fn(&A, &mut Self) + 'static) -> &mut Self {
         self.global_action_listeners.insert(
             TypeId::of::<A>(),
@@ -1194,18 +1143,14 @@ impl App {
         self
     }
 
-    /// Event handlers propagate events by default. Call this method to stop dispatching to
-    /// event handlers with a lower z-index (mouse) or higher in the tree (keyboard). This is
-    /// the opposite of [`Self::propagate`]. It's also possible to cancel a call to [`Self::propagate`] by
-    /// calling this method before effects are flushed.
+    /// Stops dispatch to lower z-index (mouse) or ancestor (keyboard) handlers; can cancel a
+    /// [`Self::propagate`] call made before effects are flushed.
     pub const fn stop_propagation(&mut self) {
         self.propagate_event = false;
     }
 
-    /// Action handlers stop propagation by default during the bubble phase of action dispatch
-    /// dispatching to action handlers higher in the element tree. This is the opposite of
-    /// [`Self::stop_propagation`]. It's also possible to cancel a call to [`Self::stop_propagation`] by calling
-    /// this method before effects are flushed.
+    /// Action handlers stop propagation by default during bubble; this continues it and can cancel a
+    /// [`Self::stop_propagation`] call made before effects are flushed.
     pub const fn propagate(&mut self) {
         self.propagate_event = true;
     }
@@ -1221,9 +1166,7 @@ impl App {
         self.actions.all_action_names()
     }
 
-    /// Returns key bindings that invoke the given action on the currently focused element, without
-    /// checking context. Bindings are returned in the order they were added. For display, the last
-    /// binding should take precedence.
+    /// Ignores context; bindings are in insertion order, so for display the last one should win.
     pub fn all_bindings_for_input(&self, input: &[Keystroke]) -> Vec<KeyBinding> {
         RefCell::borrow(&self.keymap).all_bindings_for_input(input)
     }
@@ -1328,10 +1271,7 @@ impl App {
         self.loading_assets.remove(&asset_id);
     }
 
-    /// Starts loading an uncached asset and returns its result once available.
-    ///
-    /// Pending loads and completed results are cached until [`Self::remove_asset`].
-    /// This method does not subscribe a view to completion notifications.
+    /// Pending loads and results stay cached until [`Self::remove_asset`]; doesn't subscribe a view to completion.
     pub(crate) fn fetch_asset<A: Asset>(&mut self, source: &A::Source) -> Option<A::Output> {
         self.asset_entry::<A>(source).get()
     }
@@ -1361,10 +1301,8 @@ impl App {
     pub fn notify(&mut self, entity_id: EntityId) {
         let window_invalidators = mem::take(self.window_invalidators_by_entity.entry(entity_id).or_default());
 
-        // `window_invalidators_by_entity` is monotonic, so an entry alone
-        // doesn't mean the window is currently rendering the entity. Filter
-        // through `tracked_entities` to keep invalidation tight to windows
-        // that actually display this entity right now.
+        // `window_invalidators_by_entity` is monotonic; filter through `tracked_entities` so only windows
+        // currently displaying the entity are invalidated.
         // lint: expect(module_cycle)
         let live_invalidators: SmallVec<[WindowInvalidator; 2]> = window_invalidators
             .iter()
@@ -1386,10 +1324,8 @@ impl App {
         self.window_invalidators_by_entity.insert(entity_id, window_invalidators);
     }
 
-    /// Returns whether a window's last frame read this entity without drawing it as a view.
+    /// Whether a window's last frame read this entity without drawing it as a view (an updating window counts).
     /// Notifying such an entity doesn't redraw the views that read it.
-    ///
-    /// A window that is being updated counts as such a read.
     pub fn is_read_without_view(&self, entity_id: EntityId) -> bool {
         self.tracked_entities.iter().filter(|(_, entities)| entities.contains(&entity_id)).any(|(window_id, _)| {
             let Some(Some(window)) = self.windows.get(*window_id) else {
@@ -1400,22 +1336,19 @@ impl App {
         })
     }
 
-    /// Removes an image from the sprite atlas on all windows.
-    ///
-    /// If the current window is being updated, it will be removed from `App.windows`, you can use `current_window` to specify the current window.
-    /// This is a no-op if the image is not in the sprite atlas.
+    /// Pass the window being updated as `current_window`, since it is taken out of `App.windows`.
     // lint: expect(module_cycle)
     pub fn drop_image(&mut self, image: Arc<RenderImage>, current_window: Option<&mut Window>) {
         // remove the texture from all other windows
         for window in self.windows.values_mut().flatten() {
             // lint: expect(module_cycle)
-            _ = window.drop_image(Arc::clone(&image));
+            _ = window.drop_image(&image);
         }
 
         // remove the texture from the current window
         if let Some(window) = current_window {
             // lint: expect(module_cycle)
-            _ = window.drop_image(image);
+            _ = window.drop_image(&image);
         } else if !self.window_update_stack.is_empty() {
             // The windows being updated are not in `windows`.
             self.pending_image_drops.push(image);
@@ -1431,23 +1364,12 @@ impl App {
         update: &mut dyn FnMut(Option<(AnyView, &mut Window, &mut App)>),
     ) {
         self.update(|cx| {
-            let Some(mut window) = cx.windows.get_mut(window_id).and_then(Option::take) else {
-                update(None);
-                return;
-            };
-
-            // lint: expect(module_cycle)
-            let root_view = window.root.clone().expect("window has a root view");
-
-            // lint: expect(module_cycle)
-            cx.window_update_stack.push(window.handle.id);
-            update(Some((root_view, &mut window, cx)));
             // lint: expect(module_cycle)
             fn trail(window_id: WindowId, mut window: Box<Window>, cx: &mut App) -> Option<()> {
                 cx.window_update_stack.pop();
                 for image in &cx.pending_image_drops {
                     // lint: expect(module_cycle)
-                    _ = window.drop_image(Arc::clone(image));
+                    _ = window.drop_image(image);
                 }
                 if cx.window_update_stack.is_empty() {
                     cx.pending_image_drops.clear();
@@ -1476,6 +1398,19 @@ impl App {
                 }
                 Some(())
             }
+
+            let Some(mut window) = cx.windows.get_mut(window_id).and_then(Option::take) else {
+                update(None);
+                return;
+            };
+
+            // lint: expect(module_cycle)
+            let root_view = window.root.clone().expect("window has a root view");
+
+            // lint: expect(module_cycle)
+            cx.window_update_stack.push(window.handle.id);
+            update(Some((root_view, &mut window, cx)));
+
             if trail(window_id, window, cx).is_none() {
                 update(None);
             }
@@ -1506,10 +1441,6 @@ impl App {
 }
 
 impl AppContext for App {
-    /// Builds an entity that is owned by the application.
-    ///
-    /// The given function will be invoked with a [`Context`] and must return an object representing the entity. An
-    /// [`Entity`] handle will be returned, which can be used to access the entity in a context.
     fn new<T: 'static>(&mut self, build_entity: impl FnOnce(&mut Context<T>) -> T) -> Entity<T> {
         self.update(|cx| {
             let slot = cx.entities.reserve();
@@ -1712,9 +1643,8 @@ pub(crate) struct AnyTooltip {
     /// The absolute position of the mouse when the tooltip was deployed.
     pub(crate) mouse_position: Point<Pixels>,
 
-    /// Given the bounds of the tooltip, checks whether the tooltip should still be visible and
-    /// updates its state accordingly. This is needed atop the hovered element's mouse move handler
-    /// to handle the case where the element is not painted (e.g. via use of `visible_on_hover`).
+    /// Needed besides the hovered element's mouse move handler, for when the element isn't painted
+    /// (e.g. `visible_on_hover`).
     // lint: expect(module_cycle)
     pub(crate) check_visible_and_update: Rc<dyn Fn(Bounds<Pixels>, &mut Window, &mut App) -> bool>,
 }
@@ -1734,6 +1664,7 @@ pub struct GpuiBorrow<'a, T> {
 }
 
 impl<'a, T: 'static> GpuiBorrow<'a, T> {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(inner: Entity<T>, app: &'a mut App) -> Self {
         app.start_update();
         let lease = app.entities.lease(&inner);

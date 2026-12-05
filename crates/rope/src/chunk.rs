@@ -22,12 +22,8 @@ pub struct Chunk {
     /// If bit[i] is set, then the character at index i is the start of a UTF-8 character in the
     /// text.
     chars: Bitmap,
-    /// The number of set bits is the number of UTF-16 code units it would take to represent the
-    /// text.
-    ///
-    /// Bit[i] is set if text[i] is the start of a UTF-8 character. If the character would
-    /// take two UTF-16 code units, then bit[i+1] is also set. (Rust chars never take more
-    /// than two UTF-16 code units.)
+    /// Bit[i] is set at each UTF-8 char start, and bit[i+1] too if it takes two UTF-16 code units, so the
+    /// popcount is the UTF-16 length.
     chars_utf16: Bitmap,
     /// If bit[i] is set, then the character at index i is an ascii newline.
     newlines: Bitmap,
@@ -51,13 +47,13 @@ impl Chunk {
 
     #[inline(always)]
     pub(crate) fn new(text: &str) -> Self {
+        const CHUNK_SIZE: usize = 8;
+
         let text = {
             let mut buf = ArrayString::new();
             buf.push_str(text).expect("text fits in chunk");
             buf
         };
-
-        const CHUNK_SIZE: usize = 8;
 
         let mut chars_bytes = [0; MAX_BASE / CHUNK_SIZE];
         let mut newlines_bytes = [0; MAX_BASE / CHUNK_SIZE];
@@ -80,9 +76,7 @@ impl Chunk {
                 chars |= (is_utf8_char_boundary(b) as u8) << ix;
                 newlines |= ((b == b'\n') as u8) << ix;
                 tabs |= ((b == b'\t') as u8) << ix;
-                // b >= 240 when we are at the first byte of the 4 byte encoded
-                // utf-8 code point (U+010000 or greater) it means that it would
-                // be encoded as two 16-bit code units in utf-16
+                // A first byte >= 240 starts a 4-byte code point, which takes two UTF-16 code units.
                 chars_utf16 |= ((b >= 240) as u8) << ix;
             }
 
@@ -647,6 +641,7 @@ fn log_err_char_boundary(text: &str, offset: usize) {
     log::error!("byte index {offset} is not a char boundary; it is inside {ch:?} (bytes {char_range:?})");
 }
 
+#[expect(clippy::many_single_char_names, reason = "conventional math names")]
 #[inline(always)]
 const fn nth_set_bit_u64(v: u64, mut n: u64) -> u64 {
     let v = v.reverse_bits();

@@ -60,12 +60,8 @@ struct CommandPalette {
     picker: Entity<Picker<CommandPaletteDelegate>>,
 }
 
-/// Removes subsequent whitespace characters and double colons from the query, and converts
-/// underscores to spaces.
-///
-/// This improves the likelihood of a match by either humanized name or keymap-style name.
-/// Underscores are converted to spaces because `humanize_action_name` converts them to spaces
-/// when building the search candidates (e.g. `terminal_panel::Toggle` -> `terminal panel: toggle`).
+/// Underscores become spaces to match `humanize_action_name`'s candidates; dropping
+/// extra whitespace and `::` lets both humanized and keymap-style names match.
 fn normalize_action_query(input: &str) -> String {
     let mut result = String::with_capacity(input.len());
     let mut last_char = None;

@@ -21,6 +21,7 @@ use multi_buffer::RowInfo;
 use multi_buffer::ToPoint as _;
 use project::git_store::Repository;
 use sum_tree::Bias;
+use text::Selection;
 use ui::Button;
 use ui::Disableable as _;
 use ui::h_flex;
@@ -306,8 +307,8 @@ impl Editor {
     }
 
     fn expand_selected_diff_hunks(&self, cx: &mut Context<Self>) {
-        let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(|s| s.range()).collect();
-        self.buffer.update(cx, |buffer, cx| buffer.expand_diff_hunks(ranges, cx));
+        let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(Selection::range).collect();
+        self.buffer.update(cx, |buffer, cx| buffer.expand_diff_hunks(&ranges, cx));
     }
 
     pub(crate) fn toggle_git_blame(&mut self, _: &::git::Blame, window: &mut Window, cx: &mut Context<Self>) {
@@ -375,7 +376,7 @@ impl Editor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.buffer.update(cx, |buffer, cx| buffer.expand_diff_hunks(vec![Anchor::Min..Anchor::Max], cx));
+        self.buffer.update(cx, |buffer, cx| buffer.expand_diff_hunks(&[Anchor::Min..Anchor::Max], cx));
     }
 
     pub(super) fn restore_file(&mut self, _: &::git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -395,9 +396,7 @@ impl Editor {
         self.restore_hunks_in_ranges(ranges, window, cx);
     }
 
-    /// Restores the diff hunks in the editor's selections and moves the cursor
-    /// to the next diff hunk. Wraps around to the beginning of the buffer if
-    /// not all diff hunks are expanded.
+    /// Wraps to the buffer start if not all diff hunks are expanded.
     pub(super) fn restore_and_next(&mut self, _: &::git::RestoreAndNext, window: &mut Window, cx: &mut Context<Self>) {
         if self.read_only(cx) {
             return;
@@ -463,7 +462,7 @@ impl Editor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.buffer.update(cx, |buffer, cx| buffer.collapse_diff_hunks(vec![Anchor::Min..Anchor::Max], cx));
+        self.buffer.update(cx, |buffer, cx| buffer.collapse_diff_hunks(&[Anchor::Min..Anchor::Max], cx));
     }
 
     pub(crate) fn toggle_all_diff_hunks(
@@ -485,8 +484,8 @@ impl Editor {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(|s| s.range()).collect();
-        self.toggle_diff_hunks_in_ranges(ranges, cx);
+        let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(Selection::range).collect();
+        self.toggle_diff_hunks_in_ranges(&ranges, cx);
     }
 
     pub(super) fn toggle_staged_selected_diff_hunks(
@@ -495,7 +494,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(|s| s.range()).collect();
+        let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(Selection::range).collect();
         let task = self.save_buffers_for_ranges_if_needed(&ranges, cx);
         cx.spawn_in(window, async move |this, cx| {
             task.await?;
@@ -647,7 +646,7 @@ impl Editor {
         self.buffer.update(cx, |buffer, cx| {
             let ranges = vec![Anchor::Min..Anchor::Max];
             if !buffer.all_diff_hunks_expanded() && buffer.has_expanded_diff_hunks_in_ranges(&ranges, cx) {
-                buffer.collapse_diff_hunks(ranges, cx);
+                buffer.collapse_diff_hunks(&ranges, cx);
                 true
             } else {
                 false
@@ -707,9 +706,9 @@ impl Editor {
         .detach_and_log_err(cx);
     }
 
-    fn toggle_diff_hunks_in_ranges(&self, ranges: Vec<Range<Anchor>>, cx: &mut Context<Editor>) {
+    fn toggle_diff_hunks_in_ranges(&self, ranges: &[Range<Anchor>], cx: &mut Context<Editor>) {
         self.buffer.update(cx, |buffer, cx| {
-            let expand = !buffer.has_expanded_diff_hunks_in_ranges(&ranges, cx);
+            let expand = !buffer.has_expanded_diff_hunks_in_ranges(ranges, cx);
             buffer.expand_or_collapse_diff_hunks(ranges, expand, cx);
         });
     }

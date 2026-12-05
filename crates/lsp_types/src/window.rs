@@ -27,23 +27,13 @@ impl MessageType {
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowClientCapabilities {
-    /// Whether client supports handling progress notifications. If set
-    /// servers are allowed to report in `workDoneProgress` property in the
-    /// request specific server capabilities.
-    ///
-    /// @since 3.15.0.
+    /// If set, servers may report `workDoneProgress` in request specific server capabilities.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work_done_progress: Option<bool>,
 
-    /// Capabilities specific to the showMessage request.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_message: Option<ShowMessageRequestClientCapabilities>,
 
-    /// Client capabilities for the show document request.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_document: Option<ShowDocumentClientCapabilities>,
 }
@@ -60,9 +50,7 @@ pub struct ShowMessageRequestClientCapabilities {
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MessageActionItemCapabilities {
-    /// Whether the client supports additional attributes which
-    /// are preserved and send back to the server in the
-    /// request's response.
+    /// Whether additional attributes are preserved and sent back in the request's response.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub additional_properties_support: Option<bool>,
 }
@@ -73,9 +61,7 @@ pub struct MessageActionItem {
     /// A short title like 'Retry', 'Open Log' etc.
     pub title: String,
 
-    /// Additional attributes that the client preserves and
-    /// sends back to the server. This depends on the client
-    /// capability window.messageActionItem.additionalPropertiesSupport.
+    /// Preserved and sent back by the client if it supports `additionalPropertiesSupport`.
     #[serde(flatten)]
     pub properties: HashMap<String, MessageActionItemProperty>,
 }
@@ -131,39 +117,25 @@ pub struct ShowDocumentClientCapabilities {
     pub support: bool,
 }
 
-/// Params to show a document.
-///
-/// @since 3.16.0.
 #[derive(Debug, PartialEq, Eq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShowDocumentParams {
     /// The document uri to show.
     pub uri: Uri,
 
-    /// Indicates to show the resource in an external program.
-    /// To show for example `https://code.visualstudio.com/`
-    /// in the default WEB browser set `external` to `true`.
+    /// E.g. `true` opens a web URL in the default browser.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub external: Option<bool>,
 
-    /// An optional property to indicate whether the editor
-    /// showing the document should take focus or not.
-    /// Clients might ignore this property if an external
-    /// program in started.
+    /// Clients might ignore this if an external program is started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_focus: Option<bool>,
 
-    /// An optional selection range if the document is a text
-    /// document. Clients might ignore the property if an
-    /// external program is started or the file is not a text
-    /// file.
+    /// Clients might ignore this if an external program is started or the file is not a text file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection: Option<Range>,
 }
 
-/// The result of an show document request.
-///
-/// @since 3.16.0.
 #[derive(Debug, PartialEq, Eq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShowDocumentResult {

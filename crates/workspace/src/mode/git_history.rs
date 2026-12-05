@@ -114,9 +114,8 @@ impl Workspace {
         }
     }
 
-    /// What the history sidebar shows: the active history item's side card.
-    /// A zoomed history pane fills the area alone, without the sidebar, as
-    /// zooming hides docks and other panes in Editor mode.
+    /// A zoomed history pane fills the area alone without the sidebar, as zooming does in Editor
+    /// mode.
     pub(crate) fn git_history_side_card(&self, cx: &App) -> Option<gpui::AnyView> {
         if self.has_zoomed(WorkspaceMode::GitHistory, cx) {
             return None;
@@ -125,9 +124,8 @@ impl Workspace {
         item.side_card(cx)
     }
 
-    /// Moves focus from the history tab to the sidebar, or back (the left
-    /// dock's key, `CycleLeftDock`, in Git History mode). The side card owns
-    /// the focus handle, so focus lands on the first tab stop in the sidebar.
+    /// Bound to `CycleLeftDock` in Git History mode; the side card owns the focus handle, so focus
+    /// lands on the sidebar's first tab stop.
     pub(crate) fn toggle_git_history_sidebar_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         let sidebar = &self.git_history_sidebar_focus;
         if sidebar.contains_focused(window, cx) {
@@ -189,6 +187,7 @@ impl Workspace {
         )
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn split_git_history_pane(
         &mut self,
         pane: Entity<Pane>,

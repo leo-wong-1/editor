@@ -97,7 +97,7 @@ impl Repository {
         request_tx: Sender<Oid>,
         cx: &mut Context<Self>,
     ) {
-        let repository_state = self.repository_state.clone();
+        let repository_state = self.state.clone();
 
         cx.background_spawn(async move {
             let repo_state = repository_state.await;
@@ -117,13 +117,13 @@ impl Repository {
 
     pub fn graph_data(
         &mut self,
-        log_source: LogSource,
+        log_source: &LogSource,
         log_order: LogOrder,
         range: Range<usize>,
         cx: &mut Context<Self>,
     ) -> GraphDataResponse<'_> {
         let initial_commit_data = self.initial_graph_data.entry((log_source.clone(), log_order)).or_insert_with(|| {
-            let state = self.repository_state.clone();
+            let state = self.state.clone();
             let log_source = log_source.clone();
 
             let fetch_task = cx.spawn(async move |repository, cx| {
@@ -290,7 +290,7 @@ impl Repository {
     }
 
     fn open_commit_data_handler(&self, cx: &Context<Self>) -> CommitDataHandler {
-        let state = self.repository_state.clone();
+        let state = self.state.clone();
         let (result_tx, result_rx) = async_channel::bounded::<(Oid, CommitData)>(64);
         let (request_tx, request_rx) = async_channel::unbounded::<Oid>();
 

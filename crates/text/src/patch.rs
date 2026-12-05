@@ -194,11 +194,7 @@ where
         }
     }
 
-    /// Returns the edit that touches the given old position.
-    ///
-    /// An edit is considered to touch the given old position if edit.old.start <= old <= edit.old.end (note, inclusive on the right).
-    ///
-    /// If there are no edits touching the given old position, an empty edit with appropriate (empty) old and new ranges is returned.
+    /// Touching means `old.start <= old <= old.end`, inclusive on the right; returns an empty edit if none.
     pub fn edit_for_old_position(&self, old: T) -> Edit<T> {
         let edits = self.edits();
 

@@ -1,134 +1,5 @@
-//! # Undo Manager
-//!
-//! ## Operations and Results
-//!
-//! Undo and Redo actions execute an operation against the filesystem, producing
-//! a result that is recorded back into the history in place of the original
-//! entry. Each result is the semantic inverse of its paired operation, so the
-//! cycle can repeat for continued undo and redo.
-//!
-//! ```text
-//!  Operations                            Results
-//!  ─────────────────────────────────  ──────────────────────────────────────
-//!  Create(ProjectPath)               →  Created(ProjectPath)
-//!  Trash(ProjectPath)                →  Trashed(WorktreeId, TrashId)
-//!  Rename(ProjectPath, ProjectPath)  →  Renamed(ProjectPath, ProjectPath)
-//!  Restore(WorktreeId, TrashId)      →  Restored(ProjectPath)
-//!  Batch(Vec<Operation>)             →  Batch(Vec<Result>)
-//! ```
-//!
-//!
-//! ## History and Cursor
-//!
-//! The undo manager maintains an operation history with a cursor position (↑).
-//! Recording an operation appends it to the history and advances the cursor to
-//! the end. The cursor separates past entries (left of ↑) from future entries
-//! (right of ↑).
-//!
-//! ─ **Undo**: Takes the history entry just *before* ↑, executes its inverse,
-//!   records the result back in its place, and moves ↑ one step to the left.
-//! ─ **Redo**: Takes the history entry just *at* ↑, executes its inverse,
-//!   records the result back in its place, and advances ↑ one step to the right.
-//!
-//!
-//! ## Example
-//!
-//! User Operation  Create(src/main.rs)
-//! History
-//!     0 Created(src/main.rs)
-//!     1 +++cursor+++.
-//!
-//! User Operation  Rename(README.md, readme.md)
-//! History
-//!     0 Created(src/main.rs)
-//!     1 Renamed(README.md, readme.md)
-//!     2 +++cursor+++.
-//!
-//! User Operation  Create(CONTRIBUTING.md)
-//! History
-//!     0 Created(src/main.rs)
-//!     1 Renamed(README.md, readme.md)
-//!     2 Created(CONTRIBUTING.md) ──┐
-//!     3 +++cursor+++               │(before the cursor)
-//!                                  │
-//!   ┌──────────────────────────────┴─────────────────────────────────────────────┐
-//!     Redoing will take the result at the cursor position, convert that into the
-//!     operation that can revert that result, execute that operation and replace
-//!     the result in the history with the new result, obtained from running the
-//!     inverse operation, advancing the cursor position.
-//!   └──────────────────────────────┬─────────────────────────────────────────────┘
-//!                                  │
-//!                                  │
-//! User Operation  Undo             v
-//! Execute         Created(CONTRIBUTING.md) ────────> Trash(CONTRIBUTING.md)
-//! Record          Trashed(WorktreeId(1), TrashId(1))
-//! History
-//!     0 Created(src/main.rs)
-//!     1 Renamed(README.md, readme.md) ─────┐
-//!     2 +++cursor+++                       │(before the cursor)
-//!     2 Trashed(WorktreeId(1), TrashId(1)) │
-//!                                          │
-//! User Operation  Undo                     v
-//! Execute         Renamed(README.md, readme.md) ───> Rename(readme.md, README.md)
-//! Record          Renamed(readme.md, README.md)
-//! History
-//!     0 Created(src/main.rs)
-//!     1 +++cursor+++
-//!     1 Renamed(readme.md, README.md) ─────┐ (at the cursor)
-//!     2 Trashed(WorktreeId(1), TrashId(1)) │
-//!                                          │
-//!   ┌──────────────────────────────────────┴─────────────────────────────────────┐
-//!     Redoing will take the result at the cursor position, convert that into the
-//!     operation that can revert that result, execute that operation and replace
-//!     the result in the history with the new result, obtained from running the
-//!     inverse operation, advancing the cursor position.
-//!   └─────────────────────────────────────┬──────────────────────────────────────┘
-//!                                         │
-//!                                         │
-//! User Operation  Redo                    v
-//! Execute         Renamed(readme.md, README.md) ───> Rename(README.md, readme.md)
-//! Record          Renamed(README.md, readme.md)
-//! History
-//!     0 Created(src/main.rs)
-//!     1 Renamed(README.md, readme.md)
-//!     2 +++cursor+++
-//!     2 Trashed(WorktreeId(1), TrashId(1)) ─┐ (at the cursor)
-//!                                 │
-//! User Operation  Redo            v
-//! Execute         Trashed(WorktreeId(1), TrashId(1)) ─> Restore(WorktreeId(1), TrashId(1))
-//! Record          Restored(ProjectPath)
-//! History
-//!     0 Created(src/main.rs)
-//!     1 Renamed(README.md, readme.md)
-//!     2 Restored(ProjectPath)
-//!     2 +++cursor+++.
-
-//!
-//! create A;                                                      A
-//! rename A -> B;                                                 B
-//! undo (rename B -> A)       (takes 10s for some reason)         B (still b cause it's hanging for 10s)
-//! remove B                                                       _
-//! create B                                                       B
-//! put important content in B                                     B
-//! undo manger renames (does not hang)                            A
-//! remove A                                                       _
-//! user sad.
-
-//!
-//! create A;                                                      A
-//! rename A -> B;                                                 B
-//! undo (rename B -> A)       (takes 10s for some reason)         B (still b cause it's hanging for 10s)
-//! create C                                                       B
-//! -- src/c.rs
-//!    --
-
-//!
-//! create docs/files/ directory                                   docs/files/
-//! create docs/files/a.txt                                        docs/files/
-//! undo (rename B -> A)       (takes 10s for some reason)         B (still b cause it's hanging for 10s)
-//! create C                                                       B
-//! -- src/c.rs
-//!    --
+//! Undo and redo execute the inverse of a history entry and record its result in that entry's
+//! place, so the cycle can repeat; the cursor separates past entries from future ones.
 
 //! List of "tainted files" that the user may not operate on.
 
@@ -177,9 +48,8 @@ enum Operation {
     Rename(ProjectPath, ProjectPath),
     Restore(WorktreeId, TrashId),
     Batch(Vec<Operation>),
-    /// Creates an empty directory, idempotently.
-    /// Meant to only be used when decomposing a [`Self::Rename`] that has to
-    /// create parent directories.
+    /// Idempotent; only for decomposing a [`Self::Rename`] that has to create
+    /// parent directories.
     CreateDir(ProjectPath),
     /// Removes a directory, but only if it is empty.
     /// Meant to only be used when decomposing a [`Self::Rename`].
@@ -187,9 +57,7 @@ enum Operation {
 }
 
 impl Operation {
-    /// Attempts to execute the operation, returning an `Err` if the operation
-    /// failed to execute or `Ok(None)` if the operation was cancelled by the
-    /// user, for example, cancelling trashing a file with unsaved edits.
+    /// `Ok(None)` when the user cancelled, e.g. trashing a file with unsaved edits.
     async fn execute(self, undo_manager: &Inner, cx: &mut AsyncApp) -> Result<Option<Change>> {
         let change = match self {
             Operation::Trash(project_path) => {
@@ -226,13 +94,8 @@ impl Operation {
         Ok(Some(change))
     }
 
-    /// Same as [`Self::execute`], but assumes the operation has already been
-    /// confirmed in order to avoid showing confirmation modals to the user.
-    ///
-    /// Useful in scenarios where undoing a batch of operations would lead to
-    /// multiple files being trashed, in which case we only ask the user once
-    /// whether they'd like to trash the files, and then execute each trash
-    /// operation without confirming each file one by one.
+    /// Skips confirmation, so a batch that trashes several files asks the user
+    /// only once.
     async fn execute_confirmed(self, undo_manager: &Inner, cx: &mut AsyncApp) -> Result<Change> {
         let change = match self {
             Operation::Trash(project_path) => {
@@ -297,21 +160,13 @@ pub(crate) enum Change {
 impl Change {
     fn into_inverse(self) -> Operation {
         match self {
-            Change::Created(project_path) => Operation::Trash(project_path),
+            Change::Created(project_path) | Change::Restored(project_path) => Operation::Trash(project_path),
             Change::Trashed(worktree_id, trash_id) => Operation::Restore(worktree_id, trash_id),
             Change::Renamed(from, to) => Operation::Rename(to, from),
-            Change::Restored(project_path) => Operation::Trash(project_path),
             Change::DirCreated(path) => Operation::RemoveDir(path),
             Change::DirRemoved(path) => Operation::CreateDir(path),
-            // When inverting a batch of operations, we reverse the order of
-            // operations to handle dependencies between them. For example, if a
-            // batch contains the following order of operations:
-            //
-            // 1. Create `src/`
-            // 2. Create `src/main.rs`
-            //
-            // If we first tried to revert the directory creation, it would fail
-            // because there's still files inside the directory.
+            // Invert a batch in reverse so dependents go first, e.g. a file is
+            // removed before the directory created for it.
             Change::Batched(changes) => Operation::Batch(changes.into_iter().rev().map(Change::into_inverse).collect()),
         }
     }
@@ -472,41 +327,13 @@ impl Inner {
             return Ok(());
         }
 
-        // Undo failure:
-        //
-        // History
-        // 	0 Created(src/main.rs)
-        // 	1 Renamed(README.md, readme.md) ─┐
-        //     2 +++cursor+++                │(before the cursor)
-        // 	2 Trashed(WorktreeId(1), TrashId(1)) │
-        //                                   │
-        // User Operation  Undo              v
-        // Failed execute  Renamed(README.md, readme.md) ───> Rename(readme.md, README.md)
-        // Record nothing
-        // History
-        // 	0 Created(src/main.rs)
-        //     1 +++cursor+++
-        // 	1 Trashed(WorktreeId(1), TrashId(1)) ---------
-        //                                             |(at the cursor)
-        // User Operation  Redo                        v
-        // Execute         Trashed(WorktreeId(1), TrashId(1)) ─> Restore(WorktreeId(1), TrashId(1))
-        // Record          Restored(ProjectPath)
-        // History
-        // 	0 Created(src/main.rs)
-        // 	1 Restored(ProjectPath)
-        //  1 +++cursor+++
-
-        // We always want to move the cursor back regardless of whether undoing
-        // succeeds or fails, otherwise the cursor could end up pointing to a
-        // position outside of the history, as we remove the change before the
-        // cursor, in case undo fails.
-        let before_cursor = self.cursor - 1; // see docs above
+        // Step back even if undo fails, as the change is removed before executing,
+        // or the cursor could point outside of the history.
+        let before_cursor = self.cursor - 1;
         self.cursor -= 1; // take a step back into the past
 
-        // If undoing fails, the user would be in a stuck state from which
-        // manual intervention would likely be needed in order to undo. As such,
-        // we remove the change from the `history` even before attempting to
-        // execute its inversion.
+        // Remove the change before executing its inverse, so a failure doesn't
+        // leave the user stuck retrying it.
         let change = self.history.remove(before_cursor).expect("we can undo");
         let operation = change.clone().into_inverse();
 
@@ -525,10 +352,8 @@ impl Inner {
             return Ok(());
         }
 
-        // If redoing fails, the user would be in a stuck state from which
-        // manual intervention would likely be needed in order to redo. As such,
-        // we remove the change from the `history` even before attempting to
-        // execute its inversion.
+        // Remove the change before executing its inverse, so a failure doesn't
+        // leave the user stuck retrying it.
         let change = self.history.remove(self.cursor).expect("we can redo");
         let operation = change.clone().into_inverse();
         match operation.execute(self, cx).await? {
@@ -577,10 +402,7 @@ impl Inner {
             (project_path_display(project, from, cx), project_path_display(project, to, cx))
         });
 
-        // Since the Project Panel's rename operation is used for both renaming
-        // and moving files and directories, we'll assume that, if both paths
-        // share the parent folder, then it was a simple rename, otherwise it
-        // was a move.
+        // Rename also moves, so it is a rename only when both paths share a parent.
         let operation = if from.path.parent() == to.path.parent() { "rename" } else { "move" };
 
         let res: Result<Task<Result<CreatedEntry>>> = workspace.update(cx, |workspace, cx| {
@@ -657,11 +479,8 @@ impl Inner {
         Ok(())
     }
 
-    /// Trashes the specified `project_path` after prompting the user for
-    /// confirmation. If the path has unsaved changes, the prompt also lets the
-    /// user save or discard them.
-    ///
-    /// Returns `Ok(None)` if the user cancels the operation.
+    /// The prompt lets the user save or discard unsaved changes. `Ok(None)` if the
+    /// user cancels.
     async fn trash(&self, project_path: &ProjectPath, cx: &mut AsyncApp) -> Result<Option<TrashId>> {
         let Some(workspace) = self.workspace.upgrade() else {
             return Err(anyhow!("Failed to obtain workspace."));
@@ -750,16 +569,15 @@ impl Inner {
             })
     }
 
-    /// Displays a notification with the provided `title` and `error`. The
-    /// `error` is rendered as markdown, so file names wrapped in backticks show
-    /// up as inline code.
+    /// `error` is rendered as markdown, so backticked file names show as inline code.
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn show_error(title: impl Into<SharedString>, workspace: WeakEntity<Workspace>, error: String, cx: &mut AsyncApp) {
         let title = title.into();
         workspace
             .update(cx, move |workspace, cx| {
                 let notification_id = NotificationId::Named(SharedString::new_static("project_panel_undo"));
 
-                workspace.show_notification(notification_id, cx, move |cx| {
+                workspace.show_notification(&notification_id, cx, move |cx| {
                     cx.new(move |cx| {
                         let markdown = cx.new(|cx| Markdown::new(error.into(), None, None, cx));
                         MessageNotification::new_from_builder(cx, move |window, cx| {
@@ -774,12 +592,7 @@ impl Inner {
             .ok();
     }
 
-    /// Prompts the user to confirm whether they really want to trash the file.
-    /// In the case the file has unsaved changes, the prompt will ask whether
-    /// the user wants to save or discard these changes.
-    ///
-    /// Returns `true` if the user confirmed they want to trash the file,
-    /// `false` otherwise.
+    /// With unsaved changes the prompt asks whether to save or discard them.
     async fn confirm_trash(&self, project_path: &ProjectPath, name: &str, cx: &mut AsyncApp) -> Result<bool> {
         let open_item = self.workspace.update(cx, |workspace, cx| {
             workspace.panes().iter().find_map(|pane| {
@@ -800,14 +613,6 @@ impl Inner {
         Pane::save_item(project, pane, item.as_ref(), SaveIntent::Close, &mut async_window_cx).await
     }
 
-    /// Prompts the user to confirm whether they really want to trash all of the
-    /// provided `trash_paths`.
-    ///
-    /// Meant to be used when executing a batch of operations that will lead to
-    /// one or more paths being trashed.
-    ///
-    /// Returns `true` if the user confirmed they want to trash the files,
-    /// `false` otherwise.
     async fn confirm_batch_trash(&self, trash_paths: Vec<&ProjectPath>, cx: &mut AsyncApp) -> Result<bool> {
         let (names, dirty_buffers) = self.workspace.update(cx, |workspace, cx| {
             let project = workspace.project().read(cx);
@@ -824,10 +629,6 @@ impl Inner {
         self.trash_prompt(&names, dirty_buffers, cx).await
     }
 
-    /// Prompts the user to confirm whether they actually want to trash the
-    /// file.
-    ///
-    /// Returns `true` if the user confirms, `false` otherwise.
     async fn trash_prompt<S>(&self, names: &[S], dirty_buffers: usize, cx: &mut AsyncApp) -> Result<bool>
     where
         S: AsRef<str>,

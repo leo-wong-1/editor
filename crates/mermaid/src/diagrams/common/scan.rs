@@ -1,10 +1,5 @@
-//! Lexer rules that Mermaid's journey and timeline grammars have in common, ported from the
-//! compiled Jison rules: comments, whitespace, and the `accTitle` and `accDescr` statements.
-//! Port of Pele's `src/diagrams/common/scan.ts`.
-//!
-//! Offsets are UTF-8. Pele reads UTF-16 code units, so a test of the unit after a character
-//! sees the second half of a surrogate pair after a supplementary character, which no ASCII test
-//! matches.
+//! Lexer rules shared by Mermaid's journey and timeline grammars, ported from the compiled Jison
+//! rules via Pele's `src/diagrams/common/scan.ts`, on UTF-8 offsets.
 
 use crate::util::chars::is_space;
 
@@ -35,9 +30,8 @@ fn char_at(src: &str, p: usize) -> Option<char> {
     src.get(p..)?.chars().next()
 }
 
-/// Skips comments and whitespace, and stops at a line break that starts a token, which is a
-/// `NEWLINE`. Jison compiles `\%%` to a single `%`, so one percent sign starts a comment, and the
-/// second comment rule takes any character before `%%` with it, a line break included.
+/// Stops at a line break that starts a `NEWLINE` token. Jison compiles `\%%` to `%`, so one percent
+/// starts a comment, and the second comment rule swallows anything before `%%`, line breaks too.
 pub(crate) fn skip_trivia(src: &str, from: usize) -> usize {
     let bytes = src.as_bytes();
     let n = src.len();
@@ -82,9 +76,8 @@ fn skip_space(src: &str, from: usize) -> usize {
     p
 }
 
-/// Lexes an `accTitle` or `accDescr` statement at `p` into `out` and returns where it ends, or
-/// `p` when there is none. The token types `acc_title`, `acc_title_value`, `acc_descr`,
-/// `acc_descr_value`, and `acc_descr_multiline_value` are numbered consecutively from `first`.
+/// Returns `p` when there is no statement. The five accessibility token types are numbered
+/// consecutively from `first`.
 pub(crate) fn accessibility<'a>(src: &'a str, p: usize, out: &mut Tokens<'a>, first: u16) -> usize {
     let descr = keyword_at(src, p, "accdescr");
     if !descr && !keyword_at(src, p, "acctitle") {

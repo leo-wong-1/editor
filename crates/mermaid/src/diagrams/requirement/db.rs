@@ -224,11 +224,7 @@ impl RequirementDb {
         }
     }
 
-    /// Adds style declarations to the named nodes.
-    ///
-    /// # Errors
-    ///
-    /// Returns a limit error past the most copied declarations.
+    /// Fails past the most copied declarations.
     pub(crate) fn set_css_style(&mut self, ids: &[&str], styles: &[String]) -> Result<(), Error> {
         for id in ids {
             // Mermaid stops at the first unknown id, leaving the rest of the list unstyled.
@@ -246,11 +242,7 @@ impl RequirementDb {
         Ok(())
     }
 
-    /// Adds classes to the named nodes, with the declarations they define so far.
-    ///
-    /// # Errors
-    ///
-    /// Returns a limit error past the most copied declarations.
+    /// Adds classes with the declarations they define so far; fails past the most copied declarations.
     pub(crate) fn set_class(&mut self, ids: &[&str], class_names: &[&str]) -> Result<(), Error> {
         for id in ids {
             let Some(node) = self.node(id) else {
@@ -270,11 +262,8 @@ impl RequirementDb {
         Ok(())
     }
 
-    /// Defines classes, and adds their declarations to the nodes that already have them.
-    ///
-    /// # Errors
-    ///
-    /// Returns a limit error past the most copied declarations.
+    /// Also adds the declarations to nodes that already have the classes; fails past the most
+    /// copied declarations.
     pub(crate) fn define_class(&mut self, ids: &[&str], style: &[String]) -> Result<(), Error> {
         let split: Vec<String> = style.iter().flat_map(|s| s.split(',')).map(str::to_owned).collect();
         for &id in ids {

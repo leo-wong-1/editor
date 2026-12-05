@@ -156,9 +156,8 @@ fn measure(shape: &C4Element, size: f64, small: f64, width: f64) -> (Box, [Label
     (shape_box, labels, text_h)
 }
 
-/// Places boxes left to right in rows of `per_row`, from (0, 0), and returns the width and
-/// height the rows take. Shapes are stretched to the height of their row. Boundaries keep their
-/// own.
+/// Places boxes in rows of `per_row` from (0, 0), returning the rows' extent. Shapes stretch to
+/// their row's height; boundaries keep their own.
 fn rows(boxes: &mut [Box], ids: &[usize], per_row: f64, gap_x: f64, gap_y: f64, stretch: bool) -> (f64, f64) {
     // A row size too large to count in is as good as all of them.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a positive whole number, saturated")]

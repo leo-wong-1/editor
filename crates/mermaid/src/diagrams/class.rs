@@ -29,12 +29,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed class model: Pele's `ClassDb`.
 pub(crate) use db::ClassDb as Model;
 
-/// Parses preprocessed class diagram `source`, as Pele's `classDiagram.parse` does. `title`
-/// comes from front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `classDiagram.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     if let Some(title) = title.filter(|title| !title.is_empty()) {

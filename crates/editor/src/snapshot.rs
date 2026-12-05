@@ -14,6 +14,7 @@ use super::Editor;
 use super::EditorSnapshot;
 use super::GutterDimensions;
 use super::MIN_LINE_NUMBER_DIGITS;
+use crate::DisplayMap;
 use crate::display_map::DisplayRow;
 use crate::display_map::DisplaySnapshot;
 // lint: expect(module_cycle)
@@ -56,7 +57,7 @@ impl Editor {
             placeholder_display_snapshot: self
                 .placeholder_display_map
                 .as_ref()
-                .map(|display_map| display_map.update(cx, |map, cx| map.snapshot(cx))),
+                .map(|display_map| display_map.update(cx, DisplayMap::snapshot)),
             gutter_hovered: self.gutter_hovered,
         }
     }
@@ -64,6 +65,9 @@ impl Editor {
 
 impl EditorSnapshot {
     pub(crate) fn display_row_for_inline_code_action(&self, buffer_point: Point) -> Option<DisplayRow> {
+        const INLINE_SLOT_CHAR_LIMIT: u32 = 4;
+        const MAX_ALTERNATE_DISTANCE: u32 = 8;
+
         if self.is_line_folded(MultiBufferRow(buffer_point.row)) {
             return None;
         }
@@ -72,9 +76,6 @@ impl EditorSnapshot {
         if line_indent.is_line_blank() {
             return None;
         }
-
-        const INLINE_SLOT_CHAR_LIMIT: u32 = 4;
-        const MAX_ALTERNATE_DISTANCE: u32 = 8;
 
         let is_valid_row = |row_candidate: u32| -> bool {
             if self.is_line_folded(MultiBufferRow(row_candidate)) {
@@ -164,7 +165,7 @@ impl EditorSnapshot {
     }
 
     pub(crate) fn placeholder_text(&self) -> Option<String> {
-        self.placeholder_display_snapshot.as_ref().map(|display_map| display_map.text())
+        self.placeholder_display_snapshot.as_ref().map(DisplaySnapshot::text)
     }
 
     // lint: expect(module_cycle)
@@ -200,9 +201,10 @@ impl EditorSnapshot {
             };
 
             let git_blame_entries_width = self.git_blame_gutter_max_author_length.map(|max_author_length| {
+                const MAX_RELATIVE_TIMESTAMP: &str = "2 years, 11 months ago";
+
                 // lint: expect(module_cycle)
                 let renderer = Arc::clone(&cx.global::<GlobalBlameRenderer>().0);
-                const MAX_RELATIVE_TIMESTAMP: &str = "2 years, 11 months ago";
 
                 // lint: expect(module_cycle)
                 let max_char_count = max_author_length.min(renderer.max_author_length())
@@ -218,9 +220,8 @@ impl EditorSnapshot {
             let left_padding = git_blame_entries_width.unwrap_or(Pixels::ZERO)
                 + if !is_singleton {
                     ch_width * 4.0
-                // runnables and the copy-file-location hover button share this space;
-                // the hover button is always available, so only an explicit opt-out
-                // (e.g. previews) drops it
+                // Shared by runnables and the always-available copy-file-location button; only an explicit opt-out
+                // (e.g. previews) drops it.
                 } else if self.show_runnables != Some(false) {
                     ch_width * 3.0
                 } else if show_git_gutter && show_line_numbers {

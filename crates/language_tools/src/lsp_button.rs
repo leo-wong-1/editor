@@ -504,7 +504,7 @@ impl LanguageServerState {
                                 .update(cx, |lsp_store, cx| {
                                     lsp_store
                                         .stop_language_servers_for_buffers(
-                                            Vec::new(),
+                                            &[],
                                             FxHashSet::from_iter([server_selector_for_stop.clone()]),
                                             cx,
                                         )
@@ -662,10 +662,8 @@ impl LanguageServers {
         }
     }
 
-    /// Drop all id-keyed state for a server that has been removed (stopped or
-    /// reaching end-of-life via restart). `binary_statuses` is intentionally
-    /// preserved — it is keyed by name and shared across restart cycles to
-    /// drive the "Downloading… → Starting…" status UX.
+    /// `binary_statuses` is kept: it is keyed by name and shared across restarts to
+    /// drive the "Downloading… → Starting…" status.
     fn remove_server(&mut self, server_id: LanguageServerId) {
         self.health_statuses.remove(&server_id);
         for servers_for_path in self.servers_per_buffer_abs_path.values() {
@@ -720,8 +718,7 @@ enum LspMenuItem {
 impl LspMenuItem {
     fn server_info(&self) -> Option<ServerInfo> {
         match self {
-            Self::Header { .. } => None,
-            Self::ToggleServersButton { .. } => None,
+            Self::Header { .. } | Self::ToggleServersButton { .. } => None,
             Self::WithHealthCheck { server_id, health, binary_status, .. } => Some(ServerInfo {
                 name: health.name.clone(),
                 id: *server_id,
@@ -961,17 +958,11 @@ impl LspButton {
                         can_restart_all = false;
                         can_stop_all |= true;
                     }
-                    BinaryStatus::Starting => {
+                    BinaryStatus::Starting | BinaryStatus::Stopping => {
                         can_restart_all = false;
                         can_stop_all = false;
                     }
-                    BinaryStatus::Stopping => {
-                        can_restart_all = false;
-                        can_stop_all = false;
-                    }
-                    BinaryStatus::Stopped => {}
-                    BinaryStatus::NotInstalled { .. } => {}
-                    BinaryStatus::Failed { .. } => {}
+                    BinaryStatus::Stopped | BinaryStatus::NotInstalled { .. } | BinaryStatus::Failed { .. } => {}
                 }
 
                 if let Some(worktrees_for_name) = server_names_to_worktrees.get(server_name)
@@ -1071,7 +1062,7 @@ impl StatusItemView for LspButton {
                         .excerpts()
                         .map(|excerpt| excerpt.context.start.buffer_id),
                 );
-                let _editor_subscription =
+                let editor_subscription =
                     cx.subscribe_in(&editor, window, |lsp_button, _, e: &EditorEvent, window, cx| match e {
                         EditorEvent::BufferRangesUpdated { buffer, .. } => {
                             let updated = lsp_button.server_state.update(cx, |state, cx| {
@@ -1108,8 +1099,11 @@ impl StatusItemView for LspButton {
                         _ => {}
                     });
                 self.server_state.update(cx, |state, _| {
-                    state.active_editor =
-                        Some(ActiveEditor { editor: editor.downgrade(), _editor_subscription, editor_buffers });
+                    state.active_editor = Some(ActiveEditor {
+                        editor: editor.downgrade(),
+                        _editor_subscription: editor_subscription,
+                        editor_buffers,
+                    });
                 });
                 self.refresh_lsp_menu(true, window, cx);
             }

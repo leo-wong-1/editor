@@ -26,7 +26,6 @@ use gpui::MouseButton;
 use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::ScrollHandle;
-use gpui::SharedString;
 use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
 use gpui::StyleRefinement;
@@ -211,17 +210,13 @@ pub(crate) fn hover_at_inlay(
     }))
 }
 
-/// Hides the type information popup.
-/// Triggered by the `Hover` action when the cursor is not over a symbol or when the
-/// selections changed.
+/// Triggered by `Hover` when the cursor is not over a symbol, or when the selections changed.
 pub(crate) fn hide_hover(editor: &mut Editor, cx: &mut Context<Editor>) -> bool {
     editor.hover_state.hint_hover_task = None;
     hide_popovers(editor, cx)
 }
 
-/// Queries the LSP and shows type info and documentation
-/// about the symbol the mouse is currently hovering over.
-/// Triggered by the `Hover` action when the cursor may be over a symbol.
+/// Triggered by `Hover` when the cursor may be over a symbol.
 fn show_hover(
     editor: &mut Editor,
     anchor: Anchor,
@@ -906,8 +901,8 @@ fn parse_file_link(link: &str) -> Option<(PathBuf, Option<String>)> {
     Some((path, fragment))
 }
 
-pub fn open_markdown_url(workspace: Option<Entity<Workspace>>, link: SharedString, window: &mut Window, cx: &mut App) {
-    if let Some((path, fragment)) = parse_file_link(&link)
+pub fn open_markdown_url(workspace: Option<Entity<Workspace>>, link: &str, window: &mut Window, cx: &mut App) {
+    if let Some((path, fragment)) = parse_file_link(link)
         && let Some(workspace) = workspace
     {
         workspace.update(cx, |workspace, cx| {
@@ -954,10 +949,10 @@ pub fn open_markdown_url(workspace: Option<Entity<Workspace>>, link: SharedStrin
 
     if let Some(workspace) = workspace {
         workspace.update(cx, |workspace, cx| {
-            workspace.open_url_or_file(&link, None, window, cx);
+            workspace.open_url_or_file(link, None, window, cx);
         });
     } else {
-        cx.open_url(&link);
+        cx.open_url(link);
     }
 }
 
@@ -1199,7 +1194,7 @@ impl InfoPopover {
                                 .on_url_click(move |link, window, cx| {
                                     open_markdown_url(
                                         this2.read_with(cx, |editor, _| editor.workspace()).ok().flatten(),
-                                        link,
+                                        &link,
                                         window,
                                         cx,
                                     );

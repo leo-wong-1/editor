@@ -192,25 +192,17 @@ impl Default for ClickEvent {
 }
 
 impl ClickEvent {
-    /// Returns the modifiers that were held during the click event.
-    ///
-    /// `Keyboard`: The keyboard click events never have modifiers.
-    /// `Mouse`: Modifiers that were held during the mouse key up event.
+    /// Mouse clicks report the modifiers held at mouse up; keyboard clicks never have modifiers.
     pub fn modifiers(&self) -> Modifiers {
         match self {
-            // Click events are only generated from keyboard events _without any modifiers_, so we know the modifiers are always Default
+            // Keyboard clicks are only generated from keystrokes without modifiers
             ClickEvent::Keyboard(_) => Modifiers::default(),
-            // Click events on the web only reflect the modifiers for the keyup event,
-            // tested via observing the behavior of the `ClickEvent.shiftKey` field in Chrome 138
-            // under various combinations of modifiers and keyUp / keyDown events.
+            // Matches the web, where click modifiers reflect only the keyup event (verified in Chrome 138)
             ClickEvent::Mouse(event) => event.up.modifiers,
         }
     }
 
-    /// Returns the position of the click event.
-    ///
-    /// `Keyboard`: The bottom left corner of the clicked hitbox
-    /// `Mouse`: The position of the mouse when the button was released.
+    /// Keyboard clicks report the bottom left corner of the clicked hitbox; mouse clicks the release position.
     pub fn position(&self) -> Point<Pixels> {
         match self {
             ClickEvent::Keyboard(event) => event.bounds.bottom_left(),
@@ -218,10 +210,6 @@ impl ClickEvent {
         }
     }
 
-    /// Returns the mouse position of the click event.
-    ///
-    /// `Keyboard`: None
-    /// `Mouse`: The position of the mouse when the button was released.
     pub const fn mouse_position(&self) -> Option<Point<Pixels>> {
         match self {
             ClickEvent::Keyboard(_) => None,
@@ -229,10 +217,6 @@ impl ClickEvent {
         }
     }
 
-    /// Returns if this was a right click.
-    ///
-    /// `Keyboard`: false
-    /// `Mouse`: Whether the right button was pressed and released.
     pub fn is_right_click(&self) -> bool {
         match self {
             ClickEvent::Keyboard(_) => false,
@@ -242,10 +226,6 @@ impl ClickEvent {
         }
     }
 
-    /// Returns if this was a middle click.
-    ///
-    /// `Keyboard`: false
-    /// `Mouse`: Whether the middle button was pressed and released.
     pub fn is_middle_click(&self) -> bool {
         match self {
             ClickEvent::Keyboard(_) => false,
@@ -255,10 +235,7 @@ impl ClickEvent {
         }
     }
 
-    /// Returns whether the click was a standard click.
-    ///
-    /// `Keyboard`: Always true
-    /// `Mouse`: Left button pressed and released.
+    /// Keyboard clicks always count as standard; mouse clicks only for the left button.
     pub fn standard_click(&self) -> bool {
         match self {
             ClickEvent::Keyboard(_) => true,
@@ -266,10 +243,7 @@ impl ClickEvent {
         }
     }
 
-    /// Returns whether the click focused the element.
-    ///
-    /// `Keyboard`: false, keyboard clicks only work if an element is already focused
-    /// `Mouse`: Whether this was the first focusing click.
+    /// Always false for keyboard clicks, which only work if an element is already focused.
     pub const fn first_focus(&self) -> bool {
         match self {
             ClickEvent::Keyboard(_) => false,
@@ -277,10 +251,6 @@ impl ClickEvent {
         }
     }
 
-    /// Returns the click count of the click event.
-    ///
-    /// `Keyboard`: Always 1
-    /// `Mouse`: Count of clicks from MouseUpEvent.
     pub const fn click_count(&self) -> usize {
         match self {
             ClickEvent::Keyboard(_) => 1,
@@ -394,17 +364,13 @@ impl Default for ScrollDelta {
     }
 }
 
-/// A pinch gesture event from the platform, generated when the user performs
-/// a pinch-to-zoom gesture (typically on a trackpad).
-///
+/// A trackpad pinch-to-zoom gesture.
 #[derive(Clone, Debug, Default)]
 pub struct PinchEvent {
     /// The position of the pinch center on the window.
     pub position: Point<Pixels>,
 
-    /// The zoom delta for this event.
-    /// Positive values indicate zooming in, negative values indicate zooming out.
-    /// For example, 0.1 represents a 10% zoom increase.
+    /// Positive zooms in; 0.1 is a 10% increase.
     pub delta: f32,
 
     /// The modifiers that were held down during the pinch gesture.
@@ -443,10 +409,7 @@ impl ScrollDelta {
         }
     }
 
-    /// Combines two scroll deltas into one.
-    /// If the signs of the deltas are the same (both positive or both negative),
-    /// the deltas are added together. If the signs are opposite, the second delta
-    /// (other) is used, effectively overriding the first delta.
+    /// Same-signed deltas add up; an opposite-signed `other` replaces `self`.
     pub fn coalesce(self, other: ScrollDelta) -> ScrollDelta {
         match (self, other) {
             (ScrollDelta::Pixels(a), ScrollDelta::Pixels(b)) => {
@@ -532,9 +495,9 @@ pub enum PlatformInput {
 impl PlatformInput {
     pub(crate) fn mouse_event(&self) -> Option<&dyn Any> {
         match self {
-            PlatformInput::KeyDown { .. } => None,
-            PlatformInput::KeyUp { .. } => None,
-            PlatformInput::ModifiersChanged { .. } => None,
+            PlatformInput::KeyDown { .. } | PlatformInput::KeyUp { .. } | PlatformInput::ModifiersChanged { .. } => {
+                None
+            }
             PlatformInput::MouseDown(event) => Some(event),
             PlatformInput::MouseUp(event) => Some(event),
             PlatformInput::MouseMove(event) => Some(event),
@@ -550,13 +513,13 @@ impl PlatformInput {
             PlatformInput::KeyDown(event) => Some(event),
             PlatformInput::KeyUp(event) => Some(event),
             PlatformInput::ModifiersChanged(event) => Some(event),
-            PlatformInput::MouseDown(_) => None,
-            PlatformInput::MouseUp(_) => None,
-            PlatformInput::MouseMove(_) => None,
-            PlatformInput::MousePressure(_) => None,
-            PlatformInput::MouseExited(_) => None,
-            PlatformInput::ScrollWheel(_) => None,
-            PlatformInput::Pinch(_) => None,
+            PlatformInput::MouseDown(_)
+            | PlatformInput::MouseUp(_)
+            | PlatformInput::MouseMove(_)
+            | PlatformInput::MousePressure(_)
+            | PlatformInput::MouseExited(_)
+            | PlatformInput::ScrollWheel(_)
+            | PlatformInput::Pinch(_) => None,
         }
     }
 }

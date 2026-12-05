@@ -114,11 +114,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Parses an XY chart into `db`, following the parser Jison generates from Mermaid's grammar.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// Follows the parser Jison generates from Mermaid's grammar.
 pub(crate) fn parse_xychart(src: &str, db: &mut XyChartDb) -> Result<(), Error> {
     let mut p = Parser { i: 0, src, tokens: tokenize(src) };
 

@@ -1,6 +1,5 @@
-//! Shows the dark and light theme side by side from hardcoded state, to tune the palette by
-//! eye: `cargo run -p theme_test`, or `cargo run -p theme_test -- <file.png>` to save a
-//! screenshot and exit.
+//! Shows dark and light themes side by side to tune the palette by eye; with `-- <file.png>` it
+//! saves a screenshot and exits.
 
 mod preview;
 mod sample;

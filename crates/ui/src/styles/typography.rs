@@ -24,46 +24,22 @@ pub trait StyledTypography: Styled + Sized {
         self.font_family(font::ui_font().family.clone())
     }
 
-    /// The large size for UI text.
-    ///
-    /// `1rem` or `16px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
-    ///
-    /// Use `text_ui` for regular-sized text.
+    /// `1rem` (16px at default scale), scaled by the user's `ui_scale`.
     fn text_ui_lg(self, cx: &App) -> Self {
         self.text_size(TextSize::Large.rems(cx))
     }
 
-    /// The default size for UI text.
-    ///
-    /// `0.825rem` or `14px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
-    ///
-    /// Use `text_ui_sm` for smaller text.
+    /// `0.825rem` (14px at default scale), scaled by the user's `ui_scale`.
     fn text_ui(self, cx: &App) -> Self {
         self.text_size(TextSize::default().rems(cx))
     }
 
-    /// The small size for UI text.
-    ///
-    /// `0.75rem` or `12px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
-    ///
-    /// Use `text_ui` for regular-sized text.
+    /// `0.75rem` (12px at default scale), scaled by the user's `ui_scale`.
     fn text_ui_sm(self, cx: &App) -> Self {
         self.text_size(TextSize::Small.rems(cx))
     }
 
-    /// The extra small size for UI text.
-    ///
-    /// `0.625rem` or `10px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
-    ///
-    /// Use `text_ui` for regular-sized text.
+    /// `0.625rem` (10px at default scale), scaled by the user's `ui_scale`.
     fn text_ui_xs(self, cx: &App) -> Self {
         self.text_size(TextSize::XSmall.rems(cx))
     }
@@ -74,32 +50,16 @@ impl<E: Styled> StyledTypography for E {}
 /// A utility for getting the size of various semantic text sizes.
 #[derive(Debug, Default, Clone)]
 pub enum TextSize {
-    /// The default size for UI text.
-    ///
-    /// `0.825rem` or `14px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
+    /// `0.825rem` (14px at default scale), scaled by the user's `ui_scale`.
     #[default]
     Default,
-    /// The large size for UI text.
-    ///
-    /// `1rem` or `16px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
+    /// `1rem` (16px at default scale), scaled by the user's `ui_scale`.
     Large,
 
-    /// The small size for UI text.
-    ///
-    /// `0.75rem` or `12px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
+    /// `0.75rem` (12px at default scale), scaled by the user's `ui_scale`.
     Small,
 
-    /// The extra small size for UI text.
-    ///
-    /// `0.625rem` or `10px` at the default scale of `1rem` = `16px`.
-    ///
-    /// Note: The absolute size of this text will change based on a user's `ui_scale` setting.
+    /// `0.625rem` (10px at default scale), scaled by the user's `ui_scale`.
     XSmall,
 
     /// The UI font size, including zoom.
@@ -122,8 +82,6 @@ impl TextSize {
     }
 }
 
-/// The size of a [`Headline`] element.
-///
 /// Defaults to a Major Second scale.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Clone, Copy, Default)]
 pub enum HeadlineSize {
@@ -155,11 +113,7 @@ impl HeadlineSize {
     /// Returns the line height for the headline size.
     const fn line_height(self) -> Rems {
         match self {
-            Self::XSmall => rems(1.6),
-            Self::Small => rems(1.6),
-            Self::Medium => rems(1.6),
-            Self::Large => rems(1.6),
-            Self::XLarge => rems(1.6),
+            Self::XSmall | Self::Small | Self::Medium | Self::Large | Self::XLarge => rems(1.6),
         }
     }
 }

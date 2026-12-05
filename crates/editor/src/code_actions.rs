@@ -65,9 +65,7 @@ fn is_remove_unused_imports(action: &CodeAction) -> bool {
 }
 
 impl Editor {
-    /// Toggles an action selection menu for the latest selection.
-    /// May show LSP code actions, code lens' command, runnables and potentially more entities applicable as actions.
-    /// Previous menu toggled with this method will be closed.
+    /// May show LSP code actions, code lens commands and runnables; closes the previously toggled menu.
     pub(crate) fn toggle_code_actions(
         &mut self,
         action: &ToggleCodeActions,

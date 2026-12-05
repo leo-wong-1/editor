@@ -82,9 +82,8 @@ impl Window {
     /// Dispatch a mouse or keyboard event on the window.
     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
         let update_count_before = self.invalidator.update_count();
-        // Track input modality for focus-visible styling and hover suppression.
-        // Hover is suppressed during keyboard modality so that keyboard navigation
-        // doesn't show hover highlights on the item under the mouse cursor.
+        // Hover is suppressed during keyboard modality so keyboard navigation doesn't highlight
+        // the item under the mouse cursor.
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
@@ -297,9 +296,8 @@ impl Window {
                     accepts
                 });
 
-            // A lone modifier tap (e.g. switching an IME with shift) must time
-            // out like any other pending prefix, or the next tap completes a
-            // `shift shift` binding however much later it comes.
+            // A lone modifier tap (e.g. switching an IME with shift) must time out like any other
+            // pending prefix, or a much later tap completes a `shift shift` binding.
             let standalone_modifier =
                 matches!(currently_pending.keystrokes.as_slice(), [keystroke] if keystroke.is_modifier_key());
             let needs_timeout = previous_timeout.is_some()
@@ -575,9 +573,7 @@ impl Window {
             .highest_precedence_binding_for_action(action, &self.rendered_frame.dispatch_tree.context_stack)
     }
 
-    /// Returns the highest precedence key binding that would invoke an action on the given focus
-    /// handle if it were focused. This is more efficient than getting the last result of
-    /// `bindings_for_action_in`.
+    /// Cheaper than taking the last result of `bindings_for_action_in`.
     pub fn highest_precedence_binding_for_action_in(
         &self,
         action: &dyn Action,

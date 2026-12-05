@@ -91,11 +91,7 @@ fn strip<R>(grammar: Grammar<R>) -> Grammar<()> {
     Grammar { acc_descr: grammar.acc_descr, acc_title: grammar.acc_title, rules: Vec::new(), title: grammar.title }
 }
 
-/// Parses `source`, as Pele's `parseRailroad` does. `title` comes from front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error when the source has no railroad keyword or leaves its grammar.
+/// As Pele's `parseRailroad`; `title` comes from front matter.
 pub(crate) fn parse_railroad(source: &str, title: Option<&str>) -> Result<RailroadModel, Error> {
     let Some(notation) = notation_of(source) else {
         let mut error = Error::new(Code::Syntax, "No railroad diagram keyword found.");

@@ -17,7 +17,7 @@ pub struct ThemeColors {
     pub border_focused: Hsla,
     /// Border color. Used for selected elements, like an active search filter or selected checkbox.
     pub(crate) border_selected: Hsla,
-    /// Border color. Used for transparent borders. Used for placeholder borders when an element gains a border on state change.
+    /// Placeholder borders for elements that gain a border on state change.
     pub(crate) border_transparent: Hsla,
     /// Border color. Used for disabled elements, like a disabled input or button.
     pub border_disabled: Hsla,
@@ -27,55 +27,29 @@ pub struct ThemeColors {
     pub surface_background: Hsla,
     /// Background Color. Used for the app background and blank panels or windows.
     pub background: Hsla,
-    /// Background Color. Used for the background of an element that should have a different background than the surface it's on.
-    ///
-    /// Elements might include: Buttons, Inputs, Checkboxes, Radio Buttons...
-    ///
-    /// For an element that should have the same background as the surface it's on, use `ghost_element_background`.
+    /// For elements with a different background than their surface; same as the surface is
+    /// `ghost_element_background`.
     pub element_background: Hsla,
-    /// Background Color. Used for the hover state of an element that should have a different background than the surface it's on.
-    ///
-    /// Hover states are triggered by the mouse entering an element, or a finger touching an element on a touch screen.
+    /// Hover state of `element_background`.
     pub element_hover: Hsla,
-    /// Background Color. Used for the active state of an element that should have a different background than the surface it's on.
-    ///
-    /// Active states are triggered by the mouse button being pressed down on an element, or the Return button or other activator being pressed.
+    /// Active (pressed) state of `element_background`.
     pub element_active: Hsla,
-    /// Background Color. Used for the selected state of an element that should have a different background than the surface it's on.
-    ///
-    /// Selected states are triggered by the element being selected (or "activated") by the user.
-    ///
-    /// This could include a selected checkbox, a toggleable button that is toggled on, etc.
+    /// Selected state of `element_background`, e.g. a toggled-on button.
     pub element_selected: Hsla,
     /// Background Color. Used for the background of selections in a UI element.
     pub element_selection_background: Hsla,
-    /// Background Color. Used for the disabled state of an element that should have a different background than the surface it's on.
-    ///
-    /// Disabled states are shown when a user cannot interact with an element, like a disabled button or input.
+    /// Disabled state of `element_background`.
     pub element_disabled: Hsla,
-    /// Used for the background of a ghost element that should have the same background as the surface it's on.
-    ///
-    /// Elements might include: Buttons, Inputs, Checkboxes, Radio Buttons...
-    ///
-    /// For an element that should have a different background than the surface it's on, use `element_background`.
+    /// For elements with the same background as their surface; a different one is
+    /// `element_background`.
     pub ghost_element_background: Hsla,
-    /// Background Color. Used for the hover state of a ghost element that should have the same background as the surface it's on.
-    ///
-    /// Hover states are triggered by the mouse entering an element, or a finger touching an element on a touch screen.
+    /// Hover state of `ghost_element_background`.
     pub ghost_element_hover: Hsla,
-    /// Background Color. Used for the active state of a ghost element that should have the same background as the surface it's on.
-    ///
-    /// Active states are triggered by the mouse button being pressed down on an element, or the Return button or other activator being pressed.
+    /// Active (pressed) state of `ghost_element_background`.
     pub ghost_element_active: Hsla,
-    /// Background Color. Used for the selected state of a ghost element that should have the same background as the surface it's on.
-    ///
-    /// Selected states are triggered by the element being selected (or "activated") by the user.
-    ///
-    /// This could include a selected checkbox, a toggleable button that is toggled on, etc.
+    /// Selected state of `ghost_element_background`, e.g. a toggled-on button.
     pub ghost_element_selected: Hsla,
-    /// Background Color. Used for the disabled state of a ghost element that should have the same background as the surface it's on.
-    ///
-    /// Disabled states are shown when a user cannot interact with an element, like a disabled button or input.
+    /// Disabled state of `ghost_element_background`.
     pub ghost_element_disabled: Hsla,
     /// Text Color. Default text color used for most text.
     pub text: Hsla,
@@ -83,32 +57,22 @@ pub struct ThemeColors {
     pub text_muted: Hsla,
     /// Text Color. Color of the placeholder text typically shown in input fields to guide the user to enter valid data.
     pub text_placeholder: Hsla,
-    /// Text Color. Color used for text denoting disabled elements. Typically, the color is faded or grayed out to emphasize the disabled state.
+    /// Text Color. Faded or grayed out text of disabled elements.
     pub text_disabled: Hsla,
-    /// Text Color. Color used for emphasis or highlighting certain text, like an active filter or a matched character in a search.
+    /// Text Color. Emphasis, like an active filter or a matched character in a search.
     pub text_accent: Hsla,
     /// Fill Color. Used for the default fill color of an icon.
     pub icon: Hsla,
-    /// Fill Color. Used for the muted or deemphasized fill color of an icon.
-    ///
-    /// This might be used to show an icon in an inactive pane, or to deemphasize a series of icons to give them less visual weight.
+    /// Fill Color. Deemphasized icons, e.g. in an inactive pane.
     pub(crate) icon_muted: Hsla,
     /// Fill Color. Used for the disabled fill color of an icon.
-    ///
-    /// Disabled states are shown when a user cannot interact with an element, like a icon button.
     pub icon_disabled: Hsla,
-    /// Fill Color. Used for the placeholder fill color of an icon.
-    ///
-    /// This might be used to show an icon in an input that disappears when the user enters text.
+    /// Fill Color. Icons in an input that disappear when the user enters text.
     pub(crate) icon_placeholder: Hsla,
-    /// Fill Color. Used for the accent fill color of an icon.
-    ///
-    /// This might be used to show when a toggleable icon button is selected.
+    /// Fill Color. E.g. a selected toggleable icon button.
     pub(crate) icon_accent: Hsla,
 
-    // ===
     // UI Elements
-    // ===
     pub status_bar_background: Hsla,
     pub title_bar_background: Hsla,
     pub(crate) title_bar_inactive_background: Hsla,
@@ -154,13 +118,9 @@ pub struct ThemeColors {
     /// The border color of the minimap thumb.
     pub minimap_thumb_border: Hsla,
 
-    // ===
     // Editor
-    // ===
     pub editor_foreground: Hsla,
-    /// Text color used for CodeLens items in the editor.
-    ///
-    /// Falls back to `text_muted` when not explicitly set.
+    /// CodeLens text; falls back to `text_muted` when not set.
     pub editor_code_lens_foreground: Option<Hsla>,
     pub editor_background: Hsla,
     pub editor_gutter_background: Hsla,
@@ -172,29 +132,17 @@ pub struct ThemeColors {
     pub editor_active_line_number: Hsla,
     /// Text Color. Used for the text of the line number in the editor gutter when the line is hovered over.
     pub editor_hover_line_number: Hsla,
-    /// Text Color. Used to mark invisible characters in the editor.
-    ///
-    /// Example: spaces, tabs, carriage returns, etc.
+    /// Text Color. Marks invisible characters like spaces, tabs and carriage returns.
     pub editor_invisible: Hsla,
     pub editor_wrap_guide: Hsla,
     pub editor_active_wrap_guide: Hsla,
     pub(crate) editor_indent_guide: Hsla,
     pub(crate) editor_indent_guide_active: Hsla,
-    /// Read-access of a symbol, like reading a variable.
-    ///
-    /// A document highlight is a range inside a text document which deserves
-    /// special attention. Usually a document highlight is visualized by changing
-    /// the background color of its range.
+    /// Document highlight background for a symbol's read access, like reading a variable.
     pub editor_document_highlight_read_background: Hsla,
-    /// Read-access of a symbol, like reading a variable.
-    ///
-    /// A document highlight is a range inside a text document which deserves
-    /// special attention. Usually a document highlight is visualized by changing
-    /// the background color of its range.
+    /// Document highlight background for a symbol's write access.
     pub editor_document_highlight_write_background: Hsla,
-    /// Highlighted brackets background color.
-    ///
-    /// Matching brackets in the cursor scope are highlighted with this background color.
+    /// Background of matching brackets in the cursor scope.
     pub editor_document_highlight_bracket_background: Hsla,
     /// Filled background color for added diff hunk row highlights in the editor.
     pub editor_diff_hunk_added_background: Hsla,
@@ -209,9 +157,7 @@ pub struct ThemeColors {
     /// Hollow border color for deleted diff hunk row highlights in the editor.
     pub editor_diff_hunk_deleted_hollow_border: Hsla,
 
-    // ===
     // Terminal
-    // ===
     /// Terminal layout background color.
     pub terminal_background: Hsla,
     /// Terminal foreground color.
@@ -313,9 +259,7 @@ pub struct ThemeStyles {
     /// The background appearance of the window.
     pub window_background_appearance: WindowBackgroundAppearance,
     pub(crate) system: SystemColors,
-    /// An array of colors used for theme elements that iterate through a series of colors.
-    ///
-    /// Example: git blame and indent guides, etc.
+    /// Colors that themed elements iterate through, e.g. git blame and indent guides.
     pub(crate) accents: AccentColors,
 
     pub(crate) colors: ThemeColors,

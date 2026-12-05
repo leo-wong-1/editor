@@ -1,6 +1,4 @@
-//! # UI – ed UI Primitives & Components
-//!
-//! This crate provides a set of UI primitives and components that are used to build all of the elements in ed's UI.
+//! UI primitives and components that every element of ed's UI is built from.
 
 mod components;
 pub mod font;

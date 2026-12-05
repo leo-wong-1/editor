@@ -50,7 +50,7 @@ fn find_specific_language_server_in_selection<F>(
     editor: &Editor,
     cx: &mut App,
     filter_language: F,
-    language_server_name: LanguageServerName,
+    language_server_name: &LanguageServerName,
 ) -> Option<(text::Anchor, Arc<Language>, LanguageServerId, Entity<Buffer>)>
 where
     F: Fn(&Language) -> bool,
@@ -71,7 +71,7 @@ where
         let language = buffer.read(cx).language_at(position)?;
         if filter_language(&language) {
             let server_id = buffer.update(cx, |buffer, cx| {
-                project.read(cx).language_server_id_for_name(buffer, &language_server_name, cx)
+                project.read(cx).language_server_id_for_name(buffer, language_server_name, cx)
             })?;
             Some((position, language, server_id, buffer))
         } else {
@@ -94,7 +94,7 @@ pub(crate) fn go_to_related_tests(
     };
 
     let Some((trigger_anchor, _, server_to_query, buffer)) =
-        find_specific_language_server_in_selection(editor, cx, is_rust_language, RUST_ANALYZER_NAME)
+        find_specific_language_server_in_selection(editor, cx, is_rust_language, &RUST_ANALYZER_NAME)
     else {
         return;
     };
@@ -157,7 +157,7 @@ pub(crate) fn expand_macro_recursively(
     };
 
     let Some((trigger_anchor, rust_language, server_to_query, buffer)) =
-        find_specific_language_server_in_selection(editor, cx, is_rust_language, RUST_ANALYZER_NAME)
+        find_specific_language_server_in_selection(editor, cx, is_rust_language, &RUST_ANALYZER_NAME)
     else {
         return;
     };
@@ -249,7 +249,7 @@ fn view_text<R>(
     };
 
     let Some((trigger_anchor, rust_language, server_to_query, buffer)) =
-        find_specific_language_server_in_selection(editor, cx, is_rust_language, RUST_ANALYZER_NAME)
+        find_specific_language_server_in_selection(editor, cx, is_rust_language, &RUST_ANALYZER_NAME)
     else {
         return;
     };
@@ -378,7 +378,7 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
     };
 
     let Some((trigger_anchor, _, server_to_query, buffer)) =
-        find_specific_language_server_in_selection(editor, cx, is_rust_language, RUST_ANALYZER_NAME)
+        find_specific_language_server_in_selection(editor, cx, is_rust_language, &RUST_ANALYZER_NAME)
     else {
         return;
     };

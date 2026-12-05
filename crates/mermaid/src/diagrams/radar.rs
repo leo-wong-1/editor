@@ -22,13 +22,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed radar chart: Pele's `RadarModel`.
 pub(crate) use model::RadarModel as Model;
 
-/// Parses preprocessed radar `source`, as Pele's `radar.parse` does. `title` comes from front
-/// matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and a semantic error for a curve whose axis
-/// references cannot be resolved.
+/// As Pele's `radar.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     model::build_radar(parser::parse_radar(source)?, title)
 }

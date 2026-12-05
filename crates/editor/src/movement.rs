@@ -1,5 +1,4 @@
-//! Movement module contains helper functions for calculating intended position
-//! in editor given a given motion (e.g. it handles converting a "move left" command into coordinates in editor). It is exposed mostly for use by vim crate.
+//! Motion helpers converting commands like "move left" into editor coordinates; used mostly by vim.
 
 use language::CharClassifier;
 use multi_buffer::MultiBufferRow;
@@ -18,9 +17,7 @@ use super::ToDisplayPoint as _;
 use crate::DisplayRow;
 use crate::TextLayoutDetails;
 
-/// Defines search strategy for items in `movement` module.
-/// `FindRange::SingeLine` only looks for a match on a single line at a time, whereas
-/// `FindRange::MultiLine` keeps going until the end of a string.
+/// `SingleLine` searches one line at a time; `MultiLine` continues to the end of the string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 enum FindRange {
     SingleLine,
@@ -139,11 +136,7 @@ pub(crate) fn down_by_rows(
     (clipped_point, SelectionGoal::HorizontalPosition(goal_x.into()))
 }
 
-/// Returns the last indented position or the start of a given line.
-///
-/// If `stop_at_soft_boundaries` is true, the returned [`DisplayPoint`] is that of a
-/// displayed line (e.g. if there's soft wrap it's gonna be returned),
-/// otherwise it's always going to be a start of a logical line.
+/// With `stop_at_soft_boundaries`, uses the displayed (soft-wrapped) line instead of the logical one.
 // lint: expect(misplaced_item) one of the motion primitives kept together in movement
 pub(crate) fn indented_line_beginning(
     map: &DisplaySnapshot,
@@ -166,11 +159,7 @@ pub(crate) fn indented_line_beginning(
     }
 }
 
-/// Returns a position of the end of line.
-///
-/// If `stop_at_soft_boundaries` is true, the returned position is that of the
-/// displayed line (e.g. it could actually be in the middle of a text line if that line is soft-wrapped).
-/// Otherwise it's always going to be the end of a logical line.
+/// With `stop_at_soft_boundaries`, uses the displayed (soft-wrapped) line instead of the logical one.
 // lint: expect(misplaced_item) one of the motion primitives kept together in movement
 pub(crate) fn line_end(
     map: &DisplaySnapshot,
@@ -222,9 +211,7 @@ pub(crate) fn previous_word_start_or_newline(map: &DisplaySnapshot, point: Displ
     })
 }
 
-/// Returns a position of the previous subword boundary, where a subword is defined as a run of
-/// word characters of the same "subkind" - where subcharacter kinds are '_' character,
-/// lowerspace characters and uppercase characters.
+/// A subword is a run of word characters of one kind: '_', lowercase or uppercase.
 pub(crate) fn previous_subword_start(map: &DisplaySnapshot, point: DisplayPoint) -> DisplayPoint {
     let raw_point = point.to_point(map);
     let classifier = map.buffer_snapshot().char_classifier_at(raw_point);
@@ -234,9 +221,7 @@ pub(crate) fn previous_subword_start(map: &DisplaySnapshot, point: DisplayPoint)
     })
 }
 
-/// Returns a position of the previous subword boundary, where a subword is defined as a run of
-/// word characters of the same "subkind" - where subcharacter kinds are '_' character,
-/// lowerspace characters and uppercase characters or newline.
+/// A subword is a run of word characters of one kind: '_', lowercase or uppercase; also stops at newline.
 pub(crate) fn previous_subword_start_or_newline(map: &DisplaySnapshot, point: DisplayPoint) -> DisplayPoint {
     let raw_point = point.to_point(map);
     let classifier = map.buffer_snapshot().char_classifier_at(raw_point);
@@ -294,9 +279,7 @@ pub(crate) fn next_word_end_or_newline(map: &DisplaySnapshot, point: DisplayPoin
     })
 }
 
-/// Returns a position of the next subword boundary, where a subword is defined as a run of
-/// word characters of the same "subkind" - where subcharacter kinds are '_' character,
-/// lowerspace characters and uppercase characters.
+/// A subword is a run of word characters of one kind: '_', lowercase or uppercase.
 pub(crate) fn next_subword_end(map: &DisplaySnapshot, point: DisplayPoint) -> DisplayPoint {
     let raw_point = point.to_point(map);
     let classifier = map.buffer_snapshot().char_classifier_at(raw_point);
@@ -306,9 +289,7 @@ pub(crate) fn next_subword_end(map: &DisplaySnapshot, point: DisplayPoint) -> Di
     })
 }
 
-/// Returns a position of the next subword boundary, where a subword is defined as a run of
-/// word characters of the same "subkind" - where subcharacter kinds are '_' character,
-/// lowerspace characters and uppercase characters or newline.
+/// A subword is a run of word characters of one kind: '_', lowercase or uppercase; also stops at newline.
 pub(crate) fn next_subword_end_or_newline(map: &DisplaySnapshot, point: DisplayPoint) -> DisplayPoint {
     let raw_point = point.to_point(map);
     let classifier = map.buffer_snapshot().char_classifier_at(raw_point);
@@ -390,16 +371,8 @@ pub(crate) fn end_of_paragraph(map: &DisplaySnapshot, display_point: DisplayPoin
     map.max_point()
 }
 
-/// Returns whether `row` is part of a comment paragraph: a line whose first
-/// non-whitespace character lies within a comment scope and which contains at
-/// least one alphanumeric character.
-///
-/// This intentionally excludes:
-/// - blank lines and code lines,
-/// - end-of-line comments preceded by code (the first non-whitespace character
-///   is then code, not a comment),
-/// - "blank"/divider comment lines such as a bare `//` or `// -----` (no
-///   alphanumeric content), which act as paragraph separators.
+/// First non-whitespace char is in a comment scope and the line has an alphanumeric char; so trailing
+/// comments and bare `//` or `// -----` divider lines don't count, the latter separating paragraphs.
 fn is_comment_paragraph_line(snapshot: &MultiBufferSnapshot, row: u32) -> bool {
     let buffer_row = MultiBufferRow(row);
     if snapshot.is_line_blank(buffer_row) {
@@ -414,21 +387,10 @@ fn is_comment_paragraph_line(snapshot: &MultiBufferSnapshot, row: u32) -> bool {
         return false;
     }
     let line_end = Point::new(row, snapshot.line_len(buffer_row));
-    snapshot.text_for_range(indent_end..line_end).flat_map(|chunk| chunk.chars()).any(|c| c.is_alphanumeric())
+    snapshot.text_for_range(indent_end..line_end).flat_map(|chunk| chunk.chars()).any(char::is_alphanumeric)
 }
 
-/// Returns the position of the first non-whitespace character of the next or
-/// previous comment paragraph, relative to `from`.
-///
-/// A comment paragraph is a run of consecutive comment lines (see
-/// [`is_comment_paragraph_line`]); paragraphs are separated by blank lines, code
-/// lines, and blank/divider comment lines. If no such paragraph exists in the
-/// requested direction, `from` is returned unchanged.
-///
-/// Both directions always move to a *different* paragraph than the one the
-/// caret is in: when the caret is inside a comment paragraph, the entire
-/// current paragraph is skipped, so `Prev` lands on the previous paragraph's
-/// start rather than the current paragraph's own start.
+/// Always moves to a different paragraph than the caret's; returns `from` when none exists that way.
 pub(crate) fn comment_paragraph(map: &DisplaySnapshot, from: DisplayPoint, direction: Direction) -> DisplayPoint {
     let snapshot = map.buffer_snapshot();
     let from_point = from.to_point(map);
@@ -445,9 +407,6 @@ pub(crate) fn comment_paragraph(map: &DisplaySnapshot, from: DisplayPoint, direc
             (point > from_point && is_paragraph_start(row)).then_some(point)
         }),
         Direction::Prev => {
-            // If the caret is within a comment paragraph, skip over the whole
-            // current paragraph so we land on the *previous* paragraph rather
-            // than stopping at the current paragraph's own start.
             let mut boundary_row = from_point.row;
             if is_comment_paragraph_line(snapshot, boundary_row) {
                 while boundary_row > 0 && is_comment_paragraph_line(snapshot, boundary_row - 1) {
@@ -547,10 +506,8 @@ pub(crate) fn end_of_excerpt(map: &DisplaySnapshot, display_point: DisplayPoint,
     }
 }
 
-/// Scans for a boundary preceding the given start point `from` until a boundary is found,
-/// indicated by the given predicate returning true.
-/// The predicate is called with the character to the left and right of the candidate boundary location.
-/// If FindRange::SingleLine is specified and no boundary is found before the start of the current line, the start of the current line will be returned.
+/// The predicate gets the chars left and right of each candidate; with `SingleLine` it stops at the line
+/// start.
 fn find_preceding_boundary_point(
     buffer_snapshot: &MultiBufferSnapshot,
     from: Point,
@@ -577,10 +534,8 @@ fn find_preceding_boundary_point(
     offset.to_point(buffer_snapshot)
 }
 
-/// Scans for a boundary preceding the given start point `from` until a boundary is found,
-/// indicated by the given predicate returning true.
-/// The predicate is called with the character to the left and right of the candidate boundary location.
-/// If FindRange::SingleLine is specified and no boundary is found before the start of the current line, the start of the current line will be returned.
+/// The predicate gets the chars left and right of each candidate; with `SingleLine` it stops at the line
+/// start.
 fn find_preceding_boundary_display_point(
     map: &DisplaySnapshot,
     from: DisplayPoint,
@@ -591,11 +546,7 @@ fn find_preceding_boundary_display_point(
     map.clip_point(result.to_display_point(map), Bias::Left)
 }
 
-/// Scans for a boundary following the given start point until a boundary is found, indicated by the
-/// given predicate returning true. The predicate is called with the character to the left and right
-/// of the candidate boundary location, and will be called with `\n` characters indicating the start
-/// or end of a line. The function supports optionally returning the point just before the boundary
-/// is found via return_point_before_boundary.
+/// The predicate gets the chars left and right of each candidate, with `\n` at line starts and ends.
 fn find_boundary_point(
     map: &DisplaySnapshot,
     from: DisplayPoint,

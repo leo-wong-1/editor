@@ -33,9 +33,8 @@ use crate::h_flex;
 const RESIZE_COLUMN_WIDTH: f32 = 8.0;
 const RESIZE_DIVIDER_WIDTH: f32 = 1.0;
 
-/// Drag payload for column resize handles.
-/// Includes the `EntityId` of the owning column state so that
-/// `on_drag_move` handlers on unrelated tables ignore the event.
+/// Carries the owning column state's `EntityId` so `on_drag_move` handlers on unrelated tables
+/// ignore the event.
 #[derive(Debug)]
 struct DraggedColumn {
     col_idx: usize,
@@ -147,7 +146,7 @@ impl RedistributableColumnsState {
         let initial_sizes = self.initial_widths.map_ref(|length| Self::get_fraction(*length, bounds_width, rem_size));
         let widths = self.committed_widths.map_ref(|length| Self::get_fraction(*length, bounds_width, rem_size));
 
-        let updated_widths = Self::reset_to_initial_size(column_index, widths, initial_sizes, &self.resize_behavior);
+        let updated_widths = Self::reset_to_initial_size(column_index, widths, &initial_sizes, &self.resize_behavior);
         self.committed_widths = updated_widths.map(DefiniteLength::Fraction);
         self.preview_widths = self.committed_widths.clone();
     }
@@ -163,7 +162,7 @@ impl RedistributableColumnsState {
     fn reset_to_initial_size(
         col_idx: usize,
         mut widths: TableRow<f32>,
-        initial_sizes: TableRow<f32>,
+        initial_sizes: &TableRow<f32>,
         resize_behavior: &TableRow<TableResizeBehavior>,
     ) -> TableRow<f32> {
         let diff = initial_sizes[col_idx] - widths[col_idx];
@@ -216,9 +215,8 @@ impl RedistributableColumnsState {
         self.preview_widths = widths.map(DefiniteLength::Fraction);
     }
 
-    /// The column fractions produced by dragging the divider after `col_idx` to `drag_fraction`
-    /// (the cursor's x as a fraction of the container width). `divider_width` is the divider's
-    /// width as a fraction of the container.
+    /// `drag_fraction` is the cursor's x and `divider_width` the divider's width, both as fractions
+    /// of the container width.
     fn compute_drag_preview(
         mut widths: TableRow<f32>,
         resize_behavior: &TableRow<TableResizeBehavior>,
@@ -390,15 +388,8 @@ pub fn render_redistributable_columns_resize_handles(
     h_flex().id("resize-handles").absolute().inset_0().w_full().children(children).into_any_element()
 }
 
-/// Builds a single column resize divider with an interactive drag handle.
-///
-/// The caller provides:
-/// - `divider`: a pre-positioned divider element (with absolute or relative positioning)
-/// - `col_idx`: which column this divider is for
-/// - `is_resizable`: whether the column supports resizing
-/// - `entity_id`: the `EntityId` of the owning column state (for the drag payload)
-/// - `on_reset`: called on double-click to reset the column to its initial width
-/// - `on_drag_end`: called when the drag ends (e.g. to commit preview widths)
+/// `on_reset` fires on double-click to restore the initial width; `on_drag_end` commits preview
+/// widths.
 #[allow(clippy::type_complexity)]
 fn render_column_resize_divider(
     divider: Stateful<Div>,

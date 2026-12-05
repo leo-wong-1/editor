@@ -322,9 +322,7 @@ impl Editor {
                     // lint: expect(module_cycle)
                     let mut candidate_right = ScrollOffset::from(layout.x_for_index(end_column as usize)) + em_advance;
 
-                    // If the full selection span (with the same padding used below) doesn't
-                    // fit in the viewport, fall back to just tracking the cursor (head)
-                    // instead of the whole selection, otherwise autoscroll gives up entirely.
+                    // If the selection span doesn't fit, track only the head, otherwise autoscroll gives up entirely.
                     if candidate_right - candidate_left > viewport_width {
                         let head_column = head.column();
                         let head_column_clamped = cmp::min(row_line_len, head_column);

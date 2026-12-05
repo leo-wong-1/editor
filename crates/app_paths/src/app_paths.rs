@@ -15,18 +15,15 @@ use util::paths::home_dir;
 /// directories and the log file name. Must match the editor binary name.
 pub const APP_NAME: &str = "ed";
 
-/// A custom root override, set only by `set_custom_root_dir`. When set, the
-/// data, state and cache directories all live under it instead of the XDG
-/// bases, so an instance with its own root shares nothing with the default one.
+/// When set, data, state and cache all live under it instead of the XDG bases,
+/// so such an instance shares nothing with the default one.
 static CUSTOM_ROOT_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static STATE_DIR: OnceLock<PathBuf> = OnceLock::new();
 static TEMP_DIR: OnceLock<PathBuf> = OnceLock::new();
 
-/// Resolves one of ed's base directories: `<custom_root>/<name>` when a custom
-/// root is set, else the XDG base for [`APP_NAME`] on every platform, including
-/// macOS: the absolute value of `xdg_env` if set, else `~/<xdg_fallback>`.
+/// XDG layout on every platform, macOS included; `custom_root` overrides it.
 fn base_dir(custom_root: Option<&PathBuf>, name: &str, xdg_env: &str, xdg_fallback: &str) -> PathBuf {
     match custom_root {
         Some(root) => root.join(name),
@@ -38,12 +35,6 @@ fn base_dir(custom_root: Option<&PathBuf>, name: &str, xdg_env: &str, xdg_fallba
     }
 }
 
-/// Sets a custom root for the data, state and cache directories
-/// (`<dir>/data`, `<dir>/state`, `<dir>/cache`). The path is created and
-/// canonicalized by blocking FS operations.
-///
-/// # Panics
-///
 /// Panics if called after any of those directories was resolved, or if the
 /// directory cannot be created or canonicalized.
 pub fn set_custom_root_dir(dir: &str) -> &'static PathBuf {
@@ -56,10 +47,8 @@ pub fn set_custom_root_dir(dir: &str) -> &'static PathBuf {
         fs::create_dir_all(&path).expect("failed to create custom root directory");
         let canonicalized =
             path.canonicalize().expect("failed to canonicalize custom root directory's path to an absolute path");
-        // On Windows, `canonicalize` produces extended-length paths prefixed
-        // with `\\?\`. Strip that prefix so downstream consumers (e.g.
-        // Node.js language servers) that receive derived paths as arguments
-        // don't choke on the verbatim syntax.
+        // Strip Windows' `\\?\` verbatim prefix from `canonicalize`: downstream
+        // consumers such as Node.js language servers choke on it.
         SanitizedPath::new(&canonicalized).as_path().to_path_buf()
     })
 }

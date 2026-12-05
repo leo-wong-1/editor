@@ -34,9 +34,6 @@ impl From<bool> for CodeActionProviderCapability {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeActionClientCapabilities {
-    ///
-    /// This capability supports dynamic registration.
-    ///
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dynamic_registration: Option<bool>,
 
@@ -45,48 +42,24 @@ pub struct CodeActionClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_action_literal_support: Option<CodeActionLiteralSupport>,
 
-    /// Whether code action supports the `isPreferred` property.
-    ///
-    /// @since 3.15.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_preferred_support: Option<bool>,
 
-    /// Whether code action supports the `disabled` property.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled_support: Option<bool>,
 
-    /// Whether code action supports the `data` property which is
-    /// preserved between a `textDocument/codeAction` and a
-    /// `codeAction/resolve` request.
-    ///
-    /// @since 3.16.0.
+    /// Whether `data` is preserved between `textDocument/codeAction` and `codeAction/resolve`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_support: Option<bool>,
 
-    /// Whether the client supports resolving additional code action
-    /// properties via a separate `codeAction/resolve` request.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolve_support: Option<CodeActionCapabilityResolveSupport>,
 
-    /// Whether the client honors the change annotations in
-    /// text edits and resource operations returned via the
-    /// `CodeAction#edit` property by for example presenting
-    /// the workspace edit in the user interface and asking
-    /// for confirmation.
-    ///
-    /// @since 3.16.0.
+    /// Whether the client honors change annotations in `CodeAction#edit`, e.g. by asking for confirmation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub honors_change_annotations: Option<bool>,
 }
 
-/// Whether the client supports resolving additional code action
-/// properties via a separate `codeAction/resolve` request.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeActionCapabilityResolveSupport {
@@ -104,10 +77,7 @@ pub struct CodeActionLiteralSupport {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeActionKindLiteralSupport {
-    /// The code action kind values the client supports. When this
-    /// property exists the client also guarantees that it will
-    /// handle values outside its set gracefully and falls back
-    /// to a default value when unknown.
+    /// Clients must handle values outside this set gracefully.
     pub value_set: Vec<String>,
 }
 
@@ -164,8 +134,6 @@ impl CodeActionKind {
     /// Base kind for refactoring actions: 'refactor'.
     pub const REFACTOR: CodeActionKind = CodeActionKind::new("refactor");
 
-    /// Base kind for source actions: `source`.
-    ///
     /// Source code actions apply to the entire file.
     pub const SOURCE: CodeActionKind = CodeActionKind::new("source");
 
@@ -212,44 +180,18 @@ pub struct CodeAction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edit: Option<WorkspaceEdit>,
 
-    /// A command this code action executes. If a code action
-    /// provides an edit and a command, first the edit is
-    /// executed and then the command.
+    /// If both an edit and a command are provided, the edit is executed first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<Command>,
 
-    /// Marks this as a preferred action. Preferred actions are used by the `auto fix` command and can be targeted
-    /// by keybindings.
-    /// A quick fix should be marked preferred if it properly addresses the underlying error.
-    /// A refactoring should be marked preferred if it is the most reasonable choice of actions to take.
-    ///
-    /// @since 3.15.0.
+    /// Preferred actions are used by the `auto fix` command and can be targeted by keybindings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_preferred: Option<bool>,
 
-    /// Marks that the code action cannot currently be applied.
-    ///
-    /// Clients should follow the following guidelines regarding disabled code actions:
-    ///
-    /// - Disabled code actions are not shown in automatic
-    ///   [lightbulb](https://code.visualstudio.com/docs/editor/editingevolved#_code-action)
-    ///   code action menu.
-    ///
-    /// - Disabled actions are shown as faded out in the code action menu when the user request
-    ///   a more specific type of code action, such as refactorings.
-    ///
-    /// - If the user has a keybinding that auto applies a code action and only a disabled code
-    ///   actions are returned, the client should show the user an error message with `reason`
-    ///   in the editor.
-    ///
-    /// @since 3.16.0.
+    /// Disabled actions are hidden from the automatic lightbulb menu and shown faded out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled: Option<CodeActionDisabled>,
 
-    /// A data entry field that is preserved on a code action between
-    /// a `textDocument/codeAction` and a `codeAction/resolve` request.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<Value>,
 }
@@ -257,15 +199,10 @@ pub struct CodeAction {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeActionDisabled {
-    /// Human readable description of why the code action is currently disabled.
-    ///
-    /// This is displayed in the code actions UI.
+    /// Displayed in the code actions UI.
     reason: String,
 }
 
-/// The reason why code actions were requested.
-///
-/// @since 3.17.0.
 #[derive(Eq, PartialEq, Clone, Copy, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct CodeActionTriggerKind(i32);
@@ -284,16 +221,10 @@ pub struct CodeActionContext {
     /// An array of diagnostics.
     pub diagnostics: Vec<Diagnostic>,
 
-    /// Requested kind of actions to return.
-    ///
-    /// Actions not of this kind are filtered out by the client before being shown. So servers
-    /// can omit computing them.
+    /// Actions not of this kind are filtered out by the client, so servers can skip computing them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub only: Option<Vec<CodeActionKind>>,
 
-    /// The reason why code actions were requested.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trigger_kind: Option<CodeActionTriggerKind>,
 }
@@ -301,20 +232,12 @@ pub struct CodeActionContext {
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeActionOptions {
-    /// CodeActionKinds that this server may return.
-    ///
-    /// The list of kinds may be generic, such as `CodeActionKind.Refactor`, or the server
-    /// may list out every specific kind they provide.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_action_kinds: Option<Vec<CodeActionKind>>,
 
     #[serde(flatten)]
     work_done_progress_options: WorkDoneProgressOptions,
 
-    /// The server provides support to resolve additional
-    /// information for a code action.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolve_provider: Option<bool>,
 }

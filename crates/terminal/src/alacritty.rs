@@ -192,11 +192,8 @@ pub(super) fn pty_options(
     }
 }
 
-/// Spawns the PTY child with `child_signal_mask` instead of the calling thread's mask.
-///
-/// A forked child inherits the spawning thread's signal mask and `exec` keeps it. Background
-/// executor (GCD) threads block terminal signals such as `SIGINT`, so the foreground mask is
-/// swapped in on this thread for the duration of the spawn.
+/// A forked child inherits the spawning thread's signal mask and GCD threads block signals like
+/// `SIGINT`, so `child_signal_mask` is swapped in on this thread for the spawn.
 pub(super) fn open_pty(
     options: &tty::Options,
     bounds: TerminalBounds,
@@ -298,10 +295,8 @@ const fn alacritty_cursor_shape(cursor_shape: SettingsCursorShape) -> AlacCursor
 }
 
 impl Dimensions for TerminalBounds {
-    /// Note: this is supposed to be for the back buffer's length,
-    /// but we exclusively use it to resize the terminal, which does not
-    /// use this method. We still have to implement it for the trait though,
-    /// hence, this comment.
+    /// Meant to be the back buffer's length, but only resizing uses this trait and
+    /// never calls it.
     fn total_lines(&self) -> usize {
         self.screen_lines()
     }

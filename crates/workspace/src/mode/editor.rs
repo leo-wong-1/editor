@@ -116,9 +116,8 @@ impl Workspace {
             .child(layout)
             .children(self.zoomed.as_ref().and_then(|view| {
                 let zoomed_view = view.upgrade()?;
-                // Whatever is zoomed (editor or any dock) covers exactly the card
-                // area, so every zoomed view gets the same size.
-                // A zoomed dock covers the pane holding the window header, so it gets its own.
+                // Every zoomed view covers exactly the card area; a zoomed dock covers the pane
+                // holding the window header, so it gets its own.
                 Some(
                     v_flex()
                         .occlude()
@@ -175,9 +174,8 @@ impl Workspace {
             })
             .child(div().flex().flex_1().min_h_0().size_full().child(dock.clone()));
 
-        // Apply sizing only when the dock is open. When closed the dock is still
-        // included in the element tree so its focus handle remains mounted — without
-        // this, toggle_panel_focus cannot focus the panel when the dock is closed.
+        // A closed dock stays in the tree so its focus handle remains mounted for
+        // toggle_panel_focus.
         let dock = dock.read(cx);
         if let Some(panel) = dock.visible_panel() {
             // Separate the open dock from the center cards.
@@ -209,10 +207,8 @@ impl Workspace {
             if position.axis() == Axis::Horizontal {
                 let size = size_state.and_then(|state| state.size).unwrap_or_else(|| panel.default_size(window, cx));
                 container = container.w(size);
-                // Allow the dock to shrink when there isn't enough space
-                // (e.g. when the sidebar is open). The stored size is
-                // preserved so the dock expands back when space becomes
-                // available.
+                // Shrink when space is short (e.g. sidebar open); the stored size is kept so the
+                // dock expands back.
                 let style = container.style();
                 style.flex_shrink = Some(1.0);
                 if let Some(min) = min_size {
@@ -227,11 +223,8 @@ impl Workspace {
         Some(container)
     }
 
-    /// Visual-only feedback for opening and closing a dock. Layout jumps to the final
-    /// state at once; one overlay quad glides over it, so panes keep their cached
-    /// frames and nothing re-lays out or resizes while it plays. Opening wipes a
-    /// background curtain off the panel toward the center; closing shrinks a
-    /// panel-coloured ghost back into the window edge.
+    /// Layout jumps to the final state; one overlay quad glides over it, so panes keep cached frames
+    /// and nothing re-lays out. Opening wipes a curtain off the panel; closing shrinks a ghost.
     fn render_dock_transition(
         &self,
         position: DockPosition,
@@ -304,9 +297,7 @@ pub(crate) struct DockMotion {
 }
 
 impl DockMotion {
-    /// Glides the phase toward `open` (decelerating, no overshoot) and returns it
-    /// with whether it is still moving. A toggle mid-flight continues from where
-    /// it is.
+    /// Decelerating, no overshoot; a toggle mid-flight continues from where it is.
     fn advance(&self, open: bool, now: Instant) -> (f32, bool) {
         let target = if open { 1.0 } else { 0.0 };
         let phase = match self.phase.get() {

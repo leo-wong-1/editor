@@ -69,7 +69,7 @@ pub(super) struct SelectionLayout {
 
 impl SelectionLayout {
     pub(super) fn new<T: ToPoint + ToDisplayPoint + Clone>(
-        selection: Selection<T>,
+        selection: &Selection<T>,
         line_mode: bool,
         cursor_offset: bool,
         cursor_shape: CursorShape,
@@ -87,9 +87,8 @@ impl SelectionLayout {
                 point_selection.start.to_offset(buffer_snapshot)..point_selection.end.to_offset(buffer_snapshot);
             if let Some(contiguous_range) = map.contiguous_display_point_range_for_buffer_range(offset_range) {
                 range = contiguous_range;
-                // Keep the cursor attached to the highlight boundary; the
-                // anchor-bias display position may sit on the far side of a
-                // boundary inlay the highlight excludes.
+                // Keep the cursor on the highlight boundary; anchor-bias may place it past a boundary inlay the
+                // highlight excludes.
                 head = if selection.reversed { range.start } else { range.end };
             }
         }
@@ -111,10 +110,7 @@ impl SelectionLayout {
                     DisplayPoint::new(head.row().previous_row(), map.line_len(head.row().previous_row())),
                     Bias::Left,
                 );
-                // updating range.end is a no-op unless you're cursor is
-                // on the newline containing a multi-buffer divider
-                // in which case the clip_point may have moved the head up
-                // an additional row.
+                // Only matters on a newline with a multi-buffer divider, where clip_point may have moved the head up.
                 range.end = DisplayPoint::new(head.row().next_row(), 0);
                 active_rows.end = head.row();
             }
@@ -153,7 +149,7 @@ impl EditorElement {
                     let is_newest = selection.id == newest_id;
 
                     let layout = SelectionLayout::new(
-                        selection,
+                        &selection,
                         editor.selections.line_mode(),
                         editor.cursor_offset_on_selection,
                         editor.cursor_shape,
@@ -286,13 +282,8 @@ impl EditorElement {
                             .unwrap_or_else(|| self.style.text.font());
                         font.features = self.style.text.font_features.clone();
 
-                        // Invert the text color for the block cursor. Ensure that the text
-                        // color is opaque enough to be visible against the background color.
-                        //
-                        // 0.75 is an arbitrary threshold to determine if the background color is
-                        // opaque enough to use as a text color.
-                        //
-                        // TODO: In the future we should ensure themes have a `text_inverse` color.
+                        // Invert text color for the block cursor; 0.75 is an arbitrary opacity threshold.
+                        // TODO: themes should provide a `text_inverse` color.
                         let color = if theme::theme().colors().editor_background.a < 0.75 {
                             match theme::theme().appearance {
                                 Appearance::Dark => Hsla::black(),

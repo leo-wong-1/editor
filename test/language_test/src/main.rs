@@ -1,7 +1,5 @@
-//! Opens the sample files in `assets/` in a real editor with their language servers, to check
-//! syntax and semantic highlighting by eye:
-//! `cargo run -p language_test`, or `cargo run -p language_test -- <sample> <file.png>` to
-//! save a screenshot of one sample and exit (`<line>` after it scrolls that line to the top).
+//! Opens `assets/` samples with their language servers to check highlighting by eye; with
+//! `-- <sample> <file.png> [<line>]` it saves a screenshot of one sample and exits.
 
 mod samples;
 
@@ -131,9 +129,8 @@ impl LanguageTest {
         })
     }
 
-    /// Whether the open sample shows its final highlighting: a language without semantic
-    /// token rules is done once loaded, the others once the tokens are in and no server is
-    /// still working (rust-analyzer sends tokens again when it finishes indexing).
+    /// Without semantic token rules, once loaded; else once tokens are in and no server is busy
+    /// (rust-analyzer resends tokens after indexing).
     fn is_settled(&self, cx: &App) -> bool {
         let Some(language) = self.buffer(cx).and_then(|buffer| buffer.read(cx).language()) else {
             return false;
@@ -233,7 +230,7 @@ fn main() {
         let fs = Fs::new(cx.background_executor().clone());
         Fs::set_global(Arc::clone(&fs), cx);
         let languages = Arc::new(LanguageRegistry::new());
-        languages::init(Arc::clone(&languages), fs, cx);
+        languages::init(&languages, fs, cx);
         LanguageRegistry::set_global(languages, cx);
         let mut workspace_actions = WorkspaceActions::default();
         editor::init(&mut workspace_actions, cx);
@@ -259,9 +256,8 @@ fn main() {
             return;
         };
         cx.spawn(async move |cx| {
-            // Let the sample load. A language takes a moment to load, and until then the file
-            // name picks the grammar. A sample without a language waits it out, and so does one
-            // whose language server is missing or sends no tokens.
+            // Until the language loads, the file name picks the grammar; samples without a language
+            // or tokens wait it out.
             let mut settled = 0;
             let mut top_row = top_row;
             for _ in 0..SETTLE_POLLS_MAX {

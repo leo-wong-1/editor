@@ -1,6 +1,4 @@
-//! Frame pacing for macOS windows: each window is paced by its view's
-//! `CADisplayLink` ([`MetalFrameSource`]), which follows the display the
-//! window is on.
+//! Frame pacing: each window is paced by its view's `CADisplayLink`, which follows the window's display.
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -20,13 +18,8 @@ use objc2_foundation::NSRunLoop;
 use objc2_foundation::NSRunLoopCommonModes;
 use objc2_quartz_core::CADisplayLink;
 
-/// A window's display link, shared with GPUI's frame waker so that a wake
-/// reaches the current link without taking the window's lock.
-///
-/// The link pauses after any update in which GPUI neither drew, presented,
-/// nor asked for another frame, so an idle window does no per-refresh work.
-/// GPUI decides when frames are needed (including presenting after high-rate
-/// input); this only stops the link between those decisions.
+/// Shared with GPUI's frame waker so a wake reaches the current link without the window's lock.
+/// The link pauses after an update that neither drew, presented, nor asked for a frame.
 #[derive(Default)]
 pub(crate) struct MetalFrames {
     source: RefCell<Option<MetalFrameSource>>,
@@ -95,10 +88,7 @@ impl DisplayLinkTarget {
     }
 }
 
-/// A main-run-loop source of frame callbacks for one view (macOS 14+).
-///
-/// Each callback targets the next refresh of the view's display. Callbacks
-/// run on the main run loop because GPUI renders on the foreground thread.
+/// Callbacks run on the main run loop because GPUI renders on the foreground thread (macOS 14+).
 pub(crate) struct MetalFrameSource {
     link: Retained<CADisplayLink>,
     _main_thread: MainThreadMarker,
@@ -111,11 +101,8 @@ impl MetalFrameSource {
         // SAFETY: `view` is an `NSView` and `tick:` takes the link.
         let link: Retained<CADisplayLink> =
             unsafe { msg_send![view, displayLinkWithTarget: &*target, selector: sel!(tick:)] };
-        // The default frame rate range follows the display and system power
-        // policy (Low Power Mode, thermal state), so it is left alone.
-        // Common modes keep frames coming during live resize and other tracking loops.
-        // SAFETY: the retained marker confines the source to the main thread,
-        // and the main run loop outlives the source.
+        // Frame rate range left default: it follows display and power policy. Common modes keep
+        // frames coming during live resize. SAFETY: main-thread source; main run loop outlives it.
         unsafe {
             link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes);
         }

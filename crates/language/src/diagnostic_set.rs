@@ -18,30 +18,21 @@ use crate::RelatedInformation;
 use crate::RelatedLocation;
 use crate::range_to_lsp;
 
-/// A set of diagnostics associated with a given buffer, provided
-/// by a single language server.
-///
-/// The diagnostics are stored in a [`SumTree`], which allows this struct
-/// to be cheaply copied, and allows for efficient retrieval of the
-/// diagnostics that intersect a given range of the buffer.
+/// One language server's diagnostics for a buffer, in a [`SumTree`] for cheap clones and fast
+/// range queries.
 #[derive(Clone, Debug)]
 pub struct DiagnosticSet {
     diagnostics: SumTree<DiagnosticEntry<Anchor>>,
 }
 
-/// A single diagnostic in a set. Generic over its range type, because
-/// the diagnostics are stored internally as [`Anchor`]s, but can be
-/// resolved to different coordinates types like [`usize`] byte offsets or
-/// [`Point`](gpui::Point)s.
+/// Generic over the range type: stored as [`Anchor`]s, resolvable to offsets or points.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DiagnosticEntry<T> {
     /// The range of the buffer where the diagnostic applies.
     pub range: Range<T>,
     /// The information about the diagnostic.
     pub diagnostic: Diagnostic,
-    /// The related information the language server attached to the diagnostic. Its
-    /// locations are in the same coordinates as `range`, so that they are converted
-    /// and followed the same way.
+    /// In the same coordinates as `range`, so its locations are converted and followed the same way.
     pub related_information: Option<Arc<[RelatedInformation<T>]>>,
 }
 
@@ -66,10 +57,7 @@ impl<T: Clone> DiagnosticEntry<T> {
     }
 }
 
-/// A single diagnostic in a set. Generic over its range type, because
-/// the diagnostics are stored internally as [`Anchor`]s, but can be
-/// resolved to different coordinates types like [`usize`] byte offsets or
-/// [`Point`](gpui::Point)s.
+/// Generic over the range type: stored as [`Anchor`]s, resolvable to offsets or points.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DiagnosticEntryRef<'a, T> {
     /// The range of the buffer where the diagnostic applies.
@@ -108,9 +96,8 @@ pub struct Summary {
 }
 
 impl DiagnosticEntry<PointUtf16> {
-    /// Returns a raw LSP diagnostic used to provide diagnostic context to LSP
-    /// codeAction request. `uri` names the file this entry belongs to, which the
-    /// related information of that same file is reported against.
+    /// Context for an LSP codeAction request; related information in the same file is reported
+    /// against `uri`.
     pub fn to_lsp_diagnostic_stub(&self, uri: &lsp_types::Uri) -> Result<lsp_types::Diagnostic> {
         let range = range_to_lsp(self.range.clone())?;
 

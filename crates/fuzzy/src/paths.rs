@@ -168,7 +168,7 @@ fn path_match_helper<'a>(
         };
 
         let case_mismatches =
-            count_case_mismatches(query.query_chars.as_deref(), &matched_chars, &candidate_buf, &mut candidate_chars);
+            count_case_mismatches(query.chars.as_deref(), &matched_chars, &candidate_buf, &mut candidate_chars);
 
         matched_chars.sort_unstable();
         matched_chars.dedup();
@@ -259,7 +259,7 @@ pub async fn match_path_sets<'a, Set: PathMatchCandidateSet<'a>>(
         std::iter::repeat_with(|| Vec::with_capacity(max_results)).take(num_cpus).collect::<Vec<_>>();
     let mut config = nucleo::Config::DEFAULT;
     config.set_match_paths();
-    let mut matchers = matcher::get_matchers(num_cpus, config);
+    let mut matchers = matcher::get_matchers(num_cpus, &config);
     executor
         .scoped(|scope| {
             for (segment_idx, (results, matcher)) in segment_results.iter_mut().zip(matchers.iter_mut()).enumerate() {

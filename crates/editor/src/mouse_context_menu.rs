@@ -95,12 +95,8 @@ impl MouseContextMenu {
     ) -> Self {
         let context_menu_focus = context_menu.focus_handle(cx);
 
-        // Since `ContextMenu` is rendered in a deferred fashion its focus
-        // handle is not linked to the Editor's until after the deferred draw
-        // callback runs.
-        // We need to wait for that to happen before focusing it, so that
-        // calling `contains_focused` on the editor's focus handle returns
-        // `true` when the `ContextMenu` is focused.
+        // The deferred `ContextMenu` focus handle links to the editor's only after the deferred draw, so wait
+        // before focusing for `contains_focused` to be true.
         let focus_handle = context_menu_focus.clone();
         cx.on_next_frame(window, move |_, window, cx| {
             cx.on_next_frame(window, move |_, window, cx| {
@@ -108,7 +104,7 @@ impl MouseContextMenu {
             });
         });
 
-        let _dismiss_subscription = cx.subscribe_in(&context_menu, window, {
+        let dismiss_subscription = cx.subscribe_in(&context_menu, window, {
             let context_menu_focus = context_menu_focus.clone();
             move |editor, _, _event: &DismissEvent, window, cx| {
                 editor.mouse_context_menu.take();
@@ -120,7 +116,7 @@ impl MouseContextMenu {
 
         let selection_init = *editor.selections.newest_anchor();
 
-        let _cursor_move_subscription =
+        let cursor_move_subscription =
             cx.subscribe_in(&cx.entity(), window, move |editor, _, event: &crate::EditorEvent, window, cx| {
                 let crate::EditorEvent::SelectionsChanged { local: true } = event else {
                     return;
@@ -137,7 +133,12 @@ impl MouseContextMenu {
                 }
             });
 
-        Self { position, context_menu, _dismiss_subscription, _cursor_move_subscription }
+        Self {
+            position,
+            context_menu,
+            _dismiss_subscription: dismiss_subscription,
+            _cursor_move_subscription: cursor_move_subscription,
+        }
     }
 }
 

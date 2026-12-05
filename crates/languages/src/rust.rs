@@ -118,11 +118,8 @@ impl ManifestProvider for CargoManifestProvider {
 
 pub(crate) struct CargoLibraryProvider;
 
-/// Recognizes library sources by their directory layout, so this works for any
-/// `CARGO_HOME` / `RUSTUP_HOME` and on remote hosts:
-/// - `<cargo home>/registry/src/<index>/<name>-<version>/`
-/// - `<cargo home>/git/checkouts/<repo>-<hash>/<rev>/`
-/// - `<toolchain>/lib/rustlib/src/rust/library/<crate>/`
+/// Recognizes registry, git checkout and rustlib sources by directory layout, so it works for
+/// any `CARGO_HOME` / `RUSTUP_HOME` and on remote hosts.
 impl LibraryProvider for CargoLibraryProvider {
     fn library_root(&self, abs_path: &Path) -> Option<LibraryRoot> {
         // The outermost match wins, so a crate that happens to contain a
@@ -289,6 +286,9 @@ impl LspAdapter for RustLspAdapter {
             ) => {
                 const FUNCTION_PREFIXES: [&str; 6] =
                     ["async fn", "async unsafe fn", "const fn", "const unsafe fn", "unsafe fn", "fn"];
+                static FULL_SIGNATURE_REGEX: LazyLock<Regex> =
+                    LazyLock::new(|| Regex::new(r"fn (.+?)\(").expect("Failed to create REGEX"));
+
                 let fn_prefixed = FUNCTION_PREFIXES
                     .iter()
                     .find_map(|&prefix| function_signature?.strip_prefix(prefix).map(|suffix| (prefix, suffix)));
@@ -300,8 +300,6 @@ impl LspAdapter for RustLspAdapter {
                     &completion.label
                 };
 
-                static FULL_SIGNATURE_REGEX: LazyLock<Regex> =
-                    LazyLock::new(|| Regex::new(r"fn (.+?)\(").expect("Failed to create REGEX"));
                 if let Some((function_signature, match_)) = function_signature
                     .filter(|it| it.contains(label))
                     .and_then(|it| Some((it, FULL_SIGNATURE_REGEX.find(it)?)))
@@ -339,6 +337,12 @@ impl LspAdapter for RustLspAdapter {
                     && let Ok(mut snippet) = snippet::Snippet::parse(new_text)
                     && snippet.tabstops.len() > 1
                 {
+                    // Placeholders may nest, e.g. `$2` inside `${1:"$2"}`
+                    struct OpenPlaceholder {
+                        snippet_text_end: usize,
+                        label_run_start: usize,
+                    }
+
                     label = String::new();
 
                     // we never display the final tabstop
@@ -350,11 +354,6 @@ impl LspAdapter for RustLspAdapter {
                         snippet.tabstops.into_iter().flat_map(|stop| stop.ranges).collect::<SmallVec<[_; 8]>>();
                     all_stop_ranges.sort_unstable_by_key(|a| (a.start, Reverse(a.end)));
 
-                    // Placeholders may nest, e.g. `$2` inside `${1:"$2"}`
-                    struct OpenPlaceholder {
-                        snippet_text_end: usize,
-                        label_run_start: usize,
-                    }
                     let mut open_placeholders = SmallVec::<[OpenPlaceholder; 4]>::new();
 
                     for range in &all_stop_ranges {
@@ -522,9 +521,8 @@ impl ContextProvider for RustContextProvider {
 
 const CLIPPY_CONFIG_FILE_NAMES: [&str; 2] = ["clippy.toml", ".clippy.toml"];
 
-/// Clippy reports its Cargo lints (e.g. `wildcard_dependencies`) at line 1 of the clippy config.
-/// rust-analyzer drops diagnostics for files outside its VFS, and a virtual workspace root isn't
-/// in it, so those configs must be included explicitly.
+/// Clippy reports Cargo lints at line 1 of its config, but rust-analyzer drops diagnostics for
+/// files outside its VFS (a virtual workspace root isn't in it), so include them explicitly.
 async fn existing_clippy_configs(worktree_root: &Path) -> Vec<PathBuf> {
     let mut configs = Vec::new();
     for file_name in CLIPPY_CONFIG_FILE_NAMES {

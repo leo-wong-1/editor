@@ -59,7 +59,7 @@ use gpui::ScrollStrategy;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Subscription;
 use gpui::Task;
 use gpui::TextRun;
@@ -193,9 +193,8 @@ enum RefChipMeasurement {
     Overflow(usize),
 }
 
-/// How many leading refs fit in `available_width` (device pixels), followed by
-/// a `+N` badge when some are hidden. The first ref is always shown, and a long
-/// ref is never skipped to show shorter ones after it.
+/// The first ref is always shown, and a long ref is never skipped to show
+/// shorter ones after it.
 fn fitting_ref_count(
     ref_count: usize,
     available_width: i32,
@@ -551,9 +550,8 @@ struct GraphData {
     commits: Vec<Rc<CommitEntry>>,
     max_commit_count: AllCommitCount,
     max_lanes: usize,
-    /// Tracks the longest ref label we've seen (by character count) so we don't
-    /// have to re-scan on every commit. The actual pixel width is computed
-    /// lazily in `ref_label_gutter_width`.
+    /// Longest ref label by character count, so we don't rescan on every commit;
+    /// its pixel width is computed lazily in `ref_label_gutter_width`.
     widest_ref_label: Option<(SharedString, usize)>,
     lines: Vec<Rc<CommitLine>>,
     active_commit_lines: FxHashMap<CommitLineKey, usize>,
@@ -772,9 +770,8 @@ pub(crate) fn has_active_repository(workspace: &Workspace, cx: &App) -> bool {
     workspace.project().read(cx).active_repository(cx).is_some()
 }
 
-/// Resolves a `git::FileHistory` target from a known project path (used by
-/// callers like `project_panel` that own a focused selection but cannot be
-/// referenced from this module due to dependency direction).
+/// For callers like `project_panel` that this module cannot reference due to
+/// dependency direction.
 pub(crate) fn resolve_file_history_target_from_project_path(
     workspace: &Workspace,
     project_path: &ProjectPath,
@@ -844,8 +841,7 @@ fn history_item_repo_id(item: &dyn ItemHandle, cx: &App) -> Option<RepositoryId>
     GitBlob::of(file.as_ref()).map(|blob| blob.repository_id)
 }
 
-/// Opens, behind `item`, its repository's graph unless already open, so a
-/// repository graph is always the first tab and Git History is left only
+/// Keeps the repository graph as the first tab, so Git History is left only
 /// through the mode switch.
 fn ensure_repository_graph(
     workspace: &Workspace,
@@ -1030,9 +1026,7 @@ fn paint_dashed_connector(from_x: Pixels, to_x: Pixels, y: Pixels, color: Hsla, 
     }
 }
 
-/// Draws a commit node: a background-colored "halo" ring that masks any
-/// connector lines passing through the lane, an outer ring in the branch
-/// color, and a lighter center so the node reads as a clear, distinct point.
+/// A background-colored halo masks connector lines passing through the lane.
 fn draw_commit_circle(center_x: Pixels, center_y: Pixels, color: Hsla, background: Hsla, window: &mut Window) {
     // Halo: clears space around the node so crossing lines don't touch it.
     fill_circle(center_x, center_y, COMMIT_CIRCLE_RADIUS + COMMIT_CIRCLE_HALO_WIDTH, background, window);
@@ -1142,9 +1136,8 @@ impl GitGraph {
         graph_data_source(&self.log_source, self.branch_filter.as_ref())
     }
 
-    /// Reloads the commits after the repository changed. The selection follows
-    /// its commit, not its row, since new commits shift the rows; the newest
-    /// commit is remembered to count the ones the reload brings in.
+    /// The selection follows its commit, not its row, since new commits shift the
+    /// rows; the newest commit is remembered to count the ones the reload brings in.
     fn reload(&mut self, cx: &mut Context<Self>) {
         let selected_sha =
             self.selected_entry_idx.and_then(|idx| self.graph_data.commits.get(idx)).map(|commit| commit.data.sha);
@@ -1204,9 +1197,8 @@ impl GitGraph {
         }
     }
 
-    /// Commits taken from the repository's cache (e.g. after clearing the
-    /// branch filter) arrive without load events, so the commit waiting to be
-    /// selected, or else the newest one, is selected here.
+    /// Cached commits arrive without load events, so the pending or newest commit
+    /// is selected here.
     fn select_after_cached_load(&mut self, is_loading: bool, cx: &mut Context<Self>) {
         if let Some(oid) = self.pending_select_sha
             && let Some(repository) = self.get_repository(cx)
@@ -1233,12 +1225,8 @@ impl GitGraph {
         cx.notify();
     }
 
-    /// Computes the height of a single commit row in the git graph.
-    ///
-    /// The returned value is snapped to the nearest physical pixel. This is
-    /// required so that the canvas's float math and the `uniform_list` layout
-    /// (which snaps to device pixels) agree on row positions; otherwise rows
-    /// drift apart as the user scrolls when `ui_font_size` is fractional.
+    /// Snapped to physical pixels so canvas math and `uniform_list` layout agree;
+    /// otherwise rows drift while scrolling with a fractional `ui_font_size`.
     fn row_height(window: &Window, _cx: &App) -> Pixels {
         let rem_size = window.rem_size();
         let line_height = window.text_style().line_height_in_pixels(rem_size);
@@ -1293,9 +1281,8 @@ impl GitGraph {
         label_width.clamp(REF_LABEL_GUTTER_MIN_WIDTH, REF_LABEL_GUTTER_MAX_WIDTH)
     }
 
-    /// Returns the column fractions in display order:
-    /// `[graph, description, date, author, commit]`.
-    /// For path history there is no graph column, so its fraction is 0.
+    /// `[graph, description, date, author, commit]`; the graph fraction is 0
+    /// for path history.
     fn preview_column_fractions(&self, window: &Window, cx: &App) -> [f32; 5] {
         let raw = self.column_widths.read(cx).preview_fractions(window.rem_size());
         let is_path_history = matches!(self.log_source, LogSource::Path(_));
@@ -1433,10 +1420,8 @@ impl GitGraph {
             git_panel_subscription: None,
         };
 
-        // The remote button shows the git panel's state. The workspace is
-        // being updated while the graph is created, so the panel is looked up
-        // afterwards; a graph restored before the panels load gets it from
-        // `PanelAdded`.
+        // The workspace is being updated while the graph is created, so the git panel is
+        // looked up afterwards; a graph restored before panels load gets it from `PanelAdded`.
         if is_repository_graph(&this.log_source) {
             if let Some(workspace) = this.workspace.upgrade() {
                 cx.subscribe(&workspace, |this, _, event, cx| {
@@ -1466,6 +1451,7 @@ impl GitGraph {
         cx.notify();
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn on_repository_event(&mut self, repository: Entity<Repository>, event: &RepositoryEvent, cx: &mut Context<Self>) {
         match event {
             RepositoryEvent::GraphEvent((source, order), event)
@@ -1499,7 +1485,7 @@ impl GitGraph {
 
                         if let Some(pending_selection_index) = repository.update(cx, |repository, cx| {
                             let GraphDataResponse { commits, is_loading, error: _ } =
-                                repository.graph_data(source.clone(), *order, old_count..*commit_count, cx);
+                                repository.graph_data(source, *order, old_count..*commit_count, cx);
                             self.graph_data.add_commits(commits);
 
                             let pending_sha_index = self.pending_select_sha.and_then(|oid| {
@@ -1534,24 +1520,22 @@ impl GitGraph {
                     self.reload(cx);
                 }
             }
-            RepositoryEvent::StashEntriesChanged if self.data_source() == LogSource::All => {
-                if initial_stash_scan_done(repository.read(cx).scan_id) {
-                    self.reload(cx);
-                }
+            RepositoryEvent::StashEntriesChanged
+                if self.data_source() == LogSource::All && initial_stash_scan_done(repository.read(cx).scan_id) =>
+            {
+                self.reload(cx);
             }
-            RepositoryEvent::GraphEvent(_, _) => {}
             // lint: expect(wildcard_match) only some variants matter here
             _ => {}
         }
     }
 
-    /// Takes whatever commits the repository already has cached. A graph reopened
-    /// on a loaded repository gets no further load events, so the newest commit
-    /// is selected here too.
+    /// A graph reopened on a loaded repository gets no further load events, so
+    /// the newest commit is selected here too.
     fn fetch_initial_graph_data(&mut self, cx: &mut Context<Self>) {
         if let Some(repository) = self.get_repository(cx) {
             repository.update(cx, |repository, cx| {
-                let commits = repository.graph_data(self.data_source(), self.log_order, 0..usize::MAX, cx).commits;
+                let commits = repository.graph_data(&self.data_source(), self.log_order, 0..usize::MAX, cx).commits;
                 self.graph_data.add_commits(commits);
             });
         }
@@ -1574,9 +1558,8 @@ impl GitGraph {
         Some(SharedString::from(name.to_owned()))
     }
 
-    /// Renders a ref chip for the commit at `commit_idx`. Chips get a
-    /// right-click handler that opens a ref-specific context menu, so that
-    /// custom commands can be resolved against the clicked ref.
+    /// The right-click menu is ref-specific so custom commands resolve against
+    /// the clicked ref.
     fn render_ref_chip(
         &self,
         name: SharedString,
@@ -1597,12 +1580,11 @@ impl GitGraph {
         })
     }
 
-    /// Shows as many of a commit's refs as fit in `width`, then a `+N` badge
-    /// for the rest. Chips are measured at their natural width in device
-    /// pixels so fractional scales don't flip exact fits.
+    /// Chips are measured at their natural width in device pixels so fractional
+    /// scales don't flip exact fits.
     fn render_fitting_ref_chips(
         &self,
-        ref_names: Vec<SharedString>,
+        ref_names: &[SharedString],
         head_branch_name: Option<&SharedString>,
         accent_color: Hsla,
         background: Hsla,
@@ -1639,7 +1621,7 @@ impl GitGraph {
             .gap(REF_CHIP_GAP)
             .pl(REF_LABEL_PADDING)
             .children(ref_names.iter().take(visible_count).enumerate().map(|(index, name)| {
-                div().min_w_0().when(index > 0, |this| this.flex_none()).child(self.render_ref_chip(
+                div().min_w_0().when(index > 0, Styled::flex_none).child(self.render_ref_chip(
                     name.clone(),
                     accent_color,
                     is_head_ref(name, head_branch_name),
@@ -1649,13 +1631,13 @@ impl GitGraph {
                 ))
             }))
             .when(visible_count < ref_names.len(), |this| {
-                this.child(Self::render_ref_count_chip(ref_names[visible_count..].to_vec(), accent_color, commit_idx))
+                this.child(Self::render_ref_count_chip(&ref_names[visible_count..], accent_color, commit_idx))
             })
             .child(Self::render_dashed_connector(accent_color.opacity(0.5)))
             .into_any_element()
     }
 
-    fn render_ref_count_chip(hidden_refs: Vec<SharedString>, accent_color: Hsla, commit_idx: usize) -> AnyElement {
+    fn render_ref_count_chip(hidden_refs: &[SharedString], accent_color: Hsla, commit_idx: usize) -> AnyElement {
         let hidden_refs_text =
             hidden_refs.iter().map(|ref_name| format!("- {ref_name}")).collect::<Vec<_>>().join("\n");
         let chip_id = SharedString::from(format!("git-graph-ref-count-chip-{commit_idx}"));
@@ -1673,9 +1655,8 @@ impl GitGraph {
             .into_any_element()
     }
 
-    /// A horizontal dashed line that grows to fill the space between a ref badge
-    /// and the right edge of the gutter, visually connecting the badge to its
-    /// commit node (the canvas paints the rest of the connector up to the node).
+    /// Connects a ref badge to its commit node; the canvas paints the rest of
+    /// the connector up to the node.
     fn render_dashed_connector(color: Hsla) -> AnyElement {
         gpui::canvas(
             move |_bounds, _window, _cx| {},
@@ -1745,7 +1726,7 @@ impl GitGraph {
                 let query = is_matched.then(|| self.search_state.confirmed_query()).flatten();
                 let subject_label = if let Some(query) = query {
                     let highlight_ranges = search_match_ranges(&subject, query);
-                    HighlightedLabel::from_ranges(subject, highlight_ranges)
+                    HighlightedLabel::from_ranges(subject, &highlight_ranges)
                         .when(!is_selected, |c| c.color(Color::Muted))
                         .truncate()
                         .into_any_element()
@@ -1753,8 +1734,8 @@ impl GitGraph {
                     column_label(subject)
                 };
                 let sha_label = if let Some(query) = query {
-                    let highlight_ranges = commit_hash_match_range(&short_sha, query).into_iter().collect();
-                    HighlightedLabel::from_ranges(short_sha, highlight_ranges)
+                    let highlight_range = commit_hash_match_range(&short_sha, query);
+                    HighlightedLabel::from_ranges(short_sha, highlight_range.as_slice())
                         .when(!is_selected, |c| c.color(Color::Muted))
                         .truncate()
                         .into_any_element()
@@ -1782,9 +1763,8 @@ impl GitGraph {
             .collect()
     }
 
-    /// Selects the newest commit once commits arrive (cached on open, or from
-    /// load events), so the details sidebar is always shown. A pending selection
-    /// (e.g. "Show in Git History") wins.
+    /// Keeps the details sidebar always shown; a pending selection (e.g. "Show
+    /// in Git History") wins.
     fn select_newest_if_unselected(&mut self, cx: &mut Context<Self>) {
         if let Some(idx) = newest_commit_to_select(
             self.selected_entry_idx,
@@ -1907,7 +1887,7 @@ impl GitGraph {
     }
 
     fn toggle_changed_files_view(&mut self, _: &ToggleChangedFilesView, _window: &mut Window, cx: &mut Context<Self>) {
-        self.commit_details.update(cx, |details, cx| details.toggle_view_mode(cx));
+        self.commit_details.update(cx, CommitDetailsPanel::toggle_view_mode);
         cx.notify();
     }
 
@@ -2368,10 +2348,8 @@ impl GitGraph {
             .child(row)
     }
 
-    /// The git panel's remote button (Fetch / Pull / Push by how the branch
-    /// stands against its upstream, with the dropdown) as a pill like the
-    /// branch filter. Shown while this graph's repository is the active one,
-    /// the one those actions act on.
+    /// Shown while this graph's repository is the active one, the one the
+    /// remote actions act on.
     fn render_remote_button(&self, cx: &App) -> Option<AnyElement> {
         let panel = self.workspace.upgrade()?.read(cx).panel::<GitPanel>(cx)?.read(cx);
         if panel.active_repository.as_ref()?.read(cx).id != self.repo_id {
@@ -2810,10 +2788,8 @@ impl GitGraph {
         .h_full()
     }
 
-    /// Renders the branch/tag ref labels as an overlay anchored to the left of
-    /// the graph column, positioned at the row of the commit each ref points to
-    /// (i.e. just before that commit's node). This mirrors the scroll math used
-    /// by `render_graph_canvas` so the labels stay in sync as the graph scrolls.
+    /// Mirrors `render_graph_canvas`'s scroll math so the labels stay in sync
+    /// as the graph scrolls.
     fn render_graph_ref_labels(&self, window: &Window, cx: &Context<GitGraph>) -> impl IntoElement {
         let row_height = Self::row_height(window, cx);
         let visible_row_count = self.visible_row_count(window, cx);
@@ -2844,9 +2820,7 @@ impl GitGraph {
         let accent_colors = *theme.accents();
         let background = theme.colors().editor_background;
 
-        // Hover/selected highlight colors, matching `render_graph_canvas` so the
-        // band painted behind the labels in the gutter lines up with the rest of
-        // the row.
+        // Match `render_graph_canvas` so the highlight band behind the labels lines up.
         let hovered_entry_idx = self.hovered_entry_idx;
         let selected_entry_idx = self.selected_entry_idx;
         let context_menu_entry_idx = self.context_menu.as_ref().and_then(|menu| menu.target_entry_index);
@@ -2898,7 +2872,7 @@ impl GitGraph {
                         graph
                             .update(cx, |graph, cx| {
                                 graph.render_fitting_ref_chips(
-                                    ref_names,
+                                    &ref_names,
                                     head_branch_name.as_ref(),
                                     accent_color,
                                     background,
@@ -3014,8 +2988,7 @@ impl GitGraph {
         let viewport_height = table_state.scroll_handle.viewport().size.height;
 
         let commit_count = match self.graph_data.max_commit_count {
-            AllCommitCount::Loading(count) => count,
-            AllCommitCount::FullyLoaded(count) => count,
+            AllCommitCount::Loading(count) | AllCommitCount::FullyLoaded(count) => count,
             AllCommitCount::NotLoaded => self.graph_data.commits.len(),
         };
         let content_height = Self::row_height(window, cx) * commit_count;
@@ -3036,7 +3009,7 @@ impl GitGraph {
             AllCommitCount::Loading(count) => {
                 let is_loading = self.get_repository(cx).is_some_and(|repository| {
                     repository.update(cx, |repository, cx| {
-                        repository.graph_data(self.data_source(), self.log_order, 0..0, cx).is_loading
+                        repository.graph_data(&self.data_source(), self.log_order, 0..0, cx).is_loading
                     })
                 });
 
@@ -3047,7 +3020,7 @@ impl GitGraph {
                     repository.update(cx, |repository, cx| {
                         // Start loading the graph data if we haven't started already
                         let GraphDataResponse { commits, is_loading, error: _ } =
-                            repository.graph_data(self.data_source(), self.log_order, 0..usize::MAX, cx);
+                            repository.graph_data(&self.data_source(), self.log_order, 0..usize::MAX, cx);
                         self.graph_data.add_commits(commits);
                         (commits.len(), is_loading)
                     })
@@ -3179,8 +3152,8 @@ impl Render for GitGraph {
                                 5,
                             )
                         },
-                        header_context,
-                        Some(header_resize_info),
+                        &header_context,
+                        Some(&header_resize_info),
                         Some(self.column_widths.entity_id()),
                         cx,
                     )))

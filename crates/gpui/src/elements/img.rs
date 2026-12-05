@@ -283,7 +283,7 @@ impl Element for Img {
                     }
                 }
 
-                window.request_layout(style, replacement_id, cx)
+                window.request_layout(&style, replacement_id, cx)
             });
 
             layout_state.frame_index = frame_index;
@@ -327,7 +327,14 @@ impl Element for Img {
                 let new_bounds = contain_bounds(bounds, data.size(layout_state.frame_index));
                 let corner_radii = style.corner_radii.to_pixels(window.rem_size());
                 window
-                    .paint_image(bounds, new_bounds, corner_radii, data, layout_state.frame_index, self.style.grayscale)
+                    .paint_image(
+                        bounds,
+                        new_bounds,
+                        corner_radii,
+                        &data,
+                        layout_state.frame_index,
+                        self.style.grayscale,
+                    )
                     .log_err();
             } else if let Some(replacement) = &mut layout_state.replacement {
                 replacement.paint(window, cx);
@@ -401,7 +408,7 @@ impl Asset for ImageDecoder {
 
     fn load(source: Self::Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let renderer = cx.svg_renderer();
-        async move { source.to_image_data(renderer).map_err(Into::into) }
+        async move { source.to_image_data(&renderer).map_err(Into::into) }
     }
 }
 

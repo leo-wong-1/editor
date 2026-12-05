@@ -68,8 +68,8 @@ fn files_not_created_on_launch(errors: FxHashMap<io::ErrorKind, Vec<&Path>>) {
             };
             {
                 if kind == io::ErrorKind::PermissionDenied {
-                    error_kind_details.push_str("\n\nConsider using chown and chmod tools for altering the directories permissions if your user has corresponding rights.\
-                        \nFor example, `sudo chown $(whoami):staff ~/.config` and `chmod +uwrx ~/.config`");
+                    error_kind_details.push_str("\n\nConsider using chown and chmod tools for altering the directories permissions if your user has corresponding rights.");
+                    error_kind_details.push_str("\nFor example, `sudo chown $(whoami):staff ~/.config` and `chmod +uwrx ~/.config`");
                 }
             }
 
@@ -92,17 +92,17 @@ fn files_not_created_on_launch(errors: FxHashMap<io::ErrorKind, Vec<&Path>>) {
                 })
                 .log_err();
         } else {
-            fail_to_open_window(anyhow::anyhow!("{message}: {error_details}"), cx);
+            fail_to_open_window(&anyhow::anyhow!("{message}: {error_details}"), cx);
         }
     });
 }
 
-fn fail_to_open_window_async(e: anyhow::Error, cx: &AsyncApp) {
+fn fail_to_open_window_async(e: &anyhow::Error, cx: &AsyncApp) {
     cx.update(|cx| fail_to_open_window(e, cx));
 }
 
 #[expect(clippy::print_stderr, reason = "fatal startup error, the log may not be visible")]
-fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
+fn fail_to_open_window(e: &anyhow::Error, _cx: &mut App) {
     log::error!("Failed to open window: {e:#}");
     eprintln!("ed failed to open a window: {e:#}.");
     process::exit(1);
@@ -183,7 +183,7 @@ fn main() {
             cx.spawn({
                 async move |cx| {
                     if let Err(e) = restore_or_create_workspace(cx).await {
-                        fail_to_open_window_async(e, cx);
+                        fail_to_open_window_async(&e, cx);
                     }
                 }
             })
@@ -200,7 +200,7 @@ fn main() {
 
         let languages = Arc::new(LanguageRegistry::new());
 
-        languages::init(Arc::clone(&languages), Arc::clone(&fs), cx);
+        languages::init(&languages, Arc::clone(&fs), cx);
 
         ed::init(cx);
 
@@ -271,7 +271,7 @@ fn main() {
             None => cx.spawn({
                 async move |cx| {
                     if let Err(e) = restore_or_create_workspace(cx).await {
-                        fail_to_open_window_async(e, cx);
+                        fail_to_open_window_async(&e, cx);
                     }
                 }
             }),
@@ -279,7 +279,7 @@ fn main() {
 
         let (first_window_tx, first_window_rx) = oneshot::channel::<()>();
         let first_window_tx = Rc::new(RefCell::new(Some(first_window_tx)));
-        let _first_window_subscription = cx.observe_new::<Workspace>(move |_, _, _| {
+        let first_window_subscription = cx.observe_new::<Workspace>(move |_, _, _| {
             if let Some(tx) = first_window_tx.borrow_mut().take() {
                 tx.send(()).ok();
             }
@@ -288,12 +288,11 @@ fn main() {
         let restore_finished = cx.background_spawn(restore_task).shared();
 
         cx.spawn(async move |cx| {
-            let _first_window_subscription = _first_window_subscription;
+            let _first_window_subscription = first_window_subscription;
             let first_window_placed = first_window_rx.shared();
             while let Some(urls) = open_rx.next().await {
-                // On a macOS cold launch, `ed <path>` arrives here after startup already
-                // began restoring the session, so wait for a restored window to exist before
-                // matching. Otherwise this open sees no windows and spawns a redundant one (#61346).
+                // On a macOS cold launch session restore is already running, so wait for a restored
+                // window before matching, or this open spawns a redundant one (#61346).
                 futures::select_biased! {
                     () = restore_finished.clone() => {}
                     _ = first_window_placed.clone() => {}
@@ -331,7 +330,7 @@ fn handle_open_request(request: OpenRequest, cx: &App) {
     });
     cx.spawn(async move |cx| {
         if let Err(err) = task.await {
-            fail_to_open_window_async(err, cx);
+            fail_to_open_window_async(&err, cx);
         }
     })
     .detach();
@@ -376,7 +375,7 @@ pub(crate) async fn restore_or_create_workspace(cx: &mut AsyncApp) -> Result<()>
             if !toast_shown {
                 log::error!("All workspace restorations failed. Opening fallback empty workspace.");
                 cx.update(|cx| {
-                    workspace::open_new(workspace::OpenOptions::default(), cx, |workspace, _window, cx| {
+                    workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, _window, cx| {
                         workspace.show_toast(Toast::new(NotificationId::unique::<()>(), message), cx);
                     })
                 })
@@ -385,7 +384,7 @@ pub(crate) async fn restore_or_create_workspace(cx: &mut AsyncApp) -> Result<()>
         }
     } else {
         cx.update(|cx| {
-            workspace::open_new(workspace::OpenOptions::default(), cx, |workspace, window, cx| {
+            workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
                 Editor::new_file(workspace, &workspace::NewFile, window, cx);
             })
         })
@@ -441,12 +440,7 @@ fn stdout_is_a_pty() -> bool {
 #[derive(Parser, Debug)]
 #[command(name = "ed", disable_version_flag = true, max_term_width = 100)]
 struct Args {
-    /// A sequence of space-separated paths or urls that you want to open.
-    ///
-    /// Use `path:line:row` syntax to open a file at a specific location.
-    /// Non-existing paths and directories will ignore `:line:row` suffix.
-    ///
-    /// URLs can use the `file://` scheme.
+    /// Paths or URLs to open; `path:line:row` opens a file at a location.
     paths_or_urls: Vec<String>,
 
     /// Pairs of file paths to diff. Can be specified multiple times.
@@ -454,11 +448,8 @@ struct Args {
     #[arg(long, action = clap::ArgAction::Append, num_args = 2, value_names = ["OLD_PATH", "NEW_PATH"])]
     diff: Vec<String>,
 
-    /// Sets one root directory for everything this instance writes.
-    ///
-    /// Data, state (lock, logs) and cache go to `<DIR>/data`, `<DIR>/state`
-    /// and `<DIR>/cache` instead of the XDG bases (`~/.local/share/ed`,
-    /// `~/.local/state/ed`, `~/.cache/ed`).
+    /// One root for everything this instance writes: `<DIR>/data`, `<DIR>/state`
+    /// and `<DIR>/cache` replace the XDG bases.
     #[arg(long, value_name = "DIR", verbatim_doc_comment)]
     user_data_dir: Option<String>,
 

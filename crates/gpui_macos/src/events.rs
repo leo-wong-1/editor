@@ -109,9 +109,7 @@ pub(crate) const ESCAPE_KEY: u16 = 0x1b;
 const TAB_KEY: u16 = 0x09;
 const SHIFT_TAB_KEY: u16 = 0x19;
 
-// Menu key equivalents use different character values than the ones NSEvent
-// reports for the same physical keys.
-//
+// Menu key equivalents use different character values than NSEvent reports for the same keys.
 // See https://developer.apple.com/documentation/appkit/nsmenuitem/keyequivalent#Discussion
 const BACKSPACE_KEY_EQUIVALENT: u16 = 0x08;
 const DELETE_KEY_EQUIVALENT: u16 = 0x7f;
@@ -564,17 +562,8 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
         Some(NSF34FunctionKey) => "f34".to_owned(),
         Some(NSF35FunctionKey) => "f35".to_owned(),
         _ => {
-            // Cases to test when modifying this:
-            //
-            //           qwerty key | none | cmd   | cmd-shift
-            // * Armenian         s | ս    | cmd-s | cmd-shift-s  (layout is non-ASCII, so we use cmd layout)
-            // * Dvorak+QWERTY    s | o    | cmd-s | cmd-shift-s  (layout switches on cmd)
-            // * Ukrainian+QWERTY s | с    | cmd-s | cmd-shift-s  (macOS reports cmd-s instead of cmd-S)
-            // * Czech            7 | ý    | cmd-ý | cmd-7        (layout has shifted numbers)
-            // * Norwegian        7 | 7    | cmd-7 | cmd-/        (macOS reports cmd-shift-7 instead of cmd-/)
-            // * Russian          7 | 7    | cmd-7 | cmd-&        (shift-7 is . but when cmd is down, should use cmd layout)
-            // * German QWERTZ    ; | ö    | cmd-ö | cmd-Ö        (ed's shift special case only applies to a-z)
-            //
+            // Layout cases to retest when modifying: Armenian, Dvorak+QWERTY, Ukrainian+QWERTY,
+            // Czech, Norwegian, Russian, German QWERTZ (non-ASCII, cmd-switching, shifted numbers).
             let code = native_event.keyCode();
             let mut chars_ignoring_modifiers = chars_for_modified_key(code, NO_MOD);
             let mut chars_with_shift = chars_for_modified_key(code, SHIFT_MOD);
@@ -626,9 +615,7 @@ fn always_use_command_layout() -> bool {
         .get_or_init(|| !chars_for_modified_key(0, NO_MOD).is_ascii() && chars_for_modified_key(0, CMD_MOD).is_ascii())
 }
 
-/// The `UCKeyboardLayout` of the keyboard layout in use when a key was first translated.
-///
-/// It is read once: fetching the current input source costs far more than a translation, so a
+/// Read once: fetching the current input source costs far more than a translation, so a
 /// layout switched to while the app runs is not picked up.
 fn keyboard_layout_data() -> *const c_void {
     static LAYOUT: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -661,17 +648,17 @@ const SHIFT_MOD: u32 = 2;
 const OPTION_MOD: u32 = 8;
 
 fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
-    // Values from: https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX10.6.sdk/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/Headers/Events.h#L126
-    // shifted >> 8 for UCKeyTranslate
+    // Values from Carbon HIToolbox Events.h, shifted >> 8 for UCKeyTranslate
     const CG_SPACE_KEY: u16 = 49;
-    // https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX10.6.sdk/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/Headers/UnicodeUtilities.h#L278
+    // From CarbonCore UnicodeUtilities.h
     #[allow(non_upper_case_globals)]
     const kUCKeyActionDown: u16 = 0;
     #[allow(non_upper_case_globals)]
     const kUCKeyTranslateNoDeadKeysMask: u32 = 0;
 
-    let keyboard_type = unsafe { LMGetKbdType() as u32 };
     const BUFFER_SIZE: usize = 4;
+
+    let keyboard_type = unsafe { LMGetKbdType() as u32 };
     let mut dead_key_state = 0;
     let mut buffer: [u16; BUFFER_SIZE] = [0; BUFFER_SIZE];
     let mut buffer_size: usize = 0;

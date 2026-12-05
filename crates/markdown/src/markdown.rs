@@ -137,7 +137,7 @@ pub struct Markdown {
     pending_heading_scroll: Option<SharedString>,
     pending_autoscroll: Option<usize>,
     active_root_block: Option<usize>,
-    parsed_markdown: Arc<ParsedMarkdown>,
+    parsed: Arc<ParsedMarkdown>,
     images_by_source_offset: FxHashMap<usize, Arc<Image>>,
     should_reparse: bool,
     pending_parse: Option<Task<()>>,
@@ -148,7 +148,7 @@ pub struct Markdown {
     code_block_scroll_handles: BTreeMap<usize, ScrollHandle>,
     context_menu_link: Option<SharedString>,
     context_menu_selected_text: Option<SharedString>,
-    context_menu_selected_markdown: Option<SharedString>,
+    context_menu_selected_source: Option<SharedString>,
     search_highlights: Rc<[Range<usize>]>,
     active_search_highlight: Option<usize>,
     /// The text as last painted, for copying; none while the element is virtualized.
@@ -303,7 +303,7 @@ impl Markdown {
             active_root_block: None,
             should_reparse: false,
             images_by_source_offset: FxHashMap::default(),
-            parsed_markdown: Arc::default(),
+            parsed: Arc::default(),
             pending_parse: None,
             focus_handle,
             language_registry,
@@ -312,7 +312,7 @@ impl Markdown {
             code_block_scroll_handles: BTreeMap::default(),
             context_menu_link: None,
             context_menu_selected_text: None,
-            context_menu_selected_markdown: None,
+            context_menu_selected_source: None,
             search_highlights: Rc::default(),
             active_search_highlight: None,
             painted_text: None,
@@ -360,7 +360,7 @@ impl Markdown {
     }
 
     pub fn scroll_to_heading(&mut self, slug: &str, cx: &mut Context<Self>) -> Option<usize> {
-        if let Some(source_index) = self.parsed_markdown.heading_slugs.get(slug).copied() {
+        if let Some(source_index) = self.parsed.heading_slugs.get(slug).copied() {
             self.autoscroll_request = Some(source_index);
             cx.notify();
             Some(source_index)
@@ -374,15 +374,15 @@ impl Markdown {
     }
 
     pub fn parsed_markdown(&self) -> &ParsedMarkdown {
-        &self.parsed_markdown
+        &self.parsed
     }
 
     pub fn non_rendered_source_ranges(&self) -> Vec<Range<usize>> {
-        if self.source != self.parsed_markdown.source {
+        if self.source != self.parsed.source {
             return Vec::new();
         }
 
-        self.parsed_markdown.non_rendered_source_ranges()
+        self.parsed.non_rendered_source_ranges()
     }
 
     pub fn request_autoscroll_to_source_index(&mut self, source_index: usize, cx: &mut Context<Self>) {
@@ -395,11 +395,11 @@ impl Markdown {
     }
 
     fn footnote_definition_content_start(&self, label: &SharedString) -> Option<usize> {
-        self.parsed_markdown.footnote_definitions.get(label).copied()
+        self.parsed.footnote_definitions.get(label).copied()
     }
 
     pub fn set_active_root_for_source_index(&mut self, source_index: Option<usize>, cx: &mut Context<Self>) {
-        let active_root_block = source_index.and_then(|index| self.parsed_markdown.root_block_for_source_index(index));
+        let active_root_block = source_index.and_then(|index| self.parsed.root_block_for_source_index(index));
         if self.active_root_block == active_root_block {
             return;
         }
@@ -432,7 +432,7 @@ impl Markdown {
         self.should_reparse = false;
         self.search_highlights = Rc::default();
         self.active_search_highlight = None;
-        // Don't clear parsed_markdown here - keep existing content visible until new parse completes
+        // Don't clear parsed here - keep existing content visible until new parse completes
         self.parse(cx);
     }
 
@@ -501,7 +501,7 @@ impl Markdown {
     fn text_for_range(&self, range: Range<usize>, rendered_text: Option<&RenderedText>) -> String {
         match rendered_text {
             Some(rendered_text) => rendered_text.text_for_range(range),
-            None => self.parsed_markdown.text_for_range(range),
+            None => self.parsed.text_for_range(range),
         }
     }
 
@@ -518,33 +518,31 @@ impl Markdown {
     }
 
     fn copy_as_markdown(&mut self, _: &mut Window, cx: &Context<Self>) {
-        if let Some(text) = self.context_menu_selected_markdown.take() {
+        if let Some(text) = self.context_menu_selected_source.take() {
             cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
             return;
         }
         if self.selection.end <= self.selection.start {
             return;
         }
-        let text = self.parsed_markdown.rebalanced_markdown_for_selection(self.selection.start..self.selection.end);
+        let text = self.parsed.rebalanced_markdown_for_selection(self.selection.start..self.selection.end);
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
 
     fn capture_for_context_menu(&mut self, link: Option<SharedString>, rendered_text: Option<&RenderedText>) {
         let range = self.selection.start..self.selection.end;
         if range.end > range.start {
-            self.context_menu_selected_markdown =
-                Some(SharedString::new(self.parsed_markdown.rebalanced_markdown_for_selection(range.clone())));
+            self.context_menu_selected_source =
+                Some(SharedString::new(self.parsed.rebalanced_markdown_for_selection(range.clone())));
             self.context_menu_selected_text = Some(SharedString::new(self.text_for_range(range, rendered_text)));
         } else {
-            self.context_menu_selected_markdown = None;
+            self.context_menu_selected_source = None;
             self.context_menu_selected_text = None;
         }
         self.context_menu_link = link;
     }
 
-    /// Returns the URL of the link that was most recently right-clicked, if any.
-    /// This is set during a right-click mouse-down event and can be read by parent
-    /// views to include a "Copy Link" item in their context menus.
+    /// Set on right-click mouse-down so parent views can offer "Copy Link" in their context menus.
     pub const fn context_menu_link(&self) -> Option<&SharedString> {
         self.context_menu_link.as_ref()
     }
@@ -555,11 +553,9 @@ impl Markdown {
         self.context_menu_selected_text.as_ref()
     }
 
-    /// Returns the markdown that was selected when the most recent context
-    /// menu invocation happened, rebalanced via
-    /// [`ParsedMarkdown::rebalanced_markdown_for_selection`].
+    /// The markdown selected at the most recent context menu invocation, rebalanced.
     pub const fn context_menu_selected_markdown(&self) -> Option<&SharedString> {
-        self.context_menu_selected_markdown.as_ref()
+        self.context_menu_selected_source.as_ref()
     }
 
     fn parse(&mut self, cx: &mut Context<Self>) {
@@ -568,7 +564,7 @@ impl Markdown {
             self.pending_parse.take();
             self.pending_heading_scroll = None;
             self.pending_autoscroll = None;
-            self.parsed_markdown = Arc::new(ParsedMarkdown { source: self.source.clone(), ..Default::default() });
+            self.parsed = Arc::new(ParsedMarkdown { source: self.source.clone(), ..Default::default() });
             self.active_root_block = None;
             self.images_by_source_offset.clear();
             Self::notify_parsed(cx);
@@ -672,11 +668,9 @@ impl Markdown {
             this.update(cx, |this, cx| {
                 let code_block_starts = parsed.code_blocks().map(|block| block.source_offset).collect::<FxHashSet<_>>();
                 this.code_block_scroll_handles.retain(|start, _| code_block_starts.contains(start));
-                this.parsed_markdown = Arc::new(parsed);
+                this.parsed = Arc::new(parsed);
                 this.images_by_source_offset = images_by_source_offset;
-                if this
-                    .active_root_block
-                    .is_some_and(|block_index| block_index >= this.parsed_markdown.root_block_starts.len())
+                if this.active_root_block.is_some_and(|block_index| block_index >= this.parsed.root_block_starts.len())
                 {
                     this.active_root_block = None;
                 }
@@ -684,7 +678,7 @@ impl Markdown {
                 if this.should_reparse {
                     this.parse(cx);
                 } else if let Some(slug) = this.pending_heading_scroll.take()
-                    && let Some(source_index) = this.parsed_markdown.heading_slugs.get(&slug).copied()
+                    && let Some(source_index) = this.parsed.heading_slugs.get(&slug).copied()
                 {
                     this.pending_autoscroll = None;
                     this.autoscroll_request = Some(source_index);
@@ -880,9 +874,8 @@ impl ParsedMarkdown {
         })
     }
 
-    /// The source offset of the first block that renders anything. Leading blank lines and
-    /// HTML comment blocks come before it, so this is the block at the top of the rendered
-    /// markdown, whose top margin is removed.
+    /// Leading blank lines and HTML comment blocks are skipped: this is the block at the top of
+    /// the rendered markdown, whose top margin is removed.
     pub(crate) fn first_rendered_block_start(&self) -> usize {
         let mut in_comment_block = false;
         for (range, event) in self.events.iter() {
@@ -910,10 +903,8 @@ impl ParsedMarkdown {
         let mut active_image: Option<Range<usize>> = None;
 
         for (event_range, event) in self.events.iter() {
-            // An image renders as an image, so nothing between its start and end is text on
-            // screen - not the alt text, and not the destination. Skipping these events also
-            // keeps the alt text from advancing the enclosing link's cursor, which would
-            // otherwise carve it out of the link's non-rendered span.
+            // Nothing inside an image is on-screen text; skipping it also keeps the alt text from
+            // advancing the enclosing link's cursor and carving it out of the link's non-rendered span.
             if let Some(image_range) = &active_image {
                 if matches!(event, MarkdownEvent::End(MarkdownTagEnd::Image)) && event_range.end >= image_range.end {
                     active_image = None;
@@ -971,9 +962,8 @@ impl ParsedMarkdown {
         ranges
     }
 
-    /// The text rendered for `range`, derived from the events alone (no
-    /// layout): text and code, with a newline between blocks. Images render as
-    /// images, so their alt text is left out.
+    /// Derived from the events alone (no layout), with a newline between blocks; image alt text
+    /// is left out since images render as images.
     pub(crate) fn text_for_range(&self, range: Range<usize>) -> String {
         let mut text = String::new();
         let mut pending_newline = false;
@@ -1056,12 +1046,8 @@ impl ParsedMarkdown {
         Some(partition.saturating_sub(1))
     }
 
-    /// Extracts the markdown source for a selection, rebalancing inline
-    /// delimiters (`**`, backticks, link syntax, etc.) so partial selections of
-    /// styled spans stay well-formed.
-    ///
-    /// With an exception of a single inline code span, which is returned as plain
-    /// text, since copying a command or identifier is the dominant use case there.
+    /// Rebalances inline delimiters so partial selections stay well-formed. A lone inline code
+    /// span is returned as plain text, since copying a command or identifier dominates there.
     fn rebalanced_markdown_for_selection(&self, selection: Range<usize>) -> String {
         selection::rebalanced_markdown_for_selection(&self.source, &self.events, &self.root_block_starts, selection)
     }
@@ -1093,7 +1079,7 @@ fn compute_code_block_highlights(parsed: &ParsedMarkdown) -> CodeBlockHighlights
             }
             MarkdownEvent::End(MarkdownTagEnd::CodeBlock) => {
                 if let Some(block) = pending_block.take() {
-                    highlight_code_block(block, &mut code_block_highlights);
+                    highlight_code_block(&block, &mut code_block_highlights);
                 }
             }
             MarkdownEvent::Text => {
@@ -1113,7 +1099,7 @@ fn compute_code_block_highlights(parsed: &ParsedMarkdown) -> CodeBlockHighlights
     code_block_highlights
 }
 
-fn highlight_code_block(block: PendingCodeBlock, code_block_highlights: &mut CodeBlockHighlights) {
+fn highlight_code_block(block: &PendingCodeBlock, code_block_highlights: &mut CodeBlockHighlights) {
     if let [(event_index, text)] = block.texts.as_slice() {
         let runs = block.language.highlight_text(text, 0..text.len()).collect::<HighlightRuns>();
         if !runs.is_empty() {

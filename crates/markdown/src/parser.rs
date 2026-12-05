@@ -239,6 +239,13 @@ fn yaml_frontmatter_candidate(text: &str) -> Option<&str> {
     None
 }
 
+#[derive(Debug)]
+struct TextRange<'a> {
+    source_range: Range<usize>,
+    merged_range: Range<usize>,
+    parsed: CowStr<'a>,
+}
+
 pub(crate) fn parse_markdown_with_options(text: &str, options: MarkdownOptions) -> ParsedMarkdownData {
     let MarkdownOptions { parse_heading_slugs, render_metadata_blocks: parse_metadata_blocks } = options;
     let mut state = ParseState::default();
@@ -452,13 +459,6 @@ pub(crate) fn parse_markdown_with_options(text: &str, options: MarkdownOptions) 
                     continue;
                 }
 
-                #[derive(Debug)]
-                struct TextRange<'a> {
-                    source_range: Range<usize>,
-                    merged_range: Range<usize>,
-                    parsed: CowStr<'a>,
-                }
-
                 let mut last_len = parsed.len();
                 let mut ranges = vec![TextRange { source_range: range, merged_range: 0..last_len, parsed }];
 
@@ -632,8 +632,6 @@ fn build_footnote_definitions(events: &[(Range<usize>, MarkdownEvent)]) -> FxHas
 /// parse result for rendering without resorting to unsafe lifetime coercion.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MarkdownEvent {
-    /// Start of a tagged element. Events that are yielded after this event
-    /// and before its corresponding `End` event are inside this element.
     /// Start and end events are guaranteed to be balanced.
     Start(MarkdownTag),
     /// End of a tagged element.
@@ -651,9 +649,7 @@ pub enum MarkdownEvent {
     Html,
     /// An inline HTML node.
     InlineHtml,
-    /// A reference to a footnote with given label, which may or may not be defined
-    /// by an event with a `Tag::FootnoteDefinition` tag. Definitions and references to them may
-    /// occur in any order.
+    /// The definition may be missing, and definitions and references may occur in any order.
     FootnoteReference(SharedString),
     /// A soft line break.
     SoftBreak,
@@ -675,10 +671,8 @@ pub enum MarkdownTag {
     /// A paragraph of text and other inline elements.
     Paragraph,
 
-    /// A heading, with optional identifier, classes and custom attributes.
-    /// The identifier is prefixed with `#` and the last one in the attributes
-    /// list is chosen, classes are prefixed with `.` and custom attributes
-    /// have no prefix and can optionally have a value (`myattr` o `myattr=myvalue`).
+    /// The last `#`-prefixed identifier wins; classes are `.`-prefixed, custom attributes
+    /// unprefixed with an optional value (`myattr=myvalue`).
     Heading {
         level: HeadingLevel,
         id: Option<SharedString>,
@@ -757,9 +751,8 @@ pub enum MarkdownTag {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CodeBlockKind {
     Indented,
-    /// "Fenced" means "surrounded by triple backticks."
-    /// There can optionally be either a language after the backticks (like in traditional Markdown)
-    /// or a PathRange, e.g. ```path/to/foo.rs#L123-456 instead of ```rust.
+    /// Triple backticks, optionally followed by a language or a PathRange
+    /// (```path/to/foo.rs#L123-456).
     Fenced,
     FencedLang(SharedString),
     FencedSrc(PathWithRange),

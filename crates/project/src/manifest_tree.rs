@@ -1,7 +1,4 @@
-//! This module defines a Manifest Tree.
-//!
-//! A Manifest Tree is responsible for determining where the manifests for subprojects are located in a project.
-//! This then is used to provide those locations to language servers.
+//! Locates subproject manifests in a project, to give language servers their roots.
 
 mod manifest_store;
 mod path_trie;
@@ -45,6 +42,7 @@ struct WorktreeRoots {
 }
 
 impl WorktreeRoots {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(worktree_store: Entity<WorktreeStore>, worktree: Entity<Worktree>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| Self {
             roots: RootPathTrie::new(),
@@ -58,7 +56,6 @@ impl WorktreeRoots {
                         }
                     }
                 }
-                WorktreeEvent::UpdatedGitRepositories(_) => {}
                 WorktreeEvent::DeletedEntry(entry_id) => {
                     let Some(entry) = this.worktree_store.read(cx).entry_for_id(*entry_id, cx) else {
                         return;
@@ -66,7 +63,7 @@ impl WorktreeRoots {
                     let path = TriePath::from(entry.path.as_ref());
                     this.roots.remove(&path);
                 }
-                WorktreeEvent::Deleted => {}
+                WorktreeEvent::UpdatedGitRepositories(_) | WorktreeEvent::Deleted => {}
             }),
         })
     }
@@ -160,7 +157,7 @@ impl ManifestTree {
         cx: &mut App,
     ) -> ProjectPath {
         let worktree_id = project_path.worktree_id;
-        // Backwards-compat: Fill in any adapters for which we did not detect the root as having the project root at the root of a worktree.
+        // Backwards-compat: adapters with no detected root get the worktree root.
         manifest_name
             .and_then(|manifest_name| self.root_for_path(project_path, manifest_name, delegate, cx))
             .unwrap_or_else(|| ProjectPath { worktree_id, path: RelPath::empty_arc() })

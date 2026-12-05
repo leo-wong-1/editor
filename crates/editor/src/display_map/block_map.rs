@@ -70,9 +70,6 @@ use crate::display_map::wrap_map::WrapRow;
 
 const NEWLINES: &[u8; rope::Chunk::MASK_BITS] = &[b'\n'; _];
 
-/// Tracks custom blocks such as diagnostics that should be displayed within buffer.
-///
-/// See the [`display_map` module documentation](crate::display_map) for more information.
 pub(crate) struct BlockMap {
     pub(super) wrap_snapshot: RefCell<WrapSnapshot>,
     next_block_id: AtomicUsize,
@@ -162,10 +159,7 @@ impl BlockPoint {
     }
 }
 
-/// Forward-only cursor mapping [`WrapPoint`]s to [`BlockPoint`]s, reusing its
-/// tree position across calls. This is the streaming equivalent of
-/// [`BlockSnapshot::to_block_point`]; callers must provide non-decreasing wrap
-/// points.
+/// Streaming [`BlockSnapshot::to_block_point`]; wrap points must be non-decreasing.
 pub(crate) struct BlockPointCursor<'a> {
     snapshot: &'a BlockSnapshot,
     cursor: sum_tree::Cursor<'a, 'static, Transform, Dimensions<WrapRow, BlockRow>>,
@@ -217,18 +211,18 @@ pub enum BlockPlacement<T> {
 impl<T> BlockPlacement<T> {
     const fn start(&self) -> &T {
         match self {
-            BlockPlacement::Above(position) => position,
-            BlockPlacement::Below(position) => position,
-            BlockPlacement::Near(position) => position,
+            BlockPlacement::Above(position) | BlockPlacement::Below(position) | BlockPlacement::Near(position) => {
+                position
+            }
             BlockPlacement::Replace(range) => range.start(),
         }
     }
 
     const fn end(&self) -> &T {
         match self {
-            BlockPlacement::Above(position) => position,
-            BlockPlacement::Below(position) => position,
-            BlockPlacement::Near(position) => position,
+            BlockPlacement::Above(position) | BlockPlacement::Below(position) | BlockPlacement::Near(position) => {
+                position
+            }
             BlockPlacement::Replace(range) => range.end(),
         }
     }
@@ -323,9 +317,7 @@ impl<P: Debug> Debug for BlockProperties<P> {
 pub enum BlockStyle {
     Fixed,
     Flex,
-    /// Like `Flex` but doesn't use the gutter:
-    /// - block content scrolls with buffer content
-    /// - doesn't paint in gutter
+    /// Like `Flex` but scrolls with buffer content and doesn't paint in the gutter.
     Spacer,
     Sticky,
 }
@@ -402,9 +394,9 @@ impl Block {
     pub(crate) fn id(&self) -> BlockId {
         match self {
             Block::Custom(block) => BlockId::Custom(block.id),
-            Block::ExcerptBoundary { excerpt: next_excerpt, .. } => BlockId::ExcerptBoundary(next_excerpt.start_anchor),
+            Block::ExcerptBoundary { excerpt: next_excerpt, .. }
+            | Block::BufferHeader { excerpt: next_excerpt, .. } => BlockId::ExcerptBoundary(next_excerpt.start_anchor),
             Block::FoldedBuffer { first_excerpt, .. } => BlockId::FoldedBuffer(first_excerpt.buffer_id()),
-            Block::BufferHeader { excerpt: next_excerpt, .. } => BlockId::ExcerptBoundary(next_excerpt.start_anchor),
             Block::Spacer { id, .. } => BlockId::Spacer(*id),
         }
     }
@@ -443,8 +435,7 @@ impl Block {
         match self {
             Block::Custom(block) => matches!(block.placement, BlockPlacement::Above(_)),
             Block::FoldedBuffer { .. } => false,
-            Block::ExcerptBoundary { .. } => true,
-            Block::BufferHeader { .. } => true,
+            Block::ExcerptBoundary { .. } | Block::BufferHeader { .. } => true,
             Block::Spacer { is_below, .. } => !*is_below,
         }
     }
@@ -452,19 +443,17 @@ impl Block {
     pub(crate) fn place_near(&self) -> bool {
         match self {
             Block::Custom(block) => matches!(block.placement, BlockPlacement::Near(_)),
-            Block::FoldedBuffer { .. } => false,
-            Block::ExcerptBoundary { .. } => false,
-            Block::BufferHeader { .. } => false,
-            Block::Spacer { .. } => false,
+            Block::FoldedBuffer { .. }
+            | Block::ExcerptBoundary { .. }
+            | Block::BufferHeader { .. }
+            | Block::Spacer { .. } => false,
         }
     }
 
     fn place_below(&self) -> bool {
         match self {
             Block::Custom(block) => matches!(block.placement, BlockPlacement::Below(_) | BlockPlacement::Near(_)),
-            Block::FoldedBuffer { .. } => false,
-            Block::ExcerptBoundary { .. } => false,
-            Block::BufferHeader { .. } => false,
+            Block::FoldedBuffer { .. } | Block::ExcerptBoundary { .. } | Block::BufferHeader { .. } => false,
             Block::Spacer { is_below, .. } => *is_below,
         }
     }
@@ -473,29 +462,21 @@ impl Block {
         match self {
             Block::Custom(block) => matches!(block.placement, BlockPlacement::Replace(_)),
             Block::FoldedBuffer { .. } => true,
-            Block::ExcerptBoundary { .. } => false,
-            Block::BufferHeader { .. } => false,
-            Block::Spacer { .. } => false,
+            Block::ExcerptBoundary { .. } | Block::BufferHeader { .. } | Block::Spacer { .. } => false,
         }
     }
 
     pub(crate) const fn is_header(&self) -> bool {
         match self {
-            Block::Custom(_) => false,
-            Block::FoldedBuffer { .. } => true,
-            Block::ExcerptBoundary { .. } => true,
-            Block::BufferHeader { .. } => true,
-            Block::Spacer { .. } => false,
+            Block::Custom(_) | Block::Spacer { .. } => false,
+            Block::FoldedBuffer { .. } | Block::ExcerptBoundary { .. } | Block::BufferHeader { .. } => true,
         }
     }
 
     pub(crate) const fn is_buffer_header(&self) -> bool {
         match self {
-            Block::Custom(_) => false,
-            Block::FoldedBuffer { .. } => true,
-            Block::ExcerptBoundary { .. } => false,
-            Block::BufferHeader { .. } => true,
-            Block::Spacer { .. } => false,
+            Block::Custom(_) | Block::ExcerptBoundary { .. } | Block::Spacer { .. } => false,
+            Block::FoldedBuffer { .. } | Block::BufferHeader { .. } => true,
         }
     }
 }
@@ -620,10 +601,10 @@ impl<'a> CompanionViewMut<'a> {
 }
 
 impl BlockMap {
-    pub(crate) fn new(wrap_snapshot: WrapSnapshot, buffer_header_height: u32, excerpt_header_height: u32) -> Self {
+    pub(crate) fn new(wrap_snapshot: &WrapSnapshot, buffer_header_height: u32, excerpt_header_height: u32) -> Self {
         let row_count = wrap_snapshot.max_point().row() + WrapRow(1);
         let mut transforms = SumTree::default();
-        push_isomorphic(&mut transforms, row_count - WrapRow(0), &wrap_snapshot);
+        push_isomorphic(&mut transforms, row_count - WrapRow(0), wrap_snapshot);
         let map = Self {
             next_block_id: AtomicUsize::new(0),
             custom_blocks: Vec::new(),
@@ -637,7 +618,7 @@ impl BlockMap {
             deferred_edits: Cell::default(),
         };
         map.sync(
-            &wrap_snapshot,
+            wrap_snapshot,
             Patch::new(vec![Edit { old: WrapRow(0)..row_count, new: WrapRow(0)..row_count }]),
             None,
         );
@@ -665,7 +646,7 @@ impl BlockMap {
     pub(crate) fn write<'a>(
         &'a mut self,
         wrap_snapshot: WrapSnapshot,
-        edits: WrapPatch,
+        edits: &WrapPatch,
         companion_view: Option<CompanionViewMut<'a>>,
     ) -> BlockMapWriter<'a> {
         self.sync(&wrap_snapshot, edits.clone(), companion_view.as_ref().map(CompanionView::from));
@@ -677,7 +658,7 @@ impl BlockMap {
                 Some(CompanionView::new(
                     companion_view.companion_display_map_id,
                     &wrap_snapshot,
-                    &edits,
+                    edits,
                     companion_view.companion,
                 )),
             );
@@ -709,7 +690,7 @@ impl BlockMap {
     // Warning: doesn't sync the block map, use advisedly
     pub(crate) fn insert_block_raw(
         &mut self,
-        block: BlockProperties<Anchor>,
+        block: &BlockProperties<Anchor>,
         buffer: &MultiBufferSnapshot,
     ) -> CustomBlockId {
         let id = CustomBlockId(self.next_block_id.fetch_add(1, SeqCst));
@@ -859,11 +840,8 @@ impl BlockMap {
             let mut old_start = edit.old.start;
             let mut new_start = edit.new.start;
 
-            // Only preserve transforms that:
-            // * Strictly precedes this edit
-            // * Isomorphic transforms that end *at* the start of the edit
-            // * Below blocks that end at the start of the edit
-            // However, if we hit a replace block that ends at the start of the edit we want to reconstruct it.
+            // Keep transforms strictly before the edit, plus isomorphic and below blocks ending at its start;
+            // a replace block ending at the start is reconstructed.
             new_transforms.append(cursor.slice(&old_start, Bias::Left), ());
             if let Some(transform) = cursor.item()
                 && transform.summary.input_rows > WrapRow(0)
@@ -876,7 +854,7 @@ impl BlockMap {
 
                 // Preserve below blocks at start of edit
                 while let Some(transform) = cursor.item() {
-                    if transform.block.as_ref().is_some_and(|b| b.place_below()) {
+                    if transform.block.as_ref().is_some_and(Block::place_below) {
                         new_transforms.push(transform.clone(), ());
                         cursor.next();
                     } else {
@@ -885,13 +863,8 @@ impl BlockMap {
                 }
             }
 
-            // Ensure the edit starts at a transform boundary.
-            // If the edit starts within an isomorphic transform, preserve its prefix
-            // If the edit lands within a replacement block, expand the edit to include the start of the replaced input range
-            // The cursor can sit past the end of the tree when a companion edit
-            // is anchored at the new end-of-file and maps to `old_start` at the
-            // very end of the old transforms; in that case there is no transform
-            // preceding the edit and nothing to preserve.
+            // Start the edit at a transform boundary. The cursor can be past the tree end when a companion edit maps
+            // to the old end of file; then nothing precedes the edit.
             let transform_rows_before_edit = old_start - *cursor.start();
             if transform_rows_before_edit > RowDelta(0)
                 && let Some(transform) = cursor.item()
@@ -900,17 +873,13 @@ impl BlockMap {
                     // Preserve any portion of the old isomorphic transform that precedes this edit.
                     push_isomorphic(&mut new_transforms, transform_rows_before_edit, wrap_snapshot);
                 } else {
-                    // We landed within a block that replaces some lines, so we
-                    // extend the edit to start at the beginning of the
-                    // replacement.
+                    // Inside a replace block: extend the edit back to the replacement's start.
                     old_start -= transform_rows_before_edit;
                     new_start -= transform_rows_before_edit;
                 }
             }
 
-            // Decide where the edit ends
-            // * It should end at a transform boundary
-            // * Coalesce edits that intersect the same transform
+            // End at a transform boundary, coalescing edits that intersect the same transform.
             let mut old_end = edit.old.end;
             let mut new_end = edit.new.end;
             loop {
@@ -1159,6 +1128,25 @@ impl BlockMap {
         companion: &Companion,
         display_map_id: EntityId,
     ) -> Vec<(BlockPlacement<WrapRow>, Block)> {
+        fn determine_spacer(
+            our_wrapper: &mut dyn FnMut(Point, Bias) -> WrapRow,
+            companion_wrapper: &mut dyn FnMut(Point, Bias) -> WrapRow,
+            our_point: Point,
+            their_point: Point,
+            delta: i32,
+            bias: Bias,
+        ) -> (i32, Option<(WrapRow, u32)>) {
+            let our_wrap = our_wrapper(our_point, bias);
+            let companion_wrap = companion_wrapper(their_point, bias);
+            let new_delta = companion_wrap.0.cast_signed() - our_wrap.0.cast_signed();
+
+            let spacer = (new_delta > delta).then(|| {
+                let height = (new_delta - delta) as u32;
+                (our_wrap, height)
+            });
+            (new_delta, spacer)
+        }
+
         let our_buffer = wrap_snapshot.buffer_snapshot();
         let companion_buffer = companion_snapshot.buffer_snapshot();
 
@@ -1196,24 +1184,6 @@ impl BlockMap {
             let tab_point = companion_snapshot.fold_point_to_tab_point(fold_point);
             companion_snapshot.tab_point_to_wrap_point(tab_point).row()
         };
-        fn determine_spacer(
-            our_wrapper: &mut dyn FnMut(Point, Bias) -> WrapRow,
-            companion_wrapper: &mut dyn FnMut(Point, Bias) -> WrapRow,
-            our_point: Point,
-            their_point: Point,
-            delta: i32,
-            bias: Bias,
-        ) -> (i32, Option<(WrapRow, u32)>) {
-            let our_wrap = our_wrapper(our_point, bias);
-            let companion_wrap = companion_wrapper(their_point, bias);
-            let new_delta = companion_wrap.0.cast_signed() - our_wrap.0.cast_signed();
-
-            let spacer = (new_delta > delta).then(|| {
-                let height = (new_delta - delta) as u32;
-                (our_wrap, height)
-            });
-            (new_delta, spacer)
-        }
 
         let mut result = Vec::new();
 
@@ -1233,13 +1203,8 @@ impl BlockMap {
             };
             let edit_for_first_point = excerpt.patch.edit_for_old_position(first_point);
 
-            // Because we calculate spacers based on differences in wrap row
-            // counts between the RHS and LHS for corresponding buffer points,
-            // we need to calibrate our expectations based on the difference
-            // in counts before the start of the edit. This difference in
-            // counts should have been balanced already by spacers above this
-            // edit, so we only need to insert spacers for when the difference
-            // in counts diverges from that baseline value.
+            // Spacers come from wrap row count differences between RHS and LHS; the difference before the edit is
+            // already balanced above, so only insert spacers where it diverges from that baseline.
             let (our_baseline, their_baseline) = if edit_for_first_point.old.start < first_point {
                 // Case 1: We are inside a hunk/group--take the start of the hunk/group on both sides as the baseline.
                 (edit_for_first_point.old.start, edit_for_first_point.new.start)
@@ -1423,13 +1388,13 @@ impl BlockMap {
                     (
                         Block::ExcerptBoundary { .. } | Block::BufferHeader { .. },
                         Block::Spacer { .. } | Block::Custom(_),
-                    ) => Ordering::Less,
+                    )
+                    | (Block::Spacer { .. }, Block::Custom(_)) => Ordering::Less,
                     (
                         Block::Spacer { .. } | Block::Custom(_),
                         Block::ExcerptBoundary { .. } | Block::BufferHeader { .. },
-                    ) => Ordering::Greater,
-                    (Block::Spacer { .. }, Block::Custom(_)) => Ordering::Less,
-                    (Block::Custom(_), Block::Spacer { .. }) => Ordering::Greater,
+                    )
+                    | (Block::Custom(_), Block::Spacer { .. }) => Ordering::Greater,
                     (Block::Custom(block_a), Block::Custom(block_b)) => {
                         block_a.priority.cmp(&block_b.priority).then_with(|| block_a.id.cmp(&block_b.id))
                     }
@@ -1555,7 +1520,7 @@ impl BlockMapWriter<'_> {
         let mut previous_wrap_row_range: Option<Range<WrapRow>> = None;
         let mut companion_blocks = Vec::new();
         for block in blocks {
-            let id = self.block_map.insert_block_raw(block.clone(), buffer);
+            let id = self.block_map.insert_block_raw(&block, buffer);
             ids.push(id);
 
             let start = block.placement.start().to_point(buffer);
@@ -1674,7 +1639,7 @@ impl BlockMapWriter<'_> {
         }
     }
 
-    pub(crate) fn remove(&mut self, block_ids: FxHashSet<CustomBlockId>) {
+    pub(crate) fn remove(&mut self, block_ids: &FxHashSet<CustomBlockId>) {
         let wrap_snapshot = &*self.block_map.wrap_snapshot.borrow();
         let buffer = wrap_snapshot.buffer_snapshot();
         let mut edits = Patch::default();
@@ -1732,7 +1697,7 @@ impl BlockMapWriter<'_> {
                 .custom_block_to_balancing_block(companion.display_map_id)
                 .borrow_mut()
                 .retain(|id, _| !block_ids.contains(id));
-            inverse.companion_writer.remove(companion_block_ids);
+            inverse.companion_writer.remove(&companion_block_ids);
         }
     }
 
@@ -1751,7 +1716,7 @@ impl BlockMapWriter<'_> {
             }
         }
         drop(wrap_snapshot);
-        self.remove(blocks_to_remove);
+        self.remove(&blocks_to_remove);
     }
 
     pub(crate) fn fold_buffers(
@@ -1949,9 +1914,7 @@ impl BlockSnapshot {
         })
     }
 
-    /// Rows of the blocks placed right above `row`, such as an excerpt's
-    /// header and, in a split diff, the spacer matching lines deleted there.
-    /// A block standing in for other rows (a folded buffer) is not above it.
+    /// Includes excerpt headers and split-diff spacers; a replacement block (folded buffer) is not "above".
     pub(crate) fn block_rows_above(&self, row: BlockRow) -> u32 {
         let mut cursor = self.transforms.cursor::<BlockRow>(());
         cursor.seek(&row, Bias::Right);
@@ -2050,7 +2013,7 @@ impl BlockSnapshot {
     pub(super) fn is_line_replaced(&self, row: MultiBufferRow) -> bool {
         let wrap_point = self.wrap_snapshot.make_wrap_point(Point::new(row.0, 0), Bias::Left);
         let (_, _, item) = self.transforms.find::<WrapRow, _>((), &wrap_point.row(), Bias::Right);
-        item.is_some_and(|transform| transform.block.as_ref().is_some_and(|block| block.is_replacement()))
+        item.is_some_and(|transform| transform.block.as_ref().is_some_and(Block::is_replacement))
     }
 
     pub(crate) fn clip_point(&self, point: BlockPoint, bias: Bias) -> BlockPoint {
@@ -2285,7 +2248,7 @@ impl Iterator for BlockRows<'_> {
             }
 
             let transform = self.transforms.item()?;
-            if transform.block.as_ref().is_none_or(|block| block.is_replacement()) {
+            if transform.block.as_ref().is_none_or(Block::is_replacement) {
                 self.input_rows.seek(self.transforms.start().1);
             }
         }
@@ -2420,12 +2383,8 @@ fn offset_for_row(s: &str, target: RowDelta) -> (RowDelta, usize) {
     (RowDelta(row), offset)
 }
 
-/// The spacer pattern period must be an even factor of the line height, so
-/// that two consecutive spacer blocks can render contiguously without an
-/// obvious break in the pattern.
-///
-/// Two consecutive spacers can appear when the other side has a diff hunk
-/// and a custom block next to each other (e.g. merge conflict buttons).
+/// The period must evenly divide the line height so consecutive spacers (hunk next to a custom block on
+/// the other side) render without a visible break in the pattern.
 fn spacer_pattern_period(line_height: f32, target_height: f32) -> f32 {
     let k_approx = line_height / (2.0 * target_height);
     let k_floor = (k_approx.floor() as u32).max(1);
@@ -2469,9 +2428,7 @@ pub(crate) fn render_spacer_block(
         .into_any()
 }
 
-/// Rows of the blocks stacked right above a row. `above` walks upward from
-/// it, giving each block's height and whether it stands in for other rows
-/// (`None` for text), and the stack ends at the first text or such a block.
+/// `above` walks upward yielding (height, is_replacement), `None` for text; stops at text or a replacement.
 fn stacked_block_rows(above: impl Iterator<Item = Option<(u32, bool)>>) -> u32 {
     above.map_while(|block| block.filter(|(_, is_replacement)| !is_replacement)).map(|(height, _)| height).sum()
 }

@@ -28,15 +28,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed sequence diagram model: Pele's `SeqDb`.
 pub(crate) use db::SeqDb as Model;
 
-/// Parses preprocessed sequence diagram `source`, as Pele's `sequence.parse` does. `config` is
-/// the diagram configuration, of which `wrap` and `sequence.wrap` are read. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects or a participant config that is not valid
-/// YAML, and a semantic error for a participant in two boxes, a misplaced `create` or `destroy`,
-/// and a deactivation of an inactive participant.
+/// As Pele's `sequence.parse`; of `config` only `wrap` and `sequence.wrap` are read.
 fn parse(source: &str, config: &Value, title: Option<&str>) -> Result<Model, Error> {
     let wrap = match member(config, "wrap") {
         Some(Value::Bool(wrap)) => Some(*wrap),

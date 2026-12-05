@@ -23,13 +23,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed timeline model: Pele's `TimelineDb`.
 pub(crate) use db::TimelineDb as Model;
 
-/// Parses preprocessed timeline `source`, as Pele's `timeline.parse` does. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and a semantic error for an event before any
-/// period.
+/// As Pele's `timeline.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     db.title = title.map(str::to_owned);

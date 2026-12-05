@@ -132,11 +132,11 @@ struct VisibleEntriesForWorktree {
     index: OnceCell<HashSet<Arc<RelPath>>>,
 }
 
+#[expect(clippy::struct_field_names, reason = "fields are named after their state types")]
 struct State {
     last_worktree_root_id: Option<ProjectEntryId>,
-    /// Maps from leaf project entry ID to the currently selected ancestor.
-    /// Relevant only for auto-fold dirs, where a single project panel entry may actually consist of several
-    /// project entries (and all non-leaf nodes are guaranteed to be directories).
+    /// Leaf entry to its selected ancestor, for auto-folded dirs where one panel
+    /// entry spans several project entries.
     ancestors: FxHashMap<ProjectEntryId, FoldedAncestors>,
     visible_entries: Vec<VisibleEntriesForWorktree>,
     max_width_item_index: Option<usize>,
@@ -644,12 +644,8 @@ struct RemovalPrompt {
 }
 
 impl RemovalPrompt {
-    /// Builds the confirmation prompt shared by direct removal and undo/redo.
-    ///
-    /// The `names` slice must contain every path being removed, and this
-    /// function will apply markdown formatting and display truncation. The
-    /// `dirty_buffers` parameter should be the number of those paths that have
-    /// unsaved changes.
+    /// `names` must contain every path being removed; `dirty_buffers` counts those
+    /// with unsaved changes.
     fn new<S>(names: &[S], dirty_buffers: usize) -> Self
     where
         S: AsRef<str>,
@@ -950,15 +946,8 @@ impl ProjectPanel {
             .or_insert(diagnostic_severity);
     }
 
-    /// Whether keyboard focus is within the panel, including a deployed context menu.
-    ///
-    /// `contains_focused` answers from the last rendered frame's element tree. On the frame a
-    /// context menu is deployed, its focus node is not part of that tree yet, so the menu has
-    /// to be checked directly against the window's current focus.
-    ///
-    /// TODO: We really really should fix context menu focus to not have to deal with
-    /// this everywhere as this is not a proper fix here but a mere workaround. Yet
-    /// a fix would require some more time and thought to not break other users of this.
+    /// `contains_focused` uses the last frame's tree, which lacks a just-deployed context menu,
+    /// so the menu is checked against the current focus. TODO: fix context menu focus instead.
     fn contains_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus_handle.contains_focused(window, cx)
             || self
@@ -1000,9 +989,9 @@ impl ProjectPanel {
                 let git_store = project.git_store().read(cx);
                 let has_git_repo = git_store.repository_and_path_for_project_path(&project_path, cx).is_some();
                 let status = git_store.project_path_git_status(&project_path, cx);
-                let has_history = has_git_repo && !status.is_some_and(|x| x.is_created());
+                let has_history = has_git_repo && !status.is_some_and(git::status::FileStatus::is_created);
                 // A folder can always be ignored: it covers future untracked children.
-                let can_ignore = has_git_repo && (is_dir || status.is_some_and(|x| x.is_untracked()));
+                let can_ignore = has_git_repo && (is_dir || status.is_some_and(git::status::FileStatus::is_untracked));
                 (can_ignore, has_history)
             };
             let has_git_changes = !is_dir && self.has_git_changes(entry.id);
@@ -1020,7 +1009,7 @@ impl ProjectPanel {
                             .separator()
                             .action("Copy Path", Box::new(CopyPath))
                             .action("Copy Relative Path", Box::new(CopyRelativePath))
-                            .when(is_dir && (is_foldable || is_unfoldable || !is_root), |menu| menu.separator())
+                            .when(is_dir && (is_foldable || is_unfoldable || !is_root), ContextMenu::separator)
                             .when(is_unfoldable, |menu| menu.action("Unfold Directory", Box::new(UnfoldDirectory)))
                             .when(is_foldable, |menu| menu.action("Fold Directory", Box::new(FoldDirectory)))
                             .when(is_dir && !is_root, |menu| {
@@ -1272,12 +1261,19 @@ impl ProjectPanel {
         let Some((worktree, entry)) = self.selected_entry_handle(cx) else {
             return;
         };
-        self.collapse_entry(entry.clone(), worktree, window, cx);
+        self.collapse_entry(entry.id, worktree, window, cx);
     }
 
-    fn collapse_entry(&mut self, entry: Entry, worktree: Entity<Worktree>, window: &Window, cx: &mut Context<Self>) {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
+    fn collapse_entry(
+        &mut self,
+        entry_id: ProjectEntryId,
+        worktree: Entity<Worktree>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let worktree = worktree.read(cx);
-        if let Some(folded_ancestors) = self.state.ancestors.get_mut(&entry.id)
+        if let Some(folded_ancestors) = self.state.ancestors.get_mut(&entry_id)
             && folded_ancestors.current_ancestor_depth + 1 < folded_ancestors.max_ancestor_depth()
         {
             folded_ancestors.current_ancestor_depth += 1;
@@ -1289,7 +1285,9 @@ impl ProjectPanel {
             return;
         };
 
-        let mut entry = &entry;
+        let Some(mut entry) = worktree.entry_for_id(entry_id) else {
+            return;
+        };
         loop {
             let entry_id = entry.id;
             match expanded_dir_ids.binary_search(&entry_id) {
@@ -2352,7 +2350,7 @@ impl ProjectPanel {
             };
 
             let working_directory =
-                if entry.is_dir() { Some(abs_path) } else { abs_path.parent().map(|x| x.to_path_buf()) };
+                if entry.is_dir() { Some(abs_path) } else { abs_path.parent().map(Path::to_path_buf) };
             if let Some(working_directory) = working_directory {
                 window.dispatch_action(workspace::OpenTerminal { working_directory }.boxed_clone(), cx);
             }
@@ -2449,9 +2447,8 @@ impl ProjectPanel {
             }
         }
 
-        // Return only marked entries since we've already handled special cases where
-        // only selection should take precedence. At this point, marked entries may or
-        // may not include the current selection, which is intentional.
+        // Special cases where the selection wins were handled above; the marked set may
+        // or may not include the selection, intentionally.
         self.marked_entries
             .iter()
             .map(|entry| SelectedEntry { entry_id: self.resolve_entry(entry.entry_id), worktree_id: entry.worktree_id })
@@ -2586,6 +2583,7 @@ impl ProjectPanel {
         dispatch_context
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn reveal_entry(
         &mut self,
         project: Entity<Project>,
@@ -2727,10 +2725,8 @@ const fn strongest_diagnostic_severity(error_count: usize, warning_count: usize)
     }
 }
 
-/// Opens the menu downwards from the entry when the entry is in the upper half of the window
-/// and upwards otherwise, always towards the center of the window (the panel is docked left),
-/// so that the menu has the most room to grow into.
-/// The menu's anchored corner sits on the diagonally opposite corner of the entry.
+/// Opens the menu towards the window's vertical center so it has the most room, with its
+/// anchored corner on the diagonally opposite corner of the entry.
 fn context_menu_placement(entry_bounds: Bounds<Pixels>, viewport_size: gpui::Size<Pixels>) -> (Point<Pixels>, Anchor) {
     if entry_bounds.center().y <= viewport_size.center().y {
         (entry_bounds.bottom_left(), Anchor::TopLeft)

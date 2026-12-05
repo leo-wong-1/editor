@@ -117,9 +117,8 @@ fn shape_editor_line(
     }
 }
 
-/// The runs to shape a line fragment starting at byte `start` with: text over a highlight fill
-/// keeps its contrast, and with `spotlight` the highlighted text takes that color while the
-/// rest fades.
+/// Text over a highlight fill keeps its contrast; with `spotlight` highlighted text takes that color
+/// while the rest fades.
 fn line_text_runs<'a>(
     styles: &'a [TextRun],
     segments: &[(Range<usize>, Hsla)],
@@ -136,9 +135,7 @@ fn line_text_runs<'a>(
     }
 }
 
-/// The run that `text_style` highlighted with `highlight` shapes `len` bytes with: what
-/// `text_style.clone().highlight(highlight).to_run(len)` gives, without copying the style
-/// for every chunk. `font` is `text_style.font()`.
+/// Same as `text_style.clone().highlight(highlight).to_run(len)` without cloning the style per chunk.
 fn highlighted_run(text_style: &TextStyle, font: &Font, highlight: Option<HighlightStyle>, len: usize) -> TextRun {
     let mut run = TextRun {
         len,
@@ -193,9 +190,8 @@ impl LineWithInvisibles {
         let mut fragments: SmallVec<[LineFragment; 1]> = SmallVec::new();
         let mut elements: SmallVec<[AnyElement; 1]> = SmallVec::new();
         let mut line = String::new();
-        // Byte offset into the logical line used to position invisible markers.
-        // Unlike `line`, this is not cleared when we flush `shape_line` for
-        // mid-line inlays/replacements, so marker offsets stay correct in that case.
+        // Unlike `line`, not cleared when flushing for mid-line inlays/replacements, so invisible marker offsets
+        // stay correct.
         let mut line_byte_offset: usize = 0;
         let mut invisibles = Vec::new();
         let mut diagnostic_underline_severity_ranges = Vec::new();
@@ -827,16 +823,9 @@ impl LineWithInvisibles {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Invisible {
-    /// A tab character.
-    ///
-    /// A tab character is internally represented by spaces (configured by the user's tab width)
-    /// aligned to the nearest column, so it's necessary to store the start and end offset for
-    /// adjacency checks.
+    /// Rendered as spaces up to the next tab stop, so both offsets are needed for adjacency checks.
     Tab { line_start_offset: usize, line_end_offset: usize },
-    /// A whitespace character (ASCII space or any other Unicode whitespace).
-    ///
-    /// Storing both offsets correctly accounts for multi-byte whitespace characters
-    /// such as U+00A0 NO-BREAK SPACE, keeping adjacency checks correct.
+    /// Any Unicode whitespace; both offsets account for multi-byte characters such as U+00A0.
     Whitespace { line_start_offset: usize, line_end_offset: usize },
 }
 

@@ -83,10 +83,8 @@ use crate::renderer;
 use crate::set_active_window_cursor_style;
 use crate::window_appearance;
 
-/// Instance variables of `GPUIApplication` and `GPUIApplicationDelegate`.
-///
-/// AppKit allocates the application itself (through `sharedApplication`), so these are never
-/// set up through `set_ivars`: they must stay valid when zero-filled and must not need `Drop`.
+/// AppKit allocates the application itself, so `set_ivars` is never called: these must stay
+/// valid when zero-filled and must not need `Drop`.
 struct PlatformIvars {
     /// The running `MacPlatform`, set for the duration of `MacPlatform::run`.
     platform: Cell<*const MacPlatform>,
@@ -351,9 +349,8 @@ impl MacPlatform {
             match item {
                 MenuItem::Separator => msg_send![class!(NSMenuItem), separatorItem],
                 MenuItem::Action { name, action, os_action, checked, disabled } => {
-                    // Note that this is intentionally using earlier bindings, whereas typically
-                    // later ones take display precedence. See the discussion on
-                    // https://github.com/zed-industries/zed/issues/23621
+                    // Intentionally uses earlier bindings, unlike the usual display precedence.
+                    // See https://github.com/zed-industries/zed/issues/23621
                     let keystrokes = keymap
                         .bindings_for_action(action.as_ref())
                         .find_or_first(|binding| {
@@ -372,7 +369,7 @@ impl MacPlatform {
                                 }))
                             })
                         })
-                        .map(|binding| binding.keystrokes());
+                        .map(gpui::KeyBinding::keystrokes);
 
                     let selector = match os_action {
                         Some(gpui::OsAction::Cut) => sel!(cut:),
@@ -381,9 +378,7 @@ impl MacPlatform {
                         Some(gpui::OsAction::SelectAll) => sel!(selectAll:),
                         // "undo:" and "redo:" are always disabled in our case, as
                         // we don't have a NSTextView/NSTextField to enable them on.
-                        Some(gpui::OsAction::Undo) => sel!(handleGPUIMenuItem:),
-                        Some(gpui::OsAction::Redo) => sel!(handleGPUIMenuItem:),
-                        None => sel!(handleGPUIMenuItem:),
+                        Some(gpui::OsAction::Undo | gpui::OsAction::Redo) | None => sel!(handleGPUIMenuItem:),
                     };
 
                     let item;
@@ -461,11 +456,8 @@ impl MacPlatform {
             return;
         }
 
-        // The shared application must be created through `GPUIApplication`, or `run`
-        // finds a plain `NSApplication` without the `platform` ivar; only the
-        // delegate lookup goes through the typed binding.
-        // SAFETY: `GPUIApplication` is registered on first use and `sharedApplication`
-        // returns a live NSApplication instance.
+        // Created through `GPUIApplication`, or `run` finds a plain `NSApplication` without the
+        // `platform` ivar. SAFETY: registered on first use; returns a live NSApplication.
         let delegate = unsafe {
             let app: id = msg_send![GPUIApplication::class(), sharedApplication];
             (*(app as *const NSApplication)).delegate()
@@ -503,10 +495,8 @@ impl Platform for MacPlatform {
 
         unsafe {
             let app: id = msg_send![GPUIApplication::class(), sharedApplication];
-            // An accessory app must not register in the Dock during launch, so its
-            // policy has to precede the run loop. `Regular` is applied in
-            // `did_finish_launching` instead: setting it this early leaves the menu
-            // bar of an unbundled app launched from a terminal unclickable.
+            // Accessory policy must precede the run loop to stay out of the Dock; `Regular` waits for
+            // `did_finish_launching`, as earlier leaves an unbundled app's menu bar unclickable.
             let policy = {
                 let mut state = self.0.lock();
                 state.application_created = true;
@@ -533,22 +523,18 @@ impl Platform for MacPlatform {
     }
 
     fn quit(&self) {
-        // Quitting the app causes us to close windows, which invokes `Window::on_close` callbacks
-        // synchronously before this method terminates. If we call `Platform::quit` while holding a
-        // borrow of the app state (which most of the time we will do), we will end up
-        // double-borrowing the app state in the `on_close` callbacks for our open windows. To solve
-        // this, we make quitting the application asynchronous so that we aren't holding borrows to
-        // the app state on the stack when we actually terminate the app.
-
-        unsafe {
-            DispatchQueue::main().exec_async_f(ptr::null_mut(), quit);
-        }
-
         extern "C" fn quit(_: *mut c_void) {
             unsafe {
                 let app = shared_application();
                 let _: () = msg_send![app, terminate: nil];
             }
+        }
+
+        // Asynchronous: terminating runs `on_close` callbacks synchronously, which would
+        // double-borrow the app state the caller usually holds.
+
+        unsafe {
+            DispatchQueue::main().exec_async_f(ptr::null_mut(), quit);
         }
     }
 
@@ -912,12 +898,8 @@ fn will_finish_launching(_this: &AnyObject, _: id) {
     unsafe {
         let user_defaults: id = msg_send![class!(NSUserDefaults), standardUserDefaults];
 
-        // The autofill heuristic controller causes slowdown and high CPU usage.
-        // We don't know exactly why. This disables the full heuristic controller.
-        //
-        // Adapted from: https://github.com/ghostty-org/ghostty/pull/8625
-        // Registered (in-memory) rather than set, so nothing is persisted to
-        // `~/Library/Preferences`.
+        // The autofill heuristic controller causes high CPU (https://github.com/ghostty-org/ghostty/pull/8625).
+        // Registered in memory rather than set, so nothing persists to `~/Library/Preferences`.
         let name = ns_string("NSAutoFillHeuristicControllerEnabled");
         let false_value: id = msg_send![class!(NSNumber), numberWithBool:false];
         let dict: id = msg_send![
@@ -927,9 +909,8 @@ fn will_finish_launching(_this: &AnyObject, _: id) {
         ];
         let _: () = msg_send![user_defaults, registerDefaults: dict];
 
-        // No native window tabs. Disabling automatic tabbing before any window or
-        // menu exists also keeps AppKit from injecting "Show Tab Bar", "Show All
-        // Tabs", "Merge All Windows", etc. into the View and Window menus.
+        // No native window tabs; disabling before any window or menu exists also keeps AppKit from
+        // injecting tab items into the View and Window menus.
         let () = msg_send![class!(NSWindow), setAllowsAutomaticWindowTabbing: false];
     }
 }
@@ -1012,15 +993,6 @@ fn will_terminate(this: &AnyObject, _: id) {
 }
 
 fn on_screen_parameters_change(this: &AnyObject, _: id) {
-    // Defer to the next run loop iteration to avoid re-entrant borrows of the App RefCell,
-    // as NSNotificationCenter delivers this notification synchronously and it may fire while
-    // the App is already borrowed (same pattern as quit() above).
-    let platform = unsafe { get_mac_platform(this) };
-    let platform_ptr = ptr::from_ref::<MacPlatform>(platform) as *mut c_void;
-    unsafe {
-        DispatchQueue::main().exec_async_f(platform_ptr, on_screen_parameters_change);
-    }
-
     extern "C" fn on_screen_parameters_change(context: *mut c_void) {
         let platform = unsafe { &*(context as *const MacPlatform) };
         let callback = platform.0.lock().on_displays_changed.take();
@@ -1029,20 +1001,19 @@ fn on_screen_parameters_change(this: &AnyObject, _: id) {
             platform.0.lock().on_displays_changed.get_or_insert(callback);
         }
     }
-}
 
-// Deferred to the main queue like the wake notification. The
-// machine keeps running the main run loop for well over a frame after the
-// observers return, so the block runs before it suspends.
-fn on_system_sleep(this: &AnyObject, _: id) {
-    // SAFETY: this is the registered app delegate carrying the platform ivar.
+    // Deferred to the next run loop iteration: the notification is delivered synchronously and
+    // may fire while the App RefCell is borrowed.
     let platform = unsafe { get_mac_platform(this) };
     let platform_ptr = ptr::from_ref::<MacPlatform>(platform) as *mut c_void;
-    // SAFETY: platform lives for the process lifetime while callbacks are registered.
     unsafe {
-        DispatchQueue::main().exec_async_f(platform_ptr, on_system_sleep);
+        DispatchQueue::main().exec_async_f(platform_ptr, on_screen_parameters_change);
     }
+}
 
+// Deferred like the wake notification; the main run loop keeps running well over a frame after
+// observers return, so the block runs before suspension.
+fn on_system_sleep(this: &AnyObject, _: id) {
     extern "C" fn on_system_sleep(context: *mut c_void) {
         // SAFETY: context is the MacPlatform pointer queued above.
         let platform = unsafe { &*(context as *const MacPlatform) };
@@ -1053,17 +1024,17 @@ fn on_system_sleep(this: &AnyObject, _: id) {
             platform.0.lock().on_system_sleep.get_or_insert(callback);
         }
     }
-}
 
-fn on_system_wake(this: &AnyObject, _: id) {
     // SAFETY: this is the registered app delegate carrying the platform ivar.
     let platform = unsafe { get_mac_platform(this) };
     let platform_ptr = ptr::from_ref::<MacPlatform>(platform) as *mut c_void;
     // SAFETY: platform lives for the process lifetime while callbacks are registered.
     unsafe {
-        DispatchQueue::main().exec_async_f(platform_ptr, on_system_wake);
+        DispatchQueue::main().exec_async_f(platform_ptr, on_system_sleep);
     }
+}
 
+fn on_system_wake(this: &AnyObject, _: id) {
     extern "C" fn on_system_wake(context: *mut c_void) {
         // SAFETY: context is the MacPlatform pointer queued above.
         let platform = unsafe { &*(context as *const MacPlatform) };
@@ -1073,6 +1044,14 @@ fn on_system_wake(this: &AnyObject, _: id) {
             callback();
             platform.0.lock().on_system_wake.get_or_insert(callback);
         }
+    }
+
+    // SAFETY: this is the registered app delegate carrying the platform ivar.
+    let platform = unsafe { get_mac_platform(this) };
+    let platform_ptr = ptr::from_ref::<MacPlatform>(platform) as *mut c_void;
+    // SAFETY: platform lives for the process lifetime while callbacks are registered.
+    unsafe {
+        DispatchQueue::main().exec_async_f(platform_ptr, on_system_wake);
     }
 }
 

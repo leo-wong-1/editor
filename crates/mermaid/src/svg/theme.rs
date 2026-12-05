@@ -1,8 +1,5 @@
-//! The diagram theme, author styles, and class names. Port of Pele's `src/svg/theme.ts`.
-//!
-//! Diagram modules write colors and line styles as `var(--_x)` placeholders, so they need no
-//! theme at hand; [`resolve`] replaces every placeholder with the [`Theme`]'s value once the
-//! document is drawn, leaving an SVG with no CSS variables or `color-mix()` in it.
+//! Port of Pele's `src/svg/theme.ts`. Diagrams write `var(--_x)` placeholders that [`resolve`]
+//! replaces once drawn, so the SVG has no CSS variables or `color-mix()`.
 
 use std::borrow::Cow;
 
@@ -104,9 +101,8 @@ pub struct Theme {
     pub corner_radius: f64,
 }
 
-/// The share of the foreground in each series' default shade. Every shade is at least half the
-/// foreground, so thin lines, outlines under a wash, and labels drawn in the background color stay
-/// readable on it. Neighboring series differ by at least 15 points.
+/// Every shade is at least half the foreground, so thin lines and background-colored labels stay
+/// readable on it; neighboring series differ by at least 15 points.
 const SERIES_SHADES: [f64; 8] = [1.0, 0.57, 0.86, 0.5, 0.79, 0.64, 0.93, 0.71];
 
 impl Theme {

@@ -40,7 +40,7 @@ mod yaml;
 
 pub(crate) use package_json::PackageJson;
 
-pub fn init(languages: Arc<LanguageRegistry>, fs: Arc<Fs>, cx: &mut App) {
+pub fn init(languages: &LanguageRegistry, fs: Arc<Fs>, cx: &mut App) {
     let biome: Arc<dyn LspAdapter> = Arc::new(biome::BiomeLspAdapter::new(Arc::clone(&fs)));
     let definitions = [
         bash::languages(),
@@ -61,7 +61,7 @@ pub fn init(languages: Arc<LanguageRegistry>, fs: Arc<Fs>, cx: &mut App) {
         yaml::languages(),
     ];
     for definition in definitions.into_iter().flatten() {
-        register(&languages, definition, cx);
+        register(languages, definition, cx);
     }
     AllLanguageSettings::register(PLAIN_TEXT.name(), plain_text::settings(), &[], cx);
 

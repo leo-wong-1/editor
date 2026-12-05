@@ -9,11 +9,7 @@ use crate::TextDocumentIdentifier;
 use crate::TextDocumentRegistrationOptions;
 use crate::WorkDoneProgressOptions;
 use crate::WorkDoneProgressParams;
-/// A set of predefined token types. This set is not fixed
-/// and clients can specify additional token types via the
-/// corresponding client capabilities.
-///
-/// @since 3.16.0.
+/// Not fixed: clients can specify additional token types via their capabilities.
 #[derive(Debug, Eq, PartialEq, Hash, PartialOrd, Clone, Deserialize, Serialize)]
 pub struct SemanticTokenType(Cow<'static, str>);
 
@@ -65,11 +61,7 @@ impl From<&'static str> for SemanticTokenType {
     }
 }
 
-/// A set of predefined token modifiers. This set is not fixed
-/// and clients can specify additional token types via the
-/// corresponding client capabilities.
-///
-/// @since 3.16.0.
+/// Not fixed: clients can specify additional token modifiers via their capabilities.
 #[derive(Debug, Eq, PartialEq, Hash, PartialOrd, Clone, Deserialize, Serialize)]
 pub struct SemanticTokenModifier(Cow<'static, str>);
 
@@ -144,16 +136,11 @@ pub struct SemanticTokensLegend {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SemanticTokens {
-    /// An optional result id. If provided and clients support delta updating
-    /// the client will include the result id in the next semantic token request.
-    /// A server can then instead of computing all semantic tokens again simply
-    /// send a delta.
+    /// Sent back in the next request so the server can reply with a delta instead of all tokens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result_id: Option<String>,
 
-    /// The actual tokens. For a detailed description about how the data is
-    /// structured please see
-    /// <https://github.com/microsoft/vscode-extension-samples/blob/5ae1f7787122812dcc84e37427ca90af5ee09f14/semantic-tokens-sample/vscode.proposed.d.ts#L71>.
+    /// Relative-encoded 5-tuples per token, as defined by the LSP spec.
     pub data: Vec<u32>,
 }
 
@@ -222,31 +209,16 @@ impl From<SemanticTokensDelta> for SemanticTokensFullDeltaResult {
 pub struct SemanticTokensDelta {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result_id: Option<String>,
-    /// For a detailed description how these edits are structured please see
-    /// <https://github.com/microsoft/vscode-extension-samples/blob/5ae1f7787122812dcc84e37427ca90af5ee09f14/semantic-tokens-sample/vscode.proposed.d.ts#L131>.
     pub edits: Vec<SemanticTokensEdit>,
 }
 
-/// Capabilities specific to the `textDocument/semanticTokens/*` requests.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SemanticTokensClientCapabilities {
-    /// Whether implementation supports dynamic registration. If this is set to `true`
-    /// the client supports the new `(TextDocumentRegistrationOptions & StaticRegistrationOptions)`
-    /// return value for the corresponding server capability as well.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dynamic_registration: Option<bool>,
 
-    /// Which requests the client supports and might send to the server
-    /// depending on the server's capability. Please note that clients might not
-    /// show semantic tokens or degrade some of the user experience if a range
-    /// or full request is advertised by the client but not provided by the
-    /// server. If for example the client capability `requests.full` and
-    /// `request.range` are both set to true but the server only provides a
-    /// range provider the client might not render a minimap correctly or might
-    /// even decide to not show any semantic tokens at all.
+    /// Advertising a request the server doesn't provide may degrade the experience, e.g. no tokens shown.
     pub requests: SemanticTokensClientCapabilitiesRequests,
 
     /// The token types that the client supports.
@@ -266,25 +238,11 @@ pub struct SemanticTokensClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multiline_token_support: Option<bool>,
 
-    /// Whether the client allows the server to actively cancel a
-    /// semantic token request, e.g. supports returning
-    /// ErrorCodes.ServerCancelled. If a server does the client
-    /// needs to retrigger the request.
-    ///
-    /// @since 3.17.0.
+    /// Whether the server may cancel with `ServerCancelled`; the client then needs to retrigger the request.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_cancel_support: Option<bool>,
 
-    /// Whether the client uses semantic tokens to augment existing
-    /// syntax tokens. If set to `true` client side created syntax
-    /// tokens and semantic tokens are both used for colorization. If
-    /// set to `false` the client only uses the returned semantic tokens
-    /// for colorization.
-    ///
-    /// If the value is `undefined` then the client behavior is not
-    /// specified.
-    ///
-    /// @since 3.17.0.
+    /// If `true` semantic tokens augment client syntax tokens, if `false` they replace them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub augments_syntax_tokens: Option<bool>,
 }
@@ -292,11 +250,11 @@ pub struct SemanticTokensClientCapabilities {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SemanticTokensClientCapabilitiesRequests {
-    /// The client will send the `textDocument/semanticTokens/range` request if the server provides a corresponding handler.
+    /// Sent if the server provides a corresponding handler.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub range: Option<bool>,
 
-    /// The client will send the `textDocument/semanticTokens/full` request if the server provides a corresponding handler.
+    /// Sent if the server provides a corresponding handler.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub full: Option<SemanticTokensFullOptions>,
 }
@@ -307,8 +265,7 @@ pub struct SemanticTokensClientCapabilitiesRequests {
 pub enum SemanticTokensFullOptions {
     Bool(bool),
     Delta {
-        /// The client will send the `textDocument/semanticTokens/full/delta` request if the server provides a corresponding handler.
-        /// The server supports deltas for full documents.
+        /// Sent if the server provides a corresponding handler.
         #[serde(skip_serializing_if = "Option::is_none")]
         delta: Option<bool>,
     },
@@ -370,13 +327,7 @@ impl From<SemanticTokensRegistrationOptions> for SemanticTokensServerCapabilitie
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SemanticTokensWorkspaceClientCapabilities {
-    /// Whether the client implementation supports a refresh request sent from
-    /// the server to the client.
-    ///
-    /// Note that this event is global and will force the client to refresh all
-    /// semantic tokens currently shown. It should be used with absolute care
-    /// and is useful for situation where a server for example detect a project
-    /// wide change that requires such a calculation.
+    /// Forces the client to refresh all semantic tokens currently shown, so use it sparingly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_support: Option<bool>,
 }

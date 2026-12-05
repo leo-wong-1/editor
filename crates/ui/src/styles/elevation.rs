@@ -8,13 +8,8 @@ use gpui::hsla;
 use gpui::px;
 use theme::Appearance;
 
-/// Today, elevation is primarily used to add shadows to elements, and set the correct background for elements like buttons.
-///
-/// Elevation can be thought of as the physical closeness of an element to the
-/// user. Elements with lower elevations are physically further away on the
-/// z-axis and appear to be underneath elements with higher elevations.
-///
-/// In the future, a more complete approach to elevation may be added.
+/// Physical closeness to the user on the z-axis; mainly sets shadows and the right background for
+/// elements like buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElevationIndex {
     /// On the layer of the app background. This is under panels, panes, and
@@ -48,8 +43,7 @@ impl ElevationIndex {
         let is_light = theme::theme().appearance() == Appearance::Light;
 
         match self {
-            ElevationIndex::Surface => vec![],
-            ElevationIndex::EditorSurface => vec![],
+            ElevationIndex::Background | ElevationIndex::Surface | ElevationIndex::EditorSurface => vec![],
 
             ElevationIndex::ElevatedSurface => vec![
                 BoxShadow::new(px(0.), px(2.), hsla(0., 0., 0., 0.12)).blur_radius(px(3.)),
@@ -64,32 +58,26 @@ impl ElevationIndex {
                 BoxShadow::new(px(0.), px(6.), hsla(0., 0., 0., 0.04)).blur_radius(px(12.)),
                 BoxShadow::new(px(0.), px(1.), hsla(0., 0., 0., if is_light { 0.04 } else { 0.12 })),
             ],
-
-            ElevationIndex::Background => vec![],
         }
     }
 
     /// Returns a color that is appropriate a filled element on this elevation.
     pub(crate) fn on_elevation_bg(self) -> Hsla {
         match self {
-            ElevationIndex::Background => theme::theme().colors().surface_background,
-            ElevationIndex::Surface => theme::theme().colors().background,
-            ElevationIndex::EditorSurface => theme::theme().colors().surface_background,
-            ElevationIndex::ElevatedSurface => theme::theme().colors().background,
-            ElevationIndex::ModalSurface => theme::theme().colors().background,
+            ElevationIndex::Background | ElevationIndex::EditorSurface => theme::theme().colors().surface_background,
+            ElevationIndex::Surface | ElevationIndex::ElevatedSurface | ElevationIndex::ModalSurface => {
+                theme::theme().colors().background
+            }
         }
     }
 
-    /// Attempts to return a darker background color than the current elevation index's background.
-    ///
-    /// If the current background color is already dark, it will return a lighter color instead.
+    /// A darker background than this elevation's, or a lighter one if it is already dark.
     pub(crate) fn darker_bg(self) -> Hsla {
         match self {
-            ElevationIndex::Background => theme::theme().colors().surface_background,
-            ElevationIndex::Surface => theme::theme().colors().editor_background,
-            ElevationIndex::EditorSurface => theme::theme().colors().surface_background,
-            ElevationIndex::ElevatedSurface => theme::theme().colors().editor_background,
-            ElevationIndex::ModalSurface => theme::theme().colors().editor_background,
+            ElevationIndex::Background | ElevationIndex::EditorSurface => theme::theme().colors().surface_background,
+            ElevationIndex::Surface | ElevationIndex::ElevatedSurface | ElevationIndex::ModalSurface => {
+                theme::theme().colors().editor_background
+            }
         }
     }
 }

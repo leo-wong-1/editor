@@ -128,7 +128,6 @@ pub(crate) enum CommitDetailsEvent {
     DeployRefMenu { position: Point<Pixels>, name: SharedString },
 }
 
-/// The commit card: author, refs, SHA, message and changed files of one commit.
 /// Shown beside the git graph for the selected row and as the side card of a
 /// commit view.
 pub(crate) struct CommitDetailsPanel {
@@ -158,8 +157,8 @@ pub(crate) struct CommitDetailsPanel {
     metadata_collapsed: bool,
     message_collapsed: bool,
     context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
-    _message_task: Option<Task<()>>,
-    _diff_task: Option<Task<()>>,
+    message_task: Option<Task<()>>,
+    diff_task: Option<Task<()>>,
 }
 
 impl EventEmitter<CommitDetailsEvent> for CommitDetailsPanel {}
@@ -189,8 +188,8 @@ impl CommitDetailsPanel {
             metadata_collapsed: false,
             message_collapsed: false,
             context_menu: None,
-            _message_task: None,
-            _diff_task: None,
+            message_task: None,
+            diff_task: None,
         }
     }
 
@@ -224,13 +223,13 @@ impl CommitDetailsPanel {
         self.rebuild_rows();
         self.selected_path = None;
         self.files_scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
-        self._diff_task = None;
-        self._message_task = None;
+        self.diff_task = None;
+        self.message_task = None;
 
         match repository.update(cx, |repo, cx| repo.fetch_commit_data(sha, true, cx).clone()) {
             CommitDataState::Loaded(data) => self.set_message(data.message.clone(), cx),
             CommitDataState::Loading(Some(receiver)) => {
-                self._message_task = Some(cx.spawn(async move |this, cx| {
+                self.message_task = Some(cx.spawn(async move |this, cx| {
                     if let Ok(data) = receiver.await {
                         this.update(cx, |this, cx| {
                             if this.sha == Some(data.sha) {
@@ -252,7 +251,7 @@ impl CommitDetailsPanel {
             return;
         };
         let diff_task = repository.update(cx, |repo, cx| repo.load_commit_diff(sha.to_string(), false, cx));
-        self._diff_task = Some(cx.spawn(async move |this, cx| {
+        self.diff_task = Some(cx.spawn(async move |this, cx| {
             if let Ok(diff) = diff_task.await {
                 this.update(cx, |this, cx| {
                     if this.sha == Some(sha) {
@@ -513,7 +512,7 @@ impl CommitDetailsPanel {
         let languages = self.languages.clone();
         self.message = Some(cx.new(|cx| Markdown::new(message, languages, None, cx)));
         self.message_scroll_handle = ScrollHandle::new();
-        self._message_task = None;
+        self.message_task = None;
         self.apply_search_highlight(cx);
         cx.notify();
     }
@@ -1039,7 +1038,7 @@ struct ChangedFileEntry {
 
 impl ChangedFileEntry {
     fn from_commit_file(file: &CommitFile) -> Self {
-        let file_name: SharedString = file.path.file_name().map_or_default(|n| n.to_owned()).into();
+        let file_name: SharedString = file.path.file_name().map_or_default(ToOwned::to_owned).into();
         let dir_path: SharedString = file.path.parent().map_or_default(|p| p.as_unix_str().to_owned()).into();
 
         let status_code = match (&file.old_text, &file.new_text) {

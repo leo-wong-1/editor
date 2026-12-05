@@ -270,13 +270,8 @@ fn after(text: &str, skip: usize) -> &str {
     text.get(skip + space..).unwrap_or("")
 }
 
-/// Accepts what the parser Jison generates from `c4Diagram.jison` accepts, and calls the model
-/// builder in the order its semantic actions do. Boundaries nest through a counter, not
-/// recursion.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// Accepts what Jison's `c4Diagram.jison` parser accepts, calling the builder in its action order.
+/// Boundaries nest through a counter, not recursion.
 pub(crate) fn parse_c4(src: &str, db: &mut C4Db) -> Result<(), Error> {
     let mut p = Parser { i: 0, src, tokens: tokenize(src) };
 

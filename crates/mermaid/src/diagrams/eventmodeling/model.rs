@@ -244,12 +244,7 @@ fn duplicate(name: &str, line: u32) -> Error {
     error
 }
 
-/// Builds the model from `ast` of `source`, as Pele's `buildEventModel` does. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns a semantic error when two frames share an ID.
+/// As Pele's `buildEventModel`; fails when two frames share an ID.
 pub(crate) fn build_event_model(
     ast: &EventModelAst<'_>,
     source: &str,

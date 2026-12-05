@@ -66,15 +66,13 @@ pub struct Search {
 
 /// Represents search setup, before it is actually kicked off with Search::into_results.
 enum SearchKind {
-    /// Search for candidates by inspecting file contents on file system, avoiding loading the buffer unless we know that a given file contains a match.
+    /// Inspects file contents on disk, loading a buffer only once a file is known to match.
     Local { fs: Arc<Fs>, worktrees: Vec<Entity<Worktree>> },
     /// Run search against a known set of candidates.
     OpenBuffersOnly,
 }
 
-/// Represents results of project search and allows one to either obtain match positions OR
-/// just the handles to buffers that may match the search. Grabbing the handles is cheaper than obtaining full match positions, because in that case we'll look for
-/// at most one match in each file.
+/// Grabbing just the buffer handles is cheaper than full match positions: at most one match per file.
 #[must_use]
 pub(crate) struct SearchResultsHandle {
     results: Receiver<SearchResult>,
@@ -97,12 +95,7 @@ impl SearchResultsHandle {
 enum FindSearchCandidates {
     Local {
         fs: Arc<Fs>,
-        /// Start off with all paths in project and filter them based on:
-        /// - Include filters
-        /// - Exclude filters
-        /// - Only open buffers
-        /// - Scan ignored files
-        ///   Put another way: filter out files that can't match (without looking at file contents)
+        /// All project paths, filtered by include/exclude, open-only and ignored settings without reading contents.
         input_paths_rx: Receiver<InputPath>,
         /// After that, if the buffer is not yet loaded, we'll figure out if it contains at least one match
         /// based on disk contents of a buffer. This step is not performed for buffers we already have in memory.
@@ -135,13 +128,13 @@ impl Search {
 
     pub(crate) const MAX_SEARCH_RESULT_FILES: usize = 5_000;
     pub const MAX_SEARCH_RESULT_RANGES: usize = 10_000;
-    /// Prepares a project search run. The resulting [`SearchResultsHandle`] has to be used to specify whether you're interested in matching buffers
-    /// or full search results.
+    /// The handle chooses between matching buffers and full results.
     pub(crate) fn into_handle(mut self, query: SearchQuery, cx: &App) -> SearchResultsHandle {
+        const MAX_CONCURRENT_BUFFER_OPENS: usize = 64;
+
         let mut open_buffers = FxHashMap::default();
         let mut unnamed_buffers = Vec::new();
         let mut entryless_file_buffers = Vec::new();
-        const MAX_CONCURRENT_BUFFER_OPENS: usize = 64;
         let searches_all_unnamed_buffers = !matches!(self.kind, SearchKind::OpenBuffersOnly);
         let buffers = self.buffer_store.read(cx);
         for handle in buffers.buffers() {
@@ -240,12 +233,12 @@ impl Search {
 
                 let should_find_all_matches = !tx.is_closed();
 
-                let _executor = executor.clone();
+                let worker_executor = executor.clone();
                 let worker_pool = executor.spawn(async move {
-                    let num_cpus = _executor.num_cpus();
+                    let num_cpus = worker_executor.num_cpus();
 
                     assert!(num_cpus > 0);
-                    _executor
+                    worker_executor
                         .scoped(|scope| {
                             let worker_count = (num_cpus - 1).max(1);
                             for _ in 0..worker_count {
@@ -265,12 +258,8 @@ impl Search {
                 });
 
                 let (sorted_matches_tx, sorted_matches_rx) = unbounded();
-                // The caller of `into_handle` decides whether they're interested in all matches (files that matched + all matching ranges) or
-                // just the files. *They are using the same stream as the guts of the project search do*.
-                // This means that we cannot grab values off of that stream unless it's strictly needed for making a progress in project search.
-                //
-                // Grabbing buffer snapshots is only necessary when we're looking for all matches. If the caller decided that they're not interested
-                // in all matches, running that task unconditionally would hinder caller's ability to observe all matching file paths.
+                // The caller shares this stream, so pull from it only when needed for progress: snapshots are needed
+                // only for full matches, and grabbing them unconditionally would hide matching paths from the caller.
                 let buffer_snapshots = if should_find_all_matches {
                     Some(
                         Self::grab_buffer_snapshots(
@@ -570,10 +559,8 @@ impl Worker {
                 fs: fs.as_deref(),
                 confirm_contents_will_match_tx: &confirm_contents_will_match_tx,
             };
-            // Whenever we notice that some step of a pipeline is closed, we don't want to close subsequent
-            // steps straight away. Another worker might be about to produce a value that will
-            // be pushed there, thus we'll replace current worker's pipe with a dummy one.
-            // That way, we'll only ever close a next-stage channel when ALL workers do so.
+            // On a closed stage, swap in a dummy pipe instead of closing the next stage: another worker may
+            // still push there, so a next-stage channel closes only when all workers do.
             select_biased! {
                 find_all_matches = find_all_matches.next() => {
                     let Some(matches) = find_all_matches else {
@@ -770,10 +757,7 @@ struct FindAllMatchesRequest {
     report_matches: oneshot::Sender<(Entity<Buffer>, Vec<Range<text::Anchor>>)>,
 }
 
-/// This struct encapsulates the logic to decide whether a given gitignored directory should be
-/// scanned based on include/exclude patterns of a search query (as include/exclude parameters may match paths inside it).
-/// It is kind-of doing an inverse of glob. Given a glob pattern like `src/**/` and a parent path like `src`, we need to decide whether the parent
-/// may contain glob hits.
+/// Inverse glob: whether a gitignored dir may contain include/exclude hits and so must be scanned.
 struct PathInclusionMatcher {
     included: BTreeSet<PathBuf>,
     query: Arc<SearchQuery>,
@@ -782,9 +766,8 @@ struct PathInclusionMatcher {
 impl PathInclusionMatcher {
     fn new(query: Arc<SearchQuery>) -> Self {
         let mut included = BTreeSet::new();
-        // To do an inverse glob match, we split each glob into it's prefix and the glob part.
-        // For example, `src/**/*.rs` becomes `src/` and `**/*.rs`. The glob part gets dropped.
-        // Then, when checking whether a given directory should be scanned, we check whether it is a non-empty substring of any glob prefix.
+        // Keep each glob's literal prefix (`src/**/*.rs` -> `src/`); a dir is scanned if it's a non-empty
+        // substring of any prefix.
         if query.filters_path() {
             included.extend(query.files_to_include().sources().map(glob_literal_prefix));
         }
@@ -836,9 +819,8 @@ impl PathInclusionMatcher {
                     .map_or((false, false), |prefix| (prefix.starts_with(entry_path), entry_path.starts_with(&prefix)))
             };
 
-            // Logic:
-            // 1. entry_matches_prefix: We are inside the target zone (e.g. glob: src/, current: src/lib/). Keep scanning.
-            // 2. prefix_matches_entry: We are above the target zone (e.g. glob: src/foo/, current: src/). Keep scanning to reach foo.
+            // Keep scanning inside the target zone (glob `src/`, at `src/lib/`) or above it (glob `src/foo/`, at
+            // `src/`).
             prefix_matches_entry || entry_matches_prefix
         })
     }

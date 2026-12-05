@@ -25,7 +25,7 @@ impl Editor {
         if !self.lsp_data_enabled() {
             return;
         }
-        let Some(project) = self.project.as_ref().map(|p| p.downgrade()) else {
+        let Some(project) = self.project.as_ref().map(Entity::downgrade) else {
             return;
         };
 
@@ -57,15 +57,9 @@ impl Editor {
         });
     }
 
-    /// Returns a task yielding the resolved document links covering `position`
-    /// in `buffer`, paired with the language server that owns each link.
-    /// Resolution is deduplicated through `LspStore`'s per-`(server_id,
-    /// link_id)` `Shared` task; the editor's mirror is updated when the
-    /// resolves complete so subsequent renders/hovers find resolved data
-    /// without re-issuing requests.
-    ///
-    /// Returns `None` when nothing is cached at `position` so callers can skip
-    /// spawning anything.
+    /// Resolution is deduplicated by `LspStore`'s shared task per link; the editor mirror is updated after.
+    /// `None` when nothing is cached at `position`, so callers spawn nothing.
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn document_links_at(
         &self,
         buffer: Entity<Buffer>,

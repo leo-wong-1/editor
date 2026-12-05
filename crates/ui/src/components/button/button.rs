@@ -8,7 +8,7 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
 use gpui::SharedString;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 
 use crate::ButtonCommon;
@@ -23,7 +23,7 @@ use crate::IconSize;
 use crate::KeyBinding;
 use crate::KeybindingPosition;
 use crate::Label;
-use crate::LabelCommon as _;
+use crate::LabelCommon;
 use crate::LabelSize;
 use crate::SelectableButton;
 use crate::h_flex;
@@ -33,29 +33,7 @@ use crate::traits::disableable::Disableable;
 use crate::traits::fixed::FixedWidth;
 use crate::traits::toggleable::Toggleable;
 
-/// An element that creates a button with a label and optional icons.
-///
-/// Common buttons:
-/// - Label, Icon + Label: [`Button`] (this component)
-/// - Icon only: [`IconButton`]
-/// - Custom: [`ButtonLike`]
-///
-/// To create a more complex button than what the [`Button`] or [`IconButton`] components provide, use
-/// [`ButtonLike`] directly.
-///
-/// # Examples
-///
-/// **A button with a label**, is typically used in scenarios such as a form, where the button's label
-/// indicates what action will be performed when the button is clicked.
-///
-/// **A toggleable button**, is typically used in scenarios such as a toolbar,
-/// where the button's state indicates whether a feature is enabled or not, or
-/// a trigger for a popover menu, where clicking the button toggles the visibility of the menu.
-///
-/// To change the style of the button when it is selected use the [`selected_style`][Button::selected_style] method.
-///
-/// **A full-width button**, is typically used in scenarios such as the bottom of a modal or form, where it occupies the entire width of its container.
-/// The button's content, including text and icons, is centered by default.
+/// For icon-only buttons use [`IconButton`]; for anything custom, [`ButtonLike`].
 #[derive(IntoElement)]
 pub struct Button {
     base: ButtonLike,
@@ -75,12 +53,6 @@ pub struct Button {
 }
 
 impl Button {
-    /// Creates a new [`Button`] with a specified identifier and label.
-    ///
-    /// This is the primary constructor for a [`Button`] component. It initializes
-    /// the button with the provided identifier and label text, setting all other
-    /// properties to their default values, which can be customized using the
-    /// builder pattern methods provided by this struct.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {
             base: ButtonLike::new(id),
@@ -124,25 +96,20 @@ impl Button {
         self
     }
 
-    /// Sets an icon to display at the start (left) of the button label.
-    ///
-    /// The icon's color will be overridden to `Color::Disabled` when the button is disabled.
+    /// The icon turns `Color::Disabled` when the button is disabled.
     pub fn start_icon(mut self, icon: impl Into<Option<Icon>>) -> Self {
         self.start_icon = icon.into();
         self
     }
 
-    /// Sets an element to display at the start (left) of the button label,
-    /// after the start icon, for leading content an [`Icon`] cannot express
-    /// (e.g. an icon with a status indicator). Hidden while loading.
+    /// Placed after the start icon, for leading content an [`Icon`] cannot express (e.g. an icon
+    /// with a status indicator). Hidden while loading.
     pub fn start_slot(mut self, slot: impl IntoElement) -> Self {
         self.start_slot = Some(slot.into_any_element());
         self
     }
 
-    /// Sets an icon to display at the end (right) of the button label.
-    ///
-    /// The icon's color will be overridden to `Color::Disabled` when the button is disabled.
+    /// The icon turns `Color::Disabled` when the button is disabled.
     pub fn end_icon(mut self, icon: impl Into<Option<Icon>>) -> Self {
         self.end_icon = icon.into();
         self
@@ -160,19 +127,13 @@ impl Button {
         self
     }
 
-    /// Truncates overflowing labels with an ellipsis (`…`) if needed.
-    ///
-    /// Buttons with static labels should _never_ be truncated, ensure
-    /// this is only used when the label is dynamic and may overflow.
+    /// Only for dynamic labels that may overflow; static labels should never be truncated.
     pub const fn truncate(mut self, truncate: bool) -> Self {
         self.truncate = truncate;
         self
     }
 
-    /// Displays a rotating loading spinner in place of the `start_icon`.
-    ///
-    /// When `loading` is `true`, any `start_icon` is ignored. and a rotating
-    /// loading spinner is shown instead.
+    /// Shows a spinner in place of `start_icon`.
     pub const fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -196,9 +157,7 @@ impl SelectableButton for Button {
 }
 
 impl Disableable for Button {
-    /// Disables the button, preventing interaction and changing its appearance.
-    ///
-    /// When disabled, the button's icon and label will use `Color::Disabled`.
+    /// The icon and label turn `Color::Disabled`.
     fn disabled(mut self, disabled: bool) -> Self {
         self.base = self.base.disabled(disabled);
         self
@@ -312,15 +271,15 @@ impl RenderOnce for Button {
                 .child(
                     h_flex()
                         .when(self.truncate, |this| this.min_w_0().overflow_hidden())
-                        .when(self.key_binding_position == KeybindingPosition::Start, |this| this.flex_row_reverse())
+                        .when(self.key_binding_position == KeybindingPosition::Start, Styled::flex_row_reverse)
                         .gap(DynamicSpacing::Base06.rems())
                         .justify_between()
                         .child(
                             Label::new(label)
                                 .color(label_color)
                                 .size(self.label_size.unwrap_or_default())
-                                .when_some(self.alpha, |this, alpha| this.alpha(alpha))
-                                .when(self.truncate, |this| this.truncate()),
+                                .when_some(self.alpha, LabelCommon::alpha)
+                                .when(self.truncate, LabelCommon::truncate),
                         )
                         .children(self.key_binding),
                 )

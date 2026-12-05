@@ -81,10 +81,8 @@ impl Styled for Divider {
 impl RenderOnce for Divider {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let mut base = match self.direction {
-            DividerDirection::Horizontal => {
-                div().min_w_0().h_px().max_h_px().w_full().when(self.inset, |this| this.mx_1p5())
-            }
-            DividerDirection::Vertical => div().min_w_0().w_px().h_4().when(self.inset, |this| this.my_1p5()),
+            DividerDirection::Horizontal => div().min_w_0().h_px().max_h_px().w_full().when(self.inset, Styled::mx_1p5),
+            DividerDirection::Vertical => div().min_w_0().w_px().h_4().when(self.inset, Styled::my_1p5),
         };
 
         base.style().refine(&self.style);

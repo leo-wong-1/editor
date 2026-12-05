@@ -34,6 +34,7 @@ pub enum GoToDiagnosticSeverity {
 }
 
 impl From<lsp_types::DiagnosticSeverity> for GoToDiagnosticSeverity {
+    #[expect(clippy::match_same_arms, reason = "lookup table, unknown severities map to Error")]
     fn from(severity: lsp_types::DiagnosticSeverity) -> Self {
         match severity {
             lsp_types::DiagnosticSeverity::ERROR => Self::Error,

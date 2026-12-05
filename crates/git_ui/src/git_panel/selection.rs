@@ -31,9 +31,8 @@ enum RowMark {
     Directory(RepoPath),
 }
 
-/// A live shift-range gesture. Marks are recomputed as the base set plus
-/// everything between the anchor and the cursor on every extension, so
-/// reversing direction shrinks the range instead of growing it.
+/// Marks are recomputed as the base set plus the anchor..cursor range on every
+/// extension, so reversing direction shrinks the range instead of growing it.
 pub(super) struct MarkRangeGesture {
     anchor_ix: usize,
     base_files: FxHashSet<RepoPath>,
@@ -232,9 +231,8 @@ impl GitPanel {
         })
     }
 
-    /// The entries a file operation should act on: the marked set when a
-    /// multi-selection exists, the selected entry otherwise. A single mark on
-    /// another row does not override the selection, matching the project panel.
+    /// A single mark on another row does not override the selection, matching
+    /// the project panel.
     pub(super) fn effective_status_entries(&self) -> Vec<GitStatusEntry> {
         let entry = self.selected_entry.and_then(|ix| self.entries.get(ix));
 
@@ -249,7 +247,7 @@ impl GitPanel {
                 return self
                     .selected_entry
                     .and_then(|ix| self.directory_descendants(ix))
-                    .map_or_default(|entries| entries.to_vec());
+                    .map_or_default(<[GitStatusEntry]>::to_vec);
             }
         }
 
@@ -296,8 +294,6 @@ impl GitPanel {
         }
     }
 
-    /// Extends or shrinks the live shift-range: marks become the gesture's
-    /// base set plus everything between the gesture's anchor and `target_ix`.
     /// `origin_ix` anchors a new gesture when none is active.
     pub(super) fn apply_range_gesture(&mut self, origin_ix: usize, target_ix: usize) {
         if self.mark_range_gesture.is_none() {
@@ -316,12 +312,12 @@ impl GitPanel {
         self.mark_range(anchor_ix, target_ix);
     }
 
-    pub(crate) fn select_entry_by_path(&mut self, path: ProjectPath, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn select_entry_by_path(&mut self, path: &ProjectPath, window: &mut Window, cx: &mut Context<Self>) {
         let Some(git_repo) = self.active_repository.as_ref() else {
             return;
         };
 
-        let Some(repo_path) = git_repo.read(cx).project_path_to_repo_path(&path, cx) else {
+        let Some(repo_path) = git_repo.read(cx).project_path_to_repo_path(path, cx) else {
             return;
         };
 
@@ -410,11 +406,8 @@ impl GitPanel {
         self.entries.iter().position(|entry| entry.directory_entry().is_some_and(|directory| directory.path == *key))
     }
 
-    /// Collapses the selected directory or its nearest expanded ancestor.
-    ///
-    /// If a file or collapsed directory is selected, walks up the tree to find,
-    /// collapse, and select the nearest expanded directory.
-    /// For other entry types, selects the previous entry.
+    /// Walks up from a file or collapsed directory to the nearest expanded one;
+    /// other entry types select the previous entry.
     pub(super) fn collapse_selected_entry(
         &mut self,
         _: &CollapseSelectedEntry,
@@ -553,7 +546,7 @@ impl GitPanel {
         (|| {
             let workspace = self.workspace.upgrade()?;
             let selected_index = self.selected_entry?;
-            let entry = self.entries.get(selected_index)?.status_entry()?.clone();
+            let entry = self.entries.get(selected_index)?.status_entry()?;
 
             // lint: expect(module_cycle)
             if let Some(project_diff) = workspace.read(cx).item_of_type::<ProjectDiff>(cx) {

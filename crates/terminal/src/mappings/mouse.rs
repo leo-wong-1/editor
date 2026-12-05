@@ -26,6 +26,7 @@ use crate::Point;
 use crate::SelectionSide;
 use crate::TerminalBounds;
 
+#[derive(Clone, Copy)]
 enum MouseFormat {
     Sgr,
     Normal(bool),

@@ -323,42 +323,8 @@ impl LspCommand for RelatedTests {
     }
 }
 
-// https://rust-analyzer.github.io/book/contributing/lsp-extensions.html#runnables
-// Taken from https://github.com/rust-lang/rust-analyzer/blob/3aaa35b49ef27e15144952aa4f7ba3eecd36fbb4/crates/rust-analyzer/src/lsp/ext.rs#L425-L489
-//
-// Note that in rust-analyzer, `Runnable` is defined as:
-//
-// ```
-// #[derive(Deserialize, Serialize, Debug, Clone)]
-// #[serde(rename_all = "camelCase")]
-// pub struct Runnable {
-//     pub label: String,
-//     #[serde(skip_serializing_if = "Option::is_none")]
-//     pub location: Option<lsp_types::LocationLink>,
-//     pub kind: RunnableKind,
-//     pub args: RunnableArgs,
-// }
-//
-// #[derive(Deserialize, Serialize, Debug, Clone)]
-// #[serde(rename_all = "camelCase")]
-// #[serde(untagged)]
-// pub enum RunnableArgs {
-//     Cargo(CargoRunnableArgs),
-//     Shell(ShellRunnableArgs),
-// }
-// ```
-//
-// i.e., RunnableArgs uses serde(untagged) and is not associated with
-// RunnableKind. But rust-analyzer always syncs RunnableKind with RunnableArgs:
-//
-// * https://github.com/rust-lang/rust-analyzer/blob/3aaa35b49ef27e15144952aa4f7ba3eecd36fbb4/crates/rust-analyzer/src/lsp/to_proto.rs#L1608-L1633
-// * https://github.com/rust-lang/rust-analyzer/blob/3aaa35b49ef27e15144952aa4f7ba3eecd36fbb4/crates/rust-analyzer/src/lsp/to_proto.rs#L1648-L1653
-// * https://github.com/rust-lang/rust-analyzer/blob/3aaa35b49ef27e15144952aa4f7ba3eecd36fbb4/crates/rust-analyzer/src/handlers/request.rs#L1052-L1066
-//
-// And it really doesn't make any sense for it to be any other way. On top of
-// that, the Shell and Cargo variants are similar enough that serde(untagged)
-// deserialization has been observed to confuse one for the other. So we rely on
-// RunnableKind to determine which variant to deserialize.
+// rust-analyzer's `RunnableArgs` is serde(untagged) and Shell/Cargo get confused, but it always keeps
+// `RunnableKind` in sync with the args, so we deserialize by kind.
 pub struct Runnables(!);
 
 impl Request for Runnables {
@@ -458,9 +424,8 @@ fn runnable_to_spawn(label: String, args: RunnableArgs) -> SpawnInTerminal {
                     cargo
                         .executable_args
                         .into_iter()
-                        // rust-analyzer's doctest data may contain things like `X<T>::new`
-                        // which cause shell issues when run as `$SHELL -i -c "cargo test ..."`.
-                        // Escape extra cargo args unconditionally as those are unlikely to contain `~`.
+                        // Doctest args like `X<T>::new` break `$SHELL -i -c "cargo test ..."`, so always quote extra
+                        // args.
                         .filter_map(|extra_arg| shell_kind.try_quote(&extra_arg).map(|s| s.to_string())),
                 );
             }

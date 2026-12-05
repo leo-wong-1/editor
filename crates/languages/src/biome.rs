@@ -12,9 +12,8 @@ use rustc_hash::FxHashMap;
 
 use crate::npx;
 
-/// Biome's language server (`biome lsp-proxy`): lint diagnostics and code actions
-/// (quick fixes, `source.fixAll.biome`, `source.organizeImports.biome`).
-/// Formatting stays on the Biome CLI (see `project::biome`).
+/// `biome lsp-proxy`: lint diagnostics and code actions; formatting stays on the Biome CLI
+/// (see `project::biome`).
 pub(crate) struct BiomeLspAdapter {
     fs: Arc<Fs>,
 }

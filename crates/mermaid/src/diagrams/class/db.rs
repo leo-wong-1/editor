@@ -308,9 +308,8 @@ impl ClassDb {
                     def.styles.push(s.clone());
                 }
             }
-            // Mermaid tests `cssClasses.includes(id)`, which also matches part of a longer name
-            // (a classDef named `def` styles every class, through `default`). Whole names are
-            // compared here.
+            // Mermaid's `cssClasses.includes(id)` also matches substrings (`def` styles
+            // `default`); whole names are compared here.
             let Some(tagged) = self.with_css_class.get(id) else {
                 continue;
             };

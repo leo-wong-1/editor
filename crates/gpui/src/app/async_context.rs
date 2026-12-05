@@ -33,12 +33,8 @@ use crate::Window;
 // lint: expect(module_cycle)
 use crate::WindowHandle;
 
-/// An async-friendly version of [App] with a static lifetime so it can be held across `await` points in async code.
-/// You're provided with an instance when calling [App::spawn], and you can also create one with [App::to_async].
-///
-/// Internally, this holds a weak reference to an `App`. Methods will panic if the app has been dropped,
-/// but this should not happen in practice when using foreground tasks spawned via `cx.spawn()`,
-/// as the executor checks if the app is alive before running each task.
+/// A `'static` handle to [App] that can be held across `await` points; holds a weak reference, so methods panic
+/// if the app is dropped (foreground tasks from `cx.spawn()` never see this: the executor checks liveness first).
 #[derive(Clone)]
 pub struct AsyncApp {
     pub(crate) app: Weak<AppCell>,
@@ -101,9 +97,7 @@ impl AsyncApp {
         self.foreground_executor.spawn(async move { f(&mut cx).await })
     }
 
-    /// Reads the global state of the specified type, passing it to the given callback.
-    ///
-    /// Panics if no global state of the specified type has been assigned.
+    /// Panics if no global of this type has been assigned.
     #[inline(always)]
     fn read_global<G: Global, R>(&self, read: impl FnOnce(&G, &App) -> R) -> R {
         let app = self.app();

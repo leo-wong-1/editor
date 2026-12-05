@@ -10,12 +10,7 @@ pub enum QueryInsertionBehavior {
     ReplacePreviousIfContains,
 }
 
-/// A cursor that stores an index to the currently selected query in the search history.
-/// This can be passed to the search history to update the selection accordingly,
-/// e.g. when using the up and down arrow keys to navigate the search history.
-///
-/// Note: The cursor can point to the wrong query, if the maximum length of the history is exceeded
-/// and the old query is overwritten.
+/// May point at the wrong query once the history overflows and old entries are overwritten.
 #[derive(Default, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SearchHistoryCursor {
     selection: Option<usize>,
@@ -77,12 +72,8 @@ impl SearchHistory {
         self.history.get(selected_ix).map(String::as_str)
     }
 
-    /// Get the previous history entry using the given `SearchHistoryCursor`.
-    /// Uses the last element in the history when there is no cursor.
-    ///
-    /// `current_query` is the current text in the search editor. If it differs
-    /// from the history entry at the cursor position (or if the cursor has no
-    /// selection), it is saved as a draft so it can be restored later.
+    /// Uses the last entry without a cursor; a `current_query` differing from the cursor's entry is saved
+    /// as a draft to restore later.
     pub fn previous(&mut self, cursor: &mut SearchHistoryCursor, current_query: &str) -> Option<&str> {
         let matches_history =
             cursor.selection.and_then(|i| self.history.get(i)).is_some_and(|entry| entry == current_query);

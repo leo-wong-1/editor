@@ -366,9 +366,6 @@ pub struct CancelParams {
 
 /* ----------------- Basic JSON Structures ----------------- */
 
-/// The LSP any type.
-///
-/// @since 3.17.0.
 pub type LSPAny = Value;
 
 /// Position in a text document expressed as zero-based line and character offset.
@@ -377,11 +374,7 @@ pub type LSPAny = Value;
 pub struct Position {
     /// Line position in a document (zero-based).
     pub line: u32,
-    /// Character offset on a line in a document (zero-based). The meaning of this
-    /// offset is determined by the negotiated `PositionEncodingKind`.
-    ///
-    /// If the character value is greater than the line length it defaults back
-    /// to the line length.
+    /// Meaning depends on the negotiated `PositionEncodingKind`; values past the line length clamp to it.
     pub character: u32,
 }
 
@@ -418,10 +411,7 @@ pub struct Location {
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocationLink {
-    /// Span of the origin of this link.
-    ///
-    /// Used as the underlined span for mouse interaction. Defaults to the word range at
-    /// the mouse position.
+    /// Used as the underlined span for mouse interaction; defaults to the word range at the mouse.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin_selection_range: Option<Range>,
 
@@ -435,18 +425,12 @@ pub struct LocationLink {
     pub target_selection_range: Range,
 }
 
-/// A type indicating how positions are encoded,
-/// specifically what column offsets mean.
-///
-/// @since 3.17.0.
+/// How positions are encoded, specifically what column offsets mean.
 #[derive(Debug, Eq, PartialEq, Hash, PartialOrd, Clone, Deserialize, Serialize)]
 pub struct PositionEncodingKind(Cow<'static, str>);
 
 impl PositionEncodingKind {
-    /// Character offsets count UTF-16 code units.
-    ///
-    /// This is the default and must always be supported
-    /// by servers.
+    /// The default, which servers must always support.
     pub const UTF16: PositionEncodingKind = PositionEncodingKind::new("utf-16");
 
     const fn new(tag: &'static str) -> Self {
@@ -466,10 +450,7 @@ impl From<&'static str> for PositionEncodingKind {
     }
 }
 
-/// The message of a diagnostic.
-///
-/// @since 3.18.0 - support for `MarkupContent`. This is guarded by the client
-/// capability `textDocument.diagnostic.markupMessageSupport`.
+/// `MarkupContent` is guarded by `textDocument.diagnostic.markupMessageSupport`.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum DiagnosticMessage {
@@ -534,9 +515,6 @@ pub struct Diagnostic {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<NumberOrString>,
 
-    /// An optional property to describe the error code.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_description: Option<CodeDescription>,
 
@@ -545,10 +523,7 @@ pub struct Diagnostic {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 
-    /// The diagnostic's message.
-    ///
-    /// @since 3.18.0 - support for `MarkupContent`. This is guarded by the client
-    /// capability `textDocument.diagnostic.markupMessageSupport`.
+    /// `MarkupContent` is guarded by `textDocument.diagnostic.markupMessageSupport`.
     pub message: DiagnosticMessage,
 
     /// An array of related diagnostic information, e.g. when symbol-names within
@@ -560,10 +535,7 @@ pub struct Diagnostic {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<DiagnosticTag>>,
 
-    /// A data entry field that is preserved between a `textDocument/publishDiagnostics`
-    /// notification and `textDocument/codeAction` request.
-    ///
-    /// @since 3.16.0.
+    /// Preserved between `textDocument/publishDiagnostics` and `textDocument/codeAction`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data: Option<Value>,
 }
@@ -605,9 +577,7 @@ impl DiagnosticSeverity {
 }
 }
 
-/// Represents a related message and source code location for a diagnostic. This
-/// should be used to point to code locations that cause or related to a
-/// diagnostics, e.g when duplicating a symbol in a scope.
+/// Points to code locations that cause or relate to a diagnostic, e.g. a duplicate symbol.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 pub struct DiagnosticRelatedInformation {
     /// The location of this related diagnostic information.
@@ -623,9 +593,7 @@ pub struct DiagnosticRelatedInformation {
 pub struct DiagnosticTag(i32);
 lsp_enum! {
 impl DiagnosticTag {
-    /// Unused or unnecessary code.
-    /// Clients are allowed to render diagnostics with this tag faded out instead of having
-    /// an error squiggle.
+    /// Clients may render it faded out instead of with an error squiggle.
     pub const UNNECESSARY: DiagnosticTag = DiagnosticTag(1);
 
     /// Deprecated or obsolete code.
@@ -634,11 +602,7 @@ impl DiagnosticTag {
 }
 }
 
-/// Represents a reference to a command. Provides a title which will be used to represent a command in the UI.
-/// Commands are identified by a string identifier. The recommended way to handle commands is to implement
-/// their execution on the server side if the client and server provides the corresponding capabilities.
-/// Alternatively the tool extension code could handle the command.
-/// The protocol currently doesn’t specify a set of well-known commands.
+/// The protocol doesn't specify well-known commands; execution is preferably done server side.
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
 pub struct Command {
     /// Title of the command, like `save`.
@@ -651,11 +615,7 @@ pub struct Command {
     pub arguments: Option<Vec<Value>>,
 }
 
-/// A textual edit applicable to a text document.
-///
-/// If n `TextEdit`s are applied to a text document all text edits describe changes to the initial document version.
-/// Execution wise text edits should applied from the bottom to the top of the text document. Overlapping text edits
-/// are not supported.
+/// All edits describe changes to the initial document version; overlapping edits are not supported.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextEdit {
@@ -667,15 +627,8 @@ pub struct TextEdit {
     pub new_text: String,
 }
 
-/// An identifier referring to a change annotation managed by a workspace
-/// edit.
-///
-/// @since 3.16.0.
 type ChangeAnnotationIdentifier = String;
 
-/// A special text edit with an additional change annotation.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AnnotatedTextEdit {
@@ -686,9 +639,6 @@ pub struct AnnotatedTextEdit {
     annotation_id: ChangeAnnotationIdentifier,
 }
 
-/// An interactive text edit.
-///
-/// @since 3.18.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnippetTextEdit {
@@ -702,24 +652,13 @@ pub struct SnippetTextEdit {
     annotation_id: Option<ChangeAnnotationIdentifier>,
 }
 
-/// The kind of string value.
-///
-/// @since 3.18.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum StringValueKind {
     Snippet,
 }
 
-///  A string value used as a snippet is a template which allows to insert text
-///  and to control the editor cursor when insertion happens.
-///
-///  A snippet can define tab stops and placeholders with `$1`, `$2`
-///  and `${3:foo}`. `$0` defines the final tab stop, it defaults to
-///  the end of the snippet. Variables are defined with `$name` and
-///  `${name:default value}`.
-///
-///  @since 3.18.0.
+/// A snippet template: `$1`, `$2`, `${3:foo}` tab stops, `$0` the final one, `$name` variables.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StringValue {
@@ -768,30 +707,17 @@ impl<'de> Deserialize<'de> for Edit {
     }
 }
 
-/// Describes textual changes on a single text document. The text document is referred to as a
-/// `OptionalVersionedTextDocumentIdentifier` to allow clients to check the text document version before an
-/// edit is applied. A `TextDocumentEdit` describes all changes on a version Si and after they are
-/// applied move the document to version Si+1. So the creator of a `TextDocumentEdit` doesn't need to
-/// sort the array or do any kind of ordering. However the edits must be non overlapping.
+/// Edits move the document from version Si to Si+1, so they need no ordering but must not overlap.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextDocumentEdit {
     /// The text document to change.
     pub text_document: OptionalVersionedTextDocumentIdentifier,
 
-    /// The edits to be applied.
-    ///
-    /// @since 3.16.0 - support for AnnotatedTextEdit. This is guarded by the
-    /// client capability `workspace.workspaceEdit.changeAnnotationSupport`.
-    ///
-    /// @since 3.18.0 - support for SnippetTextEdit. This is guarded by the
-    /// client capability `workspace.workspaceEdit.snippetEditSupport`.
+    /// `AnnotatedTextEdit` needs `changeAnnotationSupport`, `SnippetTextEdit` needs `snippetEditSupport`.
     pub edits: Vec<Edit>,
 }
 
-/// Additional information that describes document changes.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChangeAnnotation {
@@ -813,9 +739,7 @@ struct ChangeAnnotation {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangeAnnotationWorkspaceEditClientCapabilities {
-    /// Whether the client groups edits with equal labels into tree nodes,
-    /// for instance all edits labelled with "Changes in Strings" would
-    /// be a tree node.
+    /// Whether the client groups edits with equal labels into tree nodes.
     #[serde(skip_serializing_if = "Option::is_none")]
     groups_on_label: Option<bool>,
 }
@@ -842,9 +766,6 @@ pub struct CreateFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<CreateFileOptions>,
 
-    /// An optional annotation identifier describing the operation.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     annotation_id: Option<ChangeAnnotationIdentifier>,
 }
@@ -873,9 +794,6 @@ pub struct RenameFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<RenameFileOptions>,
 
-    /// An optional annotation identifier describing the operation.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     annotation_id: Option<ChangeAnnotationIdentifier>,
 }
@@ -891,9 +809,6 @@ pub struct DeleteFileOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ignore_if_not_exists: Option<bool>,
 
-    /// An optional annotation identifier describing the operation.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     annotation_id: Option<ChangeAnnotationIdentifier>,
 }
@@ -909,10 +824,8 @@ pub struct DeleteFile {
     pub options: Option<DeleteFileOptions>,
 }
 
-/// A workspace edit represents changes to many resources managed in the workspace.
-/// The edit should either provide `changes` or `documentChanges`.
-/// If the client can handle versioned document edits and if `documentChanges` are present,
-/// the latter are preferred over `changes`.
+/// Provides either `changes` or `documentChanges`; the latter is preferred if the client supports
+/// versioned document edits.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceEdit {
@@ -922,27 +835,12 @@ pub struct WorkspaceEdit {
     #[serde(default)]
     pub changes: Option<HashMap<Uri, Vec<TextEdit>>>, //    changes?: { [uri: string]: TextEdit[]; };
 
-    /// Depending on the client capability `workspace.workspaceEdit.resourceOperations` document changes
-    /// are either an array of `TextDocumentEdit`s to express changes to n different text documents
-    /// where each text document edit addresses a specific version of a text document. Or it can contain
-    /// above `TextDocumentEdit`s mixed with create, rename and delete file / folder operations.
-    ///
-    /// Whether a client supports versioned document edits is expressed via
-    /// `workspace.workspaceEdit.documentChanges` client capability.
-    ///
-    /// If a client neither supports `documentChanges` nor `workspace.workspaceEdit.resourceOperations` then
-    /// only plain `TextEdit`s using the `changes` property are supported.
+    /// Text document edits, optionally mixed with file operations if the client supports
+    /// `workspace.workspaceEdit.resourceOperations`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document_changes: Option<DocumentChanges>,
 
-    /// A map of change annotations that can be referenced in
-    /// `AnnotatedTextEdit`s or create, rename and delete file / folder
-    /// operations.
-    ///
-    /// Whether clients honor this property depends on the client capability
-    /// `workspace.changeAnnotationSupport`.
-    ///
-    /// @since 3.16.0.
+    /// Referenced by `AnnotatedTextEdit`s and file operations; honored only with `changeAnnotationSupport`.
     #[serde(skip_serializing_if = "Option::is_none")]
     change_annotations: Option<HashMap<ChangeAnnotationIdentifier, ChangeAnnotation>>,
 }
@@ -954,20 +852,7 @@ pub enum DocumentChanges {
     Operations(Vec<DocumentChangeOperation>),
 }
 
-// TODO: Once https://github.com/serde-rs/serde/issues/912 is solved
-// we can remove ResourceOp and switch to the following implementation
-// of DocumentChangeOperation:
-//
-// #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
-// #[serde(tag = "kind", rename_all="lowercase" )]
-// pub enum DocumentChangeOperation {
-//     Create(CreateFile),
-//     Rename(RenameFile),
-//     Delete(DeleteFile),
-//
-//     #[serde(other)]
-//     Edit(TextDocumentEdit),
-// }
+// TODO: replace ResourceOp with an internally tagged enum once serde-rs/serde#912 is solved.
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged, rename_all = "lowercase")]
@@ -1120,10 +1005,7 @@ mod url_map {
 /// Text documents are identified using a URI. On the protocol level, URIs are passed as strings.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 pub struct TextDocumentIdentifier {
-    // !!!!!! Note:
-    // In the spec VersionedTextDocumentIdentifier extends TextDocumentIdentifier
-    // This modelled by "mixing-in" TextDocumentIdentifier in VersionedTextDocumentIdentifier,
-    // so any changes to this type must be effected in the sub-type as well.
+    // Mixed into VersionedTextDocumentIdentifier as in the spec, so mirror changes there.
     /// The text document's URI.
     pub uri: Uri,
 }
@@ -1158,17 +1040,14 @@ impl TextDocumentItem {
     }
 }
 
-/// An identifier to denote a specific version of a text document. This information usually flows from the client to the server.
+/// Usually flows from the client to the server.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 pub struct VersionedTextDocumentIdentifier {
     // This field was "mixed-in" from TextDocumentIdentifier
     /// The text document's URI.
     uri: Uri,
 
-    /// The version number of this document.
-    ///
-    /// The version number of a document will increase after each change,
-    /// including undo/redo. The number doesn't need to be consecutive.
+    /// Increases after each change, including undo/redo; not necessarily consecutive.
     version: i32,
 }
 
@@ -1178,22 +1057,14 @@ impl VersionedTextDocumentIdentifier {
     }
 }
 
-/// An identifier which optionally denotes a specific version of a text document. This information usually flows from the server to the client.
+/// Usually flows from the server to the client.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 pub struct OptionalVersionedTextDocumentIdentifier {
     // This field was "mixed-in" from TextDocumentIdentifier
     /// The text document's URI.
     pub uri: Uri,
 
-    /// The version number of this document. If an optional versioned text document
-    /// identifier is sent from the server to the client and the file is not
-    /// open in the editor (the server has not received an open notification
-    /// before) the server can send `null` to indicate that the version is
-    /// known and the content on disk is the master (as specified with document
-    /// content ownership).
-    ///
-    /// The version number of a document will increase after each change,
-    /// including undo/redo. The number doesn't need to be consecutive.
+    /// `null` from the server means the file is not open and the content on disk is the master.
     pub version: Option<i32>,
 }
 
@@ -1201,10 +1072,7 @@ pub struct OptionalVersionedTextDocumentIdentifier {
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextDocumentPositionParams {
-    // !!!!!! Note:
-    // In the spec ReferenceParams extends TextDocumentPositionParams
-    // This modelled by "mixing-in" TextDocumentPositionParams in ReferenceParams,
-    // so any changes to this type must be effected in sub-type as well.
+    // Mixed into ReferenceParams as in the spec, so mirror changes there.
     /// The text document.
     pub text_document: TextDocumentIdentifier,
 
@@ -1212,12 +1080,7 @@ pub struct TextDocumentPositionParams {
     pub position: Position,
 }
 
-/// A document filter denotes a document through properties like language, schema or pattern.
-/// Examples are a filter that applies to TypeScript files on disk or a filter the applies to JSON
-/// files with name package.json:
-///
-/// { language: 'typescript', scheme: 'file' }
-/// { language: 'json', pattern: '**/package.json' }.
+/// Denotes a document by language, scheme or pattern.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 pub struct DocumentFilter {
     /// A language id, like `typescript`.
@@ -1241,13 +1104,9 @@ pub type DocumentSelector = Vec<DocumentFilter>;
 #[derive(Debug, PartialEq, Eq, Clone, Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct InitializeParams {
-    /// The process Id of the parent process that started
-    /// the server. Is null if the process has not been started by another process.
-    /// If the parent process is not alive then the server should exit (see exit notification) its process.
+    /// Null if not started by another process; if the parent dies the server should exit.
     pub process_id: Option<u32>,
 
-    /// The rootUri of the workspace. Is null if no folder is open.
-    ///
     /// The spec prefers `workspace_folders`, but servers that predate
     /// workspace folders only read this field, so clients keep sending both.
     #[serde(default)]
@@ -1265,10 +1124,7 @@ pub struct InitializeParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace: Option<TraceValue>,
 
-    /// The workspace folders configured in the client when the server starts.
-    /// This property is only available if the client supports workspace folders.
-    /// It can be `null` if the client supports workspace folders but none are
-    /// configured.
+    /// Only available if the client supports workspace folders; `null` if none are configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_folders: Option<Vec<WorkspaceFolder>>,
 
@@ -1276,14 +1132,7 @@ pub struct InitializeParams {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_info: Option<ClientInfo>,
 
-    /// The locale the client is currently showing the user interface
-    /// in. This must not necessarily be the locale of the operating
-    /// system.
-    ///
-    /// Uses IETF language tags as the value's syntax
-    /// (See <https://en.wikipedia.org/wiki/IETF_language_tag>).
-    ///
-    /// @since 3.16.0.
+    /// IETF language tag of the client UI, not necessarily the OS locale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
 
@@ -1342,25 +1191,13 @@ pub struct WorkspaceEditClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_handling: Option<FailureHandlingKind>,
 
-    /// Whether the client normalizes line endings to the client specific
-    /// setting.
-    /// If set to `true` the client will normalize line ending characters
-    /// in a workspace edit to the client specific new line character(s).
-    ///
-    /// @since 3.16.0.
+    /// Whether the client normalizes line endings in a workspace edit to its own new line characters.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub normalizes_line_endings: Option<bool>,
 
-    /// Whether the client in general supports change annotations on text edits,
-    /// create file, rename file and delete file changes.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub change_annotation_support: Option<ChangeAnnotationWorkspaceEditClientCapabilities>,
 
-    /// Whether the client supports snippets as text edits.
-    ///
-    /// @since 3.18.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snippet_edit_support: Option<bool>,
 }
@@ -1421,14 +1258,8 @@ impl SymbolKind {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SymbolKindCapability {
-    /// The symbol kind values the client supports. When this
-    /// property exists the client also guarantees that it will
-    /// handle values outside its set gracefully and falls back
-    /// to a default value when unknown.
-    ///
-    /// If this property is not present the client only supports
-    /// the symbol kinds from `File` to `Array` as defined in
-    /// the initial version of the protocol.
+    /// Clients must handle values outside this set gracefully; if absent, only `File` to `Array` are
+    /// supported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     value_set: Option<Vec<SymbolKind>>,
 }
@@ -1462,45 +1293,24 @@ pub struct WorkspaceClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execute_command: Option<ExecuteCommandClientCapabilities>,
 
-    /// The client has support for workspace folders.
-    ///
-    /// @since 3.6.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_folders: Option<bool>,
 
-    /// The client supports `workspace/configuration` requests.
-    ///
-    /// @since 3.6.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub configuration: Option<bool>,
 
-    /// Capabilities specific to the semantic token requests scoped to the workspace.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub semantic_tokens: Option<SemanticTokensWorkspaceClientCapabilities>,
 
-    /// Capabilities specific to the code lens requests scoped to the workspace.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_lens: Option<CodeLensWorkspaceClientCapabilities>,
 
-    /// The client has support for file requests/notifications.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_operations: Option<WorkspaceFileOperationsClientCapabilities>,
 
-    /// Client workspace capabilities specific to inline values.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inline_value: Option<InlineValueWorkspaceClientCapabilities>,
 
-    /// Client workspace capabilities specific to inlay hints.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inlay_hint: Option<InlayHintWorkspaceClientCapabilities>,
 
@@ -1521,9 +1331,7 @@ pub struct TextDocumentSyncClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub will_save: Option<bool>,
 
-    /// The client supports sending a will save request and
-    /// waits for a response providing text edits which will
-    /// be applied to the document before it is saved.
+    /// The returned text edits are applied to the document before it is saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub will_save_wait_until: Option<bool>,
 
@@ -1544,24 +1352,13 @@ pub struct PublishDiagnosticsClientCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TagSupport::deserialize_compat")]
     pub tag_support: Option<TagSupport<DiagnosticTag>>,
 
-    /// Whether the client interprets the version property of the
-    /// `textDocument/publishDiagnostics` notification's parameter.
-    ///
-    /// @since 3.15.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version_support: Option<bool>,
 
-    /// Client supports a codeDescription property.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_description_support: Option<bool>,
 
-    /// Whether code action supports the `data` property which is
-    /// preserved between a `textDocument/publishDiagnostics` and
-    /// `textDocument/codeAction` request.
-    ///
-    /// @since 3.16.0.
+    /// Whether `data` is preserved between `textDocument/publishDiagnostics` and `textDocument/codeAction`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_support: Option<bool>,
 }
@@ -1574,19 +1371,16 @@ pub struct TagSupport<T> {
 }
 
 impl<T> TagSupport<T> {
-    /// Support for deserializing a boolean tag Support, in case it's present.
-    ///
-    /// This is currently the case for vscode 1.41.1.
+    /// Accepts a boolean tag support, as sent by vscode 1.41.1.
     fn deserialize_compat<'de, S>(serializer: S) -> Result<Option<TagSupport<T>>, S::Error>
     where
         S: Deserializer<'de>,
         T: Deserialize<'de>,
     {
         Ok(match Option::<Value>::deserialize(serializer).map_err(Error_::custom)? {
-            Some(Value::Bool(false)) => None,
+            Some(Value::Bool(false)) | None => None,
             Some(Value::Bool(true)) => Some(TagSupport { value_set: vec![] }),
             Some(other) => Some(TagSupport::<T>::deserialize(other).map_err(Error_::custom)?),
-            None => None,
         })
     }
 }
@@ -1677,15 +1471,9 @@ pub struct TextDocumentClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folding_range: Option<FoldingRangeClientCapabilities>,
 
-    /// Capabilities specific to the `textDocument/selectionRange` request.
-    ///
-    /// @since 3.15.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection_range: Option<SelectionRangeClientCapabilities>,
 
-    /// Capabilities specific to `textDocument/linkedEditingRange` requests.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub linked_editing_range: Option<LinkedEditingRangeClientCapabilities>,
 
@@ -1693,33 +1481,18 @@ pub struct TextDocumentClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub semantic_tokens: Option<SemanticTokensClientCapabilities>,
 
-    /// Capabilities specific to the `textDocument/moniker` request.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moniker: Option<MonikerClientCapabilities>,
 
-    /// Capabilities specific to the various type hierarchy requests.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub type_hierarchy: Option<TypeHierarchyClientCapabilities>,
 
-    /// Capabilities specific to the `textDocument/inlineValue` request.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inline_value: Option<InlineValueClientCapabilities>,
 
-    /// Capabilities specific to the `textDocument/inlayHint` request.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inlay_hint: Option<InlayHintClientCapabilities>,
 
-    /// Capabilities specific to the diagnostic pull model.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostic: Option<DiagnosticClientCapabilities>,
 }
@@ -1752,62 +1525,29 @@ pub struct ClientCapabilities {
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneralClientCapabilities {
-    /// Client capabilities specific to regular expressions.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub regular_expressions: Option<RegularExpressionsClientCapabilities>,
 
-    /// Client capabilities specific to the client's markdown parser.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub markdown: Option<MarkdownClientCapabilities>,
 
-    /// Client capability that signals how the client handles stale requests (e.g. a request for
-    /// which the client will not process the response anymore since the information is outdated).
-    ///
-    /// @since 3.17.0.
+    /// How the client handles stale requests whose response it will no longer process.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stale_request_support: Option<StaleRequestSupportClientCapabilities>,
 
-    /// The position encodings supported by the client. Client and server
-    /// have to agree on the same position encoding to ensure that offsets
-    /// (e.g. character position in a line) are interpreted the same on both
-    /// side.
-    ///
-    /// To keep the protocol backwards compatible the following applies: if
-    /// the value 'utf-16' is missing from the array of position encodings
-    /// servers can assume that the client supports UTF-16. UTF-16 is
-    /// therefore a mandatory encoding.
-    ///
-    /// If omitted it defaults to ['utf-16'].
-    ///
-    /// Implementation considerations: since the conversion from one encoding
-    /// into another requires the content of the file / line the conversion
-    /// is best done where the file is read which is usually on the server
-    /// side.
-    ///
-    /// @since 3.17.0.
+    /// Offsets must be interpreted the same on both sides; UTF-16 is mandatory and the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position_encodings: Option<Vec<PositionEncodingKind>>,
 }
 
-/// Client capability that signals how the client
-/// handles stale requests (e.g. a request
-/// for which the client will not process the response
-/// anymore since the information is outdated).
-///
-/// @since 3.17.0.
+/// How the client handles stale requests whose response it will no longer process.
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StaleRequestSupportClientCapabilities {
     /// The client will actively cancel the request.
     cancel: bool,
 
-    /// The list of requests for which the client
-    /// will retry the request if it receives a
-    /// response with error code `ContentModified``.
+    /// Requests the client retries on a `ContentModified` error.
     retry_on_content_modified: Vec<String>,
 }
 
@@ -1832,10 +1572,6 @@ pub struct MarkdownClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<String>,
 
-    /// A list of HTML tags that the client allows / supports in
-    /// Markdown.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     allowed_tags: Option<Vec<String>>,
 }
@@ -2012,15 +1748,8 @@ impl From<bool> for TypeDefinitionProviderCapability {
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerCapabilities {
-    /// The position encoding the server picked from the encodings offered
-    /// by the client via the client capability `general.positionEncodings`.
-    ///
-    /// If the client didn't provide any position encodings the only valid
-    /// value that a server can return is 'utf-16'.
-    ///
-    /// If omitted it defaults to 'utf-16'.
-    ///
-    /// @since 3.17.0.
+    /// Picked from the client's `general.positionEncodings`; defaults to, and without offers must be,
+    /// 'utf-16'.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position_encoding: Option<PositionEncodingKind>,
 
@@ -2128,27 +1857,15 @@ pub struct ServerCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moniker_provider: Option<OneOf<bool, MonikerServerCapabilities>>,
 
-    /// The server provides linked editing range support.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub linked_editing_range_provider: Option<LinkedEditingRangeServerCapabilities>,
 
-    /// The server provides inline values.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inline_value_provider: Option<OneOf<bool, InlineValueServerCapabilities>>,
 
-    /// The server provides inlay hints.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inlay_hint_provider: Option<OneOf<bool, InlayHintServerCapabilities>>,
 
-    /// The server has support for pull model diagnostics.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostic_provider: Option<DiagnosticServerCapabilities>,
 
@@ -2207,6 +1924,7 @@ pub enum DeclarationCapability {
     Options(DeclarationOptions),
 }
 
+#[expect(clippy::struct_field_names, reason = "LSP spec names")]
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeclarationRegistrationOptions {
@@ -2265,10 +1983,7 @@ pub struct DefinitionOptions {
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentSymbolOptions {
-    /// A human-readable string that is shown when multiple outlines trees are
-    /// shown for the same document.
-    ///
-    /// @since 3.16.0.
+    /// Shown when multiple outline trees are shown for the same document.
     #[serde(skip_serializing_if = "Option::is_none")]
     label: Option<String>,
 
@@ -2296,10 +2011,6 @@ pub struct WorkspaceSymbolOptions {
     #[serde(flatten)]
     work_done_progress_options: WorkDoneProgressOptions,
 
-    /// The server provides support to resolve additional
-    /// information for a workspace symbol.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     resolve_provider: Option<bool>,
 }
@@ -2347,9 +2058,7 @@ pub struct DidOpenTextDocumentParams {
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DidChangeTextDocumentParams {
-    /// The document that did change. The version number points
-    /// to the version after all provided content changes have
-    /// been applied.
+    /// The version is the one after all provided content changes have been applied.
     pub text_document: VersionedTextDocumentIdentifier,
     /// The actual content changes.
     pub content_changes: Vec<TextDocumentContentChangeEvent>,
@@ -2364,9 +2073,7 @@ pub struct TextDocumentContentChangeEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub range: Option<Range>,
 
-    /// The length of the range that got replaced.
-    ///
-    /// Deprecated: Use range instead.
+    /// Deprecated: use range instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub range_length: Option<u32>,
 
@@ -2396,16 +2103,10 @@ pub struct DidSaveTextDocumentParams {
 #[derive(Debug, Eq, PartialEq, Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DidChangeWatchedFilesClientCapabilities {
-    /// Did change watched files notification supports dynamic registration.
-    /// Please note that the current protocol doesn't support static
-    /// configuration for file changes from the server side.
+    /// The protocol doesn't support static configuration for file changes from the server side.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dynamic_registration: Option<bool>,
 
-    /// Whether the client has support for relative patterns
-    /// or not.
-    ///
-    /// @since 3.17.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relative_pattern_support: Option<bool>,
 }
@@ -2454,10 +2155,6 @@ pub struct DidChangeWatchedFilesRegistrationOptions {
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileSystemWatcher {
-    /// The glob pattern to watch. See {@link GlobPattern glob pattern}
-    /// for more detail.
-    ///
-    /// @since 3.17.0 support for relative patterns.
     pub glob_pattern: GlobPattern,
 
     /// The kind of events of interest. If omitted it defaults to WatchKind.Create |
@@ -2466,9 +2163,6 @@ pub struct FileSystemWatcher {
     kind: Option<WatchKind>,
 }
 
-/// The glob pattern. Either a string pattern or a relative pattern.
-///
-/// @since 3.17.0.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum GlobPattern {
@@ -2490,11 +2184,7 @@ impl From<RelativePattern> for GlobPattern {
     }
 }
 
-/// A relative pattern is a helper to construct glob patterns that are matched
-/// relatively to a base URI. The common value for a `baseUri` is a workspace
-/// folder root, but it can be another absolute URI as well.
-///
-/// @since 3.17.0.
+/// Glob patterns matched relative to a base URI, commonly a workspace folder root.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelativePattern {
@@ -2506,20 +2196,7 @@ pub struct RelativePattern {
     pub pattern: Pattern,
 }
 
-/// The glob pattern to watch relative to the base path. Glob patterns can have
-/// the following syntax:
-/// - `*` to match one or more characters in a path segment
-/// - `?` to match on one character in a path segment
-/// - `**` to match any number of path segments, including none
-/// - `{}` to group conditions (e.g. `**​/*.{ts,js}` matches all TypeScript
-///   and JavaScript files)
-/// - `[]` to declare a range of characters to match in a path segment
-///   (e.g., `example.[0-9]` to match on `example.0`, `example.1`, …)
-/// - `[!...]` to negate a range of characters to match in a path segment
-///   (e.g., `example.[!0-9]` to match on `example.a`, `example.b`,
-///   but not `example.0`)
-///
-/// @since 3.17.0.
+/// Glob relative to the base path; same syntax as `FileOperationPattern::glob`.
 pub type Pattern = String;
 
 bitflags::bitflags! {
@@ -2577,18 +2254,7 @@ pub enum Documentation {
     MarkupContent(MarkupContent),
 }
 
-/// MarkedString can be used to render human readable text. It is either a
-/// markdown string or a code-block that provides a language and a code snippet.
-/// The language identifier is semantically equal to the optional language
-/// identifier in fenced code blocks in GitHub issues.
-///
-/// The pair of a language and a value is an equivalent to markdown:
-///
-/// ``````text
-/// ```${language}
-/// ${value}
-/// ```
-/// ``````
+/// Either markdown or a code block; a language/value pair is equivalent to a fenced code block.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum MarkedString {
@@ -2657,9 +2323,7 @@ pub struct ExecuteCommandParams {
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyWorkspaceEditParams {
-    /// An optional label of the workspace edit. This label is
-    /// presented in the user interface for example on an undo
-    /// stack to undo the workspace edit.
+    /// Presented in the UI, for example on an undo stack.
     #[serde(skip_serializing_if = "Option::is_none")]
     label: Option<String>,
 
@@ -2673,25 +2337,16 @@ pub struct ApplyWorkspaceEditResponse {
     /// Indicates whether the edit was applied or not.
     pub applied: bool,
 
-    /// An optional textual description for why the edit was not applied.
-    /// This may be used may be used by the server for diagnostic
-    /// logging or to provide a suitable error for a request that
-    /// triggered the edit.
+    /// May be used by the server for logging or for an error on the request that triggered the edit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<String>,
 
-    /// Depending on the client's failure handling strategy `failedChange` might
-    /// contain the index of the change that failed. This property is only available
-    /// if the client signals a `failureHandlingStrategy` in its client capabilities.
+    /// Only available if the client signals a `failureHandlingStrategy`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed_change: Option<u32>,
 }
 
-/// Describes the content type that a client supports in various
-/// result literals like `Hover`, `ParameterInfo` or `CompletionItem`.
-///
-/// Please note that `MarkupKinds` must not start with a `$`. This kinds
-/// are reserved for internal usage.
+/// `MarkupKinds` must not start with a `$`; those are reserved for internal usage.
 #[derive(Debug, Eq, PartialEq, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "lowercase")]
 pub enum MarkupKind {
@@ -2701,13 +2356,7 @@ pub enum MarkupKind {
     Markdown,
 }
 
-/// A `MarkupContent` literal represents a string value which content can be represented in different formats.
-/// Currently `plaintext` and `markdown` are supported formats. A `MarkupContent` is usually used in
-/// documentation properties of result literals like `CompletionItem` or `SignatureInformation`.
-/// If the format is `markdown` the content should follow the [GitHub Flavored Markdown Specification](https://github.github.com/gfm/).
-///
-/// Please *Note* that clients might sanitize the return markdown. A client could decide to
-/// remove HTML from the markdown to avoid script execution.
+/// Markdown should follow GitHub Flavored Markdown; clients might sanitize it, e.g. strip HTML.
 #[derive(Debug, Eq, PartialEq, Deserialize, Serialize, Clone)]
 pub struct MarkupContent {
     pub kind: MarkupKind,
@@ -2722,9 +2371,7 @@ pub struct PartialResultParams {
     pub partial_result_token: Option<ProgressToken>,
 }
 
-/// Symbol tags are extra annotations that tweak the rendering of a symbol.
-///
-/// @since 3.16.0.
+/// Extra annotations that tweak the rendering of a symbol.
 #[derive(Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct SymbolTag(i32);

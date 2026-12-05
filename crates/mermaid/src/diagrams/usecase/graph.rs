@@ -1,7 +1,5 @@
-//! What a use case diagram draws: every actor, use case, note, JSON table, and boundary as a node
-//! with its class styles, and every relationship and note connector as an edge with its markers.
-//! Port of Pele's `src/diagrams/usecase/graph.ts`, which ports `getData` from Mermaid's use case
-//! DB.
+//! What a use case diagram draws, as nodes and edges. Port of Pele's `usecase/graph.ts`, itself a
+//! port of `getData` from Mermaid's use case DB.
 
 use std::iter;
 
@@ -130,8 +128,7 @@ fn scalar(out: &mut String, value: &JsonValue) {
     }
 }
 
-/// One row for each leaf of a JSON object, depth first in the order the keys were written.
-/// Nesting is kept on a stack of its own, so depth is limited by memory and not by the call
+/// Depth first in key order, with an explicit stack so depth is limited by memory, not the call
 /// stack.
 fn flatten_json_rows(json: &JsonDoc) -> Vec<JsonRow> {
     let mut rows = Vec::new();

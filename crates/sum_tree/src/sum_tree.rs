@@ -28,9 +28,6 @@ impl<T> CapacityResultExt for Result<(), T> {
     }
 }
 
-/// An item that can be stored in a [`SumTree`].
-///
-/// Must be summarized by a type that implements [`Summary`].
 pub trait Item: Clone {
     type Summary: Summary;
 
@@ -44,10 +41,7 @@ pub trait KeyedItem: Item {
     fn key(&self) -> Self::Key;
 }
 
-/// A type that describes the Sum of all [`Item`]s in a subtree of the [`SumTree`].
-///
-/// Each Summary type can have multiple [`Dimension`]s that it measures,
-/// which can be used to navigate the tree.
+/// Summary of all [`Item`]s in a subtree; its [`Dimension`]s are used to navigate the tree.
 pub trait Summary: Clone {
     type Context<'a>: Copy;
     fn zero(cx: Self::Context<'_>) -> Self;
@@ -74,9 +68,8 @@ impl<T: ContextLessSummary> Summary for T {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NoSummary;
 
-/// Catch-all implementation for when you need something that implements [`Summary`] without a specific type.
-/// We implement it on a `NoSummary` instead of re-using `()`, as that avoids blanket impl collisions with `impl<T: Summary> Dimension for T`
-/// (as we also need unit type to be a fill-in dimension).
+/// A separate type rather than `()` avoids colliding with `impl<T: Summary> Dimension for T`, since `()`
+/// is also a fill-in dimension.
 impl ContextLessSummary for NoSummary {
     fn zero() -> Self {
         NoSummary
@@ -85,13 +78,7 @@ impl ContextLessSummary for NoSummary {
     fn add_summary(&mut self, _: &Self) {}
 }
 
-/// Each [`Summary`] type can have more than one [`Dimension`] type that it measures.
-///
-/// You can use dimensions to seek to a specific location in the [`SumTree`].
-///
-/// # Example:
-/// ed's rope has a `TextSummary` type that summarizes lines, characters, and bytes.
-/// Each of these are different dimensions we may want to seek to.
+/// Used to seek in the [`SumTree`]; one [`Summary`] can have several (e.g. lines, chars, bytes).
 pub trait Dimension<'a, S: Summary>: Clone {
     fn zero(cx: S::Context<'_>) -> Self;
 
@@ -164,27 +151,8 @@ where
     }
 }
 
-/// Bias is used to settle ambiguities when determining positions in an ordered sequence.
-///
-/// The primary use case is for text, where Bias influences
-/// which character an offset or anchor is associated with.
-///
-/// # Examples
-/// Given the buffer `AˇBCD`:
-/// - The offset of the cursor is 1
-/// - [Bias::Left] would attach the cursor to the character `A`
-/// - [Bias::Right] would attach the cursor to the character `B`
-///
-/// Given the buffer `A«BCˇ»D`:
-/// - The offset of the cursor is 3, and the selection is from 1 to 3
-/// - The left anchor of the selection has [Bias::Right], attaching it to the character `B`
-/// - The right anchor of the selection has [Bias::Left], attaching it to the character `C`
-///
-/// Given the buffer `{ˇ<...>`, where `<...>` is a folded region:
-/// - The display offset of the cursor is 1, but the offset in the buffer is determined by the bias
-/// - [Bias::Left] would attach the cursor to the character `{`, with a buffer offset of 1
-/// - [Bias::Right] would attach the cursor to the first character of the folded region,
-///   and the buffer offset would be the offset of the first character of the folded region
+/// Settles ambiguous positions, e.g. which character an offset or anchor attaches to; a selection's
+/// start anchor is biased right and its end left.
 #[derive(Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Debug, Hash, Default)]
 pub enum Bias {
     /// Attach to the character on the left.
@@ -203,12 +171,7 @@ impl Bias {
     }
 }
 
-/// A B+ tree in which each leaf node contains `Item`s of type `T` and a `Summary`s for each `Item`.
-/// Each internal node contains a `Summary` of the items in its subtree.
-///
-/// The maximum number of items per node is `TREE_BASE * 2`.
-///
-/// Any [`Dimension`] supported by the [`Summary`] type can be used to seek to a specific location in the tree.
+/// A B+ tree of items with per-subtree summaries; at most `TREE_BASE * 2` items per node.
 #[derive(Clone)]
 pub struct SumTree<T: Item>(Arc<Node<T>>);
 
@@ -298,9 +261,7 @@ impl<T: Item> SumTree<T> {
         Iter::new(self)
     }
 
-    /// A more efficient version of `Cursor::new()` + `Cursor::seek()` + `Cursor::item()`.
-    ///
-    /// Only returns the item that exactly has the target match.
+    /// Faster `Cursor::new()` + `seek()` + `item()`; only returns an exact match.
     fn find_exact<'a, 'slf, D, Target>(
         &'slf self,
         cx: <T::Summary as Summary>::Context<'a>,
@@ -576,8 +537,7 @@ impl<T: Item> SumTree<T> {
 
     pub fn summary(&self) -> &T::Summary {
         match self.0.as_ref() {
-            Node::Internal { summary, .. } => summary,
-            Node::Leaf { summary, .. } => summary,
+            Node::Internal { summary, .. } | Node::Leaf { summary, .. } => summary,
         }
     }
 
@@ -727,7 +687,7 @@ impl<T: Item> SumTree<T> {
     // appends the `large` tree to a `small` tree, assumes small.height() <= large.height()
     fn append_large(small: Self, large: &mut Self, cx: <T::Summary as Summary>::Context<'_>) -> Option<Self> {
         if small.0.height() == large.0.height() {
-            if small.0.is_underflowing() { Self::merge_into_right(small, large, cx) } else { Some(small) }
+            if small.0.is_underflowing() { Self::merge_into_right(&small, large, cx) } else { Some(small) }
         } else {
             let Node::Internal { height, summary, child_summaries, child_trees } = Arc::make_mut(&mut large.0) else {
                 unreachable!();
@@ -770,17 +730,10 @@ impl<T: Item> SumTree<T> {
         }
     }
 
-    // Merge two nodes into `large`.
-    //
-    // `large` will contain the contents of `small` followed by its own data.
-    // If the combined data exceed the node capacity, returns a new node that
-    // holds the first half of the merged items and `large` is left with the
-    // second half
-    //
-    // The nodes must be on the same height
-    // It only makes sense to call this when `small` is underflowing
+    // `large` gets `small`'s items followed by its own; on overflow returns a new node with the first half.
+    // Nodes must have the same height; only useful when `small` underflows.
     fn merge_into_right(
-        small: Self,
+        small: &Self,
         large: &mut Self,
         cx: <<T as Item>::Summary as Summary>::Context<'_>,
     ) -> Option<SumTree<T>> {
@@ -1200,8 +1153,7 @@ impl<T: Item> Node<T> {
 
     const fn summary(&self) -> &T::Summary {
         match self {
-            Node::Internal { summary, .. } => summary,
-            Node::Leaf { summary, .. } => summary,
+            Node::Internal { summary, .. } | Node::Leaf { summary, .. } => summary,
         }
     }
 

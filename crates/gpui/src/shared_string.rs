@@ -11,9 +11,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use smol_str::SmolStr;
 
-/// A shared string is an immutable string that can be cheaply cloned in GPUI
-/// tasks. Essentially an abstraction over an `Arc<str>` and `&'static str`,
-/// currently backed by a [`SmolStr`].
+/// An immutable, cheaply cloned string backed by a [`SmolStr`].
 #[derive(Eq, PartialOrd, Ord, Clone)]
 pub struct SharedString(SmolStr);
 

@@ -124,21 +124,8 @@ impl Keymap {
             .collect()
     }
 
-    /// Returns a list of bindings that match the given input, and a boolean indicating whether or
-    /// not more bindings might match if the input was longer. Bindings are returned in precedence
-    /// order (higher precedence first, reverse of the order they were added to the keymap).
-    ///
-    /// Precedence is defined by the depth in the tree (matches on the Editor take precedence over
-    /// matches on the Pane, then the Workspace, etc.). Bindings with no context are treated as the
-    /// same as the deepest context.
-    ///
-    /// In the case of multiple bindings at the same depth, the ones added to the keymap later take
-    /// precedence. User bindings are added after built-in bindings so that they take precedence.
-    ///
-    /// If a binding has been disabled with `"x": null` it will not be returned. Disabled bindings
-    /// are evaluated with the same precedence rules so you can disable a rule in a given context
-    /// only. A disabled binding only suppresses bindings from sources with equal or weaker
-    /// precedence: a base keymap null hides default bindings, but user bindings still apply.
+    /// Returns matches highest precedence first, and whether a longer input could match more.
+    /// Context-less bindings rank as the deepest context; a `null` only hides equal or weaker sources.
     pub(crate) fn bindings_for_input(
         &self,
         input: &[impl AsKeystroke],
@@ -149,14 +136,8 @@ impl Keymap {
         (bindings.into_iter().map(|(_, binding)| binding.clone()).collect(), pending)
     }
 
-    /// Same as `bindings_for_input`, but only looks at `keymap_bindings` instead of the whole
-    /// keymap, and returns each binding with its keymap index.
-    ///
-    /// `keymap_bindings` must be in reverse keymap order and include every binding that could
-    /// match `input`. For example, leaving out a `null` binding would make the binding it disables
-    /// look like it wins. `bindings_for_input` passes the whole keymap, which always meets this but
-    /// goes through every binding on every call. Passing a pre-filtered list is cheaper when
-    /// resolving many inputs against it.
+    /// `keymap_bindings` must be in reverse keymap order and include every binding that could match
+    /// `input` (including `null`s); a pre-filtered list is cheaper when resolving many inputs.
     fn resolve_bindings_for_input<'a>(
         &self,
         input: &[impl AsKeystroke],
@@ -187,10 +168,8 @@ impl Keymap {
         let mut bindings: SmallVec<[_; 1]> = SmallVec::new();
         let mut first_binding_index = None;
         let mut unbound_bindings: Vec<&KeyBinding> = Vec::new();
-        // A `NoAction` binding suppresses out-ranked bindings from sources with
-        // equal or weaker precedence, while bindings from stronger sources (a
-        // smaller meta, e.g. a user binding vs a base keymap null) still apply.
-        // Bindings without a meta are treated as user bindings.
+        // `NoAction` only suppresses sources of equal or weaker precedence (larger meta);
+        // bindings without a meta count as user bindings.
         let mut no_action_meta: Option<u32> = None;
 
         for (_, ix, binding) in matched_bindings {

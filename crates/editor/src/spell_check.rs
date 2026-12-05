@@ -1,9 +1,5 @@
-//! Spell checking of comments, strings, definition names and prose, drawn as
-//! wavy underlines over the visible rows. Suggestions and adding a word to the
-//! project's word list are code actions.
-//!
-//! What gets checked comes from each grammar's `spellcheck.scm`; Git Commit
-//! and `.txt` buffers, which have no grammar, are checked as a whole.
+//! Checks comments, strings, definition names and prose per each grammar's `spellcheck.scm`; Git Commit
+//! and `.txt` buffers are checked whole.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -67,7 +63,7 @@ struct ProjectWords {
     _load: Task<()>,
     /// Held strongly: the project only keeps a weak handle, and a dropped
     /// buffer would stop reporting edits and reloads of the file.
-    _buffer: Option<(Entity<Buffer>, Subscription)>,
+    buffer: Option<(Entity<Buffer>, Subscription)>,
 }
 
 #[derive(Clone, Copy)]
@@ -150,9 +146,7 @@ impl Editor {
         }));
     }
 
-    /// Words from `spellcheck.txt` at the root of the buffer's worktree, if
-    /// the file exists. The file is opened as a buffer, so unsaved edits to it
-    /// apply immediately, and remote projects work the same way.
+    /// Opened as a buffer, so unsaved edits apply immediately and remote projects work the same.
     fn project_words(&mut self, buffer: &Entity<Buffer>, cx: &mut Context<Self>) -> Arc<FxHashSet<String>> {
         let Some(project) = self.project.clone() else {
             return Arc::default();
@@ -193,14 +187,14 @@ impl Editor {
                     if let Some(words) =
                         editor.spell_check.as_mut().and_then(|state| state.project_words.get_mut(&worktree_id))
                     {
-                        words._buffer = Some((buffer.clone(), subscription));
+                        words.buffer = Some((buffer.clone(), subscription));
                     }
                     editor.update_project_words(worktree_id, &buffer, cx);
                 })
                 .ok();
         });
         if let Some(state) = self.spell_check.as_mut() {
-            state.project_words.insert(worktree_id, ProjectWords { words: Arc::default(), _load: load, _buffer: None });
+            state.project_words.insert(worktree_id, ProjectWords { words: Arc::default(), _load: load, buffer: None });
         }
     }
 

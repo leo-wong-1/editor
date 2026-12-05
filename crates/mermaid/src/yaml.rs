@@ -160,10 +160,8 @@ pub(crate) fn push_number(out: &mut String, value: f64) {
 
 const BASE: u64 = 1_000_000_000;
 
-// The shortest digits of a positive `value` that needs at most 22 decimals and stays below 2^53
-// when scaled by them. The fewest decimals give the fewest digits. Powers of ten to 10^22 and
-// integers below 2^53 are exact, so `m / 10^d == value` is the read-back test, and every candidate
-// lies within two of the scaled value's floor. `None` when no candidate is unique.
+// Exact powers of ten to 10^22 and integers below 2^53 make `m / 10^d == value` the read-back test;
+// fewest decimals give fewest digits. `None` when no candidate is unique.
 fn shortest_scaled(value: f64) -> Option<(Vec<u8>, i32)> {
     let mut power = 1.0;
     for decimals in 0..23 {

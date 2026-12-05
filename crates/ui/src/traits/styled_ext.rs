@@ -16,45 +16,29 @@ fn elevated_borderless<E: Styled>(this: E, index: ElevationIndex) -> E {
 
 /// Extends [`gpui::Styled`] with ed-specific styling methods.
 pub trait StyledExt: Styled + Sized {
-    /// Horizontally stacks elements.
-    ///
     /// Sets `flex()`, `flex_row()`, `items_center()`.
     fn h_flex(self) -> Self {
         self.flex().flex_row().items_center()
     }
 
-    /// Vertically stacks elements.
-    ///
     /// Sets `flex()`, `flex_col()`.
     fn v_flex(self) -> Self {
         self.flex().flex_col()
     }
 
-    /// Non-Modal Elevated Surfaces appear above the [`Surface`](ElevationIndex::Surface) layer and is used for things that should appear above most UI elements like an editor or panel, but not elements like popovers, context menus, modals, etc.
-    ///
-    /// Sets `bg()`, `rounded_lg()`, `border()`, `border_color()`, `shadow()`.
-    ///
-    /// Examples: Notifications, Palettes, Detached/Floating Windows, Detached/Floating Panels.
+    /// Above editors and panels but below popovers, context menus and modals: notifications,
+    /// palettes, floating windows and panels.
     fn elevation_2(self) -> Self {
         elevated(self, ElevationIndex::ElevatedSurface)
     }
 
-    /// See [`elevation_2`](Self::elevation_2).
-    ///
-    /// Renders a borderless version [`elevation_2`](Self::elevation_2).
+    /// Borderless [`elevation_2`](Self::elevation_2).
     fn elevation_2_borderless(self) -> Self {
         elevated_borderless(self, ElevationIndex::ElevatedSurface)
     }
 
-    /// Modal Surfaces are used for elements that should appear above all other UI elements and are located above the wash layer. This is the maximum elevation at which UI elements can be rendered in their default state.
-    ///
-    /// Elements rendered at this layer should have an enforced behavior: Any interaction outside of the modal will either dismiss the modal or prompt an action (Save your progress, etc) then dismiss the modal.
-    ///
-    /// If the element does not have this behavior, it should be rendered at the [`Elevated Surface`](ElevationIndex::ElevatedSurface) layer.
-    ///
-    /// Sets `bg()`, `rounded_lg()`, `border()`, `border_color()`, `shadow()`.
-    ///
-    /// Examples: Settings Modal, Channel Management, Wizards/Setup UI, Dialogs.
+    /// Above everything, over the wash layer. Interaction outside must dismiss the modal (or prompt,
+    /// then dismiss); otherwise use [`elevation_2`](Self::elevation_2).
     fn elevation_3(self) -> Self {
         elevated(self, ElevationIndex::ModalSurface)
     }

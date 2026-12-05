@@ -71,9 +71,7 @@ impl Editor {
 
         let snapshot = cursor_buffer.read(cx).snapshot();
         let word_ranges = cx.background_spawn(async move {
-            // this might look odd to put on the background thread, but
-            // `surrounding_word` can be quite expensive as it calls into
-            // the buffer's lexer tokens
+            // `surrounding_word` calls into lexer tokens and can be expensive.
             let (start_word_range, _) = snapshot.surrounding_word(cursor_buffer_position, None);
             let (end_word_range, _) = snapshot.surrounding_word(tail_buffer_position, None);
             (start_word_range, end_word_range)
@@ -196,9 +194,8 @@ impl Editor {
         {
             return None;
         }
-        // Same as document highlights: while buffer search shows results, only the matches
-        // are highlighted (a literal selection highlight would also mark non-matches, e.g.
-        // mid-line occurrences for `^something`).
+        // While buffer search shows results only matches are highlighted; a literal selection highlight would
+        // also mark non-matches (e.g. mid-line occurrences for `^something`).
         if self.has_background_highlights(HighlightKey::BufferSearchHighlights) {
             return None;
         }
@@ -355,10 +352,7 @@ impl Editor {
         }
     }
 
-    /// Adds a row highlight for the given range. If a row has multiple highlights, the
-    /// last highlight added will be used.
-    ///
-    /// If the range ends at the beginning of a line, then that line will not be highlighted.
+    /// The last highlight added wins on a row; a range ending at a line start doesn't highlight that line.
     pub fn highlight_rows<T: 'static>(
         &mut self,
         range: Range<Anchor>,
@@ -415,11 +409,7 @@ impl Editor {
 
     /// Remove any highlighted row ranges of the given type that intersect the
     /// given ranges.
-    pub fn remove_highlighted_rows<T: 'static>(
-        &mut self,
-        ranges_to_remove: Vec<Range<Anchor>>,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn remove_highlighted_rows<T: 'static>(&mut self, ranges_to_remove: &[Range<Anchor>], cx: &mut Context<Self>) {
         let snapshot = self.buffer().read(cx).snapshot(cx);
         let row_highlights = self.highlighted_rows.entry(TypeId::of::<T>()).or_default();
         let mut ranges_to_remove = ranges_to_remove.iter().peekable();
@@ -465,9 +455,7 @@ impl Editor {
             .flat_map(|highlighted_rows| {
                 let end_index = highlighted_rows
                     .partition_point(|highlight| highlight.range.start.cmp(&anchor_range.end, buffer_snapshot).is_le());
-                // Search within `..end_index` so a highlight whose anchors
-                // have drifted to `start > end` can't produce an inverted
-                // slice; the filter below drops it either way.
+                // Searching `..end_index` keeps drifted `start > end` anchors from inverting the slice.
                 let start_index = highlighted_rows[..end_index]
                     .partition_point(|highlight| highlight.range.end.cmp(&anchor_range.start, buffer_snapshot).is_lt());
                 highlighted_rows[start_index..end_index].iter().filter(|highlight| {
@@ -575,11 +563,7 @@ impl Editor {
         self.gutter_highlights.insert(TypeId::of::<T>(), (color_fetcher, highlights));
     }
 
-    pub fn remove_gutter_highlights<T: 'static>(
-        &mut self,
-        ranges_to_remove: Vec<Range<Anchor>>,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn remove_gutter_highlights<T: 'static>(&mut self, ranges_to_remove: &[Range<Anchor>], cx: &mut Context<Self>) {
         let snapshot = self.buffer().read(cx).snapshot(cx);
         let Some((color_fetcher, mut gutter_highlights)) = self.gutter_highlights.remove(&TypeId::of::<T>()) else {
             return;
@@ -609,9 +593,7 @@ impl Editor {
         self.background_highlights.get(&key).is_some_and(|(_, highlights)| !highlights.is_empty())
     }
 
-    /// Returns all background highlights for a given range.
-    ///
-    /// The order of highlights is not deterministic, do sort the ranges if needed for the logic.
+    /// Order is not deterministic; sort if needed.
     pub(crate) fn background_highlights_in_range(
         &self,
         search_range: Range<Anchor>,

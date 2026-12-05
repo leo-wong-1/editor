@@ -269,19 +269,8 @@ fn path_is_under(path: &SanitizedPath, root: &SanitizedPath, case_insensitive: b
     }
 }
 
-/// Lookup key for a watch path, shared by add, remove, and dispatch so they all
-/// agree on whether two spellings denote the same directory.
-///
-/// On case-sensitive volumes the exact (sanitized) path is the key, so genuinely
-/// distinct directories stay distinct. On case-insensitive volumes the folded
-/// (lowercased) spelling is the key, so any casing of a directory collides.
-///
-/// The two variants are distinct map keys, so a case-sensitive registration can
-/// never be hit by a folded lookup (or vice versa); dispatch can therefore probe
-/// both forms of an event path without risking a cross-rule false match.
-///
-/// Folded keys use path-component spelling so separators and `.` components
-/// agree with exact path equality. macOS also normalizes Unicode before folding.
+/// Exact path on case-sensitive volumes, folded spelling on case-insensitive ones; distinct variants
+/// let dispatch probe both forms of an event path without cross-rule false matches.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum WatchKey {
     Exact(Arc<Path>),
@@ -298,13 +287,13 @@ impl WatchKey {
     }
 
     fn folded_path(path: &SanitizedPath) -> String {
+        use unicode_normalization::UnicodeNormalization as _;
+
         // Event ancestors omit trailing separators, even when registration paths include them.
         let normalized_path = path.as_path().components().collect::<PathBuf>();
         let lossy = normalized_path.to_string_lossy();
-        // APFS/HFS+ compare names normalization-insensitively (NFC vs NFD), and
-        // FSEvents can report NFD while a config/LSP supplies NFC, so normalize
-        // before folding case.
-        use unicode_normalization::UnicodeNormalization as _;
+        // APFS/HFS+ compare names normalization-insensitively and FSEvents may report NFD while config
+        // supplies NFC, so normalize before folding.
         if lossy.is_ascii() {
             return lossy.to_ascii_lowercase();
         }
@@ -513,11 +502,11 @@ impl WatchPaths {
     }
 
     fn insert(&mut self, key: WatchKey, registration: PathRegistrationState) {
-        let (depth, depths) = self.depths_mut(&key);
-        *depths.entry(depth).or_default() += 1;
-        if self.entries.insert(key.clone(), registration).is_some() {
-            self.forget_depth(&key);
+        if !self.entries.contains_key(&key) {
+            let (depth, depths) = self.depths_mut(&key);
+            *depths.entry(depth).or_default() += 1;
         }
+        self.entries.insert(key, registration);
     }
 
     fn remove(&mut self, key: &WatchKey) -> Option<PathRegistrationState> {
@@ -563,9 +552,7 @@ impl WatchPaths {
         }
     }
 
-    /// Collects the watcher ids of every registration whose directory is an
-    /// ancestor of (or equal to) `path`. Both exact and folded keys are probed,
-    /// so a real-cased event path matches a folded registration and vice versa.
+    /// Probes both exact and folded keys, so a real-cased event path matches a folded registration.
     fn watcher_ids_covering(&self, path: &SanitizedPath, ids: &mut Vec<WatcherRegistrationId>) {
         for ancestor in ancestors_at_depths(path.as_path(), &self.exact_depths) {
             if let Some(registration) = self.entries.get(&WatchKey::exact(SanitizedPath::unchecked_new(ancestor))) {
@@ -749,13 +736,8 @@ impl OsWatcher {
         }
     }
 
-    /// Unwatches the unused backend watch at `key` once every registration it
-    /// covers is served by another watch.
-    ///
-    /// Replacements are installed shallowest first, so one can cover deeper
-    /// registrations. If one cannot be installed, the watch is retained for
-    /// the registrations still covered by it, and is reconsidered when the one
-    /// that could not be promoted is removed.
+    /// Replacements go shallowest first so one can cover deeper registrations; if one can't be installed,
+    /// the watch is kept for what it still covers and reconsidered when that registration is removed.
     fn release_watch(&self, state: &mut WatcherState, key: WatchKey) {
         // Exclude this watch from coverage checks while it stays installed.
         let Some(mut released) = state.paths.remove(&key) else {

@@ -141,11 +141,8 @@ impl LineWrapper {
 
                     let carried_width = if wrap_at_candidate { width - last_candidate_width } else { item_width };
 
-                    // Compute base indentation from the first non-whitespace character on the line
-                    // and retain it for all subsequent wrap rows. If the line begins with leading
-                    // whitespace that wraps before any non-whitespace character (or is all whitespace),
-                    // base_indent remains None so continuation rows within the leading whitespace
-                    // do not receive ExtraColumns indentation and degrade into cascading short rows.
+                    // Base indent comes from the first non-whitespace character; leading whitespace that wraps
+                    // first leaves it None, so those rows don't get ExtraColumns and cascade into short rows.
                     if base_indent.is_none()
                         && let Some(first_non_whitespace_ix) = first_non_whitespace_ix
                     {
@@ -160,9 +157,8 @@ impl LineWrapper {
                             if let Some(base_indent) = base_indent {
                                 let candidate = base_indent.saturating_add(extra);
                                 let candidate_indent_width = self.width_for_char(' ') * candidate as f32;
-                                // Reserve headroom for any carried suffix from an earlier word boundary
-                                // (and at least 2 columns for a full-width character) so the continuation
-                                // line does not immediately exceed wrap width.
+                                // Headroom for a carried suffix (at least 2 columns for a full-width char)
+                                // so the continuation line doesn't immediately exceed wrap width.
                                 let min_headroom = carried_width.max(self.width_for_char(' ') * 2.0);
                                 if candidate_indent_width + min_headroom > wrap_width {
                                     0
@@ -196,8 +192,6 @@ impl LineWrapper {
         })
     }
 
-    /// Determines if a line should be truncated based on its width.
-    ///
     /// Returns the truncation index in `line`.
     pub fn should_truncate_line(
         &mut self,
@@ -341,15 +335,8 @@ impl LineWrapper {
         }
     }
 
-    /// Truncate text to fit within a given number of wrapped lines.
-    ///
-    /// Unlike `truncate_line` which treats the text as a flat width budget
-    /// (`width * max_lines`), this method accounts for word-boundary wrapping:
-    /// it walks through characters once, tracking wrap boundaries and the
-    /// truncation point simultaneously. When text overflows on the last
-    /// allowed line, it truncates there and appends the affix.
-    ///
-    /// For `max_lines == 1`, this delegates to `truncate_line`.
+    /// Unlike `truncate_line`'s flat `width * max_lines` budget, this follows word-boundary wrapping
+    /// and truncates on the last allowed line.
     pub(crate) fn truncate_wrapped_line<'a>(
         &mut self,
         text: SharedString,
@@ -474,9 +461,7 @@ impl LineWrapper {
     pub(crate) const fn is_word_char(c: char) -> bool {
         // ASCII alphanumeric characters, for English, numbers: `Hello123`, etc.
         c.is_ascii_alphanumeric() ||
-        // Latin script in Unicode for French, German, Spanish, etc.
         // Latin-1 Supplement
-        // https://en.wikipedia.org/wiki/Latin-1_Supplement
         matches!(c, '\u{00C0}'..='\u{00FF}') ||
         // Latin Extended-A
         // https://en.wikipedia.org/wiki/Latin_Extended-A
@@ -495,16 +480,11 @@ impl LineWrapper {
         // Bengali (https://en.wikipedia.org/wiki/Bengali_(Unicode_block))
         matches!(c, '\u{0980}'..='\u{09FF}') ||
 
-        // Some other known special characters that should be treated as word characters,
-        // e.g. `a-b`, `var_name`, `I'm`/`won’t`, '@mention`, `#hashtag`, `100%`, `3.1415`,
-        // `2^3`, `a~b`, `a=1`, `Self::new`, etc. Trailing punctuation like `,`, `.`, `:`, `;`
-        // is included so it stays attached to the preceding word when wrapping.
+        // Joiners like `a-b`, `I'm`, `Self::new`, plus trailing `,` `.` `:` `;`
+        // so punctuation stays attached to the preceding word.
         matches!(c, '-' | '_' | '.' | '\'' | '’' | '‘' | '$' | '%' | '@' | '#' | '^' | '~' | ',' | '=' | ':' | ';') ||
-        // Closing punctuation never starts a line (UAX #14 LB13: no break
-        // before `!`, `)`, `]`, `}`, closing quotes or an ellipsis) — `plz!`,
-        // `see)`, `quoted”` wrap as one word instead of orphaning the mark on
-        // the next line. `/` and `?` stay break opportunities so long paths
-        // and URLs (`a/b`, `foo?b=2`) can wrap.
+        // Closing punctuation never starts a line (UAX #14 LB13); `/` and `?` stay
+        // break opportunities so paths and URLs can wrap.
         matches!(c, '!' | ')' | ']' | '}' | '"' | '”' | '»' | '…') ||
         // `⋯` character is special used in ed, to keep this at the end of the line.
         matches!(c, '⋯') ||
@@ -573,9 +553,8 @@ fn update_runs_after_middle_truncation(
     let original_runs = mem::take(runs);
     let mut result_runs: Vec<TextRun> = Vec::with_capacity(original_runs.len());
 
-    // Front segment [0, front_end_ix) + ellipsis: walk forward until the run
-    // that straddles or ends at front_end_ix, then extend that run's length
-    // to include the ellipsis.
+    // Front segment [0, front_end_ix): extend the run straddling or ending at
+    // front_end_ix to include the ellipsis.
     let mut front_remaining = front_end_ix;
     let mut front_done = false;
     for run in &original_runs {

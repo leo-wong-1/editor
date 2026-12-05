@@ -73,10 +73,8 @@ fn unknown(from: &str, to: &str) -> Error {
     error
 }
 
-/// Writes `label` with every line starting at `x`, from `top` down. `attrs` go on each text
-/// element. A line is anchored at its start and keeps its spaces, so where it begins does not
-/// depend on how its text was measured. A line with icons is centered on its width and, as in
-/// Pele, draws them without the host's markup.
+/// Lines are anchored at their start and keep their spaces, so placement doesn't depend on text
+/// measurement. A line with icons is centered and, as in Pele, draws them without host markup.
 fn left_label_svg(label: &Label, x: f64, top: f64, attrs: &str) -> String {
     let shared = shared_style(label);
     let mut open = String::from("<text");
@@ -128,11 +126,6 @@ fn left_label_svg(label: &Label, x: f64, top: f64, attrs: &str) -> String {
     body
 }
 
-/// Draws a C4 diagram.
-///
-/// # Errors
-///
-/// Returns a semantic error for a relation that names an unknown shape or boundary.
 pub(crate) fn render(db: &C4Db, options: &Options) -> Result<Rendered, Error> {
     let size = options.font_size;
     let small = js_round(size * 0.8125);
@@ -317,9 +310,8 @@ pub(crate) fn render(db: &C4Db, options: &Options) -> Result<Rendered, Error> {
         let mut dy = r.ny * aside + offset(rel.offset_y);
         let mut at = 0.5;
         if careful {
-            // Slide along the line to the spot that covers least. Offsets from the diagram are
-            // kept unless a spot on the line itself covers less than any they lead to: they are
-            // often tuned for Mermaid's spacing.
+            // Offsets from the diagram are often tuned for Mermaid's spacing, so they are kept
+            // unless a spot on the line itself covers less than any they lead to.
             let mut least = f64::INFINITY;
             #[expect(clippy::float_cmp, reason = "mirrors Pele's exact comparison")]
             let moved = dx != r.nx * aside || dy != r.ny * aside;

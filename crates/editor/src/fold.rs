@@ -3,6 +3,7 @@ use std::any::TypeId;
 use gpui::IntoElement as _;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::ToOffset;
+use text::Selection;
 use ui::Toggleable as _;
 use ui::font;
 
@@ -47,9 +48,7 @@ use super::actions;
 use super::div;
 
 impl GutterDimensions {
-    /// The width of the space reserved for the fold indicators,
-    /// use alongside 'justify_end' and `gutter_width` to
-    /// right align content with the line numbers.
+    /// Use with `justify_end` and `gutter_width` to right-align content with the line numbers.
     pub(crate) fn fold_area_width(&self) -> Pixels {
         self.margin + self.right_padding
     }
@@ -111,9 +110,7 @@ impl EditorSnapshot {
     }
 }
 
-/// Whether a row gets the default fold toggle: always when folded, otherwise
-/// only a foldable row that is active or in a hovered gutter. `is_foldable`
-/// runs only when the answer depends on it.
+/// Always when folded, otherwise only a foldable row that is active or hovered; `is_foldable` is lazy.
 fn shows_default_crease_toggle(folded: bool, active_or_hovered: bool, is_foldable: impl FnOnce() -> bool) -> bool {
     folded || (active_or_hovered && is_foldable())
 }
@@ -550,7 +547,7 @@ impl Editor {
         let buffer_ids: FxHashSet<BufferId> = self
             .selections
             .disjoint_anchor_ranges()
-            .chain(self.selections.pending_anchor().map(|selection| selection.range()))
+            .chain(self.selections.pending_anchor().map(Selection::range))
             .flat_map(|range| snapshot.buffer_ids_for_range(range))
             .collect();
         for buffer_id in buffer_ids {

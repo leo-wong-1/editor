@@ -30,9 +30,7 @@ static STRICT_RGB_OR_HSL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
         .expect("Failed to create STRICT_RGB_OR_HSL_REGEX")
 });
 
-/// Extracts a color from an LSP [`CompletionItem`].
-///
-/// Adapted from https://github.com/microsoft/vscode/blob/a6870fcb6d79093738c17e8319b760cf1c41764a/src/vs/editor/contrib/suggest/browser/suggestWidgetRenderer.ts#L34-L61.
+/// Adapted from VS Code's `suggestWidgetRenderer.ts` color extraction.
 pub(crate) fn extract_color(item: &CompletionItem) -> Option<Hsla> {
     // Try to extract from entire `label` field.
     parse(&item.label, ParseMode::Strict)
@@ -49,6 +47,7 @@ pub(crate) fn extract_color(item: &CompletionItem) -> Option<Hsla> {
         })
 }
 
+#[derive(Clone, Copy)]
 enum ParseMode {
     Strict,
     Relaxed,

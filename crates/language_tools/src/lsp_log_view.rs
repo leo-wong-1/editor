@@ -114,7 +114,7 @@ pub(crate) fn open(
                                 .map(|(key, _)| key.clone()),
                         };
                         if let Some(server_key) = server_key {
-                            log_view.show_logs_for_server(server_key, window, cx);
+                            log_view.show_logs_for_server(&server_key, window, cx);
                         }
                     });
                 })
@@ -143,7 +143,7 @@ struct EnabledLogStreams {
 
 pub struct LspLogToolbarItemView {
     log_view: Option<Entity<LspLogView>>,
-    _log_view_subscription: Option<Subscription>,
+    log_view_subscription: Option<Subscription>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -200,8 +200,8 @@ impl LspLogView {
                 } else {
                     match this.active_entry_kind {
                         LogKind::Rpc => this.show_rpc_trace_for_server(server_key, window, cx),
-                        LogKind::Trace => this.show_trace_for_server(server_key, window, cx),
-                        LogKind::Logs => this.show_logs_for_server(server_key, window, cx),
+                        LogKind::Trace => this.show_trace_for_server(&server_key, window, cx),
+                        LogKind::Logs => this.show_logs_for_server(&server_key, window, cx),
                         LogKind::ServerInfo => this.show_server_info(server_key, window, cx),
                     }
                 }
@@ -280,7 +280,7 @@ impl LspLogView {
             _log_store_subscriptions: vec![model_changes_subscription, events_subscriptions, focus_subscription],
         };
         if let Some(server_key) = server_key {
-            lsp_log_view.show_logs_for_server(server_key, window, cx);
+            lsp_log_view.show_logs_for_server(&server_key, window, cx);
         }
         lsp_log_view
     }
@@ -453,16 +453,16 @@ impl LspLogView {
         }
     }
 
-    fn show_logs_for_server(&mut self, key: LanguageServerLogKey, window: &mut Window, cx: &mut Context<Self>) {
-        let typ = self.log_store.read(cx).language_servers.get(&key).map_or(MessageType::LOG, |v| v.log_level);
-        let log_contents = self.log_store.read(cx).server_logs(&key).map(|v| log_contents(v, typ));
+    fn show_logs_for_server(&mut self, key: &LanguageServerLogKey, window: &mut Window, cx: &mut Context<Self>) {
+        let typ = self.log_store.read(cx).language_servers.get(key).map_or(MessageType::LOG, |v| v.log_level);
+        let log_contents = self.log_store.read(cx).server_logs(key).map(|v| log_contents(v, typ));
         if let Some(log_contents) = log_contents {
             self.current_server_key = Some(key.clone());
             self.active_entry_kind = LogKind::Logs;
             let (editor, editor_subscriptions) = Self::editor_for_logs(log_contents, window, cx);
             self.editor = editor;
             self.editor_subscriptions = editor_subscriptions;
-            self.set_visible_log_stream(&key, LogKind::Logs, cx);
+            self.set_visible_log_stream(key, LogKind::Logs, cx);
             cx.notify();
         }
         self.editor.read(cx).focus_handle(cx).focus(window, cx);
@@ -470,17 +470,17 @@ impl LspLogView {
 
     fn update_log_level(
         &self,
-        key: LanguageServerLogKey,
+        key: &LanguageServerLogKey,
         level: MessageType,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let log_contents = self.log_store.update(cx, |this, _| {
-            if let Some(state) = this.get_language_server_state(&key) {
+            if let Some(state) = this.get_language_server_state(key) {
                 state.log_level = level;
             }
 
-            this.server_logs(&key).map(|v| log_contents(v, level))
+            this.server_logs(key).map(|v| log_contents(v, level))
         });
 
         if let Some(log_contents) = log_contents {
@@ -494,26 +494,26 @@ impl LspLogView {
         self.editor.read(cx).focus_handle(cx).focus(window, cx);
     }
 
-    fn show_trace_for_server(&mut self, key: LanguageServerLogKey, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_trace_for_server(&mut self, key: &LanguageServerLogKey, window: &mut Window, cx: &mut Context<Self>) {
         let trace_level = self
             .log_store
-            .update(cx, |log_store, _| Some(log_store.get_language_server_state(&key)?.trace_level))
+            .update(cx, |log_store, _| Some(log_store.get_language_server_state(key)?.trace_level))
             .unwrap_or(TraceValue::Messages);
-        let log_contents = self.log_store.read(cx).server_trace(&key).map(|v| log_contents(v, trace_level));
+        let log_contents = self.log_store.read(cx).server_trace(key).map(|v| log_contents(v, trace_level));
         if let Some(log_contents) = log_contents {
             self.current_server_key = Some(key.clone());
             self.active_entry_kind = LogKind::Trace;
             let (editor, editor_subscriptions) = Self::editor_for_logs(log_contents, window, cx);
             self.editor = editor;
             self.editor_subscriptions = editor_subscriptions;
-            self.set_visible_log_stream(&key, LogKind::Trace, cx);
+            self.set_visible_log_stream(key, LogKind::Trace, cx);
             cx.notify();
         }
         self.editor.read(cx).focus_handle(cx).focus(window, cx);
     }
 
     fn show_rpc_trace_for_server(&mut self, key: LanguageServerLogKey, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_rpc_trace_for_server(key.clone(), true, window, cx);
+        self.toggle_rpc_trace_for_server(&key, true, window, cx);
         let rpc_log = self.log_store.update(cx, |log_store, _| {
             log_store
                 .get_language_server_state(&key)?
@@ -545,29 +545,29 @@ impl LspLogView {
 
     fn toggle_rpc_trace_for_server(
         &mut self,
-        key: LanguageServerLogKey,
+        key: &LanguageServerLogKey,
         enabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.set_stream_enabled(&key, LogKind::Rpc, enabled, cx);
-        if !enabled && self.current_server_key.as_ref() == Some(&key) {
+        self.set_stream_enabled(key, LogKind::Rpc, enabled, cx);
+        if !enabled && self.current_server_key.as_ref() == Some(key) {
             self.show_logs_for_server(key, window, cx);
             cx.notify();
         }
     }
 
-    fn update_trace_level(&self, key: LanguageServerLogKey, level: TraceValue, cx: &mut Context<Self>) {
+    fn update_trace_level(&self, key: &LanguageServerLogKey, level: TraceValue, cx: &mut Context<Self>) {
         let server = self
             .log_store
             .read(cx)
             .language_servers
-            .get(&key)
-            .and_then(|x| x.server())
+            .get(key)
+            .and_then(log_store::LanguageServerState::server)
             .or_else(|| self.project.read(cx).lsp_store().read(cx).language_server_for_id(key.server_id));
         if let Some(server) = server {
             self.log_store.update(cx, |this, _| {
-                if let Some(state) = this.get_language_server_state(&key) {
+                if let Some(state) = this.get_language_server_state(key) {
                     state.trace_level = level;
                 }
             });
@@ -578,8 +578,14 @@ impl LspLogView {
 
     fn show_server_info(&mut self, key: LanguageServerLogKey, window: &mut Window, cx: &mut Context<Self>) {
         let server_id = key.server_id;
-        let server_info =
-            self.log_store.read(cx).language_servers.get(&key).and_then(|x| x.server()).as_deref().map(ServerInfo::new);
+        let server_info = self
+            .log_store
+            .read(cx)
+            .language_servers
+            .get(&key)
+            .and_then(log_store::LanguageServerState::server)
+            .as_deref()
+            .map(ServerInfo::new);
         let server_info = server_info.or_else(|| {
             self.project.read(cx).lsp_store().update(cx, |lsp_store, _| {
                 lsp_store
@@ -757,13 +763,13 @@ impl ToolbarItemView for LspLogToolbarItemView {
             && let Some(log_view) = item.downcast::<LspLogView>()
         {
             self.log_view = Some(log_view.clone());
-            self._log_view_subscription = Some(cx.observe(&log_view, |_, _, cx| {
+            self.log_view_subscription = Some(cx.observe(&log_view, |_, _, cx| {
                 cx.notify();
             }));
             return ToolbarItemLocation::PrimaryLeft;
         }
         self.log_view = None;
-        self._log_view_subscription = None;
+        self.log_view_subscription = None;
         ToolbarItemLocation::Hidden
     }
 }
@@ -819,11 +825,11 @@ impl Render for LspLogToolbarItemView {
                                     view.active_entry_kind = active_entry_kind;
                                     match view.active_entry_kind {
                                         LogKind::Rpc => {
-                                            view.toggle_rpc_trace_for_server(server_key.clone(), true, window, cx);
+                                            view.toggle_rpc_trace_for_server(&server_key, true, window, cx);
                                             view.show_rpc_trace_for_server(server_key.clone(), window, cx);
                                         }
-                                        LogKind::Trace => view.show_trace_for_server(server_key.clone(), window, cx),
-                                        LogKind::Logs => view.show_logs_for_server(server_key.clone(), window, cx),
+                                        LogKind::Trace => view.show_trace_for_server(&server_key, window, cx),
+                                        LogKind::Logs => view.show_logs_for_server(&server_key, window, cx),
                                         LogKind::ServerInfo => view.show_server_info(server_key.clone(), window, cx),
                                     }
                                     cx.notify();
@@ -863,7 +869,7 @@ impl Render for LspLogToolbarItemView {
                             window.handler_for(&log_view, {
                                 let server_key = server_key.clone();
                                 move |view, window, cx| {
-                                    view.show_logs_for_server(server_key.clone(), window, cx);
+                                    view.show_logs_for_server(&server_key, window, cx);
                                 }
                             }),
                         )
@@ -873,7 +879,7 @@ impl Render for LspLogToolbarItemView {
                             window.handler_for(&log_view, {
                                 let server_key = server_key.clone();
                                 move |view, window, cx| {
-                                    view.show_trace_for_server(server_key.clone(), window, cx);
+                                    view.show_trace_for_server(&server_key, window, cx);
                                 }
                             }),
                         )
@@ -903,7 +909,7 @@ impl Render for LspLogToolbarItemView {
                                                         move |view, selection, window, cx| {
                                                             let enabled = matches!(selection, ToggleState::Selected);
                                                             view.toggle_rpc_logging_for_server(
-                                                                server_key.clone(),
+                                                                &server_key,
                                                                 enabled,
                                                                 window,
                                                                 cx,
@@ -980,7 +986,7 @@ impl Render for LspLogToolbarItemView {
                                                     move |_, cx| {
                                                         log_view.update(cx, |this, cx| {
                                                             if let Some(key) = this.current_server_key.clone() {
-                                                                this.update_trace_level(key, option, cx);
+                                                                this.update_trace_level(&key, option, cx);
                                                             }
                                                         });
                                                     }
@@ -1033,7 +1039,7 @@ impl Render for LspLogToolbarItemView {
                                                     move |window, cx| {
                                                         log_view.update(cx, |this, cx| {
                                                             if let Some(key) = this.current_server_key.clone() {
-                                                                this.update_log_level(key, option, window, cx);
+                                                                this.update_log_level(&key, option, window, cx);
                                                             }
                                                         });
                                                     }
@@ -1091,21 +1097,21 @@ const SERVER_INFO: &str = "Server Info";
 
 impl LspLogToolbarItemView {
     pub const fn new() -> Self {
-        Self { log_view: None, _log_view_subscription: None }
+        Self { log_view: None, log_view_subscription: None }
     }
 
     fn toggle_rpc_logging_for_server(
         &self,
-        key: LanguageServerLogKey,
+        key: &LanguageServerLogKey,
         enabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(log_view) = &self.log_view {
             log_view.update(cx, |log_view, cx| {
-                log_view.toggle_rpc_trace_for_server(key.clone(), enabled, window, cx);
-                if !enabled && log_view.current_server_key.as_ref() == Some(&key) {
-                    log_view.show_logs_for_server(key.clone(), window, cx);
+                log_view.toggle_rpc_trace_for_server(key, enabled, window, cx);
+                if !enabled && log_view.current_server_key.as_ref() == Some(key) {
+                    log_view.show_logs_for_server(key, window, cx);
                     cx.notify();
                 } else if enabled {
                     log_view.show_rpc_trace_for_server(key.clone(), window, cx);

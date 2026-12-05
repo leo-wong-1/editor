@@ -260,12 +260,7 @@ fn alternation(r: &mut Reader<'_>, ast: &mut Vec<AstNode<Abnf>>) -> Result<usize
     }
 }
 
-/// Parses `railroad-abnf-beta` `src` as Pele's `parseAbnf` does, returning the statements and
-/// each rule's name and definition in `ast`.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// As Pele's `parseAbnf`, returning each rule's name and definition in `ast`.
 pub(crate) fn parse_abnf(src: &str, ast: &mut Vec<AstNode<Abnf>>) -> Result<Grammar<(String, usize)>, Error> {
     parse_grammar(src, ABNF_TOKENS, t::TITLE, unquote, |r| {
         let name = r.expect(t::NAME)?.to_owned();

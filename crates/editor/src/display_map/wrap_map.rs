@@ -60,9 +60,6 @@ impl WrapRow {
     }
 }
 
-/// Handles soft wrapping of text.
-///
-/// See the [`display_map` module documentation](crate::display_map) for more information.
 pub(super) struct WrapMap {
     snapshot: WrapSnapshot,
     pending_edits: VecDeque<(TabSnapshot, Vec<TabEdit>)>,
@@ -179,7 +176,7 @@ impl WrapRows<'_> {
     pub(crate) fn seek(&mut self, start_row: WrapRow) {
         self.transforms.seek(&WrapPoint::new(start_row, 0), Bias::Left);
         let mut input_row = self.transforms.start().1.row();
-        if self.transforms.item().is_some_and(|t| t.is_isomorphic()) {
+        if self.transforms.item().is_some_and(Transform::is_isomorphic) {
             input_row += (start_row - self.transforms.start().0.row()).0;
         }
         self.soft_wrapped = self.transforms.item().is_some_and(|t| !t.is_isomorphic());
@@ -269,7 +266,7 @@ impl WrapMap {
             let text_system = cx.text_system();
             let (font, font_size) = self.font_with_size.clone();
             let mut fragment_builder = LineFragmentBuilder::new(Arc::clone(text_system), &font, font_size);
-            let mut line_wrapper = text_system.line_wrapper(font, font_size);
+            let mut line_wrapper = text_system.line_wrapper(&font, font_size);
             let tab_snapshot = new_snapshot.tab_snapshot.clone();
             let total_rows = tab_snapshot.max_point().row() as usize + 1;
             let range = TabPoint::zero()..tab_snapshot.max_point();
@@ -366,7 +363,7 @@ impl WrapMap {
             let text_system = Arc::clone(cx.text_system());
             let (font, font_size) = self.font_with_size.clone();
             let mut fragment_builder = LineFragmentBuilder::new(Arc::clone(&text_system), &font, font_size);
-            let mut line_wrapper = text_system.line_wrapper(font, font_size);
+            let mut line_wrapper = text_system.line_wrapper(&font, font_size);
 
             let update_passes = pending_edits.len();
             let total_new_rows = pending_edits
@@ -719,7 +716,7 @@ impl WrapSnapshot {
         let mut transforms = self.transforms.cursor::<Dimensions<WrapPoint, TabPoint>>(());
         transforms.seek(&output_start, Bias::Right);
         let mut input_start = TabPoint(transforms.start().1.0);
-        if transforms.item().is_some_and(|t| t.is_isomorphic()) {
+        if transforms.item().is_some_and(Transform::is_isomorphic) {
             input_start.0 += output_start.0 - transforms.start().0.0;
         }
         let input_end = self.to_tab_point(output_end);
@@ -746,7 +743,7 @@ impl WrapSnapshot {
             &WrapPoint::new(row + WrapRow(1), 0),
             Bias::Left,
         );
-        if item.is_some_and(|transform| transform.is_isomorphic()) {
+        if item.is_some_and(Transform::is_isomorphic) {
             let overshoot = row - start.0.row();
             let tab_row = start.1.row() + overshoot.0;
             let tab_line_len = self.tab_snapshot.line_len(tab_row);
@@ -819,7 +816,7 @@ impl WrapSnapshot {
         let mut transforms = self.transforms.cursor::<Dimensions<WrapPoint, TabPoint>>(());
         transforms.seek(&WrapPoint::new(start_row, 0), Bias::Left);
         let mut input_row = transforms.start().1.row();
-        if transforms.item().is_some_and(|t| t.is_isomorphic()) {
+        if transforms.item().is_some_and(Transform::is_isomorphic) {
             input_row += (start_row - transforms.start().0.row()).0;
         }
         let soft_wrapped = transforms.item().is_some_and(|t| !t.is_isomorphic());
@@ -838,7 +835,7 @@ impl WrapSnapshot {
     pub(crate) fn to_tab_point(&self, point: WrapPoint) -> TabPoint {
         let (start, _, item) = self.transforms.find::<Dimensions<WrapPoint, TabPoint>, _>((), &point, Bias::Right);
         let mut tab_point = start.1.0;
-        if item.is_some_and(|t| t.is_isomorphic()) {
+        if item.is_some_and(Transform::is_isomorphic) {
             tab_point += point.0 - start.0.0;
         }
         TabPoint(tab_point)
@@ -889,31 +886,14 @@ impl WrapSnapshot {
             cursor.prev();
         }
 
-        //                          real newline     fake          fake
-        // text:      helloworldasldlfjasd\njdlasfalsk\naskdjfasdkfj\n
-        // dimensions v       v           v            v            v
-        // transforms |-------|-----NW----|-----W------|-----W------|
-        // cursor    ^        ^^^^^^^^^^^^^                          ^
-        //                               (^)           ^^^^^^^^^^^^^^
-        // point:                                            ^
-        // point(col_zero):                           (^)
-
         while let Some(transform) = cursor.item() {
             if transform.is_isomorphic() {
                 // this transform only has real linefeeds
                 let tab_summary = &transform.summary.input;
-                // is the wrap just before the end of the transform a tab row?
-                // thats only if this transform has at least one newline
-                //
-                // "this wrap row is a tab row" <=> self.to_tab_point(WrapPoint::new(wrap_row, 0)).column() == 0
+                // The wrap before the transform end is a tab row only if the transform has a newline.
 
-                // Note on comparison:
-                // We have code that relies on this to be row > 1
-                // It should work with row >= 1 but it does not :(
-                //
-                // That means that if every line is wrapped we walk back all the
-                // way to the start. Which invalidates the entire state triggering
-                // a full re-render.
+                // Should be row >= 1 but code relies on row > 1; when every line wraps this walks back to the start,
+                // forcing a full re-render.
                 if tab_summary.lines.row > 1 {
                     let wrap_point_at_end = cursor.end().0.row();
                     return cmp::min(wrap_point_at_end - RowDelta(1), point.row());
@@ -973,7 +953,7 @@ impl WrapChunks<'_> {
         let output_end = WrapPoint::new(rows.end, 0);
         self.transforms.seek(&output_start, Bias::Right);
         let mut input_start = TabPoint(self.transforms.start().1.0);
-        if self.transforms.item().is_some_and(|t| t.is_isomorphic()) {
+        if self.transforms.item().is_some_and(Transform::is_isomorphic) {
             input_start.0 += output_start.0 - self.transforms.start().0.0;
         }
         let input_end = self.snapshot.to_tab_point(output_end);
@@ -1067,7 +1047,7 @@ impl Iterator for WrapRows<'_> {
 
         self.output_row += WrapRow(1);
         self.transforms.seek_forward(&WrapPoint::new(self.output_row, 0), Bias::Left);
-        if self.transforms.item().is_some_and(|t| t.is_isomorphic()) {
+        if self.transforms.item().is_some_and(Transform::is_isomorphic) {
             self.input_buffer_row = self.input_buffer_rows.next().expect("input rows outlast transforms");
             self.soft_wrapped = false;
         } else {

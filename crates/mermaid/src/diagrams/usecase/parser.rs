@@ -1,9 +1,5 @@
-//! The use case grammar. Port of Pele's `src/diagrams/usecase/parser.ts`.
-//!
-//! Mermaid parses use case diagrams with a Chevrotain parser, which decides each choice by
-//! looking at most three tokens ahead and reports the first token that fits nowhere. This parser
-//! makes the same decisions from the same lookahead, so it accepts the same text and names the
-//! same token in its errors.
+//! Port of Pele's `usecase/parser.ts`. Makes Chevrotain's decisions from the same three-token
+//! lookahead, so it accepts the same text and names the same token in errors.
 
 use std::mem;
 
@@ -501,9 +497,8 @@ impl Parser<'_> {
         })
     }
 
-    /// Whether another property follows. A comma or line breaks before the closing brace do not
-    /// count, but Chevrotain looks only three tokens ahead, so a comma and two line breaks, or
-    /// three line breaks, are taken for a separator and the brace after them is then an error.
+    /// Chevrotain looks only three tokens ahead, so a comma and two line breaks, or three line
+    /// breaks, read as a separator and the brace after them is then an error.
     fn separator_ahead(&self) -> bool {
         let a = self.kind(self.p);
         let b = self.kind(self.p + 1);
@@ -1061,11 +1056,6 @@ impl Parser<'_> {
     }
 }
 
-/// Parses preprocessed use case `source` into its model. `title` comes from front matter.
-///
-/// # Errors
-///
-/// Returns Mermaid's lexing, parsing, JSON, and semantic errors.
 pub(crate) fn parse_usecase(source: &str, title: Option<&str>) -> Result<UsecaseModel, Error> {
     let mut parser = Parser {
         drafts: Drafts::default(),

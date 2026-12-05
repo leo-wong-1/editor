@@ -1,8 +1,5 @@
-//! Reads decimal text as the nearest `f64`, accepting and rounding exactly as `str::parse::<f64>`.
-//!
-//! Core's reader brings about 14 kB of power tables and fast paths into every WebAssembly module.
-//! This one takes Clinger's exact fast path when it applies and otherwise divides big integers,
-//! which is slower but only runs for long or extreme numbers.
+//! Parses exactly as `str::parse::<f64>` without core's ~14 kB of tables per WebAssembly module:
+//! Clinger's fast path, else slower big-integer division for long or extreme numbers.
 
 use std::iter;
 /// Significant digits kept. The nearest double is decided within 767 digits, and any nonzero

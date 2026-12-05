@@ -96,9 +96,8 @@ actions!(
         pub Toggle,
         /// Toggles focus on the terminal panel.
         ToggleFocus,
-        /// Shows a shell terminal (not task output) in the terminal panel,
-        /// opening one if there is none, or hides the panel when a shell is
-        /// already shown.
+        /// Shows a shell (not task output), opening one if there is none, or hides
+        /// the panel when a shell is already shown.
         pub ToggleShell
     ]
 );
@@ -624,10 +623,8 @@ impl TerminalPanel {
     }
 }
 
-/// The "+" opens a terminal right away: every entry of the generic new-item
-/// menu other than "New Terminal" is unrelated to the terminal panel.
-/// Terminal mode's panes also get Split Right / Split Down, which open a shell
-/// in the active terminal's directory beside the pane.
+/// The "+" opens a terminal right away, as the generic new-item menu's other entries
+/// are unrelated to the terminal panel.
 pub(crate) fn set_terminal_tab_bar_buttons(pane: &mut Pane, with_splits: bool, cx: &mut Context<Pane>) {
     pane.set_render_tab_bar_buttons(cx, move |pane, window, cx| {
         let has_focused_rename_editor = pane
@@ -669,6 +666,7 @@ pub(crate) fn set_terminal_tab_bar_buttons(pane: &mut Pane, with_splits: bool, c
     });
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 pub(crate) fn new_terminal_pane(
     workspace: WeakEntity<Workspace>,
     project: Entity<Project>,
@@ -1036,9 +1034,8 @@ enum ShellToggleTarget {
     New,
 }
 
-/// What `ToggleShell` does: close the panel when a shell is in front,
-/// otherwise bring a shell to the front, preferring the active pane's active
-/// item, then the active pane, then the other panes, else open a new shell.
+/// Prefers the active pane's active item, then the active pane, then the other
+/// panes, else opens a new shell.
 fn shell_toggle_target(visible: bool, active_pane: usize, panes: &[PaneShells]) -> ShellToggleTarget {
     let is_shell = |pane: usize, item: usize| panes.get(pane).is_some_and(|p| p.shells.get(item) == Some(&true));
     if let Some(item) = panes.get(active_pane).and_then(|pane| pane.active_item)

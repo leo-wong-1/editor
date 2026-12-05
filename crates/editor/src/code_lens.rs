@@ -89,8 +89,6 @@ fn try_show_references(
 }
 
 impl Editor {
-    /// Fetches code lenses covering `position` and resolves them, for the hover popover.
-    ///
     /// Lenses are anchored at definitions (e.g. an item's name), so only hovers there get any.
     pub(crate) fn hover_code_lenses(
         &self,

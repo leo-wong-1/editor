@@ -68,11 +68,8 @@ pub enum PanelEvent {
 pub trait Panel: Focusable + EventEmitter<PanelEvent> + Render + Sized {
     fn persistent_name() -> &'static str;
     fn panel_key() -> &'static str;
-    /// The `Focusable::focus_handle` root identifies the panel's subtree for containment checks
-    /// and must be tracked by the panel's root element. This method returns the handle that should
-    /// receive focus when the panel is activated, such as a filter, commit, or message editor; it
-    /// must be a focus-tree descendant of the root or containment checks such as Zen-mode auto-close
-    /// and toggle-focus will misbehave.
+    /// Must be a focus-tree descendant of the `focus_handle` root, or containment checks (Zen-mode
+    /// auto-close, toggle-focus) misbehave.
     fn activation_focus_handle(&self, cx: &App) -> FocusHandle {
         self.focus_handle(cx)
     }
@@ -481,6 +478,7 @@ impl Dock {
         cx.notify();
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn add_panel<T: Panel>(
         &mut self,
         panel: Entity<T>,
@@ -538,8 +536,7 @@ impl Dock {
             .panel_entries
             .binary_search_by_key(&panel.read(cx).activation_priority(), |entry| entry.panel.activation_priority(cx))
         {
-            Ok(ix) => ix,
-            Err(ix) => ix,
+            Ok(ix) | Err(ix) => ix,
         };
         if let Some(active_index) = self.active_panel_index.as_mut()
             && *active_index >= index

@@ -158,8 +158,9 @@ impl LanguageServerWatchedPaths {
         language_server_id: LanguageServerId,
         cx: &Context<LspStore>,
     ) -> Task<()> {
-        let lsp_store = cx.weak_entity();
         const LSP_ABS_PATH_OBSERVE: Duration = Duration::from_millis(100);
+
+        let lsp_store = cx.weak_entity();
 
         cx.spawn({
             async move |_, cx| {
@@ -346,7 +347,7 @@ impl LocalLspStore {
         &mut self,
         language_server_id: LanguageServerId,
         registration_id: &str,
-        params: DidChangeWatchedFilesRegistrationOptions,
+        params: &DidChangeWatchedFilesRegistrationOptions,
         cx: &mut Context<LspStore>,
     ) {
         log::trace!("Processing new watcher paths for language server with id {language_server_id}");
@@ -441,7 +442,7 @@ impl LspStore {
         old_path: &Path,
         new_path: &Path,
         is_dir: bool,
-        cx: AsyncApp,
+        cx: &AsyncApp,
     ) -> Task<ProjectTransaction> {
         let old_uri = lsp_types::Uri::from_file_path(old_path).ok().map(|uri| uri.to_string());
         let new_uri = lsp_types::Uri::from_file_path(new_path).ok().map(|uri| uri.to_string());
@@ -568,8 +569,7 @@ impl LspStore {
                                 PathChange::Loaded => return None,
                                 PathChange::Added => lsp_types::FileChangeType::CREATED,
                                 PathChange::Removed => lsp_types::FileChangeType::DELETED,
-                                PathChange::Updated => lsp_types::FileChangeType::CHANGED,
-                                PathChange::AddedOrUpdated => lsp_types::FileChangeType::CHANGED,
+                                PathChange::Updated | PathChange::AddedOrUpdated => lsp_types::FileChangeType::CHANGED,
                             };
                             if !watched_paths.is_match(path.as_std_path()) {
                                 return None;

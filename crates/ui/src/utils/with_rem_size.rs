@@ -30,10 +30,7 @@ impl WithRemSize {
         Self { div: div(), rem_size: rem_size.into() }
     }
 
-    /// Block the mouse from interacting with this element or any of its children
-    /// The fluent API equivalent to [`Interactivity::occlude_mouse`].
-    ///
-    /// [`Interactivity::occlude_mouse`]: gpui::Interactivity::occlude_mouse
+    /// Fluent equivalent of [`Interactivity::occlude_mouse`](gpui::Interactivity::occlude_mouse).
     pub fn occlude(mut self) -> Self {
         self.div = self.div.occlude();
         self

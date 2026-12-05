@@ -28,14 +28,8 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed flowchart model: Pele's `FlowDb`.
 pub(crate) use db::FlowDb as Model;
 
-/// Parses preprocessed flowchart `source`, as Pele's `flowchart.parse` does. `config` is the
-/// diagram configuration, of which `flowchart.inheritDir` is read. `title` comes from front
-/// matter. `max_edges` bounds the edge count.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, a semantic error for unknown shapes and
-/// out-of-range `linkStyle` indexes, and a limit error past `max_edges` edges.
+/// As Pele's `flowchart.parse`; of `config` only `flowchart.inheritDir` is read, and `max_edges`
+/// bounds the edge count.
 fn parse(source: &str, config: &Value, title: Option<&str>, max_edges: Option<usize>) -> Result<Model, Error> {
     let inherit_dir =
         matches!(property(config, "flowchart").and_then(|flow| property(flow, "inheritDir")), Some(Value::Bool(true)));

@@ -65,7 +65,7 @@ use ui::Color;
 use ui::Icon;
 use ui::IconDecorationKind;
 use ui::Label;
-use ui::LabelCommon as _;
+use ui::LabelCommon;
 use ui::LabelSize;
 use ui::h_flex;
 use util::paths::PathExt as _;
@@ -253,8 +253,8 @@ impl Item for Editor {
                 .single_line()
                 .color(label_color)
                 .when(params.truncate_title_middle, |this| this.truncate_middle().flex_1())
-                .when(params.preview, |this| this.italic())
-                .when(was_deleted, |this| this.strikethrough()),
+                .when(params.preview, LabelCommon::italic)
+                .when(was_deleted, LabelCommon::strikethrough),
             )
             .when_some(description, |this, description| {
                 this.child(
@@ -338,9 +338,8 @@ impl Item for Editor {
         } else {
             buffers
                 .into_iter()
-                // Skip untitled buffers: a multi-buffer (e.g. project search results) can
-                // excerpt a buffer with no file on disk, which can only be persisted via
-                // `save_as`. Trying to save it here errors and aborts the whole save.
+                // Untitled buffers (e.g. in project search results) can only be saved via `save_as`; trying here
+                // aborts the whole save.
                 .filter(|buffer| {
                     let buffer = buffer.read(cx);
                     buffer.is_dirty() && !buffer.read_only() && buffer.file().is_some()
@@ -431,11 +430,9 @@ impl Item for Editor {
                 f(ItemEvent::UpdateTab);
             }
 
-            EditorEvent::BufferEdited(_) => {
-                f(ItemEvent::Edit);
-            }
-
-            EditorEvent::BufferRangesUpdated { .. } | EditorEvent::BuffersRemoved { .. } => {
+            EditorEvent::BufferEdited(_)
+            | EditorEvent::BufferRangesUpdated { .. }
+            | EditorEvent::BuffersRemoved { .. } => {
                 f(ItemEvent::Edit);
             }
 
@@ -476,9 +473,7 @@ impl SerializableItem for Editor {
         window.spawn(cx, async move |cx| {
             let buffer = match opened_buffer {
                 Some(opened_buffer) => opened_buffer.await.context("Failed to open path in project")?.1,
-                // The file is not in any worktree (e.g., opened as a standalone file). Open the
-                // buffer directly rather than through `workspace.open_abs_path()`, which would also
-                // add it to a pane; the caller adds the returned item to the right pane.
+                // Not in a worktree: open the buffer directly since `open_abs_path()` would also add it to a pane.
                 None => project
                     .update(cx, |project, cx| project.open_local_buffer(&abs_path, cx))
                     .await
@@ -843,9 +838,7 @@ impl SearchableItem for Editor {
         }
     }
 
-    /// Takes the current cursor position and finds the next match in the
-    /// provided `direction`, the provide `count` number of times, wrapping
-    /// around if necessary.
+    /// Wraps around.
     fn match_index_for_direction(
         &mut self,
         matches: &[Range<Anchor>],
@@ -875,9 +868,7 @@ impl SearchableItem for Editor {
         })
         .cast_signed();
 
-        // We'll use `count - 1` because the first jump to the next or previous
-        // match already happens in the scenario above, when we find the next or
-        // previous match starting from the cursor position.
+        // The first jump already happened when finding the match from the cursor.
         let count = count.saturating_sub(1);
         let count = match direction {
             Direction::Prev => -count.cast_signed(),
@@ -887,9 +878,7 @@ impl SearchableItem for Editor {
         #[expect(clippy::modulo_arithmetic, reason = "negative remainder is handled below")]
         let new_idx = (new_idx + count) % matches.len().cast_signed();
         let new_idx = if new_idx.is_negative() {
-            // We need a `matches.len() - 1` here in case `next_idx` has now been
-            // set to `0`, otherwise we'd end up returning `matches.len()`, which
-            // would be out of bounds.
+            // `- 1` since `new_idx` may now be 0, which would otherwise yield `matches.len()`.
             new_idx + (matches.len() - 1).cast_signed()
         } else {
             new_idx
@@ -1175,10 +1164,6 @@ fn path_for_file<'a>(
     }
 }
 
-/// Restores serialized buffer contents by overwriting the buffer with saved text.
-/// This is somewhat wasteful since we load the whole buffer from disk then overwrite it,
-/// but keeps implementation simple as we don't need to persist all metadata from loading
-/// (git diff base, etc.).
 fn chunk_search_range(
     buffer: BufferSnapshot,
     query: &SearchQuery,

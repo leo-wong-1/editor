@@ -224,12 +224,7 @@ impl<'s> Parser<'s, '_> {
     }
 }
 
-/// Parses requirement diagram source into `db`.
-///
-/// # Errors
-///
-/// Returns a syntax error, with Mermaid's message, where the source leaves the grammar, and a
-/// limit error when classes copy too many declarations.
+/// Syntax errors carry Mermaid's message; fails too when classes copy too many declarations.
 pub(crate) fn parse_requirement(src: &str, db: &mut RequirementDb) -> Result<(), Error> {
     let tokens = tokenize(src);
     let mut p = Parser { i: 0, src, tokens: &tokens };

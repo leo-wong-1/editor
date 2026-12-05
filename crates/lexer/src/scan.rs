@@ -56,9 +56,8 @@ const fn char_len(first_byte: u8) -> usize {
     }
 }
 
-/// Digits with `_`, a radix prefix, a fraction, an exponent and a letter
-/// suffix: `1_000`, `0x1F`, `1.5e-3`, `2u8`. A `.` counts only before a
-/// digit, so `1..2` and `1.max(2)` end at the `1`.
+/// `1_000`, `0x1F`, `1.5e-3`, `2u8`; a `.` counts only before a digit, so `1..2` and `1.max(2)`
+/// end at the `1`.
 fn number(source: &[u8], start: usize) -> usize {
     let digit_at = |at: usize| source.get(at).is_some_and(u8::is_ascii_digit);
     // Whether everything so far is a plain decimal, which an exponent can follow.
@@ -236,9 +235,8 @@ pub(crate) struct Fence<'a> {
     pub(crate) close: std::ops::Range<usize>,
 }
 
-/// The parts of a Markdown code fence whose opening line is `source[open..line_end]`
-/// and starts with three or more `` ` `` or `~`. It closes at a line that has
-/// only as many of them or more.
+/// A fence opens with three or more `` ` `` or `~` and closes at a line with only as many or
+/// more.
 pub(crate) fn fence(source: &[u8], open: usize, line_end: usize) -> Fence<'_> {
     let mark = source[open];
     let run = |from: usize| source[from..].iter().take_while(|byte| **byte == mark).count();
@@ -267,9 +265,8 @@ fn line_end(source: &[u8], from: usize) -> usize {
     from + source[from..].iter().position(|byte| *byte == b'\n').unwrap_or(source.len() - from)
 }
 
-/// Markdown emphasis: a run of exactly `len` marks, text that neither starts
-/// nor ends with a space, and the same run again on the same line. `_` does
-/// not open inside a word.
+/// Exactly `len` marks, text not starting or ending with a space, and the same run on the same
+/// line; `_` does not open inside a word.
 fn md_span(source: &[u8], start: usize, len: usize) -> Option<usize> {
     let mark = source[start];
     let run = |from: usize| source[from..].iter().take_while(|byte| **byte == mark).count();
@@ -363,9 +360,8 @@ fn sh_comment(source: &[u8], start: usize) -> Option<usize> {
     starts_word.then(|| line_end(source, start))
 }
 
-/// A here-document: from `<<` to the line that is only its delimiter. The
-/// rest of the line `<<` is on is part of it. Ruby's (`<<~NAME`, `<<-NAME`,
-/// `<<NAME` in upper case) strips any indent and takes no space, as `a << b` appends.
+/// Includes the rest of the `<<` line. Ruby's (`<<~NAME`, `<<-NAME`, upper-case `<<NAME`) strips
+/// indent and takes no space, as `a << b` appends.
 fn heredoc(source: &[u8], start: usize, ruby: bool) -> Option<usize> {
     let marks: &[u8] = if ruby { b"-~" } else { b"-" };
     let mut at =

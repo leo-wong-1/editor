@@ -27,9 +27,6 @@ const MAX_ROW_SCAN_CHUNKS: usize = 8;
 const SPACES: &[u8; rope::Chunk::MASK_BITS] = &[b' '; _];
 const MAX_TABS: NonZeroU32 = NonZeroU32::new(SPACES.len() as u32).unwrap();
 
-/// Keeps track of hard tabs in a text buffer.
-///
-/// See the [`display_map` module documentation](crate::display_map) for more information.
 pub(crate) struct TabMap(TabSnapshot);
 
 impl TabMap {
@@ -75,21 +72,8 @@ impl TabMap {
             return (old_snapshot.clone(), vec![]);
         }
 
-        // Expand each edit to include the next tab on the same line as the edit,
-        // and any subsequent tabs on that line that moved across the tab expansion
-        // boundary.
-        //
-        // This is necessary because a tab's display width depends on its column
-        // position: it expands to fill up to the next tab stop. When an edit
-        // shifts text on a line, any tab character after the edit may now render
-        // at a different width even though the tab byte itself wasn't touched.
-        // Additionally, tabs beyond `max_expansion_column` are rendered as a
-        // single space instead of expanding to the next tab stop. An edit that
-        // shifts a tab across that boundary changes its display width, so the
-        // edit must cover it. We scan forward from the edit end to the end of
-        // the line, extending the edit to include the first subsequent tab (whose
-        // rendered width may have changed) and the last tab that crossed the
-        // expansion boundary (transitioning between expanded and non-expanded).
+        // A tab's width depends on its column, and tabs past `max_expansion_column` render as one space, so
+        // extend each edit to the next tab on its line and the last tab that crossed the expansion boundary.
         let old_fold_len = old_snapshot.fold_snapshot.len();
         let mut old_chunks: Option<FoldChunks> = None;
         for fold_edit in &mut fold_edits {
@@ -354,9 +338,7 @@ impl TabSnapshot {
         self.fold_snapshot.inlay_snapshot.to_buffer_point(inlay_point)
     }
 
-    /// Expands the tabs between the cursor's position and `column`. `tab_count`
-    /// and `expanded_tab_len` carry the tabs already passed on this row, so the
-    /// same cursor can be advanced to a later column of the row.
+    /// `tab_count` and `expanded_tab_len` carry tabs already passed, so one cursor can advance along the row.
     fn expand_tabs(
         &self,
         cursor: &mut TabStopCursor<'_>,
@@ -364,10 +346,8 @@ impl TabSnapshot {
         expanded_tab_len: &mut u32,
         column: u32,
     ) -> u32 {
-        // we only ever act on a single row at a time
-        // so the main difference is that other layers build a transform sumtree, and can then just run through that
-        // we cant quite do this here, as we need to work with the previous layer chunk to understand the tabs of the corresponding row
-        // we can still do forward searches for this though, we search for a row, then traverse the column up to where we need to be
+        // Unlike other layers there is no transform tree: tabs need the previous layer's chunks, so scan
+        // forward within a single row.
         let tab_size = self.tab_size.get();
 
         let end_column = column.min(self.max_expansion_column);
@@ -432,10 +412,7 @@ impl TabSnapshot {
     }
 }
 
-/// Maps `FoldPoint`s to `TabPoint`s, reusing the scan over the fold chunks
-/// across calls. It is most efficient when points are supplied in
-/// non-decreasing order; a point before the previous one is still mapped
-/// correctly, at the cost of an extra seek.
+/// Most efficient with non-decreasing points; an earlier point costs an extra seek.
 pub(crate) struct TabPointCursor<'a> {
     snapshot: &'a TabSnapshot,
     tab_stop_cursor: Option<TabStopCursor<'a>>,
@@ -734,7 +711,7 @@ struct TabStopChunk<'a> {
 }
 
 impl<'a> TabStopChunk<'a> {
-    fn new(chunk: Chunk<'a>) -> Self {
+    const fn new(chunk: &Chunk<'a>) -> Self {
         Self { chars: chunk.chars, text: chunk.text, tabs: chunk.tabs, newlines: chunk.newlines }
     }
 
@@ -757,10 +734,7 @@ impl<'a> TabStopCursor<'a> {
         self.crossed_newline = false;
     }
 
-    /// Moves to the start of the row that is `row_delta` rows below the current
-    /// one, pulling at most `max_chunks` new chunks. Returns false if that row
-    /// was not reached, in which case the cursor must be repositioned with
-    /// `seek_to`.
+    /// Pulls at most `max_chunks`; false means the row wasn't reached and the cursor needs `seek_to`.
     fn advance_rows(&mut self, row_delta: u32, max_chunks: usize) -> bool {
         let mut rows_remaining = row_delta;
         let mut chunks_remaining = max_chunks;
@@ -773,7 +747,7 @@ impl<'a> TabStopCursor<'a> {
                 }
                 chunks_remaining -= 1;
                 match self.chunks.next() {
-                    Some(chunk) => (TabStopChunk::new(chunk), 0),
+                    Some(chunk) => (TabStopChunk::new(&chunk), 0),
                     None => return false,
                 }
             };
@@ -823,7 +797,7 @@ impl<'a> TabStopCursor<'a> {
         let mut distance_remaining = distance;
 
         while let Some((mut chunk, chunk_position)) =
-            self.current_chunk.take().or_else(|| self.chunks.next().map(|chunk| (TabStopChunk::new(chunk), 0)))
+            self.current_chunk.take().or_else(|| self.chunks.next().map(|chunk| (TabStopChunk::new(&chunk), 0)))
         {
             let chunk_len = chunk.text.len() as u32;
 

@@ -1,8 +1,5 @@
-//! Lays out nested groups, each in its own direction, on top of the layered layout.
-//! Port of Pele's `src/layout/compound.ts`.
-//!
-//! Each group is laid out on its own and placed in its parent as a single box. An edge that
-//! crosses a group's border passes through a port on the side facing its other end.
+//! Each group is laid out on its own in its direction and placed in its parent as one box; edges
+//! cross borders through ports facing their other end. Port of Pele's `src/layout/compound.ts`.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -320,9 +317,8 @@ impl Lines {
     }
 }
 
-/// How often the routes of different edges cross, drawn in `style`. Crossings where two edges
-/// fan out from or into a node they share are not counted: near the node, where both are on
-/// their first or last piece, or where both are on the straight run that joins them to it.
+/// Crossings of edges fanning out from or into a shared node are not counted: near the node, or
+/// where both are on the straight run joining them to it.
 #[allow(clippy::float_cmp, reason = "Pele compares route axes exactly")]
 #[expect(clippy::many_single_char_names, reason = "names mirror Pele's compound.ts for side-by-side review")]
 fn route_crossings(nodes: &[CNode], edges: &[CEdge], style: Style) -> usize {
@@ -688,10 +684,8 @@ fn level_index(level_of: &[Option<usize>], parent: Option<usize>) -> Option<usiz
     parent.map_or(Some(0), |p| level_of.get(p).copied().flatten())
 }
 
-/// The layered graph of one level: its items, the edges between them, and an edge to a port
-/// node for each crossing on the start or end side. `dummies` gives each port's node. Without
-/// `sized`, every node is a point, which is enough to rank them. With `flat`, every node starts
-/// from its place in the flat layout, and a port from the place of the edge's other end there.
+/// Without `sized` every node is a point, enough to rank them. With `flat`, nodes start from their
+/// place in the flat layout, and a port from the place of the edge's other end there.
 fn build(
     levels: &[Level],
     level_of: &[Option<usize>],
@@ -772,12 +766,8 @@ fn build(
     (lnodes, ledges, dummies)
 }
 
-/// Lays out a graph whose nodes may be nested in groups. Sets every node's center and size of
-/// every group, and every edge's route and label position, and returns the size of the
-/// drawing. A parent that is not a group, or groups that contain each other, put the node at
-/// the top level. Past `MAX_PORTS` border crossings, an edge's `src` and `dst` move to the
-/// groups that hold its ends. An edge whose end names no node makes the layout empty, where
-/// Pele throws.
+/// Non-group parents and mutually containing groups put the node at the top level. Past `MAX_PORTS`
+/// crossings an edge's ends move to their groups; an edge naming no node empties the layout (Pele throws).
 pub(crate) fn compound_layout(
     nodes: &mut [CNode],
     edges: &mut [CEdge],
@@ -965,9 +955,8 @@ pub(crate) fn compound_layout(
         }
     }
 
-    // Lay the groups out again with their ports in the order of where their edges turn outside,
-    // where they are out of that order. Not where each group's own order won: it seldom helps
-    // enough to pay for another layout.
+    // Re-layout only where ports are out of their edges' turn order, and not where the groups' own
+    // order won: it seldom helps enough to pay for another layout.
     if keyed == flat.is_some() && ordered && placer.order_ports(nodes, edges) {
         let before = crossings.unwrap_or_else(|| route_crossings(nodes, edges, style));
         if before > 0 {
@@ -1179,9 +1168,7 @@ impl Placer<'_> {
         (lnodes, ledges, size)
     }
 
-    /// Lays out every level and puts the drawing together: sets every node's center, every
-    /// group's size, and every edge's route and label, and returns the size of the drawing. With
-    /// `flat`, each level starts from the order of the flat layout.
+    /// With `flat`, each level starts from the order of the flat layout.
     fn place(&mut self, nodes: &mut [CNode], edges: &mut [CEdge], flat: Option<&Flat>) -> CompoundResult {
         // Top-down: rank each level to learn which side of a group every crossing edge leaves
         // from.
@@ -1410,9 +1397,8 @@ impl Placer<'_> {
         total
     }
 
-    /// Gives every port on a group's end side the place across the flow where its edge turns
-    /// outside the group, past the straight run out of the port, and says whether the ports of
-    /// any group are out of that order.
+    /// Orders end-side ports by where their edge turns outside the group, past the port's straight
+    /// run; returns whether any group's ports were out of that order.
     fn order_ports(&mut self, nodes: &[CNode], edges: &[CEdge]) -> bool {
         let mut again = false;
         let mut seen: Vec<(f64, f64)> = Vec::new();

@@ -96,9 +96,7 @@ impl ProjectsFile {
         ProjectsFile { recent }
     }
 
-    /// Moves `location` to the front of the recent list, keeping its open
-    /// flag. Returns whether the list order changed, which is when the file
-    /// needs rewriting.
+    /// Keeps the open flag; returns whether the order changed, i.e. the file needs rewriting.
     fn record_recent(&mut self, location: ProjectLocation, now: i64) -> bool {
         if location.paths.is_empty() {
             return false;
@@ -257,9 +255,8 @@ pub(crate) fn sync_open_projects(cx: &App) {
     .detach();
 }
 
-/// Project locations of the open workspace windows. `None` while no workspace
-/// window is open, so the last window closing while quitting doesn't clear the
-/// open flags.
+/// `None` while no workspace window is open, so the last window closing on quit doesn't clear
+/// the open flags.
 fn open_project_locations(cx: &App) -> Option<Vec<ProjectLocation>> {
     let workspaces = cx
         .windows()
@@ -284,9 +281,8 @@ pub fn last_session_workspaces(cx: &App) -> Vec<SessionWorkspace> {
     session
 }
 
-/// Whether `path`, relative to a root folder, is inside the project-level
-/// `.ed` folder. Tabs on such files aren't persisted: `.ed` is config, and
-/// recording a tab on `workspace.json` would rewrite the file it shows.
+/// Tabs on these aren't persisted: `.ed` is config, and recording a tab on `workspace.json`
+/// would rewrite the file it shows.
 pub(crate) fn is_in_workspace_state_dir(path: &RelPath) -> bool {
     path.starts_with(RelPath::from_unix_str(WORKSPACE_STATE_DIR).expect("workspace state dir is a valid relative path"))
 }
@@ -345,9 +341,8 @@ async fn all_paths_exist_with_a_directory(paths: &[PathBuf], fs: &Fs) -> bool {
     any_dir
 }
 
-/// Recent projects for recent-project UIs, most recent first. Local projects
-/// whose folders are gone are skipped, and git worktrees of one repository are
-/// grouped under the repository's main worktree.
+/// Most recent first; skips local projects whose folders are gone and groups git worktrees
+/// under the repository's main worktree.
 pub async fn recent_project_workspaces(recent: Vec<RecentProject>, fs: &Fs) -> Vec<RecentWorkspace> {
     let mut result = Vec::new();
     for project in recent {

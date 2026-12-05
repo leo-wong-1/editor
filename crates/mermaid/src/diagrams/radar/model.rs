@@ -86,11 +86,7 @@ fn invalid(message: String) -> Error {
     error
 }
 
-/// Builds the model from `ast`, as Pele's `buildRadar` does. `title` comes from front matter.
-///
-/// # Errors
-///
-/// Returns a semantic error for a curve that names axes before any axis exists, or misses one.
+/// As Pele's `buildRadar`; `title` comes from front matter.
 pub(crate) fn build_radar(ast: RadarAst, title: Option<&str>) -> Result<RadarModel, Error> {
     let axes: Vec<RadarAxis> = ast
         .axes

@@ -73,9 +73,7 @@ impl ClassMember {
         member
     }
 
-    /// The same split as Mermaid's `/([#+~-])?(.+)\((.*)\)([\s$*])?(.*)([$*])?/`, found in one
-    /// pass: the first line with an opening parenthesis after its first character and a closing
-    /// one later.
+    /// The split of Mermaid's `/([#+~-])?(.+)\((.*)\)([\s$*])?(.*)([$*])?/`, found in one pass.
     fn parse_method(&mut self, input: &str) -> bool {
         let bytes = input.as_bytes();
         let n = input.len();

@@ -121,7 +121,7 @@ where
         iter::repeat_with(|| Vec::with_capacity(max_results.min(candidates.len()))).take(num_cpus).collect::<Vec<_>>();
 
     let config = nucleo::Config::DEFAULT;
-    let mut matchers = matcher::get_matchers(num_cpus, config);
+    let mut matchers = matcher::get_matchers(num_cpus, &config);
 
     executor
         .scoped(|scope| {
@@ -231,7 +231,7 @@ where
         };
 
         let case_mismatches = count_case_mismatches(
-            query.query_chars.as_deref(),
+            query.chars.as_deref(),
             &matched_chars,
             borrowed.string.as_ref(),
             &mut candidate_chars,

@@ -167,9 +167,8 @@ fn strip_default(classes: &str) -> &str {
     }
 }
 
-/// The style of a class: the effective declarations of its class definitions and its own, the
-/// last of each property winning. A class may carry the declarations of many definitions many
-/// times over, so each distinct declaration is checked once.
+/// Last declaration of each property wins. A class may carry many definitions many times over,
+/// so each distinct declaration is checked once.
 struct Styler<'d> {
     db: &'d ClassDb,
     /// The property each declaration sets, or empty when it has no effect.
@@ -431,11 +430,8 @@ pub(crate) fn render(db: &ClassDb, config: &Value, options: &Options) -> Rendere
         },
     );
 
-    // Every edge reaches the middle of a side. Where several share a side they are spread along
-    // it, in the order of where they come from. An end with text runs straight for the length of
-    // the text, which sits beside it on the side the line then bends toward, away from the
-    // neighbors that bend the other way. Neighbors are set apart far enough for the text between
-    // them.
+    // Edges sharing a side are spread along it by origin. An end with text runs straight for the
+    // text's length, the text on the side the line bends toward, with room between neighbors.
     let mut side_keys: BTreeMap<usize, usize> = BTreeMap::new();
     let mut sides: Vec<(usize, Vec<End>)> = Vec::new();
     let mut attach = |cedges: &mut [CEdge], edge: usize, at: usize, item: usize, room: f64| {

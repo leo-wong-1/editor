@@ -104,10 +104,8 @@ impl FileStatus {
         FileStatus::Tracked(TrackedStatus { worktree_status: StatusCode::Unmodified, index_status })
     }
 
-    /// Generate a FileStatus Code from a byte pair, as described in
-    /// https://git-scm.com/docs/git-status#_output.
-    ///
-    /// NOTE: That instead of '', we use ' ' to denote no change.
+    /// Codes per https://git-scm.com/docs/git-status#_output, with ' ' instead of ''
+    /// for no change.
     fn from_bytes(bytes: [u8; 2]) -> Result<Self> {
         let status = match bytes {
             [b'?', b'?'] => FileStatus::Untracked,
@@ -374,10 +372,8 @@ impl FromStr for GitStatus {
                     return None;
                 }
                 let path = &entry[3..];
-                // The git status output includes untracked directories as well as untracked files.
-                // We do our own processing to compute the "summary" status of each directory,
-                // so just skip any directories in the output, since they'll otherwise interfere
-                // with our handling of nested repositories.
+                // Skip untracked directories: we compute directory summaries ourselves, and
+                // they would interfere with handling nested repositories.
                 if path.ends_with('/') {
                     return None;
                 }
@@ -389,9 +385,8 @@ impl FromStr for GitStatus {
             })
             .collect::<Vec<_>>();
         entries.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
-        // When a file exists in HEAD, is deleted in the index, and exists again in the working copy,
-        // git produces two lines for it, one reading `D ` (deleted in index, unmodified in working copy)
-        // and the other reading `??` (untracked). Merge these two into the equivalent of `DA`.
+        // A file in HEAD, deleted in the index and recreated in the working copy shows as both
+        // `D ` and `??`; merge the two into the equivalent of `DA`.
         entries.dedup_by(|(a, a_status), (b, b_status)| {
             const INDEX_DELETED: FileStatus = FileStatus::index(StatusCode::Deleted);
             if a.ne(&b) {

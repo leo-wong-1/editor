@@ -1,14 +1,5 @@
-//! A single-producer, multiple-consumer channel that retains the latest value.
-//!
-//! Publications coalesce: receivers observe the latest value, not a queue of
-//! every value sent. Each receiver tracks changes independently. The initial
-//! value is considered seen, every send counts as a change even if the value is
-//! equal, and an unseen final publication is delivered before reporting that the
-//! sender was dropped.
-//!
-//! The value sits behind a reader/writer lock. [`Receiver::borrow`] returns a
-//! read guard and marks the current version as seen. Holding that guard prevents
-//! publication, so release it promptly and do not hold it across an await.
+//! SPMC latest-value channel: sends coalesce and always count as changes, and an unseen final value is
+//! delivered before the drop is reported. A [`Receiver::borrow`] guard blocks sends; don't hold it across await.
 
 mod error;
 
@@ -127,10 +118,7 @@ impl<T> Future for Changed<'_, T> {
         } else {
             let mut state = RwLockUpgradableReadGuard::upgrade(state);
 
-            // Unregister the pending waker. This should happen automatically
-            // when the waker gets awoken by the sender, but if this future was
-            // polled again without an explicit call to `wake` (e.g., a spurious
-            // wake by the executor), we need to remove it manually.
+            // A spurious re-poll without `wake` leaves our waker registered, so remove it manually.
             if let Some(pending_waker_id) = this.pending_waker_id.take() {
                 state.wakers.remove(&pending_waker_id);
             }

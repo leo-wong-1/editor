@@ -12,6 +12,7 @@ use gpui::Pixels;
 use gpui::Rems;
 use gpui::RenderOnce;
 use gpui::Styled as _;
+use gpui::Svg;
 use gpui::Transformation;
 use gpui::Window;
 use gpui::svg;
@@ -52,19 +53,12 @@ impl IconSize {
         }
     }
 
-    /// Returns the individual components of the square that contains this [`IconSize`].
-    ///
-    /// The returned tuple contains:
-    ///   1. The length of one side of the square
-    ///   2. The padding of one side of the square
+    /// Returns the side length and padding of the square containing this size.
     fn square_components(self, window: &Window, cx: &App) -> (Pixels, Pixels) {
         let icon_size = self.rems() * window.rem_size();
         let padding = match self {
             IconSize::Indicator => DynamicSpacing::Base00.px(cx),
-            IconSize::XSmall => DynamicSpacing::Base02.px(cx),
-            IconSize::Small => DynamicSpacing::Base02.px(cx),
-            IconSize::Medium => DynamicSpacing::Base02.px(cx),
-            IconSize::XLarge => DynamicSpacing::Base02.px(cx),
+            IconSize::XSmall | IconSize::Small | IconSize::Medium | IconSize::XLarge => DynamicSpacing::Base02.px(cx),
             // TODO: Wire into dynamic spacing
             IconSize::Custom(size) => size.to_pixels(window.rem_size()),
         };
@@ -87,6 +81,7 @@ impl From<SvgIcon> for Icon {
 }
 
 #[derive(Clone, IntoElement)]
+#[expect(clippy::struct_field_names, reason = "no clearer name for the icon an Icon draws")]
 pub struct Icon {
     icon: SvgIcon,
     color: Color,
@@ -118,10 +113,8 @@ impl Icon {
         self
     }
 
-    /// Sets the color used while the enclosing unnamed (`""`) group is hovered,
-    /// such as the one set up by [`crate::ButtonLike`].
-    ///
-    /// Not to be exposed outside of the `ui` crate.
+    /// Color while the enclosing unnamed (`""`) group is hovered, such as the one
+    /// [`crate::ButtonLike`] sets up.
     pub(crate) fn group_hover_color(mut self, color: impl Into<Option<Color>>) -> Self {
         self.group_hover_color = color.into();
         self
@@ -142,7 +135,7 @@ impl RenderOnce for Icon {
         let group_hover_color = self.group_hover_color.map(|color| color.color());
 
         svg.with_transformation(self.transformation)
-            .when_some(self.rotation_period, |svg, period| svg.with_rotation_period(period))
+            .when_some(self.rotation_period, Svg::with_rotation_period)
             .size(self.size)
             .flex_none()
             .text_color(color)

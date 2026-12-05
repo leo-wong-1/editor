@@ -111,9 +111,8 @@ impl ShapedLine {
         )
     }
 
-    /// Paint each run of non-whitespace characters as a solid block in its
-    /// run's color, `height` tall from `origin`'s y. Meant for lines laid out
-    /// with [`WindowTextSystem::layout_monospace_line`](crate::WindowTextSystem::layout_monospace_line).
+    /// Paints each non-whitespace run as a solid block, for lines laid out with
+    /// [`WindowTextSystem::layout_monospace_line`](crate::WindowTextSystem::layout_monospace_line).
     // lint: expect(module_cycle)
     pub fn paint_blocks(&self, origin: Point<Pixels>, height: Pixels, opacity: f32, window: &mut Window) {
         for (span, color) in self.block_spans() {

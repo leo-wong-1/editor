@@ -14,11 +14,8 @@ use serde::Serialize;
 use serde::Serializer;
 use serde_json::Value;
 
-/// A diagnostic's display text together with the information needed to render it and
-/// round-trip server-provided markup.
-///
-/// The text is shared so large Markdown messages do not need separate owned copies for
-/// display and LSP requests.
+/// The text is shared so large Markdown messages need no separate copies for display and LSP
+/// requests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticMessage {
     text: SharedString,
@@ -69,12 +66,12 @@ impl DiagnosticMessage {
 
     pub fn markdown(&self) -> Option<&str> {
         match &self.rendering {
-            DiagnosticMessageRendering::Plain => None,
+            DiagnosticMessageRendering::Plain
+            | DiagnosticMessageRendering::LspMarkup { kind: MarkupKind::PlainText, .. } => None,
             DiagnosticMessageRendering::AdapterMarkdown(markdown) => Some(markdown),
             DiagnosticMessageRendering::LspMarkup { kind: MarkupKind::Markdown, untrimmed } => {
                 Some(untrimmed.as_ref().unwrap_or(&self.text))
             }
-            DiagnosticMessageRendering::LspMarkup { kind: MarkupKind::PlainText, .. } => None,
         }
     }
 
@@ -217,38 +214,25 @@ pub struct Diagnostic {
     /// The human-readable message associated with this diagnostic.
     #[serde(flatten)]
     pub message: DiagnosticMessage,
-    /// An id that identifies the group to which this diagnostic belongs.
-    ///
-    /// When a language server produces a diagnostic with
-    /// one or more associated diagnostics, those diagnostics are all
-    /// assigned a single group ID.
+    /// Shared by a server diagnostic and its associated diagnostics.
     pub group_id: usize,
-    /// Whether this diagnostic is the primary diagnostic for its group.
-    ///
-    /// In a given group, the primary diagnostic is the top-level diagnostic
-    /// returned by the language server. The non-primary diagnostics are the
-    /// associated diagnostics.
+    /// The top-level diagnostic the server returned; the others are its associated diagnostics.
     pub is_primary: bool,
-    /// Whether this diagnostic is considered to originate from an analysis of
-    /// files on disk, as opposed to any unsaved buffer contents. This is a
-    /// property of a given diagnostic source, and is configured for a given
-    /// language server via the `LspAdapter::disk_based_diagnostic_sources` method
-    /// for the language server.
+    /// From an analysis of files on disk rather than unsaved contents, per the server's
+    /// `LspAdapter::disk_based_diagnostic_sources`.
     pub is_disk_based: bool,
     /// Whether this diagnostic marks unnecessary code.
     pub is_unnecessary: bool,
     /// Quick separation of diagnostics groups based by their source.
     pub source_kind: DiagnosticSourceKind,
-    /// Data from language server that produced this diagnostic. Passed back to the LS when we request code actions for this diagnostic.
+    /// Passed back to the server when requesting code actions for this diagnostic.
     pub data: Option<Value>,
     /// Whether to underline the corresponding text range in the editor.
     pub underline: bool,
 }
 
-/// A location and message the language server attached to a diagnostic.
-///
-/// Kept as the server sent it, since flattening it into non-primary entries is lossy,
-/// and passed back to the LS when we request code actions for the diagnostic.
+/// Kept as sent, since flattening into non-primary entries is lossy, and passed back to the
+/// server when requesting code actions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RelatedInformation<T> {
     /// The location the diagnostic points at.

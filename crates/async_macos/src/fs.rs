@@ -41,6 +41,7 @@ pub async fn set_permissions(path: impl AsRef<Path>, permissions: fs::Permission
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
     use std::os::unix::fs::symlink;
 
     use futures::executor::block_on;
@@ -71,7 +72,6 @@ mod tests {
             assert!(symlink_metadata(&link).await.unwrap().is_symlink());
             assert_eq!(read_link(&link).await.unwrap(), file);
 
-            use std::os::unix::fs::PermissionsExt as _;
             set_permissions(&file, fs::Permissions::from_mode(0o755)).await.unwrap();
             assert_eq!(metadata(&file).await.unwrap().permissions().mode() & 0o777, 0o755);
 

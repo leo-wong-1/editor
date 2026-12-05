@@ -25,11 +25,8 @@ mod worktree_names;
 pub mod worktree_picker;
 pub mod worktree_service;
 
-/// A type-erased picker view, e.g. for the title bar's branch popover.
-///
-/// The concrete picker lives in a higher-level crate, which installs a
-/// builder via [`set_branch_picker_builder`]; keeping only this wrapper here
-/// lets consumers avoid depending on that crate.
+/// The concrete picker lives in a higher-level crate that installs a builder via
+/// [`set_branch_picker_builder`], so consumers don't depend on it.
 pub struct GitPickerPopover {
     view: AnyView,
     focus_handle: FocusHandle,

@@ -322,9 +322,8 @@ struct WorktreePickerDelegate {
     deleting_worktree_paths: FxHashSet<PathBuf>,
 }
 
-/// Determines which "create new worktree" options to surface for the given
-/// repository state: prefer the remote default branch when it differs from the
-/// current branch, and otherwise offer the current branch.
+/// Prefer the remote default branch when it differs from the current branch,
+/// otherwise offer the current branch.
 fn worktree_create_targets(
     has_multiple_repositories: bool,
     default_branch: Option<RemoteBranchName>,
@@ -399,6 +398,7 @@ struct DeleteWorktreeTooltip {
 }
 
 impl DeleteWorktreeTooltip {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         picker: Entity<Picker<WorktreePickerDelegate>>,
         focus_handle: FocusHandle,
@@ -579,7 +579,7 @@ impl WorktreePickerDelegate {
 
                 if let Some(workspace) = workspace.upgrade() {
                     cx.update(|_window, cx| {
-                        show_error_toast(workspace, remove_worktree_command(&path, attempted_force), error, cx);
+                        show_error_toast(workspace, remove_worktree_command(&path, attempted_force), &error, cx);
                     })?;
                 }
 

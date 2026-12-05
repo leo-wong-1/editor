@@ -861,9 +861,8 @@ fn compare(a: f64, b: f64) -> Ordering {
     if a == b { Ordering::Equal } else { a.total_cmp(&b) }
 }
 
-/// The layout brings every edge that ends on one side of a box to the middle of that side, where
-/// their markers would cover each other. This spaces them along the side, in the order they fan
-/// out.
+/// The layout brings every edge on a side to its middle, where markers would overlap; this
+/// spaces them along the side in fan-out order.
 fn spread_ends(cedges: &mut [CEdge], cnodes: &[CNode], views: &[NodeView<'_>]) {
     /// An end of an edge on a side of a node.
     struct End {

@@ -96,17 +96,14 @@ pub(super) fn refresh_linked_ranges(editor: &mut Editor, window: &Window, cx: &C
                         let snapshot = cx.read_entity(buffer, |buffer, _| buffer.snapshot());
                         let buffer_id = snapshot.buffer_id();
 
-                        // Find the range containing our current selection.
-                        // We might not find one, because the selection contains both the start and end of the contained range
-                        // (think of selecting <`html>foo`</html> - even though there's a matching closing tag, the selection goes beyond the range of the opening tag)
-                        // or the language server may not have returned any ranges.
+                        // May find none: the selection can span beyond the range (<`html>foo`</html>),
+                        // or the server returned no ranges.
 
                         let start_point = start.to_point(&snapshot);
                         let end_point = end.to_point(&snapshot);
-                        let _current_selection_contains_range = edits.iter().find(|range| {
+                        edits.iter().find(|range| {
                             range.start.to_point(&snapshot) <= start_point && range.end.to_point(&snapshot) >= end_point
-                        });
-                        _current_selection_contains_range?;
+                        })?;
                         // Now link every range as each-others sibling.
                         let mut siblings: FxHashMap<Range<Anchor>, Vec<_>> = FxHashMap::default();
                         let mut insert_sorted_anchor = |key: &Range<Anchor>, value: &Range<Anchor>| {
@@ -157,10 +154,7 @@ pub(super) fn refresh_linked_ranges(editor: &mut Editor, window: &Window, cx: &C
     None
 }
 
-/// Accumulates edits destined for linked editing ranges, for example, matching
-/// HTML/JSX tags, across one or more buffers. Edits are stored as anchor ranges
-/// so they track buffer changes and are only resolved to concrete points at
-/// apply time.
+/// Stored as anchor ranges so they track buffer changes until applied.
 #[allow(clippy::type_complexity)]
 pub(crate) struct LinkedEdits(FxHashMap<Entity<Buffer>, Vec<(Range<Anchor>, Arc<str>)>>);
 
@@ -171,11 +165,11 @@ impl LinkedEdits {
 
     /// Queries the editor's linked editing ranges for the given anchor range and, if any
     /// are found, records them paired with `text` for later application.
-    pub(crate) fn push(&mut self, editor: &Editor, anchor_range: Range<Anchor>, text: Arc<str>, cx: &gpui::App) {
+    pub(crate) fn push(&mut self, editor: &Editor, anchor_range: Range<Anchor>, text: &Arc<str>, cx: &gpui::App) {
         // lint: expect(module_cycle)
         if let Some(editing_ranges) = editor.linked_editing_ranges_for(anchor_range, cx) {
             for (buffer, ranges) in editing_ranges {
-                self.0.entry(buffer).or_default().extend(ranges.into_iter().map(|range| (range, Arc::clone(&text))));
+                self.0.entry(buffer).or_default().extend(ranges.into_iter().map(|range| (range, Arc::clone(text))));
             }
         }
     }
@@ -186,10 +180,7 @@ impl LinkedEdits {
         self.apply_inner(false, cx);
     }
 
-    /// Like [`apply`](Self::apply), but empty ranges (where start == end) are
-    /// expanded one character to the left before applying. For context, this
-    /// was introduced in order to be available to `backspace` so as to delete a
-    /// character in each linked range even when the selection was a cursor.
+    /// Empty ranges expand one character left, so `backspace` deletes in each linked range from a cursor.
     pub(crate) fn apply_with_left_expansion(self, cx: &mut Context<Editor>) {
         self.apply_inner(true, cx);
     }

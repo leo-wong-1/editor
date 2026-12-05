@@ -1,10 +1,5 @@
-//! The ER lexer: a state machine equivalent to Mermaid's Jison lexer. Port of Pele's
-//! `src/diagrams/er/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes: every delimiter and keyword is
-//! ASCII, runs of non-ASCII text are runs of bytes of 128 and above, and characters are decoded
-//! whole wherever `\s` or the attribute pattern tests them, so token boundaries match. Each
-//! regular expression in Pele is a hand-written matcher below.
+//! A state machine equivalent to Mermaid's Jison lexer, ported from Pele's `er/lexer.ts` on UTF-8
+//! bytes: delimiters are ASCII and non-ASCII decodes whole, so token boundaries match.
 
 use super::tokens::T;
 use crate::util::chars::is_digit;

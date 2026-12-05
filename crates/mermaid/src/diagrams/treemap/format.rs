@@ -1,8 +1,5 @@
-//! The parts of d3-format's specifier that treemap values use: an optional `$`, `,` for
-//! thousands separators, a precision, and a type of `f`, `%`, `d`, `e` or none. Fill, alignment
-//! and width are read and ignored. Anything else falls back to the default, `,`. Port of Pele's
-//! `src/diagrams/treemap/format.ts`, with JavaScript's `toFixed`, `toExponential`, and
-//! `toPrecision` written out over the exact decimal value of a double.
+//! The d3-format specifier subset treemap values use; anything else falls back to `,`. Port of
+//! Pele's `treemap/format.ts`, with JS's `toFixed` and kin written over a double's exact decimal.
 
 use crate::util::chars::is_line_end;
 use crate::util::float::js_round;

@@ -24,18 +24,11 @@ pub struct WorkspaceSymbolClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub symbol_kind: Option<SymbolKindCapability>,
 
-    /// The client supports tags on `SymbolInformation`.
-    /// Clients supporting tags have to handle unknown tags gracefully.
-    ///
-    /// @since 3.16.0.
+    /// Clients must handle unknown tags gracefully.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TagSupport::deserialize_compat")]
     pub tag_support: Option<TagSupport<SymbolTag>>,
 
-    /// The client support partial workspace symbols. The client will send the
-    /// request `workspaceSymbol/resolve` to the server to resolve additional
-    /// properties.
-    ///
-    /// @since 3.17.0.
+    /// The client resolves additional properties via `workspaceSymbol/resolve`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolve_support: Option<WorkspaceSymbolResolveSupportCapability>,
 }
@@ -60,9 +53,6 @@ pub struct WorkspaceSymbolResolveSupportCapability {
     properties: Vec<String>,
 }
 
-/// A special workspace symbol that supports locations without a range.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceSymbol {
@@ -76,18 +66,11 @@ pub struct WorkspaceSymbol {
     #[serde(skip_serializing_if = "Option::is_none")]
     tags: Option<Vec<SymbolTag>>,
 
-    /// The name of the symbol containing this symbol. This information is for
-    /// user interface purposes (e.g. to render a qualifier in the user interface
-    /// if necessary). It can't be used to re-infer a hierarchy for the document
-    /// symbols.
+    /// For UI purposes only; it can't be used to re-infer a hierarchy.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub container_name: Option<String>,
 
-    /// The location of this symbol. Whether a server is allowed to
-    /// return a location without a range depends on the client
-    /// capability `workspace.symbol.resolveSupport`.
-    ///
-    /// See also `SymbolInformation.location`.
+    /// A location without a range requires the client capability `workspace.symbol.resolveSupport`.
     pub location: OneOf<Location, WorkspaceLocation>,
 
     /// A data entry field that is preserved on a workspace symbol between a

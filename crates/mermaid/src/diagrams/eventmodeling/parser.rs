@@ -370,11 +370,7 @@ fn statements<'a>(r: &mut Reader<'a>) -> Result<Vec<&'a str>, Error> {
     }
 }
 
-/// Parses event modeling `src` as Pele's `parseEventModel` does.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// As Pele's `parseEventModel`.
 pub(crate) fn parse_event_model(src: &str) -> Result<EventModelAst<'_>, Error> {
     let mut r =
         Reader::new(tokenize(src, EVENTMODELING_TOKENS, "eventmodeling")?, EVENTMODELING_TOKENS, "eventmodeling");

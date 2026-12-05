@@ -496,7 +496,7 @@ impl CreateTagModal {
         let workspace = self.workspace.clone();
         let success_message = format!("Created tag \"{tag_name}\" at {}", self.tag_target_commit_label());
         cx.spawn(async move |_, cx| {
-            repo.update(cx, |repo, _| repo.create_tag(tag_name, commit)).await??;
+            repo.update(cx, |repo, _| repo.create_tag(&tag_name, commit)).await??;
 
             workspace
                 .update(cx, |workspace, cx| {
@@ -656,14 +656,21 @@ impl RefPickerModal {
             editor
         });
 
-        let _editor_subscription =
+        let editor_subscription =
             cx.subscribe_in(&editor, window, |this, _editor, event: &editor::EditorEvent, window, cx| {
                 if matches!(event, editor::EditorEvent::BufferEdited(_)) {
                     this.lookup_commit_details(window, cx);
                 }
             });
 
-        Self { editor, repo, workspace, commit_details: None, lookup_task: None, _editor_subscription }
+        Self {
+            editor,
+            repo,
+            workspace,
+            commit_details: None,
+            lookup_task: None,
+            _editor_subscription: editor_subscription,
+        }
     }
 
     fn lookup_commit_details(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -740,7 +747,7 @@ impl RefPickerModal {
                     Ok(Err(_)) | Err(_) => {
                         workspace.update(cx, |workspace, cx| {
                             let error = anyhow::anyhow!("View commit failed");
-                            Self::show_git_error_toast(&git_ref_string, error, workspace, cx);
+                            Self::show_git_error_toast(&git_ref_string, &error, workspace, cx);
                         })?;
                     }
                 }
@@ -753,7 +760,7 @@ impl RefPickerModal {
 
     fn show_git_error_toast(
         _git_ref: &str,
-        error: anyhow::Error,
+        error: &anyhow::Error,
         workspace: &mut Workspace,
         cx: &mut Context<Workspace>,
     ) {
@@ -931,13 +938,22 @@ pub(crate) fn remote_action_menu(
 ) -> Entity<ContextMenu> {
     ContextMenu::build(window, cx, |context_menu, _, _| {
         context_menu
-            .when_some(keybinding_target, |el, keybinding_target| el.context(keybinding_target))
+            .when_some(keybinding_target, ContextMenu::context)
             .action("Fetch", git::Fetch.boxed_clone())
             .action("Pull", git::Pull.boxed_clone())
             .separator()
             .action("Push", git::Push.boxed_clone())
             .action("Push with Tags", git::PushWithTags.boxed_clone())
     })
+}
+
+fn render_count(count: u32) -> impl IntoElement {
+    h_flex()
+        .ml_neg_px()
+        .h(rems(0.875))
+        .overflow_hidden()
+        .px_0p5()
+        .child(Label::new(count.to_string()).size(LabelSize::XSmall).line_height_style(LineHeightStyle::UiLabel))
 }
 
 fn render_remote_button(
@@ -952,15 +968,6 @@ fn render_remote_button(
     let PrimaryRemoteAction { label, icon, ahead, behind, action, tooltip, command } =
         primary_remote_action(branch, show_fetch_button)?;
 
-    fn count(count: u32) -> impl IntoElement {
-        h_flex()
-            .ml_neg_px()
-            .h(rems(0.875))
-            .overflow_hidden()
-            .px_0p5()
-            .child(Label::new(count.to_string()).size(LabelSize::XSmall).line_height_style(LineHeightStyle::UiLabel))
-    }
-
     let is_in_progress = in_progress_operation.is_some();
     let menu_open = menu_handle.is_deployed();
 
@@ -973,10 +980,10 @@ fn render_remote_button(
                 h_flex()
                     .ml_neg_0p5()
                     .when(behind > 0, |this| {
-                        this.child(Icon::new(icons::ARROW_DOWN).size(IconSize::XSmall)).child(count(behind))
+                        this.child(Icon::new(icons::ARROW_DOWN).size(IconSize::XSmall)).child(render_count(behind))
                     })
                     .when(ahead > 0, |this| {
-                        this.child(Icon::new(icons::ARROW_UP).size(IconSize::XSmall)).child(count(ahead))
+                        this.child(Icon::new(icons::ARROW_UP).size(IconSize::XSmall)).child(render_count(ahead))
                     }),
             )
         })

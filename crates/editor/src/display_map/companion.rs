@@ -95,8 +95,8 @@ where
                     target_snapshot,
                     excerpt.source_buffer_snapshot,
                     target_buffer,
-                    source_excerpt_range.clone(),
-                    target_excerpt_range.clone(),
+                    source_excerpt_range,
+                    target_excerpt_range,
                     &patch,
                     excerpt.buffer_point_range,
                 ));
@@ -141,8 +141,8 @@ fn patch_for_excerpt(
     target_snapshot: &MultiBufferSnapshot,
     source_buffer_snapshot: &language::BufferSnapshot,
     target_buffer_snapshot: &language::BufferSnapshot,
-    source_excerpt_range: ExcerptRange<text::Anchor>,
-    target_excerpt_range: ExcerptRange<text::Anchor>,
+    source_excerpt_range: &ExcerptRange<text::Anchor>,
+    target_excerpt_range: &ExcerptRange<text::Anchor>,
     patch: &Patch<Point>,
     source_edited_range: Range<Point>,
 ) -> CompanionExcerptPatch {

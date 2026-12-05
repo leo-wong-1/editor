@@ -106,8 +106,7 @@ impl LspAdapter for TsgoLspAdapter {
         use lsp_types::CompletionItemKind as Kind;
         let label_len = item.label.len();
         let highlight_id = match item.kind? {
-            Kind::CLASS | Kind::INTERFACE | Kind::ENUM => language::highlight_id_for_name("type"),
-            Kind::CONSTRUCTOR => language::highlight_id_for_name("type"),
+            Kind::CLASS | Kind::INTERFACE | Kind::ENUM | Kind::CONSTRUCTOR => language::highlight_id_for_name("type"),
             Kind::CONSTANT => language::highlight_id_for_name("constant"),
             Kind::FUNCTION | Kind::METHOD => language::highlight_id_for_name("function"),
             Kind::PROPERTY | Kind::FIELD => language::highlight_id_for_name("property"),

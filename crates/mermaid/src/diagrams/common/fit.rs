@@ -8,9 +8,8 @@ use crate::text::label::trim;
 use crate::text::measure;
 use crate::util::chars::is_space;
 
-/// Lays out text the way Mermaid's journey and timeline draw it: as plain text in which only
-/// `<br>` is markup, so other tags and icon names show as written instead of being read as
-/// formatting.
+/// As Mermaid's journey and timeline draw text: only `<br>` is markup, so other tags and icon
+/// names show as written.
 pub(crate) fn plain_label(raw: Option<&str>, size: f64, max: f64, base: u8) -> Label {
     let text = raw.map(|raw| {
         let text = if raw.contains('<') { Cow::Owned(escape_tags(raw)) } else { Cow::Borrowed(raw) };

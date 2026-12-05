@@ -114,10 +114,6 @@ pub enum ItemBufferKind {
 pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
     type Event;
 
-    /// Returns the tab contents.
-    ///
-    /// By default this returns a [`Label`] that displays that text from
-    /// `tab_content_text`.
     fn tab_content(&self, params: TabContentParams, _window: &Window, cx: &App) -> AnyElement {
         let text = self.tab_content_text(params.detail.unwrap_or_default(), cx);
 
@@ -137,17 +133,10 @@ pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
         None
     }
 
-    /// Returns the tab tooltip text.
-    ///
-    /// Use this if you don't need to customize the tab tooltip content.
     fn tab_tooltip_text(&self, _: &App) -> Option<SharedString> {
         None
     }
 
-    /// Returns the tab tooltip content.
-    ///
-    /// By default this returns a Tooltip text from
-    /// `tab_tooltip_text`.
     fn tab_tooltip_content(&self, cx: &App) -> Option<TabTooltipContent> {
         self.tab_tooltip_text(cx).map(TabTooltipContent::Text)
     }
@@ -167,11 +156,8 @@ pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
         ItemBufferKind::None
     }
 
-    /// Returns the project path that should be treated as active for this item.
-    ///
-    /// Singleton items use their only project item by default. Items backed by
-    /// multiple buffers should override this to return the path for the buffer
-    /// under the primary cursor or otherwise selected sub-item.
+    /// Items backed by multiple buffers should return the path under the primary cursor or
+    /// selected sub-item.
     fn active_project_path(&self, cx: &App) -> Option<ProjectPath> {
         if self.buffer_kind(cx) != ItemBufferKind::Singleton {
             return None;
@@ -559,24 +545,19 @@ impl<T: Item> ItemHandle for Entity<T> {
 
             cx.on_focus_out(&self.read(cx).focus_handle(cx), window, move |workspace, _event, window, cx| {
                 if let Some(item) = weak_item.upgrade() {
-                    // Only trigger autosave if focus has truly left the item.
-                    // If focus is still within the item's hierarchy (e.g., moved to a context menu),
-                    // don't trigger autosave to avoid unwanted formatting and cursor jumps.
+                    // Skip if focus is still within the item (e.g. a context menu), to avoid
+                    // unwanted formatting and cursor jumps.
                     let focus_handle = item.item_focus_handle(cx);
                     if focus_handle.contains_focused(window, cx) {
                         return;
                     }
 
-                    // Add the item to a deferred save list. The actual save will happen when
-                    // focus lands on a pane or panel (via handle_pane_focused or
-                    // handle_panel_focused), or when the window deactivates.
-                    // This avoids saving when opening modals and skips saving if focus
-                    // returns to the same item.
+                    // Saved once focus lands on a pane or panel, or the window deactivates: avoids
+                    // saving when opening modals and skips it if focus returns to the item.
                     workspace.deferred_save_items.push(item.downgrade_item());
 
-                    // Defer the flush to ensure all focus events are processed first.
-                    // This is needed because on_focus_out fires before handle_pane_focused
-                    // when switching items.
+                    // Deferred so all focus events are processed: on_focus_out fires before
+                    // handle_pane_focused when switching items.
                     cx.defer_in(window, |workspace, window, cx| {
                         // Don't flush if a modal is active - the user might return
                         // to the original item when the modal is dismissed.
@@ -800,9 +781,7 @@ pub trait ProjectItem: Item {
     where
         Self: Sized;
 
-    /// A fallback handler, which will be called after [`project::ProjectItem::try_open`] fails,
-    /// with the error from that failure as an argument.
-    /// Allows to open an item that can gracefully display and handle errors.
+    /// Called after [`project::ProjectItem::try_open`] fails, to open an item displaying the error.
     fn for_broken_project_item(
         _abs_path: &Path,
         _e: &anyhow::Error,

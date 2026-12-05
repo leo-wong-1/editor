@@ -1,4 +1,5 @@
 use gpui::Context;
+use gpui::Entity;
 use gpui::Window;
 use text::BufferId;
 
@@ -19,7 +20,7 @@ impl Editor {
         if !self.lsp_data_enabled() || !self.use_document_folding_ranges {
             return;
         }
-        let Some(project) = self.project.as_ref().map(|p| p.downgrade()) else {
+        let Some(project) = self.project.as_ref().map(Entity::downgrade) else {
             return;
         };
 

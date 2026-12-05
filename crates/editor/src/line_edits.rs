@@ -78,7 +78,7 @@ impl Editor {
         self.transact(window, cx, |this, window, cx| {
             this.select_autoclose_pair(window, cx);
 
-            let linked_edits = this.linked_edits_for_selections(Arc::from(""), cx);
+            let linked_edits = this.linked_edits_for_selections(&Arc::from(""), cx);
 
             let display_map = this.display_snapshot(cx);
             let mut selections = this.selections.all::<MultiBufferPoint>(&display_map);
@@ -131,7 +131,7 @@ impl Editor {
                     }
                 });
             });
-            let linked_edits = this.linked_edits_for_selections(Arc::from(""), cx);
+            let linked_edits = this.linked_edits_for_selections(&Arc::from(""), cx);
             this.insert("", window, cx);
             linked_edits.apply(cx);
 
@@ -318,9 +318,7 @@ impl Editor {
             end_row -= 1;
         }
 
-        // Avoid re-indenting a row that has already been indented by a
-        // previous selection, but still update this selection's column
-        // to reflect that indentation.
+        // Don't re-indent a row a previous selection already indented, but still shift this selection's column.
         if delta_for_start_row > 0 {
             start_row += 1;
             selection.start.column += delta_for_start_row;
@@ -535,9 +533,7 @@ impl Editor {
             let end = if selection.start.row == selection.end.row {
                 MultiBufferRow(selection.start.row + 1)
             } else if selection.end.column == 0 {
-                // If the selection ends at the start of a line, it's logically at the end of the
-                // previous line (plus its newline).
-                // Don't include the end line unless there's only one line selected.
+                // Ending at a line start logically ends the previous line; exclude the end line unless only one line.
                 if selection.start.row + 1 == selection.end.row {
                     MultiBufferRow(selection.end.row)
                 } else {
@@ -594,7 +590,7 @@ impl Editor {
                             let comment_prefixes = language_scope
                                 .line_comment_prefixes()
                                 .iter()
-                                .map(|p| p.as_ref())
+                                .map(AsRef::as_ref)
                                 .chain(block_prefixes)
                                 .map(|prefix| (prefix, false));
                             let all_prefixes = comment_prefixes
@@ -952,9 +948,7 @@ impl Editor {
                 let mut text = buffer.text_for_range(start..end).collect::<String>();
 
                 let insert_location = if upwards {
-                    // When duplicating upward, we need to insert before the current line.
-                    // If we're on the last line and it doesn't end with a newline,
-                    // we need to add a newline before the duplicated content.
+                    // On a last line without a trailing newline, upward duplication needs a leading newline.
                     let needs_leading_newline =
                         rows.end.0 >= buffer.max_point().row && buffer.max_point().column > 0 && !text.ends_with('\n');
 

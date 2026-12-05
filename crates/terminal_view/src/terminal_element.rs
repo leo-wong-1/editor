@@ -202,9 +202,8 @@ impl BatchedTextRun {
     }
 }
 
-/// Block element glyphs are painted on a subcell grid: each terminal cell is
-/// divided into 8 columns (for eighth blocks) and 24 lines (LCM of the 8-way
-/// splits of eighth blocks and the 3-way splits of sextants).
+/// 8 columns for eighth blocks; 24 lines is the LCM of eighth blocks' 8-way and
+/// sextants' 3-way splits.
 const BLOCK_SUBCELL_COLUMNS: i32 = 8;
 const BLOCK_SUBCELL_LINES: i32 = 24;
 
@@ -364,8 +363,6 @@ fn merge_background_regions(regions: Vec<BackgroundRegion>) -> Vec<BackgroundReg
     merged
 }
 
-/// The GPUI element that paints the terminal.
-/// We need to keep a reference to the model for mouse events, do we need it for any other terminal stuff, or can we move that to connection?
 pub(crate) struct TerminalElement {
     terminal: Entity<Terminal>,
     terminal_view: Entity<TerminalView>,
@@ -389,7 +386,7 @@ impl TerminalElement {
         terminal: Entity<Terminal>,
         terminal_view: Entity<TerminalView>,
         workspace: WeakEntity<Workspace>,
-        focus: FocusHandle,
+        focus: &FocusHandle,
         focused: bool,
         cursor_visible: bool,
     ) -> TerminalElement {
@@ -402,7 +399,7 @@ impl TerminalElement {
             cursor_visible,
             interactivity: Interactivity::default(),
         }
-        .track_focus(&focus)
+        .track_focus(focus)
     }
 
     fn layout_grid<T: TerminalLayoutCell>(
@@ -631,14 +628,8 @@ impl TerminalElement {
         })
     }
 
-    /// Checks if a character is a decorative block/box-like character that should
-    /// preserve its exact colors without contrast adjustment.
-    ///
-    /// This specifically targets characters used as visual connectors, separators,
-    /// and borders where color matching with adjacent backgrounds is critical.
-    /// Regular icons (git, folders, etc.) are excluded as they need to remain readable.
-    ///
-    /// Fixes https://github.com/zed-industries/zed/issues/34234.
+    /// Connectors, separators and borders keep exact colors to match adjacent backgrounds;
+    /// icons are excluded so they stay readable (zed#34234).
     const fn is_decorative_character(ch: char) -> bool {
         matches!(
             ch as u32,
@@ -657,22 +648,14 @@ impl TerminalElement {
         )
     }
 
-    /// Whether the application explicitly picked this foreground color and does not
-    /// want it adjusted for contrast: 24-bit true color (`\e[38;2;R;G;Bm`) or a
-    /// specific entry in the 256-color palette (`\e[38;5;Nm`) where N >= 16 (the
-    /// 6x6x6 cube at 16..=231 and the 24-step grayscale ramp at 232..=255).
-    /// Indices 0..=15 still go through contrast adjustment since those map to
-    /// theme-defined ANSI colors that can clash with the theme background.
+    /// True color or 256-palette entries >= 16 are exact; 0..=15 map to theme ANSI colors
+    /// that can clash with the background, so they still get contrast adjustment.
     const fn is_app_chosen_exact_color(fg: Color) -> bool {
         terminal_is_app_chosen_exact_color(fg)
     }
 
-    /// Returns the filled subcells of a sextant character as a bitmap, where
-    /// bit `row * 2 + column` is set when that 2x3 subcell is filled.
-    ///
-    /// U+1FB00..=U+1FB3B enumerate all 2x3 fill combinations except the four
-    /// that already exist as Block Elements (empty, `▌` = 0b010101,
-    /// `▐` = 0b101010, and `█` = 0b111111), hence the gap adjustments.
+    /// Bit `row * 2 + column` per 2x3 subcell. U+1FB00.. skips the four combinations that are
+    /// already Block Elements (empty, `▌`, `▐`, `█`), hence the gap adjustments.
     fn sextant_char_to_filled_bits(ch: char) -> Option<u8> {
         let offset = (ch as u32).checked_sub(0x1FB00)?;
         if offset > 0x3B {
@@ -724,8 +707,7 @@ impl TerminalElement {
         })
     }
 
-    /// Approximates the shade characters `░▒▓` with the foreground color at
-    /// reduced opacity instead of the stipple patterns fonts use, trading
+    /// Foreground at reduced opacity instead of fonts' stipple patterns, trading
     /// pattern fidelity for seamless cell coverage.
     const fn shade_char_to_opacity(ch: char) -> Option<f32> {
         match ch {
@@ -997,7 +979,7 @@ impl Element for TerminalElement {
             style.size.width = relative(1.).into();
             style.size.height = relative(1.).into();
 
-            window.request_layout(style, None, cx)
+            window.request_layout(&style, None, cx)
         });
         (layout_id, ())
     }
@@ -1073,9 +1055,7 @@ impl Element for TerminalElement {
                 size.width -= gutter;
                 let available_height = size.height;
 
-                // https://github.com/zed-industries/zed/issues/2750
-                // if the terminal is one column wide, rendering 🦀
-                // causes alacritty to misbehave.
+                // A one-column terminal makes alacritty misbehave rendering 🦀 (zed#2750).
                 if size.width < cell_width * 2.0 {
                     size.width = cell_width * 2.0;
                 }
@@ -1106,9 +1086,8 @@ impl Element for TerminalElement {
                     origin.y += padding;
                 }
 
-                // Snap to device pixels to avoid subpixel jitter while resizing.
-                // Terminal rendering is grid-based; allowing fractional origins can cause the
-                // glyph rasterization to shift between frames, which looks like flicker.
+                // Snap to device pixels: fractional origins shift glyph rasterization between
+                // frames, which flickers while resizing.
                 let scale_factor = window.scale_factor();
                 let snap_px = |value: Pixels| Pixels::from((f32::from(value) * scale_factor).floor() / scale_factor);
                 origin.x = snap_px(origin.x);
@@ -1155,7 +1134,7 @@ impl Element for TerminalElement {
 
             // searches, highlights to a single range representations
             // The active match is the selected one; it takes the active fill instead of the selection's.
-            let selected_range = selection.map(|selection| selection.point_range());
+            let selected_range = selection.map(terminal::SelectionRange::point_range);
             let active_match = selected_range.and_then(|selected| search_matches.binary_search(&selected).ok());
             let mut relative_highlighted_ranges = Vec::new();
             for (ix, search_match) in search_matches.iter().enumerate() {
@@ -1181,18 +1160,13 @@ impl Element for TerminalElement {
 
             // then have that representation be converted to the appropriate highlight data structure
 
-            // Calculate the intersection of the terminal's bounds with the current
-            // content mask (the visible viewport after all parent clipping).
-            // This allows us to only render cells that are actually visible, which is
-            // critical for performance when the terminal is partially clipped.
+            // Render only cells inside the content mask, critical for performance when the
+            // terminal is partially clipped.
             let content_bounds = dimensions.bounds;
             let visible_bounds = window.content_mask().bounds;
             let intersection = visible_bounds.intersect(&content_bounds);
 
-            // If the terminal is entirely outside the viewport, skip all cell processing.
-            // This handles the case where the terminal has been scrolled past (above or
-            // below the viewport), similar to the editor fix in PR #45077 where start_row
-            // could exceed max_row when the editor was positioned above the viewport.
+            // Skip all cell processing when the terminal is scrolled entirely out of the viewport.
             let (rects, batched_text_runs, block_element_rects) =
                 if intersection.size.height <= px(0.) || intersection.size.width <= px(0.) {
                     (Vec::new(), Vec::new(), Vec::new())
@@ -1208,18 +1182,13 @@ impl Element for TerminalElement {
                         spotlight.as_ref(),
                     )
                 } else {
-                    // Calculate which screen rows are visible based on pixel positions.
-                    // We filter by screen position (enumerated line group index), not by the
-                    // cell's internal line number (which can be negative for scrollback
-                    // history).
+                    // Filter by screen row (line group index), not the cell's line number,
+                    // which is negative in scrollback.
                     let rows_above_viewport =
                         f32::from((intersection.top() - content_bounds.top()).max(px(0.)) / line_height_px) as usize;
                     let visible_row_count = f32::from((intersection.size.height / line_height_px).ceil()) as usize + 1;
 
                     TerminalElement::layout_grid(
-                        // Group cells by line and filter to only the visible screen rows.
-                        // skip() and take() work on enumerated line groups (screen position),
-                        // making this work regardless of the actual cell.point.line values.
                         cells
                             .iter()
                             .chunk_by(|c| c.point.line)
@@ -1254,9 +1223,8 @@ impl Element for TerminalElement {
                 )
             };
 
-            // For whitespace, use cell width to avoid cursor stretching.
-            // For other characters, use the larger of shaped width and cell width
-            // to properly cover wide characters like emojis.
+            // Whitespace uses the cell width to avoid stretching; wide characters like
+            // emojis take their shaped width.
             let cursor_width = if cursor_char.is_whitespace() {
                 dimensions.cell_width()
             } else {
@@ -1273,11 +1241,11 @@ impl Element for TerminalElement {
                 let focused = self.focused;
                 ime_cursor_bounds.map(move |bounds| {
                     let (shape, text) = match cursor.shape {
-                        CursorShape::Block if !focused => (EditorCursorShape::Hollow, None),
+                        CursorShape::Block | CursorShape::Underline | CursorShape::Bar if !focused => {
+                            (EditorCursorShape::Hollow, None)
+                        }
                         CursorShape::Block => (EditorCursorShape::Block, Some(cursor_text)),
-                        CursorShape::Underline if !focused => (EditorCursorShape::Hollow, None),
                         CursorShape::Underline => (EditorCursorShape::Underline, None),
-                        CursorShape::Bar if !focused => (EditorCursorShape::Hollow, None),
                         CursorShape::Bar => (EditorCursorShape::Bar, None),
                         CursorShape::HollowBlock => (EditorCursorShape::Hollow, None),
                         CursorShape::Hidden => unreachable!(),
@@ -1477,9 +1445,7 @@ impl InputHandler for TerminalInputHandler {
         _: &mut Window,
         _: &mut App,
     ) -> Option<UTF16Selection> {
-        // Always return a valid selection for IME positioning,
-        // even in ALT_SCREEN mode (fullscreen TUI apps like opencode, vim, etc.)
-        // The terminal still has a cursor position that should be used for IME candidate window placement.
+        // Even in ALT_SCREEN mode, the cursor position places the IME candidate window.
         Some(UTF16Selection { range: 0..0, reversed: false })
     }
 
@@ -1595,24 +1561,8 @@ fn to_highlighted_range_lines(
     layout: &LayoutState,
     origin: GpuiPoint<Pixels>,
 ) -> Option<(Pixels, Vec<HighlightedRangeLine>)> {
-    // Step 1. Normalize the points to be viewport relative.
-    // When display_offset = 1, here's how the grid is arranged:
-    //-2,0 -2,1...
-    //--- Viewport top
-    //-1,0 -1,1...
-    //--------- Terminal Top
-    // 0,0  0,1...
-    // 1,0  1,1...
-    //--- Viewport Bottom
-    // 2,0  2,1...
-    //--------- Terminal Bottom
-
-    // Normalize to viewport relative, from terminal relative.
-    // lines are i32s, which are negative above the top left corner of the terminal
-    // If the user has scrolled, we use the display_offset to tell us which offset
-    // of the grid data we should be looking at. But for the rendering step, we don't
-    // want negatives. We want things relative to the 'viewport' (the area of the grid
-    // which is currently shown according to the display offset)
+    // Grid lines are negative above the terminal top when scrolled; rendering wants
+    // them relative to the viewport instead.
     let display_offset = i32::try_from(layout.display_offset).unwrap_or(i32::MAX);
     let unclamped_start_line = range.start().line.saturating_add(display_offset);
     let unclamped_start_column = range.start().column;

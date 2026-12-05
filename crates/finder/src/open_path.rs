@@ -152,12 +152,12 @@ impl OpenPathPrompt {
         cx: &mut Context<Workspace>,
     ) {
         workspace.toggle_modal(window, cx, |window, cx| {
-            let delegate = OpenPathDelegate::new(tx, lister.clone(), creating_path).show_hidden();
-            let picker = Picker::uniform_list(delegate, window, cx);
             let mut query = lister.default_query(cx);
             if let Some(suggested_name) = suggested_name {
                 query.push_str(&suggested_name);
             }
+            let delegate = OpenPathDelegate::new(tx, lister, creating_path).show_hidden();
+            let picker = Picker::uniform_list(delegate, window, cx);
             picker.set_query(&query, window, cx);
             picker
         });
@@ -315,8 +315,7 @@ impl PickerDelegate for OpenPathDelegate {
                         !input_is_empty
                             && match &picker.delegate.directory_state {
                                 DirectoryState::List { error, .. } => error.is_none(),
-                                DirectoryState::Create { .. } => false,
-                                DirectoryState::None { .. } => false,
+                                DirectoryState::Create { .. } | DirectoryState::None { .. } => false,
                             }
                     })
                     .unwrap_or(false);

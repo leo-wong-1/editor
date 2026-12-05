@@ -68,7 +68,8 @@
     Double-click in a multibuffer selects a word like in a single file.
   - Search: starts with no options set, searches as you type, wraps around,
     no smartcase, and the status bar search button is always shown. Search
-    seeds its query from the word under the cursor; in a split diff, project
+    seeds its query from the word under the cursor (the text finder only from
+    an explicit selection); in a split diff, project
     search seeds from the side last focused, like buffer search.
   - Navigation: when go to definition (action or cmd-click) finds nothing
     else, it tries go to declaration, so an impl item jumps to its trait
@@ -489,6 +490,29 @@
 - The newest selection is identified by selection id during layout, not by
   comparing resolved ranges.
 - A wrap guide sits at its column times the shaped width of one space.
+
+## Display map
+
+- Layers, bottom up: inlay → fold → tab → wrap → block, under `DisplayMap`.
+  Each turns the text of the layer below into its own coordinate space.
+- Every layer has the same shape: a `Transform` sum tree whose summary holds
+  `input` (layer below) and `output` (layer above) text summaries, a
+  `Snapshot`, `<a>_point_to_<b>_point` conversions, row and chunk iterators,
+  and `sync(snapshot, edits_below) -> (snapshot, edits_here)`.
+- An `Edit` is a region to invalidate, not a description of the change; one
+  edit covering everything would be correct, only slower.
+
+## Invisibles
+
+- Highlighted: ASCII controls (shown with their control glyphs), Unicode
+  whitespace, blank non-space characters (U+2800, U+115F, U+1160, U+3164,
+  U+FFA0, U+FFFC), Format characters and invisible nonspacing marks; all but
+  controls are replaced by a space.
+- Not highlighted: unassigned codepoints (the font already shows a
+  replacement), emoji flag tags U+E0020..U+E007F, and U+3000 ideographic space
+  (already shows wide).
+- U+200D and nonspacing marks are highlighted but kept in the string, since
+  they combine; mid-glyph highlights are ignored by the font system.
 
 ## Markdown
 

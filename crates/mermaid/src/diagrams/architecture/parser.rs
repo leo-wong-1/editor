@@ -60,10 +60,8 @@ const fn word(text: &'static str) -> TokenType {
     TokenType { longer: &[t::ID], ..literal(text) }
 }
 
-/// Mermaid's architecture tokens, in matching order.
-///
-/// The direction letters come before identifiers and have no longer alternative, so Mermaid
-/// reads an id that starts with L, R, T or B as a direction followed by the rest.
+/// In matching order. Direction letters come before identifiers, so Mermaid reads an id starting
+/// with L, R, T or B as a direction followed by the rest.
 const ARCHITECTURE_TOKENS: &[TokenType] = &[
     word("architecture-beta"),
     word("junction"),
@@ -347,11 +345,6 @@ fn unescape(text: &str, quote: char) -> String {
     out
 }
 
-/// Parses an architecture document.
-///
-/// # Errors
-///
-/// Returns a syntax error for text Mermaid's grammar rejects.
 pub(crate) fn parse_architecture(src: &str) -> Result<ArchitectureAst, Error> {
     let mut r = Reader::new(tokenize(src, ARCHITECTURE_TOKENS, "architecture")?, ARCHITECTURE_TOKENS, "architecture");
     let mut ast = ArchitectureAst::default();

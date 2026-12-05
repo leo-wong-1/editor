@@ -1,9 +1,5 @@
-// Cursor animation physics adapted from vscode-neovide-cursor:
-// https://github.com/LengineerC/vscode-neovide-cursor
-//
-// Copyright (c) 2025 LengineerC
-// Licensed under the MIT License:
-// https://github.com/LengineerC/vscode-neovide-cursor/blob/main/LICENSE
+// Cursor animation physics adapted from https://github.com/LengineerC/vscode-neovide-cursor
+// Copyright (c) 2025 LengineerC, MIT License (see the repository's LICENSE).
 
 use std::array;
 use std::ops::Add;
@@ -322,11 +318,8 @@ pub(crate) struct CursorMotionStates {
 
 impl CursorMotionStates {
     pub(crate) fn reconcile_newest_selection(&mut self, newest_selection_id: Option<usize>) {
-        // Mouse selection begins with a fresh pending selection id. Seed that id from an
-        // independent snapshot of the previous newest cursor's geometry and velocity. The
-        // snapshot survives selection replacement and visibility filtering, so click animation
-        // does not depend on whether a render-time SelectionLayout happens to compare equal to
-        // the pending selection.
+        // Mouse selection starts with a fresh pending id; seed it from a snapshot of the previous newest cursor
+        // so click animation doesn't depend on render-time SelectionLayout equality.
         if let Some(newest_selection_id) = newest_selection_id
             && self.newest_selection_id != Some(newest_selection_id)
             && !self.states.contains_key(&newest_selection_id)

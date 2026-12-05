@@ -2,13 +2,8 @@ use std::iter;
 
 use smallvec::SmallVec;
 
-/// An identifier for a position in a ordered collection.
-///
-/// Allows prepending and appending without needing to renumber existing locators
-/// using `Locator::between(lhs, rhs)`.
-///
-/// The initial location for a collection should be `Locator::between(Locator::min(), Locator::max())`,
-/// leaving room for items to be inserted before and after it.
+/// `Locator::between` allows inserting without renumbering; start a collection with
+/// `between(min(), max())` to leave room on both sides.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Locator(SmallVec<[u64; 2]>);
 

@@ -46,10 +46,10 @@ impl GitPanel {
 
                 let remote_message = repo.update(cx, |repo, cx| repo.fetch(FetchOptions::All, cx)).await?;
                 this.update(cx, |this, cx| match remote_message {
-                    Ok(remote_message) => this.show_remote_output(RemoteAction::Fetch, remote_message, cx),
+                    Ok(remote_message) => this.show_remote_output(&RemoteAction::Fetch, remote_message, cx),
                     Err(e) => {
                         log::error!("Error while fetching {e:?}");
-                        this.show_error_toast(RemoteAction::Fetch.name(), e, cx);
+                        this.show_error_toast(RemoteAction::Fetch.name(), &e, cx);
                     }
                 })
                 .ok();
@@ -82,7 +82,7 @@ impl GitPanel {
                 Ok(remote) => remote,
                 Err(e) => {
                     log::error!("Failed to get current remote: {e}");
-                    this.update(cx, |this, cx| this.show_error_toast("pull", e, cx)).ok();
+                    this.update(cx, |this, cx| this.show_error_toast("pull", &e, cx)).ok();
                     return Ok(());
                 }
             };
@@ -102,10 +102,10 @@ impl GitPanel {
 
             let action = RemoteAction::Pull(remote);
             this.update(cx, |this, cx| match remote_message {
-                Ok(remote_message) => this.show_remote_output(action, remote_message, cx),
+                Ok(remote_message) => this.show_remote_output(&action, remote_message, cx),
                 Err(e) => {
                     log::error!("Error while pulling {e:?}");
-                    this.show_error_toast(action.name(), e, cx);
+                    this.show_error_toast(action.name(), &e, cx);
                 }
             })
             .ok();
@@ -141,7 +141,7 @@ impl GitPanel {
                 Ok(remote) => remote,
                 Err(e) => {
                     log::error!("Failed to get current remote: {e}");
-                    this.update(cx, |this, cx| this.show_error_toast("push", e, cx)).ok();
+                    this.update(cx, |this, cx| this.show_error_toast("push", &e, cx)).ok();
                     return Ok(());
                 }
             };
@@ -168,10 +168,10 @@ impl GitPanel {
 
             let action = RemoteAction::Push(branch.name().to_owned().into(), remote);
             this.update(cx, |this, cx| match remote_output {
-                Ok(remote_message) => this.show_remote_output(action, remote_message, cx),
+                Ok(remote_message) => this.show_remote_output(&action, remote_message, cx),
                 Err(e) => {
                     log::error!("Error while pushing {e:?}");
-                    this.show_error_toast(action.name(), e, cx);
+                    this.show_error_toast(action.name(), &e, cx);
                 }
             })?;
 
@@ -180,10 +180,8 @@ impl GitPanel {
         .detach_and_log_err(cx);
     }
 
-    /// Updates git's configuration, adding the directory of the current
-    /// worktree to the `safe.directory` config, ensuring that, even if the user
-    /// that's running the application is not the owner of `.git/`, it can still
-    /// read the repository's contents.
+    /// Adds the worktree to `safe.directory`, so the repository is readable even
+    /// when the user doesn't own `.git/`.
     pub(super) fn add_safe_directory(&self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(active_repository) = &self.active_repository else {
             return;
@@ -204,7 +202,7 @@ impl GitPanel {
         // On success the global git config watcher rescans the repositories.
         cx.spawn(async move |git_panel, cx| {
             if let Err(error) = git_config.await {
-                git_panel.update(cx, |git_panel, cx| git_panel.show_error_toast("config", error, cx)).ok();
+                git_panel.update(cx, |git_panel, cx| git_panel.show_error_toast("config", &error, cx)).ok();
             }
         })
         .detach();
@@ -248,8 +246,8 @@ impl GitPanel {
 
             let output = repo.update(cx, |repo, _| repo.rebase(action)).await?;
             this.update(cx, |this, cx| match output {
-                Ok(output) => this.show_remote_output(RemoteAction::Rebase(action), output, cx),
-                Err(e) => this.show_error_toast(action.name(), e, cx),
+                Ok(output) => this.show_remote_output(&RemoteAction::Rebase(action), output, cx),
+                Err(e) => this.show_error_toast(action.name(), &e, cx),
             })
             .ok();
 
@@ -291,13 +289,13 @@ impl GitPanel {
         async move { only_remote(remotes?.await??) }
     }
 
-    fn show_remote_output(&self, action: RemoteAction, info: RemoteCommandOutput, cx: &mut Context<Self>) {
+    fn show_remote_output(&self, action: &RemoteAction, info: RemoteCommandOutput, cx: &mut Context<Self>) {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
 
         workspace.update(cx, |workspace, cx| {
-            let SuccessMessage { message, style } = remote_output::format_output(&action, info);
+            let SuccessMessage { message, style } = remote_output::format_output(action, info);
             let workspace_weak = cx.weak_entity();
             let operation = action.name();
 
@@ -322,9 +320,8 @@ impl GitPanel {
     }
 }
 
-/// Pull and Push never ask which remote to use: among several candidates (a branch
-/// without a configured remote in a repository with several) it is `origin`, as
-/// git itself defaults to, and an error when there is no `origin`.
+/// Pull and Push never ask which remote to use: among several it is `origin`, as git
+/// itself defaults to, and an error when there is no `origin`.
 fn only_remote(mut remotes: Vec<Remote>) -> anyhow::Result<Remote> {
     match remotes.len() {
         0 => anyhow::bail!("No remote: add one with `git remote add <name> <url>`"),

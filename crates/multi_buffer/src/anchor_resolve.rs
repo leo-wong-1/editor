@@ -118,9 +118,7 @@ impl MultiBufferSnapshot {
         }
     }
 
-    /// Maps an anchor's excerpt-space position to its output-space position by
-    /// walking the diff transforms. The cursor is shared across consecutive
-    /// calls, so it may already be partway through the transform list.
+    /// The cursor is shared across consecutive calls, so it may already be partway through the transforms.
     fn summary_for_anchor_with_excerpt_position<MBD>(
         &self,
         anchor: ExcerptAnchor,
@@ -178,9 +176,7 @@ impl MultiBufferSnapshot {
                     }
                 }
             } else {
-                // On a BufferContent (or no transform). If the anchor
-                // carries a diff_base_anchor it needs a DeletedHunk, so
-                // advance to find one.
+                // An anchor with a diff_base_anchor needs a DeletedHunk, so advance to find one.
                 if at_transform_end
                     && (anchor.diff_base_anchor.is_some()
                         || matches!(
@@ -462,13 +458,13 @@ impl MultiBufferSnapshot {
         }
     }
 
-    /// Lifts a buffer anchor to a multibuffer anchor without checking against excerpt boundaries. Returns `None` if there are no excerpts for the buffer.
+    /// Doesn't check excerpt boundaries; `None` if the buffer has no excerpts.
     pub fn anchor_in_buffer(&self, anchor: text::Anchor) -> Option<Anchor> {
         let path_key_index = self.path_key_index_for_buffer(anchor.buffer_id)?;
         Some(Anchor::in_buffer(path_key_index, anchor))
     }
 
-    /// Lifts a buffer anchor range to a multibuffer anchor range without checking against excerpt boundaries. Returns `None` if there are no excerpts for the buffer.
+    /// Doesn't check excerpt boundaries; `None` if the buffer has no excerpts.
     pub fn anchor_range_in_buffer(&self, range: Range<text::Anchor>) -> Option<Range<Anchor>> {
         if range.start.buffer_id != range.end.buffer_id {
             return None;

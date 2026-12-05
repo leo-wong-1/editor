@@ -82,7 +82,7 @@ pub(crate) struct GitPicker {
     width: Rems,
     branch_list: Option<Entity<BranchList>>,
     stash_list: Option<Entity<StashList>>,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
     popover_style: bool,
 }
 
@@ -114,7 +114,7 @@ impl GitPicker {
             width,
             branch_list: None,
             stash_list: None,
-            _subscriptions: Vec::new(),
+            subscriptions: Vec::new(),
             popover_style,
         };
 
@@ -153,7 +153,7 @@ impl GitPicker {
                 }
             });
 
-            self._subscriptions.push(subscription);
+            self.subscriptions.push(subscription);
             self.branch_list = Some(branch_list);
         }
         self.branch_list.clone().expect("branch list was just set")
@@ -179,7 +179,7 @@ impl GitPicker {
                 }
             });
 
-            self._subscriptions.push(subscription);
+            self.subscriptions.push(subscription);
             self.stash_list = Some(stash_list);
         }
         self.stash_list.clone().expect("stash list was just set")

@@ -71,10 +71,8 @@ pub fn indent_guides(indent_size: Pixels, colors: IndentGuideColors) -> IndentGu
 }
 
 impl IndentGuides {
-    /// Sets a horizontal offset applied to every guide, used to line the guides
-    /// up with the icon column of the list's rows. Ignored when a custom render
-    /// function is set via [`Self::with_render_fn`], which is responsible for its
-    /// own positioning.
+    /// Lines the guides up with the rows' icon column. Ignored with [`Self::with_render_fn`],
+    /// which positions guides itself.
     pub const fn with_left_offset(mut self, left_offset: Pixels) -> Self {
         self.left_offset = left_offset;
         self
@@ -215,9 +213,7 @@ mod uniform_list {
             cx: &mut App,
         ) -> AnyElement {
             let includes_trailing_indent = visible_range.end < item_count;
-            // Check if we have entries after the visible range,
-            // if so extend the visible range so we can fetch a trailing indent,
-            // which is needed to compute indent guides correctly.
+            // A trailing indent past the visible range is needed to compute the guides correctly.
             if includes_trailing_indent {
                 visible_range.end += 1;
             }
@@ -290,7 +286,7 @@ impl Element for IndentGuidesElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (gpui::LayoutId, Self::RequestLayoutState) {
-        (window.request_layout(gpui::Style::default(), [], cx), ())
+        (window.request_layout(&gpui::Style::default(), [], cx), ())
     }
 
     fn prepaint(
@@ -395,8 +391,7 @@ impl Element for IndentGuidesElement {
                                         cx.notify(current_view);
                                     }
                                 }
-                                (None, Some(_)) => cx.notify(current_view),
-                                (Some(_), None) => cx.notify(current_view),
+                                (None, Some(_)) | (Some(_), None) => cx.notify(current_view),
                                 (None, None) => {}
                             }
                         }

@@ -42,12 +42,7 @@ pub enum Priority {
     Low,
 }
 
-/// Task is a primitive that allows work to happen in the background.
-///
-/// It implements [`Future`] so you can `.await` on it.
-///
-/// If you drop a task it will be cancelled immediately. Calling [`Task::detach`] allows
-/// the task to continue running, but with no way to return a value.
+/// Dropping a task cancels it immediately; [`Task::detach`] lets it run on with no way to return a value.
 #[must_use]
 pub struct Task<T>(TaskState<T>);
 
@@ -117,9 +112,7 @@ pub struct ForegroundExecutor {
     not_send: PhantomData<Rc<()>>,
 }
 
-/// Extension trait for `Task<Result<T, E>>` that adds `detach_and_log_err` with an `&App` context.
-///
-/// This trait is automatically implemented for all `Task<Result<T, E>>` types.
+/// Adds `detach_and_log_err` with an `&App` context to every `Task<Result<T, E>>`.
 pub trait TaskExt<T, E> {
     /// Run the task to completion in the background and log any errors that occur.
     // lint: expect(module_cycle)
@@ -167,10 +160,7 @@ impl BackgroundExecutor {
         Task(TaskState::Spawned(task))
     }
 
-    /// Runs background tasks that may borrow from their environment and waits for all of them to complete.
-    ///
-    /// Dropping the returned future cancels its tasks and synchronously waits for their futures to
-    /// be destroyed before returning.
+    /// Dropping the returned future cancels its tasks and synchronously waits for their futures to be destroyed.
     pub async fn scoped<'scope, F>(&self, scheduler: F)
     where
         F: FnOnce(&mut Scope<'scope>),
@@ -186,11 +176,7 @@ impl BackgroundExecutor {
         }
     }
 
-    /// Runs prioritized background tasks that may borrow from their environment and waits for all
-    /// of them to complete.
-    ///
-    /// Dropping the returned future cancels its tasks and synchronously waits for their futures to
-    /// be destroyed before returning.
+    /// Dropping the returned future cancels its tasks and synchronously waits for their futures to be destroyed.
     pub async fn scoped_priority<'scope, F>(&self, priority: Priority, scheduler: F)
     where
         F: FnOnce(&mut Scope<'scope>),
@@ -211,9 +197,7 @@ impl BackgroundExecutor {
         Instant::now()
     }
 
-    /// Returns a task that will complete after the given duration.
-    /// Depending on other concurrent tasks the elapsed duration may be longer
-    /// than requested.
+    /// May take longer than requested depending on other concurrent tasks.
     pub fn timer(&self, duration: Duration) -> Task<()> {
         if duration.is_zero() {
             return Task::ready(());
@@ -351,9 +335,8 @@ where
                 "local task dropped by a thread that didn't spawn it. Task spawned at {}",
                 self.location
             );
-            // SAFETY: `inner` is wrapped in `ManuallyDrop`, so this is the only
-            // place it is dropped. The thread check above ensures local futures
-            // are dropped on the thread that created them.
+            // SAFETY: `inner` is `ManuallyDrop` and dropped only here; the thread check above keeps local futures
+            // dropped on their creating thread.
             unsafe {
                 ManuallyDrop::drop(&mut self.inner);
             }
@@ -364,28 +347,23 @@ where
         type Output = F::Output;
 
         fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-            // SAFETY: We don't move any fields out of `self`; this mutable
-            // reference is only used to check metadata and to project the pin to
-            // `inner` below.
+            // SAFETY: nothing is moved out of `self`; it only reads metadata and projects the pin to `inner`.
             let this = unsafe { self.get_unchecked_mut() };
             assert!(
                 this.id == thread_id(),
                 "local task polled by a thread that didn't spawn it. Task spawned at {}",
                 this.location
             );
-            // SAFETY: `inner` is structurally pinned by `Checked`; after
-            // `Checked` is pinned, `inner` is never moved. The thread check
-            // above ensures the local future is only polled by its spawning
-            // thread.
+            // SAFETY: `inner` is structurally pinned and never moved; the thread check above keeps the local future
+            // polled only by its spawning thread.
             unsafe { Pin::new_unchecked(&mut *this.inner).poll(cx) }
         }
     }
 
     let future = Checked { id: thread_id(), inner: ManuallyDrop::new(future), location };
 
-    // SAFETY: `Checked` enforces the invariants required by `spawn_unchecked`:
-    // the non-`Send` future is only polled and dropped on the thread that
-    // spawned it.
+    // SAFETY: `Checked` keeps the non-`Send` future polled and dropped only on its spawning thread, as
+    // `spawn_unchecked` requires.
     unsafe { async_task::spawn_unchecked(future, schedule) }
 }
 

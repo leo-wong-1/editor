@@ -45,10 +45,7 @@ impl IconDecorationKind {
     }
 }
 
-/// The decoration for an icon.
-///
-/// For example, this can show an indicator, an "x", or a diagonal strikethrough
-/// to indicate something is disabled.
+/// E.g. an indicator, an "x", or a diagonal strikethrough to indicate something is disabled.
 #[derive(IntoElement)]
 pub struct IconDecoration {
     kind: IconDecorationKind,

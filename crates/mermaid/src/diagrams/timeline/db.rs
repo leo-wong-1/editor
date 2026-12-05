@@ -102,12 +102,7 @@ impl TimelineDb {
         });
     }
 
-    /// Adds an event to the last period.
-    ///
-    /// # Errors
-    ///
-    /// Returns a semantic error when no period came before. Mermaid fails here too, with a
-    /// `TypeError`.
+    /// Fails when no period came before, as Mermaid does with a `TypeError`.
     pub(crate) fn add_event(&mut self, event: &str) -> Result<(), Error> {
         let Some(period) = self.periods.last_mut() else {
             let mut error = Error::new(Code::Semantic, "An event needs a time period before it.");

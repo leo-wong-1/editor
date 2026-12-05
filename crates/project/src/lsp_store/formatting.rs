@@ -178,9 +178,7 @@ impl LocalLspStore {
         for buffer in &buffers {
             // Create an empty transaction to hold all of the formatting edits.
             let formatting_transaction_id = buffer.handle.update(cx, |buffer, cx| {
-                // ensure no transactions created while formatting are
-                // grouped with the previous transaction in the history
-                // based on the transaction group interval
+                // Keep formatting transactions from grouping with the previous one by the group interval.
                 buffer.finalize_last_transaction();
                 buffer.start_transaction().context("transaction already open")?;
                 buffer.end_transaction(cx);
@@ -296,9 +294,8 @@ impl LocalLspStore {
             .collect::<Vec<_>>();
         let formatters = code_actions_on_format_formatters.iter().chain([&settings.formatter]);
 
-        // Only explicitly configured formatters surface their failures;
-        // auto-resolved ones stay silent so a missing optional tool
-        // (e.g. biome) does not warn on every save.
+        // Only explicitly configured formatters surface failures, so a missing optional tool (e.g. biome)
+        // doesn't warn on every save.
         let mut format_error = None;
         let auto_uses_biome =
             buffer.handle.read_with(cx, |buffer, _| biome::supports(buffer.language().map(AsRef::as_ref)));
@@ -343,9 +340,7 @@ impl LocalLspStore {
         formatting_transaction_id: clock::Lamport,
         cx: &mut AsyncApp,
     ) -> Result<()> {
-        // Biome formats whole files only. For selection formatting
-        // (FormatSelections) we format the whole buffer and keep only the
-        // edits that overlap the selected byte ranges.
+        // Biome formats whole files only; for selections keep just the edits overlapping the selected ranges.
         let byte_ranges = buffer.ranges.as_ref().map(|ranges| {
             buffer.handle.read_with(cx, |buffer, _| {
                 let snapshot = buffer.snapshot();
@@ -539,19 +534,8 @@ impl LocalLspStore {
                     }
 
                     if let Some(edit) = action.lsp_action.edit().cloned() {
-                        // NOTE: code below duplicated from `Self::deserialize_workspace_edit`
-                        // but filters out and logs warnings for code actions that require unreasonably
-                        // difficult handling on our part, such as:
-                        // - applying edits that call commands
-                        //   which can result in arbitrary workspace edits being sent from the server that
-                        //   have no way of being tied back to the command that initiated them (i.e. we
-                        //   can't know which edits are part of the format request, or if the server is done sending
-                        //   actions in response to the command)
-                        // - actions that create/delete/modify/rename files other than the one we are formatting
-                        //   as we then would need to handle such changes correctly in the local history as well
-                        //   as the remote history through the ProjectTransaction
-                        // - actions with snippet edits, as these simply don't make sense in the context of a format request
-                        // Supporting these actions is not impossible, but not supported as of yet.
+                        // Unlike `deserialize_workspace_edit`, skip actions we can't tie to this format: command edits,
+                        // edits to other files, and snippet edits.
                         if edit.changes.is_none() && edit.document_changes.is_none() {
                             continue;
                         }
@@ -725,11 +709,8 @@ impl LocalLspStore {
                     if let Some(transaction) = project_transaction_command.0.remove(&buffer.handle) {
                         let transaction_id_project_transaction = transaction.id;
                         buffer.handle.update(cx, |buffer, _| {
-                            // it may have been removed from history if push_to_history was
-                            // false in deserialize_workspace_edit. If so push it so we
-                            // can merge it with the format transaction
-                            // and pop the combined transaction off the history stack
-                            // later if push_to_history is false
+                            // `deserialize_workspace_edit` may have dropped it from history; push it so it merges with
+                            // the format transaction, which is popped later if push_to_history is false.
                             if buffer.get_transaction(transaction.id).is_none() {
                                 buffer.push_transaction(transaction, Instant::now());
                             }
@@ -759,9 +740,7 @@ impl LocalLspStore {
                         command.command,
                         extra_buffers,
                     );
-                    // NOTE: if this case is hit, the proper thing to do is to for each buffer, merge the extra transaction
-                    // into the existing transaction in project_transaction if there is one, and if there isn't one in project_transaction,
-                    // add it so it's included, and merge it into the format transaction when its created later
+                    // TODO: merge extra transactions into the per-buffer project/format transactions instead.
                 }
             }
         }
@@ -798,12 +777,8 @@ impl LocalLspStore {
         let lsp_edits = {
             let mut lsp_ranges = Vec::new();
             this.update(cx, |_this, cx| {
-                // TODO(#22930): In the case of formatting multibuffer selections, this buffer may
-                // not have been sent to the language server. This seems like a fairly systemic
-                // issue, though, the resolution probably is not specific to formatting.
-                //
-                // TODO: Instead of using current snapshot, should use the latest snapshot sent to
-                // LSP.
+                // TODO(#22930): multibuffer selection buffers may not have been sent to the server, and this
+                // should use the snapshot last sent to LSP rather than the current one.
                 let snapshot = buffer_handle.read(cx).snapshot();
                 for range in ranges {
                     lsp_ranges.push(range_to_lsp(range.to_point_utf16(&snapshot))?);
@@ -1037,9 +1012,8 @@ impl LocalLspStore {
 
         let stdout = String::from_utf8(output.stdout)?;
         if stdout.is_empty() && !text.is_empty() {
-            // Some formatters (e.g. `cargo fmt`) rewrite files on disk instead of
-            // printing the formatted contents to stdout. Treating empty stdout as the
-            // new buffer contents would erase the buffer, so leave it untouched.
+            // Some formatters (e.g. `cargo fmt`) rewrite on disk instead of printing; empty stdout would erase the
+            // buffer.
             log::warn!("External formatter `{name}` produced no output on stdout; leaving the buffer unchanged");
             return Ok(None);
         }
@@ -1083,15 +1057,13 @@ impl LspStore {
                         },
                         cx,
                     ),
-                // `FormatSelections` should only surface when a formatter can honor the
-                // selected ranges. Code actions can still run as part of formatting, but
-                // they operate on the whole buffer rather than the selected text.
+                // Code actions act on the whole buffer, so they can't honor `FormatSelections` ranges.
                 Formatter::CodeAction(_) => false,
             }
         }
     }
 
-    pub(crate) fn on_type_format<T: ToPointUtf16>(
+    pub(crate) fn on_type_format<T: ToPointUtf16 + Copy>(
         &self,
         buffer: Entity<Buffer>,
         position: T,

@@ -1,7 +1,5 @@
-//! The use case model. Port of Pele's `src/diagrams/usecase/types.ts`.
-//!
-//! Pele also records each statement's source positions for Mermaid's syntax tree. Nothing Ondine
-//! draws reads them, so they are left out.
+//! Port of Pele's `src/diagrams/usecase/types.ts`, without the source positions it records for
+//! Mermaid's syntax tree, which nothing drawn reads.
 
 use super::json::JsonDoc;
 

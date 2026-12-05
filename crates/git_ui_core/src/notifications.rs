@@ -49,9 +49,8 @@ fn is_non_fast_forward_error(error_message: &str) -> bool {
 /// Longest reason shown in a toast, which is one line that grows with its text.
 const TOAST_REASON_MAX_CHARS: usize = 90;
 
-/// The line of a git error that says why it failed: git's first `fatal:` or
-/// `error:` line without the prefix, else the first line that isn't a header
-/// ending in a colon.
+/// Git's first `fatal:` or `error:` line without the prefix, else the first line
+/// that isn't a header ending in a colon.
 fn git_error_reason(message: &str) -> Option<&str> {
     let after = |prefix: &str| {
         let rest = &message[message.find(prefix)? + prefix.len()..];
@@ -65,9 +64,8 @@ fn git_error_reason(message: &str) -> Option<&str> {
         .or_else(|| lines.next())
 }
 
-/// The toast's text, and whether the error holds more than it shows (so the
-/// toast offers the full output). A failure is often a normal, lasting state
-/// (several remotes and none set), so the toast itself says why.
+/// A failure is often a lasting state (several remotes and none set), so the toast
+/// says why; the bool is whether the full output holds more.
 fn git_error_toast_title(action: &str, message: &str) -> (String, bool) {
     if action == "push" && is_non_fast_forward_error(message) {
         return ("Push rejected: fetch and integrate remote changes before pushing again".to_owned(), true);
@@ -82,7 +80,12 @@ fn git_error_toast_title(action: &str, message: &str) -> (String, bool) {
     }
 }
 
-pub fn show_error_toast(workspace: Entity<Workspace>, action: impl Into<SharedString>, e: anyhow::Error, cx: &mut App) {
+pub fn show_error_toast(
+    workspace: Entity<Workspace>,
+    action: impl Into<SharedString>,
+    e: &anyhow::Error,
+    cx: &mut App,
+) {
     let action = action.into();
     let message = e.to_string().trim().to_owned();
     cx.defer(move |cx| {

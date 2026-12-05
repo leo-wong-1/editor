@@ -28,17 +28,11 @@ impl TerminalModifiers {
     }
 
     const fn any(&self) -> bool {
-        match &self {
-            TerminalModifiers::None => false,
-            TerminalModifiers::Alt => true,
-            TerminalModifiers::Ctrl => true,
-            TerminalModifiers::Shift => true,
-            TerminalModifiers::CtrlShift => true,
-            TerminalModifiers::Other => true,
-        }
+        !matches!(self, TerminalModifiers::None)
     }
 }
 
+#[expect(clippy::match_same_arms, reason = "key to escape sequence lookup table")]
 pub(crate) fn to_esc_str(keystroke: &Keystroke, mode: Modes, option_as_meta: bool) -> Option<Cow<'static, str>> {
     let modifiers = TerminalModifiers::new(keystroke);
 
@@ -217,17 +211,8 @@ pub(crate) fn to_esc_str(keystroke: &Keystroke, mode: Modes, option_as_meta: boo
     None
 }
 
-///   Code     Modifiers
-/// ---------+---------------------------
-///    2     | Shift
-///    3     | Alt
-///    4     | Shift + Alt
-///    5     | Control
-///    6     | Shift + Control
-///    7     | Alt + Control
-///    8     | Shift + Alt + Control
-/// ---------+---------------------------
-/// from: https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-PC-Style-Function-Keys.
+/// xterm codes: 1 + Shift(1) + Alt(2) + Control(4); see
+/// https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-PC-Style-Function-Keys.
 const fn modifier_code(keystroke: &Keystroke) -> u32 {
     let mut modifier_code = 0;
     if keystroke.modifiers.shift {

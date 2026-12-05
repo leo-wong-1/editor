@@ -1,9 +1,5 @@
-//! The indented outline grammar that Mermaid's mindmap and kanban diagrams share. Kanban adds
-//! `@{ ... }` metadata after a node and keeps `@` out of node ids. Port of Pele's
-//! `src/diagrams/common/outline.ts`.
-//!
-//! Offsets are UTF-8. Every delimiter is ASCII, and the whitespace and line tests decode whole
-//! characters, so token boundaries match Pele's UTF-16 ones.
+//! The indented outline grammar shared by mindmap and kanban (which adds `@{ ... }` metadata).
+//! Port of Pele's `src/diagrams/common/outline.ts`, on UTF-8 offsets.
 
 use std::borrow::Cow;
 
@@ -361,12 +357,8 @@ const fn is_stop(kind: T) -> bool {
     matches!(kind, T::Spaceline | T::Nl | T::Eof)
 }
 
-/// Parses an outline, making the calls on `db` that the grammar's actions make, in the same
-/// order.
-///
-/// # Errors
-///
-/// Returns the syntax error the generated parser reports, in the state where it would.
+/// Makes the grammar actions' `db` calls in the same order, and reports syntax errors in the state
+/// the generated parser would.
 pub(crate) fn parse_outline(src: &str, db: &mut impl OutlineDb, kanban: bool) -> Result<(), Error> {
     let diagram = if kanban { "kanban" } else { "mindmap" };
     let tokens = tokenize(src, kanban);

@@ -26,18 +26,8 @@ use crate::lsp_store::lsp_command::GetCodeLens;
 use crate::lsp_store::missing_servers_to_query;
 use crate::lsp_store::next_lsp_fetch_id;
 
-/// Opaque per-action identifier issued by [`LspStore`] at fetch time.
-///
-/// LSP `CodeLens.data` is the server's private payload for resolve
-/// round-trips, so we can't use it (or anything derived from it) to
-/// disambiguate sibling lenses that share the same buffer `range`
-/// (TypeScript's references + implementations is the canonical case).
-/// We tag every cached action with this id and require it back on resolve
-/// so each lens routes to its own request and slot.
-///
-/// Ids are issued in fetch order; sorting by id reproduces server-emit
-/// order, which is how callers recover a stable render order without
-/// paying for an ordered map.
+/// `CodeLens.data` is server-private, so this id disambiguates sibling lenses sharing a range on resolve
+/// (e.g. TS references + implementations); issued in fetch order, so sorting by it gives server order.
 #[derive(Copy, Clone, Hash, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct CodeLensActionId(u64);
 
@@ -78,7 +68,7 @@ impl CodeLensData {
 
 fn flatten_cache(lens: &FxHashMap<LanguageServerId, CodeLensActions>) -> CodeLensActions {
     let mut out = CodeLensActions::default();
-    out.reserve(lens.values().map(|x| x.len()).sum());
+    out.reserve(lens.values().map(std::collections::HashMap::len).sum());
     for per_server in lens.values() {
         for (id, action) in per_server {
             out.insert(*id, action.clone());
@@ -98,9 +88,7 @@ impl LspStore {
         cx.emit(LspStoreEvent::RefreshCodeLens { server_id: for_server });
     }
 
-    /// Fetches all code lenses for the buffer, each tagged with the
-    /// [`CodeLensActionId`] that callers must pass back to
-    /// [`Self::resolve_code_lens`]. Resolution is the caller's job.
+    /// Resolution is the caller's job, via [`Self::resolve_code_lens`] with the returned ids.
     pub fn code_lens_actions(
         &mut self,
         buffer: &Entity<Buffer>,
@@ -163,7 +151,9 @@ impl LspStore {
                 async move |lsp_store, cx| {
                     cx.background_executor().timer(Duration::from_millis(30)).await;
                     let fetched_lens = lsp_store
-                        .update(cx, |lsp_store, cx| lsp_store.fetch_code_lens_for_buffer(&buffer, servers_to_query, cx))
+                        .update(cx, |lsp_store, cx| {
+                            lsp_store.fetch_code_lens_for_buffer(&buffer, servers_to_query.as_ref(), cx)
+                        })
                         .map_err(Arc::new)?
                         .await
                         .context("fetching code lens")
@@ -233,25 +223,15 @@ impl LspStore {
     fn fetch_code_lens_for_buffer(
         &self,
         buffer: &Entity<Buffer>,
-        for_servers: Option<FxHashSet<LanguageServerId>>,
+        for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<FxHashMap<LanguageServerId, Vec<CodeAction>>>>> {
-        let code_lens_actions_task = self.request_filtered_lsp_locally(buffer, GetCodeLens, for_servers.as_ref(), cx);
+        let code_lens_actions_task = self.request_filtered_lsp_locally(buffer, &GetCodeLens, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(code_lens_actions_task.await.into_iter().collect())) })
     }
 
-    /// Resolves a single code lens via `codeLens/resolve`, identified by
-    /// the [`CodeLensActionId`] returned from [`Self::code_lens_actions`].
-    /// The returned task is shared and cached on [`CodeLensData::resolving`]
-    /// keyed by `(server, lens_id)`, so concurrent callers awaiting the
-    /// same lens only drive a single LSP request.
-    ///
-    /// `None` is yielded when the lens cannot be resolved (id no longer
-    /// cached, server gone, no `resolveProvider`, request failure, etc.).
-    /// On success, the cached entry is updated in place before the
-    /// `(id, resolved_action)` pair is returned.
-    ///
-    /// All visibility / batching policy lives in the caller.
+    /// The task is shared per `(server, lens_id)` so concurrent callers drive one request; `None` when the
+    /// lens can't be resolved. Visibility and batching policy live in the caller.
     pub fn resolve_code_lens(
         &mut self,
         buffer: &Entity<Buffer>,

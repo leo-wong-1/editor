@@ -102,6 +102,12 @@ impl Editor {
     }
 
     pub(crate) fn align_selections(&mut self, _: &AlignSelections, window: &mut Window, cx: &mut Context<Self>) {
+        struct CursorData {
+            anchor: Anchor,
+            row: u32,
+            x: Pixels,
+        }
+
         if self.read_only(cx) {
             return;
         }
@@ -121,12 +127,6 @@ impl Editor {
         }
         let buffer_snapshot = display_snapshot.buffer_snapshot();
         let tab_size = display_snapshot.tab_snapshot().tab_size.get();
-
-        struct CursorData {
-            anchor: Anchor,
-            row: u32,
-            x: Pixels,
-        }
         let cursor_data: Vec<CursorData> = self
             .selections
             .disjoint_anchors()
@@ -219,7 +219,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.manipulate_text(window, cx, |text| text.to_uppercase());
+        self.manipulate_text(window, cx, str::to_uppercase);
     }
 
     pub(crate) fn convert_to_lower_case(
@@ -228,7 +228,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.manipulate_text(window, cx, |text| text.to_lowercase());
+        self.manipulate_text(window, cx, str::to_lowercase);
     }
 
     pub(crate) fn convert_to_title_case(
@@ -305,7 +305,7 @@ impl Editor {
 
     pub(crate) fn toggle_case(&mut self, _: &ToggleCase, window: &mut Window, cx: &mut Context<Self>) {
         self.manipulate_text(window, cx, |text| {
-            let has_upper_case_characters = text.chars().any(|c| c.is_uppercase());
+            let has_upper_case_characters = text.chars().any(char::is_uppercase);
             if has_upper_case_characters { text.to_lowercase() } else { text.to_uppercase() }
         });
     }
@@ -388,9 +388,8 @@ impl Editor {
             });
         }
 
-        // Expanding cursors to words can make selections overlap, e.g. several
-        // cursors in one word. Overlapping edits would be applied once per
-        // selection and duplicate the text, so transform each merged range once.
+        // Word expansion can overlap selections; overlapping edits would duplicate text, so transform merged
+        // ranges once.
         selections.sort_by_key(|selection| selection.start);
         let mut merged_selections: Vec<Selection<MultiBufferOffset>> = Vec::new();
         for selection in selections {

@@ -66,7 +66,7 @@ impl Workspace {
                     }
                     Err(err) => {
                         let rx = workspace.update_in(cx, |workspace, window, cx| {
-                            workspace.show_error(err.to_string(), cx);
+                            workspace.show_error(&err.to_string(), cx);
                             let prompt =
                                 workspace.on_prompt_for_open_path.take().expect("open path prompt handler is set");
                             let rx = prompt(workspace, lister, window, cx);
@@ -98,7 +98,7 @@ impl Workspace {
             let abs_path = workspace.update(cx, |workspace, cx| {
                 let relative_to = workspace
                     .most_recent_active_path(cx)
-                    .and_then(|p| p.parent().map(|x| x.to_path_buf()))
+                    .and_then(|p| p.parent().map(Path::to_path_buf))
                     .or_else(|| {
                         let project = workspace.project.read(cx);
                         project.visible_worktrees(cx).next().map(|worktree| worktree.read(cx).abs_path().to_path_buf())
@@ -111,7 +111,7 @@ impl Workspace {
                 Ok(path) => path,
                 Err(err) => {
                     let rx = workspace.update_in(cx, |workspace, window, cx| {
-                        workspace.show_error(err.to_string(), cx);
+                        workspace.show_error(&err.to_string(), cx);
 
                         let prompt = workspace.on_prompt_for_new_path.take().expect("new path prompt handler is set");
                         let rx = prompt(workspace, lister, suggested_name, window, cx);
@@ -273,10 +273,8 @@ impl Workspace {
                 }
             }
 
-            // Compute the winner entry id on the foreground thread and emit once, after all
-            // paths finish opening. This avoids races between concurrently-opening paths
-            // (directories in particular) and makes the resulting project panel selection
-            // deterministic.
+            // Emit the winner once after all paths open, avoiding races between concurrent opens
+            // and keeping the project panel selection deterministic.
             if let Some((winner_abs_path, winner_is_dir)) = winner {
                 'emit_winner: {
                     let winner_abs_path: Arc<Path> = SanitizedPath::new(&winner_abs_path).as_path().into();
@@ -385,6 +383,7 @@ impl Workspace {
         .detach_and_log_err(cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn project_path_for_path(
         project: Entity<Project>,
         abs_path: &Path,
@@ -428,6 +427,7 @@ impl Workspace {
         self.add_item(self.active_pane.clone(), item, destination_index, false, focus_item, window, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn add_item(
         &mut self,
         pane: Entity<Pane>,
@@ -479,12 +479,12 @@ impl Workspace {
 
     pub fn split_abs_path(
         &mut self,
-        abs_path: PathBuf,
+        abs_path: &Path,
         visible: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Result<Box<dyn ItemHandle>>> {
-        let project_path_task = Workspace::project_path_for_path(self.project.clone(), &abs_path, visible, cx);
+        let project_path_task = Workspace::project_path_for_path(self.project.clone(), abs_path, visible, cx);
         cx.spawn_in(window, async move |this, cx| {
             let (_, path) = project_path_task.await?;
             this.update_in(cx, |this, window, cx| this.split_path(path, window, cx))?.await
@@ -522,7 +522,7 @@ impl Workspace {
 
         let workspace = self.weak_self.clone();
         let project_path = path.into();
-        let task = self.load_path(project_path.clone(), window, cx);
+        let task = self.load_path(&project_path, window, cx);
         window.spawn(cx, async move |cx| {
             let (project_entry_id, build_item) = task.await?;
             let pane = workspace
@@ -537,7 +537,7 @@ impl Workspace {
             pane.update_in(cx, |pane, window, cx| {
                 pane.open_item(
                     project_entry_id,
-                    project_path,
+                    &project_path,
                     focus_item,
                     allow_preview,
                     activate,
@@ -587,25 +587,8 @@ impl Workspace {
         })
     }
 
-    /// Opens a URL or file path, intelligently routing to the appropriate handler:
-    ///
-    /// - `http://` and `https://` URLs are opened in the system's default browser
-    /// - `file://` URIs are opened as files in the editor
-    /// - Paths without a URL scheme are treated as file paths:
-    ///   - Absolute paths are opened directly
-    ///   - Relative paths are first resolved against `base_path` (if provided),
-    ///     then against visible project worktrees
-    /// - Other URI schemes (e.g., `mailto:`, `vscode:`) are passed to the system handler
-    ///
-    /// # Arguments
-    /// * `url_or_path` - The URL or file path to open
-    /// * `base_path` - Optional base directory for resolving relative paths (e.g., the
-    ///   directory containing a markdown file). If not provided, relative paths are
-    ///   resolved against project worktrees.
-    ///
-    /// This method provides a unified way to handle links that may be either URLs
-    /// or file paths, such as those found in markdown documents, terminal output,
-    /// or LSP responses.
+    /// http(s) goes to the browser, `file://` and plain paths open in the editor (relative ones
+    /// against `base_path`, then worktrees), and other schemes go to the system handler.
     pub fn open_url_or_file(
         &mut self,
         url_or_path: &str,
@@ -632,7 +615,6 @@ impl Workspace {
 
         if let Ok(url) = Url::parse(url_or_path) {
             match url.scheme() {
-                "http" | "https" => cx.open_url(url_or_path),
                 "file" => open_abs_path(self, PathBuf::from(url.path()), cx),
                 _ => cx.open_url(url_or_path),
             }
@@ -707,7 +689,7 @@ impl Workspace {
         }
 
         let project_path = path.into();
-        let task = self.load_path(project_path.clone(), window, cx);
+        let task = self.load_path(&project_path, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let (project_entry_id, build_item) = task.await?;
             this.update_in(cx, move |this, window, cx| -> Option<_> {
@@ -716,7 +698,7 @@ impl Workspace {
                     return Some(open_pane.update(cx, |open_pane, cx| {
                         open_pane.open_item(
                             project_entry_id,
-                            project_path,
+                            &project_path,
                             true,
                             allow_preview,
                             true,
@@ -732,7 +714,7 @@ impl Workspace {
                 new_pane.update(cx, |new_pane, cx| {
                     Some(new_pane.open_item(
                         project_entry_id,
-                        project_path,
+                        &project_path,
                         true,
                         allow_preview,
                         true,
@@ -749,12 +731,12 @@ impl Workspace {
 
     pub(super) fn load_path(
         &self,
-        path: ProjectPath,
+        path: &ProjectPath,
         window: &mut Window,
         cx: &mut App,
     ) -> Task<Result<(Option<ProjectEntryId>, WorkspaceItemBuilder)>> {
         let registry = cx.default_global::<ProjectItemRegistry>().clone();
-        registry.open_path(self.project(), &path, window, cx)
+        registry.open_path(self.project(), path, window, cx)
     }
 
     fn find_project_item<T>(&self, pane: &Entity<Pane>, project_item: &Entity<T::Item>, cx: &App) -> Option<Entity<T>>
@@ -1042,7 +1024,7 @@ pub fn open_paths(abs_paths: &[PathBuf], open_options: OpenOptions, cx: &mut App
             _ = existing.update(cx, |workspace, _, cx| {
                 for item in open_task.iter().flatten() {
                     if let Err(e) = item {
-                        workspace.show_error(format!("Error: {e}"), cx);
+                        workspace.show_error(&format!("Error: {e}"), cx);
                     }
                 }
             });
@@ -1070,7 +1052,7 @@ pub fn open_paths(abs_paths: &[PathBuf], open_options: OpenOptions, cx: &mut App
 }
 
 pub fn open_new(
-    open_options: OpenOptions,
+    open_options: &OpenOptions,
     cx: &mut App,
     init: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static + Send,
 ) -> Task<Result<()>> {

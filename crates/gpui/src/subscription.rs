@@ -62,8 +62,6 @@ where
         subscription
     }
 
-    /// Inserts a pending subscription and returns its handle and activation function.
-    ///
     /// Pending callbacks are skipped by `retain` and excluded from `remove` until activated.
     pub(crate) fn insert_pending(
         &self,
@@ -152,8 +150,6 @@ impl<Callback: 'static> SingleSubscriberSet<Callback> {
         subscription
     }
 
-    /// Inserts a pending subscription and returns its handle and activation function.
-    ///
     /// Pending callbacks are skipped by `retain` and excluded from `remove` until activated.
     pub(crate) fn insert_pending(&self, callback: Callback) -> (Subscription, impl FnOnce() + use<Callback>) {
         let state = Rc::new(Cell::new(SubscriberState::Pending));
@@ -224,9 +220,7 @@ impl Subscription {
         Self { unsubscribe: Some(Box::new(unsubscribe)) }
     }
 
-    /// Detaches the subscription from this handle. The callback will
-    /// continue to be invoked until the entities it has been
-    /// subscribed to are dropped.
+    /// The callback keeps being invoked until the subscribed entities are dropped.
     pub fn detach(mut self) {
         self.unsubscribe.take();
     }

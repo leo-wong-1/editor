@@ -48,12 +48,7 @@ fn after(text: &str, keyword: usize) -> &str {
     text.get(keyword + space..).unwrap_or("")
 }
 
-/// Parses preprocessed timeline source into `db`, making the calls the grammar's actions make.
-///
-/// # Errors
-///
-/// Returns the syntax error the generated parser reports, and a semantic error for an event
-/// before any period.
+/// Makes the calls the grammar's actions make.
 pub(crate) fn parse_timeline(src: &str, db: &mut TimelineDb) -> Result<(), Error> {
     let tokens = tokenize(src);
     let kind = |i: usize| tokens.types.get(i).copied().unwrap_or(END);

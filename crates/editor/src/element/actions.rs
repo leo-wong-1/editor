@@ -54,9 +54,7 @@ impl EditorElement {
 
 static ACTIONS: OnceLock<ActionTable<Editor>> = OnceLock::new();
 
-/// Makes `table` the actions every editor handles, followed by the editor's own. Startup hands
-/// the table to each crate that adds editor actions, then installs it before any editor paints.
-/// Handlers for the same action run in registration order, so before the editor's own.
+/// Installed once before any editor paints; handlers run in registration order, so before the editor's own.
 pub fn install_actions(mut table: ActionTable<Editor>) {
     add_built_in_actions(&mut table);
     assert!(ACTIONS.set(table).is_ok(), "editor actions are installed once, before any editor paints");

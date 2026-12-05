@@ -2,26 +2,20 @@
 
 use std::borrow::Cow;
 
-/// The stand-in used for a line feed (`\n`).
-///
-/// This is the symbol ed has always used for line feeds in single-line labels,
-/// so text containing `\n` keeps rendering the way it used to.
+/// The symbol ed has always used for line feeds in single-line labels, so `\n` keeps rendering
+/// the way it used to.
 const LINE_FEED_SYMBOL: char = '⏎';
 
-/// Start of the Unicode "Control Pictures" block (`U+2400`), which holds one
-/// printable stand-in per C0 control character, in code point order. So the
-/// stand-in for a control character is `U+2400 + <its code point>`.
+/// The Unicode "Control Pictures" block holds one stand-in per C0 control in code point order, so
+/// the stand-in is `U+2400 + <its code point>`.
 const CONTROL_PICTURES_START: u32 = 0x2400;
 
 /// The stand-in for `DEL` (`U+007F`), which sits outside the contiguous range
 /// covered by [`CONTROL_PICTURES_START`].
 const DELETE_SYMBOL: char = '␡';
 
-/// Returns the printable stand-in for a control character, or `None` if the
-/// character is already printable.
-///
-/// C1 controls (`U+0080..=U+009F`) are deliberately left alone: they have no
-/// Control Pictures equivalent to map onto.
+/// C1 controls (`U+0080..=U+009F`) are deliberately left alone: they have no Control Pictures
+/// equivalent to map onto.
 const fn printable_substitute(character: char) -> Option<char> {
     match character {
         '\n' => Some(LINE_FEED_SYMBOL),
@@ -31,17 +25,8 @@ const fn printable_substitute(character: char) -> Option<char> {
     }
 }
 
-/// Replaces control characters with printable stand-ins, so that text
-/// containing them stays legible instead of collapsing the line it is rendered
-/// on.
-///
-/// File names are allowed to contain characters like `\n`, `\r` and `\t` on
-/// most platforms, and rendering those verbatim breaks the layout of whatever
-/// is displaying them. Every stand-in is a single character, so byte offsets
-/// change but character offsets are preserved.
-///
-/// The input is returned untouched when it holds no control characters, which
-/// is the overwhelmingly common case.
+/// File names may contain `\n`, `\r`, `\t`, which would break the layout. Stand-ins are single
+/// characters, so character offsets are preserved (byte offsets are not).
 pub(crate) fn replace_control_characters(text: &str) -> Cow<'_, str> {
     let Some(first_control_character) = text.find(|character: char| character.is_ascii_control()) else {
         return Cow::Borrowed(text);
@@ -60,17 +45,8 @@ pub(crate) fn replace_control_characters(text: &str) -> Cow<'_, str> {
     Cow::Owned(replaced)
 }
 
-/// Like [`replace_control_characters`], but also moves the given byte offsets
-/// into the replaced string, and returns `None` when nothing was replaced.
-///
-/// Callers that carry byte offsets into the text — highlight positions, for
-/// instance — cannot use [`replace_control_characters`] on its own: every
-/// stand-in is wider in bytes than the character it replaces, so offsets past
-/// the first replacement would land inside a character. Indexing a `str` at
-/// such an offset panics in release builds too, so remapping is not optional.
-///
-/// Each offset must sit on a character boundary. Offsets past the end of the
-/// text are clamped to the end of the replaced string.
+/// Stand-ins are wider in bytes, so offsets must be remapped or they'd split a character and panic,
+/// even in release. Offsets must be on char boundaries; ones past the end clamp to the end.
 pub(crate) fn replace_control_characters_remapping_offsets(text: &str, offsets: &mut [usize]) -> Option<String> {
     // Control characters are single bytes below 0x80, so scanning raw bytes
     // cannot mistake a UTF-8 continuation byte for one.
@@ -78,9 +54,7 @@ pub(crate) fn replace_control_characters_remapping_offsets(text: &str, offsets: 
         return None;
     }
 
-    // Maps every byte offset in `text` to its offset in the replaced string.
-    // Only entries on character boundaries are filled in, which is all callers
-    // are allowed to ask about.
+    // Only entries on character boundaries are filled in, which is all callers may ask about.
     let mut moved = vec![0; text.len() + 1];
     let mut replaced = String::with_capacity(text.len());
     for (offset, character) in text.char_indices() {

@@ -44,10 +44,7 @@ const NOUNS: &[&str] = &[
     "walrus", "warbler", "willow", "wolf", "wren", "yak", "zenith",
 ];
 
-/// Generates a worktree name in `"adjective-noun"` format (e.g. `"calm-river"`).
-///
-/// Tries up to 10 random combinations, skipping any name that already appears in
-/// `existing_names`. Returns `None` if no unused name is found.
+/// Tries up to 10 random `"adjective-noun"` names not in `existing_names`.
 pub(crate) fn generate_worktree_name(existing_names: &[&str]) -> Option<String> {
     let existing: FxHashSet<&str> = existing_names.iter().copied().collect();
 

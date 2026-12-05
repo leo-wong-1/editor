@@ -15,9 +15,8 @@ pub(crate) struct Context {
     pub(crate) table: Table,
 }
 
-/// The capture of a word is the first of these that applies: `context`,
-/// `method`/`after`, `table`, `soft_table`, `before_table`, `after_word`,
-/// `upper`, `capitalized`, `suffix`, `before`, `default`.
+/// First applying capture wins: `context`, `method`/`after`, `table`, `soft_table`, `before_table`,
+/// `after_word`, `upper`, `capitalized`, `suffix`, `before`, `default`.
 pub(crate) struct Words {
     /// The bytes a word continues with.
     pub(crate) continues: [bool; 256],

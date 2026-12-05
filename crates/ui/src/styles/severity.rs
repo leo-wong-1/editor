@@ -1,6 +1,4 @@
-/// Severity levels that determine the style of the component.
-/// Usually, it affects the background. Most of the time,
-/// it also follows with an icon corresponding the severity level.
+/// Usually sets the background, and most of the time a matching icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Info,

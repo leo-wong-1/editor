@@ -15,18 +15,13 @@ pub enum InlineValueServerCapabilities {
     RegistrationOptions(InlineValueRegistrationOptions),
 }
 
-/// Inline value options used during static registration.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 pub struct InlineValueOptions {
     #[serde(flatten)]
     work_done_progress_options: WorkDoneProgressOptions,
 }
 
-/// Inline value options used during static or dynamic registration.
-///
-/// @since 3.17.0.
+#[expect(clippy::struct_field_names, reason = "LSP spec names")]
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 pub struct InlineValueRegistrationOptions {
     #[serde(flatten)]
@@ -45,13 +40,7 @@ pub struct InlineValueRegistrationOptions {
 /// @since 3.17.0.
 #[serde(rename_all = "camelCase")]
 pub struct InlineValueWorkspaceClientCapabilities {
-    /// Whether the client implementation supports a refresh request sent from
-    /// the server to the client.
-    ///
-    /// Note that this event is global and will force the client to refresh all
-    /// inline values currently shown. It should be used with absolute care and
-    /// is useful for situation where a server for example detect a project wide
-    /// change that requires such a calculation.
+    /// Forces the client to refresh all inline values currently shown, so use it sparingly.
     #[serde(skip_serializing_if = "Option::is_none")]
     refresh_support: Option<bool>,
 }

@@ -1,8 +1,5 @@
-//! The timeline lexer: a port of the rules of Mermaid's timeline grammar. Port of Pele's
-//! `src/diagrams/timeline/lexer.ts`.
-//!
-//! Offsets are UTF-8. Pele steps over one UTF-16 unit after a keyword's space, which is always
-//! one character, so this lexer steps over that character.
+//! Port of Pele's `src/diagrams/timeline/lexer.ts`. Pele steps over one UTF-16 unit after a
+//! keyword's space, which is always one character, so this steps over that character.
 
 use crate::diagrams::common::scan::Tokens;
 use crate::diagrams::common::scan::accessibility;

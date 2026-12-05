@@ -72,6 +72,7 @@ impl ProjectEnvironment {
         self.worktree_environment(worktree, cx)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn worktree_environment(
         &mut self,
         worktree: Entity<Worktree>,

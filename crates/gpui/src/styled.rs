@@ -80,17 +80,13 @@ pub trait Styled: Sized {
         self
     }
 
-    /// Sets the truncate overflowing text with an ellipsis (…) at the start if needed.
-    /// Typically more adequate for file paths where the end is more important than the beginning.
-    /// Note: This doesn't exist in Tailwind CSS.
+    /// Truncate overflowing text with an ellipsis at the start; suits file paths. Not in Tailwind CSS.
     fn text_ellipsis_start(mut self) -> Self {
         self.text_style().text_overflow = Some(TextOverflow::TruncateStart(ELLIPSIS));
         self
     }
 
-    /// Sets the truncate overflowing text with an ellipsis (…) in the middle if needed.
-    /// Preserves the beginning and end of the text. Useful for filenames.
-    /// Note: This doesn't exist in Tailwind CSS.
+    /// Truncate overflowing text with an ellipsis in the middle; suits filenames. Not in Tailwind CSS.
     fn text_ellipsis_middle(mut self) -> Self {
         self.text_style().text_overflow = Some(TextOverflow::TruncateMiddle(ELLIPSIS));
         self
@@ -270,16 +266,14 @@ pub trait Styled: Sized {
         self
     }
 
-    /// Sets the element to justify flex items along the container's main axis
-    /// such that there is an equal amount of space between each item.
+    /// Equal space between items along the main axis.
     /// [Docs](https://tailwindcss.com/docs/justify-content#space-between).
     fn justify_between(mut self) -> Self {
         self.style().justify_content = Some(JustifyContent::SpaceBetween);
         self
     }
 
-    /// Sets the element to justify items along the container's main axis such
-    /// that there is an equal amount of space on each side of each item.
+    /// Equal space on each side of each item along the main axis.
     /// [Docs](https://tailwindcss.com/docs/justify-content#space-around).
     fn justify_around(mut self) -> Self {
         self.style().justify_content = Some(JustifyContent::SpaceAround);
@@ -308,25 +302,19 @@ pub trait Styled: Sized {
         &mut style.text
     }
 
-    /// Sets the text color of this element.
-    ///
-    /// This value cascades to its child elements.
+    /// Sets the text color; cascades to children.
     fn text_color(mut self, color: impl Into<Hsla>) -> Self {
         self.text_style().color = Some(color.into());
         self
     }
 
-    /// Sets the font weight of this element.
-    ///
-    /// This value cascades to its child elements.
+    /// Sets the font weight; cascades to children.
     fn font_weight(mut self, weight: FontWeight) -> Self {
         self.text_style().font_weight = Some(weight);
         self
     }
 
-    /// Sets the text size of this element.
-    ///
-    /// This value cascades to its child elements.
+    /// Sets the text size; cascades to children.
     fn text_size(mut self, size: impl Into<AbsoluteLength>) -> Self {
         self.text_style().font_size = Some(size.into());
         self

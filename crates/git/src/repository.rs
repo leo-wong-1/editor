@@ -66,11 +66,7 @@ use crate::status::TrackedStatus;
 use crate::status::TreeDiff;
 use crate::status::TreeDiffStatus;
 
-/// Format string used in graph log to get initial data for the git graph
-/// %H - Full commit hash
-/// %P - Parent hashes
-/// %D - Ref names
-/// %x00 - Null byte separator, used to split up commit data.
+/// Full hash, parent hashes and ref names, NUL separated.
 static GRAPH_COMMIT_FORMAT: &str = "--format=%H%x00%P%x00%D";
 
 /// Used to get commits that match with a search
@@ -80,21 +76,14 @@ static SEARCH_COMMIT_FORMAT: &str = "--format=%H";
 /// Number of commits to load per chunk for the git graph.
 const GRAPH_CHUNK_SIZE: usize = 1000;
 
-/// Given the git common directory (from `commondir()`), derive the original
-/// repository's working directory.
-///
-/// For a standard checkout, `common_dir` is `<work_dir>/.git`, so the parent
-/// is the working directory. For a git worktree, `common_dir` is the **main**
-/// repo's `.git` directory, so the parent is the original repo's working directory.
-///
-/// Returns `None` if `common_dir` doesn't end with `.git` (e.g. bare repos),
-/// because there is no working-tree root to resolve to in that case.
+/// For a worktree `common_dir` is the main repo's `.git`, so its parent is the original
+/// working directory; bare repos (no trailing `.git`) have none.
 fn original_repo_path_from_common_dir(common_dir: &Path) -> Option<PathBuf> {
-    if common_dir.file_name() == Some(OsStr::new(".git")) { common_dir.parent().map(|x| x.to_path_buf()) } else { None }
+    if common_dir.file_name() == Some(OsStr::new(".git")) { common_dir.parent().map(Path::to_path_buf) } else { None }
 }
 
-fn normalize_git_metadata_path(path: PathBuf) -> Result<PathBuf> {
-    paths::normalize_lexically(&path)
+fn normalize_git_metadata_path(path: &Path) -> Result<PathBuf> {
+    paths::normalize_lexically(path)
         .map_err(|err| anyhow!("git metadata path escapes its filesystem root: {path:?}: {err}"))
 }
 
@@ -287,10 +276,7 @@ impl Worktree {
         })
     }
 
-    /// Returns a display name for the worktree, suitable for use in the UI.
-    ///
-    /// If the worktree is attached to a branch, returns the branch name.
-    /// Otherwise, returns the short SHA of the worktree's HEAD commit.
+    /// The branch name, else the short HEAD SHA.
     fn display_name(&self) -> &str {
         self.branch_name().unwrap_or_else(|| &self.sha[..self.sha.len().min(SHORT_SHA_LENGTH)])
     }
@@ -616,9 +602,8 @@ impl LogSource {
                 vec![Cow::Borrowed("--follow"), Cow::Borrowed("--"), Cow::Borrowed(path.as_unix_str())]
             }
         };
-        // Without a terminator git cannot tell a branch named `docs/rewrite` from a
-        // `docs/rewrite` directory in the working tree, and refuses the argument as
-        // ambiguous. `Path` states its own separator before the path it passes.
+        // Without `--` git cannot tell a branch `docs/rewrite` from a same-named directory
+        // and refuses it as ambiguous. `Path` adds its own separator before the path.
         if !matches!(self, LogSource::Path(_)) {
             args.push(Cow::Borrowed("--"));
         }
@@ -716,13 +701,9 @@ pub trait GitRepository: Send + Sync {
     /// worktree's gitdir within the main repository (typically `.git/worktrees/<name>`).
     fn path(&self) -> PathBuf;
 
-    /// Updates the index to match the worktree at the given paths.
-    ///
-    /// If any of the paths have been deleted from the worktree, they will be removed from the index if found there.
+    /// Paths deleted from the worktree are removed from the index.
     fn stage_paths(&self, paths: Vec<RepoPath>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
-    /// Updates the index to match HEAD at the given paths.
-    ///
-    /// If any of the paths were previously staged but do not exist in HEAD, they will be removed from the index.
+    /// Staged paths absent from HEAD are removed from the index.
     fn unstage_paths(&self, paths: Vec<RepoPath>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
 
     fn commit(
@@ -872,7 +853,7 @@ impl RealGitRepository {
         let dotgit_parent = dotgit_path.parent().context(".git has no parent")?;
         let has_working_directory = dotgit_path.is_file() || dotgit_path.file_name() == Some(OsStr::new(".git"));
         let working_directory =
-            if has_working_directory { Some(normalize_git_metadata_path(dotgit_parent.to_path_buf())?) } else { None };
+            if has_working_directory { Some(normalize_git_metadata_path(dotgit_parent)?) } else { None };
 
         let git_dir = if dotgit_path.is_file() {
             let content = fs::read_to_string(dotgit_path).context("reading .git worktree file")?;
@@ -880,9 +861,9 @@ impl RealGitRepository {
                 content.strip_prefix("gitdir: ").context("expected .git file to start with 'gitdir: '")?.trim();
             let resolved = PathBuf::from(path_str);
             let resolved = if resolved.is_absolute() { resolved } else { dotgit_parent.join(resolved) };
-            normalize_git_metadata_path(resolved)?
+            normalize_git_metadata_path(&resolved)?
         } else {
-            normalize_git_metadata_path(dotgit_path.to_path_buf())?
+            normalize_git_metadata_path(dotgit_path)?
         };
 
         let common_dir = {
@@ -892,7 +873,7 @@ impl RealGitRepository {
                 let path_str = content.trim();
                 let resolved = PathBuf::from(path_str);
                 let resolved = if resolved.is_absolute() { resolved } else { git_dir.join(resolved) };
-                normalize_git_metadata_path(resolved)?
+                normalize_git_metadata_path(&resolved)?
             } else {
                 git_dir.clone()
             }
@@ -1466,10 +1447,8 @@ impl GitRepository for RealGitRepository {
                     anyhow::bail!("git status failed: {stderr}");
                 }
                 let status = String::from_utf8_lossy(&status_output.stdout).parse::<GitStatus>()?;
-                // Files the diff reports as deleted but that exist on disk
-                // (deleted from the index or from a commit, then recreated).
-                // `git diff` compares them against the index, so compare their
-                // disk contents against the merge base ourselves.
+                // Deleted per the diff but recreated on disk: `git diff` compares them against
+                // the index, so compare their disk contents against the merge base ourselves.
                 let recreated: Vec<(RepoPath, Oid)> = status
                     .entries
                     .iter()
@@ -2186,9 +2165,7 @@ impl GitRepository for RealGitRepository {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
-                // This command outputs a list of remote tracking refs, e.g.:
-                // refs/remotes/origin/HEAD
-                // refs/remotes/origin/main
+                // Outputs remote tracking refs, e.g. `refs/remotes/origin/main`.
                 let Ok(output) =
                     git?.run(&["for-each-ref", "--format=%(refname)", "--contains", "HEAD", "refs/remotes/"]).await
                 else {
@@ -2398,6 +2375,8 @@ impl GitRepository for RealGitRepository {
 }
 
 async fn run_commit_data_reader(git: GitBinary, request_rx: async_channel::Receiver<CommitDataRequest>) -> Result<()> {
+    const MAX_BATCH_SIZE: usize = 64;
+
     let mut process = git
         .build_command(&["cat-file", "--batch"])
         .stdin(Stdio::piped())
@@ -2408,8 +2387,6 @@ async fn run_commit_data_reader(git: GitBinary, request_rx: async_channel::Recei
 
     let mut stdin = BufWriter::new(process.stdin.take().context("no stdin")?);
     let mut stdout = BufReader::new(process.stdout.take().context("no stdout")?);
-
-    const MAX_BATCH_SIZE: usize = 64;
 
     while let Ok(first_request) = request_rx.recv().await {
         let mut pending_requests = vec![first_request];
@@ -2654,12 +2631,7 @@ fn parse_upstream_track(upstream_track: &str) -> Result<UpstreamTracking> {
     Ok(UpstreamTracking::Tracked(UpstreamTrackingStatus { ahead, behind }))
 }
 
-/// Parses the output of `git diff --numstat` where output looks like:
-///
-/// ```text
-/// 24   12   dir/file.txt
-/// ```
-/// Arguments for the line stats of the working tree against HEAD.
+/// Line stats of the working tree against HEAD.
 fn diff_stat_args(path_prefixes: &[RepoPath]) -> Vec<String> {
     let mut args: Vec<String> = vec!["diff".into(), "--numstat".into(), "--no-renames".into(), "HEAD".into()];
     if !path_prefixes.is_empty() {
@@ -2739,17 +2711,17 @@ mod tests {
             .map_err(|error| error.to_string())
         };
         assert_eq!(
-            access(
-                "fatal : propriétaire douteux détecté dans le dépôt à '/repo'\n\tgit config --global --add \
-                 safe.directory /repo\n"
-            ),
+            access(concat!(
+                "fatal : propriétaire douteux détecté dans le dépôt à '/repo'\n",
+                "\tgit config --global --add safe.directory /repo\n"
+            )),
             Ok(GitAccess::No)
         );
         assert_eq!(
-            access(
-                "fatal: unsafe repository ('/repo' is owned by someone else)\n\tgit config --global --add \
-                 safe.directory /repo\n"
-            ),
+            access(concat!(
+                "fatal: unsafe repository ('/repo' is owned by someone else)\n",
+                "\tgit config --global --add safe.directory /repo\n"
+            )),
             Ok(GitAccess::No)
         );
         assert_eq!(

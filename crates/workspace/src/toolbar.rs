@@ -137,7 +137,7 @@ impl Toolbar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.active_item = item.map(|x| x.boxed_clone());
+        self.active_item = item.map(ItemHandle::boxed_clone);
         self.hidden = self.active_item.as_ref().is_some_and(|item| !item.show_toolbar(cx));
 
         for (toolbar_item, current_location) in &mut self.items {

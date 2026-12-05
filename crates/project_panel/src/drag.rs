@@ -257,9 +257,8 @@ impl ProjectPanel {
             let destination_worktree_id =
                 self.project.read(cx).worktree_for_entry(target_entry_id, cx).map(|wt| wt.read(cx).id());
 
-            // Collect move tasks paired with their source entry ID so we can correlate
-            // results with folded selections that need refreshing, plus the display
-            // names used to explain a failed move.
+            // Pair each move with its source entry, to refresh folded selections, and its
+            // display name, to explain a failed move.
             let mut move_tasks = Vec::new();
             for entry in entries {
                 if let Some((destination, task)) =
@@ -332,9 +331,8 @@ impl ProjectPanel {
                         })
                         .ok();
 
-                    // For folded selections, we need to refresh the leaf paths (with suffixes)
-                    // because they may not be indexed yet after the parent directory was moved.
-                    // First collect the paths to refresh, then refresh them.
+                    // Folded selections' leaf paths may not be indexed yet after the parent
+                    // moved, so refresh them.
                     let paths_to_refresh: Vec<(Entity<Worktree>, Arc<RelPath>)> = project_panel
                         .update(cx, |project_panel, cx| {
                             let project = project_panel.project.read(cx);

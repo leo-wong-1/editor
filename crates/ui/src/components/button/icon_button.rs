@@ -209,9 +209,8 @@ impl VisibleOnHover for IconButton {
     }
 }
 
-/// A selected icon button's icon colour: a tinted selected style's tint, else
-/// the given colour or the accent. A neutral selected style (e.g. `Filled`)
-/// has no colour of its own, so it must not reset the icon to the default.
+/// A tinted selected style's tint, else the given colour or the accent. A neutral selected style
+/// (e.g. `Filled`) has no colour of its own, so it must not reset the icon to the default.
 fn selected_icon_color(selected_style: Option<ButtonStyle>, selected_icon_color: Option<Color>) -> Color {
     match selected_style {
         Some(ButtonStyle::Tinted(tint)) => tint.into(),

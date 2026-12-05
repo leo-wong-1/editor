@@ -11,13 +11,8 @@ use crate::Half;
 /// Higher values = shorter tree = fewer cache misses, but more work per node.
 const MAX_CHILDREN: usize = 12;
 
-/// A spatial tree optimized for finding maximum ordering among intersecting bounds.
-///
-/// This is an R-tree variant specifically designed for the use case of assigning
-/// z-order to overlapping UI elements. Key optimizations:
-/// - Tracks the leaf with global max ordering for O(1) fast-path queries
-/// - Uses a high branching factor and splits full nodes, so the tree stays shallow and balanced
-/// - Aggressive pruning during search based on max_order metadata
+/// R-tree variant for assigning z-order to overlapping UI elements: tracks the global max-order leaf for an O(1)
+/// fast path, keeps a high branching factor, and prunes search by `max_order`.
 #[derive(Debug)]
 pub(crate) struct BoundsTree<U>
 where
@@ -103,13 +98,10 @@ where
         self.search_stack.clear();
     }
 
-    /// Inserts bounds into the tree and returns its assigned ordering.
-    ///
-    /// The ordering is one greater than the maximum ordering of any
-    /// existing bounds that intersect with the new bounds.
-    pub(crate) fn insert(&mut self, new_bounds: Bounds<U>) -> u32 {
+    /// Returns one more than the maximum ordering of any existing intersecting bounds.
+    pub(crate) fn insert(&mut self, new_bounds: &Bounds<U>) -> u32 {
         // Find maximum ordering among intersecting bounds
-        let max_intersecting = self.find_max_ordering(&new_bounds);
+        let max_intersecting = self.find_max_ordering(new_bounds);
         let ordering = max_intersecting + 1;
 
         // Insert the new leaf
@@ -184,7 +176,7 @@ where
 
     /// Inserts a leaf node with the given bounds and ordering.
     /// Returns the index of the new leaf.
-    fn insert_leaf(&mut self, bounds: Bounds<U>, order: u32) -> usize {
+    fn insert_leaf(&mut self, bounds: &Bounds<U>, order: u32) -> usize {
         let new_leaf_idx = self.nodes.len();
         self.nodes.push(Node { bounds: bounds.clone(), max_order: order, kind: NodeKind::Leaf { order } });
 
@@ -211,7 +203,7 @@ where
 
             let new_root_idx = self.nodes.len();
             self.nodes.push(Node {
-                bounds: root_bounds.union(&bounds),
+                bounds: root_bounds.union(bounds),
                 max_order: cmp::max(root_order, order),
                 kind: NodeKind::Internal { children },
             });
@@ -232,7 +224,7 @@ where
             if matches!(self.nodes[children[0]].kind, NodeKind::Leaf { .. }) {
                 break;
             }
-            current_idx = self.least_enlarged_child(children, &bounds);
+            current_idx = self.least_enlarged_child(children, bounds);
         }
 
         // Add the leaf, splitting full nodes on the way up.
@@ -253,7 +245,7 @@ where
                 }
             }
             let node = &mut self.nodes[node_idx];
-            node.bounds = node.bounds.union(&bounds);
+            node.bounds = node.bounds.union(bounds);
             node.max_order = cmp::max(node.max_order, order);
             if order_changed {
                 self.move_max_child_last(node_idx);
@@ -296,9 +288,7 @@ where
         best_child_idx
     }
 
-    /// Splits a full node that has to take one more child: the node keeps the half of the
-    /// children nearer the origin along its longer axis, and a new node, whose index is
-    /// returned, takes the rest.
+    /// The node keeps the children nearer the origin along its longer axis; the returned new node takes the rest.
     fn split(&mut self, node_idx: usize, extra_child_idx: usize) -> usize {
         let NodeKind::Internal { children } = &self.nodes[node_idx].kind else {
             unreachable!("Only internal nodes are split");
@@ -400,7 +390,7 @@ mod tests {
                 .max()
                 .unwrap_or(0)
                 + 1;
-            assert_eq!(tree.insert(bounds), expected, "insertion {i}");
+            assert_eq!(tree.insert(&bounds), expected, "insertion {i}");
             inserted.push((bounds, expected));
         }
         for (bounds, _) in &inserted {
@@ -446,7 +436,7 @@ mod tests {
             let mut inserted = Vec::<(Bounds<f32>, u32)>::new();
             for bounds in case {
                 let expected = brute_force_order(&inserted, &bounds) + 1;
-                assert_eq!(tree.insert(bounds), expected);
+                assert_eq!(tree.insert(&bounds), expected);
                 inserted.push((bounds, expected));
             }
             let (min_depth, max_depth) = depth(&tree, tree.root.unwrap());
@@ -462,8 +452,8 @@ mod tests {
     fn least_enlarged_child_prefers_the_containing_child() {
         let mut tree = BoundsTree::<f32>::default();
         // A large child that already contains the query, and a small one next to it.
-        tree.insert(Bounds::new(point(0.0, 0.0), size(100.0, 100.0)));
-        tree.insert(Bounds::new(point(200.0, 0.0), size(10.0, 10.0)));
+        tree.insert(&Bounds::new(point(0.0, 0.0), size(100.0, 100.0)));
+        tree.insert(&Bounds::new(point(200.0, 0.0), size(10.0, 10.0)));
         let query = Bounds::new(point(80.0, 0.0), size(10.0, 10.0));
         assert_eq!(tree.least_enlarged_child(&[0, 1], &query), 0);
     }

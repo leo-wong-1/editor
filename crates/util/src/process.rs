@@ -7,13 +7,8 @@ use anyhow::Context as _;
 use anyhow::Result;
 use async_macos::command as process;
 
-/// A wrapper around `command::Child` that attempts to clean up subprocess
-/// trees: on Unix by using process groups, and on Windows by using job objects.
-///
-/// On Windows, if job setup and assignment succeed, dropping this struct
-/// closes the job handle and terminates processes in the job. If either step
-/// fails, the direct child remains usable but descendants are not tracked.
-/// A descendant spawned before job assignment can also escape the job.
+/// Cleans up subprocess trees via process groups on Unix and job objects on Windows, where a
+/// failed job setup leaves descendants untracked and ones spawned before assignment can escape.
 pub struct Child {
     process: process::Child,
 }

@@ -17,9 +17,8 @@ use crate::Styled;
 use crate::Window;
 use crate::relative;
 
-/// An element whose contents are rendered in prepaint from the size it was laid
-/// out at, like a CSS container query. It fills its parent by default; its
-/// contents can't affect its own size.
+/// Renders its contents in prepaint from its laid-out size, like a CSS container query; fills its parent by
+/// default, and its contents can't affect its own size.
 pub fn container_query<E: IntoElement>(
     render: impl 'static + FnOnce(Size<Pixels>, &mut Window, &mut App) -> E,
 ) -> ContainerQuery {
@@ -59,7 +58,7 @@ impl Element for ContainerQuery {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
         style.refine(&self.style);
-        (window.request_layout(style, [], cx), ())
+        (window.request_layout(&style, [], cx), ())
     }
 
     fn prepaint(

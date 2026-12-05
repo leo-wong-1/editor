@@ -124,7 +124,7 @@ struct StreamContext {
 
 /// A running recursive watch on one directory tree; dropping it stops the watch.
 pub(crate) struct Stream {
-    stream: *mut c_void,
+    raw: *mut c_void,
     queue: DispatchRetained<DispatchQueue>,
     context: *mut StreamContext,
 }
@@ -180,7 +180,7 @@ impl Stream {
             drop(unsafe { Box::from_raw(context) });
             anyhow::bail!("failed to start FSEvents stream for {path:?}");
         };
-        Ok(Self { stream, queue, context })
+        Ok(Self { raw: stream, queue, context })
     }
 }
 
@@ -190,9 +190,9 @@ impl Drop for Stream {
         // Tear down on the stream's own serial queue so no callback is running
         // or can run afterwards, which makes freeing the context safe.
         this.queue.exec_sync(move || unsafe {
-            FSEventStreamStop(this.stream);
-            FSEventStreamInvalidate(this.stream);
-            FSEventStreamRelease(this.stream);
+            FSEventStreamStop(this.raw);
+            FSEventStreamInvalidate(this.raw);
+            FSEventStreamRelease(this.raw);
         });
         // SAFETY: allocated by `Box::into_raw` in `new`; the stream is gone.
         drop(unsafe { Box::from_raw(self.context) });

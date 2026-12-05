@@ -109,7 +109,7 @@ impl GitPanel {
 
                 this.update(cx, |this, cx| {
                     if let Err(err) = result {
-                        this.show_error_toast(if stage { "add" } else { "reset" }, err, cx);
+                        this.show_error_toast(if stage { "add" } else { "reset" }, &err, cx);
                     }
                     this.update_counts(active_repository.read(cx));
                     cx.notify();
@@ -120,19 +120,11 @@ impl GitPanel {
     }
 
     pub(super) fn stage_status_for_entry(entry: &GitStatusEntry, repo: &Repository) -> StageStatus {
-        // Checking for current staged/unstaged file status is a chained operation:
-        // 1. first, we check for any pending operation recorded in repository
-        // 2. if there are no pending ops either running or finished, we then ask the repository
-        //    for the most up-to-date file status read from disk - we do this since `entry` arg to this function `render_entry`
-        //    is likely to be staled, and may lead to weird artifacts in the form of subsecond auto-uncheck/check on
-        //    the checkbox's state (or flickering) which is undesirable.
-        // 3. finally, if there is no info about this `entry` in the repo, we fall back to whatever status is encoded
-        //    in `entry` arg.
+        // Prefer pending ops, then the repo's fresh status: `entry` may be stale and make
+        // the checkbox flicker. Fall back to `entry` when the repo knows nothing.
         repo.pending_ops_for_path(&entry.repo_path)
             .and_then(|ops| {
-                // In case the last operation in the list of pending operations
-                // failed, we can't assume the stage status for this entry and
-                // need to fallback to the actual state in the repo.
+                // A failed last op says nothing about the stage status, so use the repo's.
                 if ops.last_op_errored() {
                     return None;
                 }
@@ -277,7 +269,7 @@ impl GitPanel {
 
                 this.update(cx, |this, cx| {
                     if let Err(err) = result {
-                        this.show_error_toast(if stage { "add" } else { "reset" }, err, cx);
+                        this.show_error_toast(if stage { "add" } else { "reset" }, &err, cx);
                         this.update_counts(active_repository.read(cx));
                     }
                     cx.notify();

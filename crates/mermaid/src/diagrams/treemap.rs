@@ -24,12 +24,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed treemap: Pele's `TreemapModel`.
 pub(crate) use model::TreemapModel as Model;
 
-/// Parses preprocessed treemap `source`, as Pele's `treemap.parse` does. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `treemap.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     Ok(model::build_treemap(parser::parse_treemap(source)?, title))
 }

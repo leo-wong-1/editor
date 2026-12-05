@@ -7,9 +7,7 @@ use ignore::gitignore::Gitignore;
 #[derive(Clone, Debug)]
 pub(crate) struct IgnoreStack {
     pub(crate) repo_root: Option<Arc<Path>>,
-    /// The repository root, or the worktree root when no repository contains
-    /// the worktree.
-    /// Global ignore patterns are matched relative to this path.
+    /// Repository root, or the worktree root outside any repository; global ignores match relative to it.
     pub(crate) global_ignore_root: Option<Arc<Path>>,
     top: Arc<IgnoreStackEntry>,
 }
@@ -81,9 +79,8 @@ impl IgnoreStack {
                     abs_path
                 };
                 match ignore.matched(abs_path, is_dir) {
-                    ignore::Match::None => false,
+                    ignore::Match::None | ignore::Match::Whitelist(_) => false,
                     ignore::Match::Ignore(_) => true,
-                    ignore::Match::Whitelist(_) => false,
                 }
             }
             IgnoreStackEntry::RepoExclude { ignore, parent } => {

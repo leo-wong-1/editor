@@ -48,7 +48,7 @@ pub struct DiagnosticIndicator {
     active_editor: Option<WeakEntity<Editor>>,
     /// Whether the project diagnostics view is the active pane item.
     diagnostics_active: bool,
-    _observe_active_editor: Option<Subscription>,
+    observe_active_editor: Option<Subscription>,
 
     diagnostics_update: Task<()>,
     diagnostic_summary_update: Task<()>,
@@ -58,9 +58,8 @@ impl Render for DiagnosticIndicator {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let indicator = h_flex().gap_2().min_w_0().overflow_x_hidden();
 
-        // The error and warning icons are already coloured, so their counts
-        // keep the default colour; only the check icon takes the accent while
-        // project diagnostics is active.
+        // The error and warning icons are already coloured, so only the check icon
+        // takes the accent while project diagnostics is active.
         let diagnostic_indicator = match (self.summary.error_count, self.summary.warning_count) {
             (0, 0) => h_flex()
                 .child(Icon::new(icons::CHECK).size(IconSize::Small).color(status_item_color(self.diagnostics_active))),
@@ -149,7 +148,7 @@ impl DiagnosticIndicator {
             diagnostics_active: false,
             workspace: workspace.weak_handle(),
             current_diagnostic: None,
-            _observe_active_editor: None,
+            observe_active_editor: None,
             diagnostics_update: Task::ready(()),
             diagnostic_summary_update: Task::ready(()),
         }
@@ -176,6 +175,7 @@ impl DiagnosticIndicator {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn update(&mut self, editor: Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) {
         let (snapshot, cursor_position) = editor.update(cx, |editor, cx| {
             let snapshot = editor.display_snapshot(cx);
@@ -216,12 +216,12 @@ impl StatusItemView for DiagnosticIndicator {
             active_pane_item.is_some_and(|item| item.downcast::<ProjectDiagnosticsEditor>().is_some());
         if let Some(editor) = active_pane_item.and_then(<dyn ItemHandle + 'static>::downcast::<Editor>) {
             self.active_editor = Some(editor.downgrade());
-            self._observe_active_editor = Some(cx.observe_in(&editor, window, Self::update));
+            self.observe_active_editor = Some(cx.observe_in(&editor, window, Self::update));
             self.update(editor, window, cx);
         } else {
             self.active_editor = None;
             self.current_diagnostic = None;
-            self._observe_active_editor = None;
+            self.observe_active_editor = None;
         }
         cx.notify();
     }

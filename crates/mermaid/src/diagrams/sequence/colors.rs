@@ -1,8 +1,5 @@
-//! Whether the first word of a box title is a color. Port of Pele's
-//! `src/diagrams/sequence/colors.ts`.
-//!
-//! Mermaid asks the browser. Pele has no browser, so it knows the color keywords and the `rgb()`
-//! and `hsl()` notations. Other functions, such as `calc()` and `var()`, are not recognized.
+//! Mermaid asks the browser whether a box title starts with a color; this knows the keywords and
+//! `rgb()`/`hsl()` only, not `calc()` or `var()`. Port of Pele's `src/diagrams/sequence/colors.ts`.
 
 use crate::text::label::trim;
 use crate::util::chars::is_digit;

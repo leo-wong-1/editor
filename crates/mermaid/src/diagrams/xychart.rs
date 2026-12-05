@@ -25,12 +25,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed XY chart model: Pele's `XyChartDb`.
 pub(crate) use db::XyChartDb as Model;
 
-/// Parses preprocessed XY chart `source`, as Pele's `xychart.parse` does. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `xychart.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     db.title = title.map(str::to_owned);

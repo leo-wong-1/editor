@@ -1,6 +1,5 @@
-//! Resolves a parsed ER diagram into what is drawn: subgraphs as groups, entities as nodes with
-//! their class styles, and relationships as edges with a marker type at each end. Port of Pele's
-//! `src/diagrams/er/graph.ts`.
+//! Resolves a parsed ER diagram into groups, styled nodes, and edges with end markers.
+//! Port of Pele's `src/diagrams/er/graph.ts`.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;

@@ -43,6 +43,13 @@
 - The file finder only opens files (`enter`, `OpenWithoutDismiss`, and
   multi-select); it has no open-in-split actions. The text finder keeps its
   split keys (`cmd-h/j/k/l`).
+- The text finder seeds its query only from an explicit selection, never the
+  word under the cursor: confirming a match moves the cursor onto it, and
+  reseeding on reopen would wipe the search. The focused pane's item is tried
+  before the center item.
+- The text finder and the project search tab hand their results, and any
+  search still running, to each other (`ToProjectSearch`, `ToTextFinder`)
+  without searching again.
 - An absolute path of an existing file is a query too. A file inside a visible
   worktree is listed as that worktree's file; any other file (outside the
   project, or in a hidden single-file worktree) is listed first by its

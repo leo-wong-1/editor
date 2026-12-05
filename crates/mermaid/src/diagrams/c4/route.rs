@@ -1,7 +1,4 @@
-//! Routes C4 relations between shapes and boundaries. Port of Pele's
-//! `src/diagrams/c4/route.ts`.
-//!
-//! Pele compares boxes by identity. This port gives every box an index, and compares those.
+//! Port of Pele's `src/diagrams/c4/route.ts`; boxes are compared by index instead of identity.
 
 use std::collections::BTreeMap;
 
@@ -342,9 +339,8 @@ fn connect(a: &Box, b: &Box, shift: f64) -> [f64; 4] {
     [qx + (px - qx) * ta, qy + (py - qy) * ta, px + (qx - px) * tb, py + (qy - py) * tb]
 }
 
-/// What the routes drawn so far take up, so that the next keeps apart from them: upright
-/// stretches as x, top, bottom; level ones as y, left, right; and where lines leave or reach
-/// each side of a shape.
+/// What the routes so far take up, so the next keeps apart: upright stretches, level stretches,
+/// and where lines leave or reach each side of a shape.
 #[derive(Debug, Default)]
 pub(crate) struct Lanes {
     frames: [Vec<f64>; 2],
@@ -401,8 +397,7 @@ impl Lanes {
         }
     }
 
-    /// Where on one side of a shape (0 left, 1 right, 2 top, 3 bottom) a line can leave or
-    /// arrive, between `lo` and `hi`: the places clear of the lines already there, nearest `want`
+    /// Places on a side (0 left, 1 right, 2 top, 3 bottom) clear of existing lines, nearest `want`
     /// first.
     fn ports(&self, id: usize, side: f64, want: f64, lo: f64, hi: f64) -> Vec<f64> {
         let used = self.taken.get(&id).map_or(&[][..], Vec::as_slice);
@@ -666,9 +661,8 @@ struct Detour {
     step: f64,
 }
 
-/// Routes a relation from `boxes[a]` to `boxes[b]`. `shift` moves the line sideways when another
-/// runs the opposite way. `others` are the boxes to steer clear of, `None` to skip that check.
-/// `lanes` holds what the routes before it take up, so that this one keeps apart from them.
+/// `shift` moves the line sideways when another runs the opposite way; `others` are boxes to
+/// steer clear of, `None` to skip that check.
 pub(crate) fn route(
     boxes: &[Box],
     ids: (usize, usize),
@@ -792,10 +786,8 @@ pub(crate) fn route(
         let bx = b.x + b.w / 2.0;
         let by = b.y + b.h / 2.0;
         let towards = if upright { sign(by - ay) } else { sign(bx - ax) };
-        // The route on one side: each end leaves its shape a quarter of the way from the middle
-        // towards the other, clear of the straight lines that meet the middle of that side and
-        // of other routes there. The lane runs a little further out for each route already
-        // along that gap, and never behind a shape.
+        // Ends leave a quarter of the way from the side's middle, clear of straight lines and other
+        // routes; each route already along the gap pushes the lane further out, never behind a shape.
         let along = |lanes: &Lanes, forward: bool| -> Detour {
             let lane = lane_on(forward);
             let way = if forward { 1.0 } else { -1.0 };
@@ -845,10 +837,8 @@ pub(crate) fn route(
             }
             Detour { p0, p1, points, side, step: 5.0 }
         };
-        // A detour takes the outside of the drawing when only one side is outside, leaving the
-        // gaps between columns and rows to the relations that cross them. Otherwise it takes the
-        // side where it crosses fewer lines, then the one where it runs nearer its shapes, so
-        // that detours spread over both sides.
+        // Prefer the drawing's outside, leaving inner gaps to the relations that cross them; else
+        // the side crossing fewer lines, then the one nearer its shapes, so detours spread out.
         let natural = if upright { ey > sy } else { ex < sx };
         let out = outside(natural, lane_on(natural));
         let back = outside(!natural, lane_on(!natural));

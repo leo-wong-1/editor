@@ -62,9 +62,7 @@ mod t {
     pub(super) const ISO_COMMENT: u16 = 27;
 }
 
-/// A question mark, text with something other than blanks in it and no `?` or `;`, and a
-/// question mark. Mermaid's pattern looks ahead with two nested runs, which rescans; this reads
-/// the text once.
+/// Mermaid's pattern looks ahead with two nested runs, which rescans; this reads the text once.
 fn special_sequence(src: &str, at: usize) -> Option<usize> {
     let rest = src.get(at..)?;
     if !rest.starts_with('?') {
@@ -311,12 +309,7 @@ fn definition(r: &mut Reader<'_>, ast: &mut Vec<AstNode<Ebnf>>) -> Result<usize,
     }
 }
 
-/// Parses `railroad-ebnf-beta` `src` as Pele's `parseEbnf` does, returning the statements and
-/// each rule's name and definition in `ast`.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// As Pele's `parseEbnf`, returning each rule's name and definition in `ast`.
 pub(crate) fn parse_ebnf(src: &str, ast: &mut Vec<AstNode<Ebnf>>) -> Result<Grammar<(String, usize)>, Error> {
     parse_grammar(src, EBNF_TOKENS, t::TITLE, unescape, |r| {
         let name = r.expect(t::ID)?.to_owned();

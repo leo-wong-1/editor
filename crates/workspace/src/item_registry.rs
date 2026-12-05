@@ -117,9 +117,7 @@ pub(super) type WorkspaceItemBuilder =
 
 impl Global for ProjectItemRegistry {}
 
-/// Registers a [ProjectItem] for the app. When opening a file, all the registered
-/// items will get a chance to open the file, starting from the project item that
-/// was added last.
+/// When opening a file, the most recently registered items get the first chance.
 pub fn register_project_item<I: ProjectItem>(cx: &mut App) {
     cx.default_global::<ProjectItemRegistry>().register::<I>();
 }

@@ -36,12 +36,8 @@ impl LanguageName {
         }
     }
 
-    /// Identifier used to name and look up this language's snippet file.
-    ///
-    /// Path separators are stripped from the `lsp_id` because the snippet file
-    /// is stored as a flat file directly under the snippets directory; a `/`
-    /// (or `\`) would otherwise place it in a subdirectory that is never
-    /// scanned, making the snippet impossible to use.
+    /// Path separators stripped: snippet files are flat under the snippets directory, and a
+    /// subdirectory would never be scanned.
     pub(crate) fn snippet_scope_id(&self) -> String {
         self.lsp_id().replace(['/', '\\'], "")
     }

@@ -284,9 +284,8 @@ actions!(
         pub ActivatePreviousPane,
         /// Activates the last pane in the workspace.
         pub(crate) ActivateLastPane,
-        /// Moves focus to the next major region of the window (editor, open
-        /// panels, status bar), cycling and wrapping around. Intended as a
-        /// discoverable, screen-reader-friendly way to navigate the window.
+        /// Cycles through open regions (editor, panels, status bar); a screen-reader-friendly way
+        /// to navigate.
         pub FocusNextPart,
         /// Moves focus to the previous major region of the window. See
         /// [`FocusNextPart`].
@@ -303,7 +302,7 @@ actions!(
         pub CycleLeftDock,
         /// Rotates the right dock through its panels, then closes it.
         pub CycleRightDock,
-        /// Clears all navigation history, including forward/backward navigation, recently opened files, and recently closed tabs. **This action is irreversible**.
+        /// Clears back/forward history, recently opened files and recently closed tabs; irreversible.
         pub(crate) ClearNavigationHistory,
         /// Closes the active dock.
         pub CloseActiveDock,
@@ -516,7 +515,7 @@ actions!(
         pub SwapPaneUp,
         /// Swaps the current pane with the one below.
         pub SwapPaneDown,
-        // Swaps the current pane with the first available adjacent pane (searching in order: below, above, right, left) and activates that pane.
+        // Swaps with the first adjacent pane (below, above, right, left) and activates it.
         pub(crate) SwapPaneAdjacent,
         /// Move the current pane to be at the far left.
         pub MovePaneLeft,
@@ -721,9 +720,8 @@ struct DispatchingKeystrokes {
     task: Option<Shared<Task<()>>>,
 }
 
-/// The action handlers every workspace shares, for actions that work wherever focus is in a
-/// window. Startup builds one value, handing it to each crate's `init` in turn, and installs it
-/// before the first window opens. A handler reaches per-window state through its workspace.
+/// Handlers for actions that work wherever focus is; built once at startup through each crate's
+/// `init` and installed before the first window. Per-window state is reached via the workspace.
 #[derive(Default)]
 pub struct WorkspaceActions {
     table: ActionTable<Workspace>,
@@ -758,12 +756,8 @@ impl WorkspaceActions {
     }
 }
 
-/// Collects everything project-related for a certain window opened.
-/// In some way, is a counterpart of a window, as the [`WindowHandle`] could be downcast into `Workspace`.
-///
-/// A `Workspace` usually consists of 1 or more projects, a central pane group, 3 docks and a status bar.
-/// The `Workspace` owns everybody's state and serves as a default, "global context",
-/// that can be used to register a global action to be triggered from any place in the window.
+/// A window's project state, central panes, docks and status bar; the default context for
+/// window-wide actions.
 pub struct Workspace {
     weak_self: WeakEntity<Self>,
     zoomed: Option<AnyWeakView>,
@@ -819,8 +813,8 @@ pub struct Workspace {
     dispatching_keystrokes: Rc<RefCell<DispatchingKeystrokes>>,
     _subscriptions: Vec<Subscription>,
 
-    _schedule_serialize_workspace: Option<Task<()>>,
-    _serialize_workspace_task: Option<Task<()>>,
+    scheduled_serialize: Option<Task<()>>,
+    serialize_task: Option<Task<()>>,
     pane_history_timestamp: Arc<AtomicUsize>,
     /// One back/forward history shared by every center and Git History pane.
     nav_history: NavHistory,
@@ -835,12 +829,12 @@ pub struct Workspace {
     last_serialized_state: Option<String>,
     scheduled_tasks: Vec<Task<()>>,
     removing: bool,
-    _panels_task: Option<Task<Result<()>>>,
+    panels_task: Option<Task<Result<()>>>,
     active_worktree_creation: ActiveWorktreeCreation,
     deferred_save_items: Vec<Box<dyn WeakItemHandle>>,
     persisted_recent_navigation_history: Vec<PathBuf>,
     last_active_project_path: Option<ProjectPath>,
-    restoring_workspace: bool,
+    restoring: bool,
 }
 
 impl EventEmitter<Event> for Workspace {}
@@ -855,6 +849,7 @@ pub enum OpenMode {
 }
 
 impl Workspace {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(project: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe_in(&project, window, move |this, _, event, window, cx| {
             match event {
@@ -894,7 +889,7 @@ impl Workspace {
                 }
 
                 project::Event::Toast { notification_id, message, link } => {
-                    this.show_notification(NotificationId::named(notification_id.clone()), cx, |cx| {
+                    this.show_notification(&NotificationId::named(notification_id.clone()), cx, |cx| {
                         let mut notification = MessageNotification::new(message.clone(), cx);
                         if let Some(link) = link {
                             notification = notification.more_info_message(link.label).more_info_url(link.url);
@@ -1048,7 +1043,7 @@ impl Workspace {
             left_dock,
             bottom_dock,
             right_dock,
-            _panels_task: None,
+            panels_task: None,
             project: project.clone(),
 
             dispatching_keystrokes: Rc::default(),
@@ -1056,8 +1051,8 @@ impl Workspace {
             last_window_title: None,
             dirty_items: FxHashMap::default(),
 
-            _schedule_serialize_workspace: None,
-            _serialize_workspace_task: None,
+            scheduled_serialize: None,
+            serialize_task: None,
 
             _subscriptions: subscriptions,
             pane_history_timestamp,
@@ -1076,7 +1071,7 @@ impl Workspace {
             deferred_save_items: Vec::new(),
             persisted_recent_navigation_history: Vec::new(),
             last_active_project_path: None,
-            restoring_workspace: false,
+            restoring: false,
         }
     }
 
@@ -1278,11 +1273,11 @@ impl Workspace {
     }
 
     pub fn set_panels_task(&mut self, task: Task<Result<()>>) {
-        self._panels_task = Some(task);
+        self.panels_task = Some(task);
     }
 
     pub const fn take_panels_task(&mut self) -> Option<Task<Result<()>>> {
-        self._panels_task.take()
+        self.panels_task.take()
     }
 
     pub const fn project(&self) -> &Entity<Project> {
@@ -1302,12 +1297,12 @@ impl Workspace {
 
     /// Schedules a throttled write of the workspace state.
     pub(crate) fn serialize_workspace(&mut self, window: &Window, cx: &Context<Self>) {
-        if self._schedule_serialize_workspace.is_none() {
-            self._schedule_serialize_workspace = Some(cx.spawn_in(window, async move |this, cx| {
+        if self.scheduled_serialize.is_none() {
+            self.scheduled_serialize = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(SERIALIZATION_THROTTLE_TIME).await;
                 this.update_in(cx, |this, window, cx| {
-                    this._serialize_workspace_task = Some(this.serialize_workspace_internal(window, cx));
-                    this._schedule_serialize_workspace.take();
+                    this.serialize_task = Some(this.serialize_workspace_internal(window, cx));
+                    this.scheduled_serialize.take();
                 })
                 .log_err();
             }));
@@ -1435,12 +1430,8 @@ impl Workspace {
                                     let focused = window.focused(cx);
                                     window.dispatch_keystroke(keystroke.clone(), cx);
                                     if window.focused(cx) != focused {
-                                        // dispatch_keystroke may cause the focus to change.
-                                        // draw's side effect is to schedule the FocusChanged events in the current flush effect cycle
-                                        // And we need that to happen before the next keystroke to keep vim mode happy...
-                                        // (Note that the tests always do this implicitly, so you must manually test with something like:
-                                        //   "bindings": { "g z": ["workspace::SendKeystrokes", ": j <enter> u"]}
-                                        // )
+                                        // Draw so focus changes from dispatch_keystroke apply before the
+                                        // next keystroke (vim needs it; tests do it implicitly).
                                         window.draw(cx).clear(cx);
                                         return true;
                                     }
@@ -1558,10 +1549,8 @@ impl Workspace {
 
     pub fn active_item_as<I: 'static>(&self, cx: &App) -> Option<Entity<I>> {
         let item = self.active_item(cx)?;
-        // Prefer an exact downcast so that we return the active item itself when
-        // its concrete type matches, preserving entity identity for callers that
-        // compare `entity_id`s. Fall back to `act_as` so that wrapper items (e.g.
-        // diff views) resolve to the inner view they expose.
+        // Exact downcast first to preserve entity identity; `act_as` resolves wrapper items (e.g.
+        // diff views) to their inner view.
         item.to_any_view().downcast::<I>().ok().or_else(|| item.act_as::<I>(cx))
     }
 
@@ -1698,9 +1687,8 @@ impl Workspace {
         }
     }
 
-    // If a dock panel is zoomed, focus it instead of the center pane.
-    // Otherwise, focusing the center pane triggers dismiss_zoomed_items_to_reveal
-    // which closes the zoomed dock. Docks are hidden in Git History mode.
+    // Focus a zoomed dock panel: focusing the center pane would dismiss it. Docks are hidden in
+    // Git History mode.
     fn fallback_focus_handle(&self, window: &Window, cx: &App) -> FocusHandle {
         self.all_docks()
             .into_iter()
@@ -1742,10 +1730,8 @@ impl Workspace {
         let active_project_path_changed = self.last_active_project_path.as_ref() != active_entry.as_ref();
         self.project.update(cx, |project, cx| project.set_active_path(active_entry.clone(), cx));
 
-        // Infer the active repository only from singleton items.
-        // A multibuffer's active path represents the cursor's location within
-        // an aggregate view, so we assume it's not the user's intent to switch
-        // repositories.
+        // Only singleton items: a multibuffer's path is just the cursor's spot in an aggregate
+        // view, not an intent to switch repositories.
         if focus_changed
             && let Some(project_path) = &active_entry
             && self.active_item(cx).is_some_and(|item| item.buffer_kind(cx) == ItemBufferKind::Singleton)
@@ -1771,9 +1757,8 @@ impl Workspace {
         self.update_window_title(window, cx);
     }
 
-    /// Whether this workspace may write the platform window's title and edited
-    /// indicator: only the window's root may, so a workspace that was replaced
-    /// in its window but is still alive can't clobber its successor's title.
+    /// Only the window's root may, so a replaced but still-alive workspace can't clobber its
+    /// successor's title.
     fn owns_window_chrome(&self, window: &Window) -> bool {
         window.root::<Workspace>().flatten().is_none_or(|root| root.entity_id() == self.weak_self.entity_id())
     }
@@ -1822,20 +1807,8 @@ impl Workspace {
         }
     }
 
-    /// Re-applies this workspace's title and edited indicator to the platform
-    /// window, bypassing the change-detection caches.
-    ///
-    /// A workspace that replaces another in the same platform window inherits
-    /// that window's title and edited state. The `last_window_title`/
-    /// `window_edited` caches assume those reflect *this* workspace, so clearing
-    /// them forces the values to be re-applied.
-    ///
-    /// This is only ever invoked for the workspace that just became the root, so
-    /// it writes directly rather than going through `update_window_title` /
-    /// `update_window_edited`, whose change-detection caches would otherwise
-    /// suppress the write when this workspace's computed title/edited state
-    /// matches what *it* last set (even though the shared window currently
-    /// shows a different workspace's state).
+    /// Writes directly, bypassing change-detection caches: a workspace that becomes a window's root
+    /// inherits the previous one's title and edited state, which the caches would wrongly match.
     fn refresh_window_state(&mut self, window: &mut Window, cx: &App) {
         self.last_window_title = None;
         self.apply_window_title(window, cx);
@@ -2259,13 +2232,8 @@ impl Workspace {
         self.modal_layer.read(cx).active_modal()
     }
 
-    /// Toggles a modal of type `V`. If a modal of the same type is currently active,
-    /// it will be hidden. If a different modal is active, it will be replaced with the new one.
-    /// If no modal is active, the new modal will be shown.
-    ///
-    /// If closing the current modal fails (e.g., due to `on_before_dismiss` returning
-    /// `DismissDecision::Dismiss(false)` or `DismissDecision::Pending`), the new modal
-    /// will not be shown.
+    /// Hides a modal of the same type, else replaces the active one; nothing is shown if the
+    /// current modal refuses or defers dismissal.
     pub fn toggle_modal<V: ModalView, B>(&mut self, window: &mut Window, cx: &mut App, build: B)
     where
         B: FnOnce(&mut Window, &mut Context<V>) -> V,
@@ -2278,9 +2246,8 @@ impl Workspace {
     }
 
     fn reopen_last_picker(&mut self, _: &ReopenLastPicker, window: &mut Window, cx: &mut Context<Self>) {
-        // When triggered from within another modal (e.g. the command palette), that
-        // modal's dismissal is asynchronous, so defer the reveal until it has closed;
-        // otherwise a modal would still be active and the reveal would be a no-op.
+        // A triggering modal (e.g. command palette) dismisses asynchronously, so defer, or the
+        // reveal is a no-op while it is still active.
         cx.defer_in(window, |workspace, window, cx| {
             workspace.modal_layer.update(cx, |modal_layer, cx| {
                 modal_layer.reveal_stashed_modal(window, cx);
@@ -2314,11 +2281,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Returns the currently-visible major window regions ("parts"), in a stable
-    /// cyclic order: title bar, left dock, editor, right dock, bottom dock,
-    /// status bar. Closed docks are skipped. Used by
-    /// [`FocusNextPart`]/[`FocusPreviousPart`] so keyboard users can move
-    /// between regions without a mouse.
+    /// In stable cyclic order (title bar, left dock, editor, right dock, bottom dock, status bar),
+    /// skipping closed docks.
     fn focusable_parts(&self, cx: &App) -> Vec<FocusablePart> {
         // The interactive focus target inside an open dock: the active panel, or
         // the dock itself as a fallback.
@@ -2370,10 +2334,8 @@ impl Workspace {
         let part = &parts[next_index];
         match &part.behavior {
             PartBehavior::Toolbar => {
-                // Focus rests on the first control, not the container. Focusing the tab-group container
-                // and advancing descends into its first control; if the toolbar
-                // has no focusable control, restore focus to the container so
-                // navigation doesn't escape into an unrelated region.
+                // Focus the container and advance into its first control; without one, restore
+                // focus to the container so navigation doesn't escape the region.
                 let container = part.container.clone();
                 window.focus(&container, cx);
                 window.focus_next(cx);
@@ -2389,9 +2351,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Moves focus between the interactive controls within the title bar
-    /// toolbar in response to arrow keys. Navigation is clamped to the title
-    /// bar so arrows move between items and stop at the ends; Tab is still used to leave the toolbar.
+    /// Arrow keys are clamped to the title bar and stop at the ends; Tab leaves the toolbar.
     fn move_titlebar_item_focus(&self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let previous = window.focused(cx);
         if forward {
@@ -2638,10 +2598,8 @@ impl Render for Workspace {
     }
 }
 
-/// Options every workspace window opens with, on the display of the frontmost
-/// window (the main display when there is none). Bounds are the display's whole
-/// visible area: sized directly rather than zoomed, since macOS zooms a not-yet-shown window against the wrong screen.
-/// Windows don't remember their bounds.
+/// On the frontmost window's display, filling its visible area: sized directly, as macOS zooms a
+/// not-yet-shown window against the wrong screen. Windows don't remember bounds.
 fn build_window_options(cx: &mut App) -> WindowOptions {
     let display = frontmost_window_display(cx).or_else(|| cx.main_display());
 
@@ -2658,11 +2616,8 @@ fn build_window_options(cx: &mut App) -> WindowOptions {
         show: false,
         kind: WindowKind::Normal,
         is_movable: true,
-        // ed draws its own titlebar and moves the window via [`Window::start_window_move`],
-        // so on macOS AppKit should not own titlebar dragging. This avoids the titlebar
-        // click delay from AppKit's drag disambiguation (first observed on macOS 27) while
-        // keeping the window movable and the Window-menu tiling items enabled. No-op on
-        // other platforms.
+        // ed draws its own titlebar and moves via `start_window_move`; this avoids AppKit's
+        // titlebar click delay (macOS 27) while keeping tiling menu items.
         app_owns_titlebar_drag: true,
         display_id: display.map(|display| display.id()),
         window_background: theme::theme().window_background_appearance(),
@@ -2774,7 +2729,7 @@ pub fn with_active_or_new_workspace(
                 .log_err();
         });
     } else {
-        open_new(OpenOptions::default(), cx, move |workspace, window, cx| f(workspace, window, cx))
+        open_new(&OpenOptions::default(), cx, move |workspace, window, cx| f(workspace, window, cx))
             .detach_and_log_err(cx);
     }
 }

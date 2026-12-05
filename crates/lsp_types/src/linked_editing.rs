@@ -18,6 +18,7 @@ pub struct LinkedEditingRangeOptions {
     work_done_progress_options: WorkDoneProgressOptions,
 }
 
+#[expect(clippy::struct_field_names, reason = "LSP spec names")]
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedEditingRangeRegistrationOptions {
@@ -56,9 +57,7 @@ pub struct LinkedEditingRanges {
     /// identical length and contain identical text content. The ranges cannot overlap.
     pub ranges: Vec<Range>,
 
-    /// An optional word pattern (regular expression) that describes valid contents for
-    /// the given ranges. If no pattern is provided, the client configuration's word
-    /// pattern will be used.
+    /// Describes valid contents for the ranges; defaults to the client's configured word pattern.
     #[serde(skip_serializing_if = "Option::is_none")]
     word_pattern: Option<String>,
 }

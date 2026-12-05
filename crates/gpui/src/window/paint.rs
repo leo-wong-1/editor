@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::ops::Range;
-use std::sync::Arc;
 
 use anyhow::Result;
 use smallvec::SmallVec;
@@ -56,9 +55,8 @@ use crate::util::round_to_device_pixel;
 /// How far from whole device pixels a replay offset may be.
 const DEVICE_PIXEL_TOLERANCE: f32 = 0.01;
 
-/// The primitives and text a stretch of painting added to the scene, kept so
-/// later frames can add them again elsewhere ([`Window::replay_paint`])
-/// instead of painting them.
+/// The primitives and text a stretch of painting added, kept so later frames can add them again
+/// elsewhere ([`Window::replay_paint`]) instead of painting.
 pub struct PaintRecording {
     scene: SceneRecording,
     // lint: expect(module_cycle)
@@ -96,9 +94,8 @@ impl PaintRecording {
 }
 
 impl Window {
-    /// Paints with `paint` and records the primitives and text it adds. `paint`
-    /// must add nothing else: no hitboxes, listeners or input handlers. `None`
-    /// when what it painted can't be replayed (an animated sprite).
+    /// `paint` must add nothing but primitives and text: no hitboxes, listeners or input handlers.
+    /// `None` when what it painted can't be replayed (an animated sprite).
     pub fn record_paint(&mut self, paint: impl FnOnce(&mut Self)) -> Option<PaintRecording> {
         let scene_start = self.next_frame.scene.len();
         // lint: expect(module_cycle)
@@ -119,11 +116,8 @@ impl Window {
         })
     }
 
-    /// Adds what `recording` holds to this frame, moved by `offset` from where
-    /// it was painted. Returns false, adding nothing, when that would differ
-    /// from painting again: the content mask, opacity or scale changed, or
-    /// `offset` isn't whole device pixels or moves the recording along an axis
-    /// where it left out clipped primitives or holds transformed ones.
+    /// Returns false, adding nothing, when that would differ from repainting: content mask, opacity or
+    /// scale changed, or `offset` isn't whole device pixels or moves along an axis with clipped/transformed primitives.
     pub fn replay_paint(&mut self, recording: &PaintRecording, offset: Point<Pixels>) -> bool {
         let Some(device_offset) =
             recording.replay_offset(self.content_mask(), self.element_opacity(), self.scale_factor(), offset)
@@ -284,11 +278,7 @@ impl Window {
         ContentMask { bounds: self.cover_bounds(self.content_mask().bounds) }
     }
 
-    /// Creates a new painting layer for the specified bounds. A "layer" is a batch
-    /// of geometry that are non-overlapping and have the same draw order. This is typically used
-    /// for performance reasons.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// A layer is a batch of non-overlapping geometry with the same draw order.
     pub fn paint_layer<R>(&mut self, bounds: Bounds<Pixels>, f: impl FnOnce(&mut Self) -> R) -> R {
         let content_mask = self.content_mask();
         let clipped_bounds = bounds.intersect(&content_mask.bounds);
@@ -306,11 +296,7 @@ impl Window {
         result
     }
 
-    /// Paint the drop (non-inset) shadows from `shadows` into the scene at the current
-    /// z-index. Inset shadows are skipped; paint those with [`Self::paint_inset_shadows`]
-    /// after the element's background so they layer on top of the fill.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// Inset shadows are skipped; paint those with [`Self::paint_inset_shadows`] after the background.
     pub fn paint_drop_shadows(&mut self, bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>, shadows: &[BoxShadow]) {
         let scale_factor = self.scale_factor();
         let content_mask = self.snapped_content_mask();
@@ -337,9 +323,8 @@ impl Window {
         }
     }
 
-    /// Paint the inset shadows from `shadows` into the scene at the current z-index. Should
-    /// be called after the element's background so the shadow layers on top of the fill.
-    /// Drop shadows are skipped; paint those with [`Self::paint_drop_shadows`] before the background.
+    /// Call after the element's background so the shadow layers on top of the fill; drop shadows
+    /// are skipped (see [`Self::paint_drop_shadows`]).
     pub(crate) fn paint_inset_shadows(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -413,15 +398,8 @@ impl Window {
         if area(&horizontal_band) >= area(&vertical_band) { horizontal_band } else { vertical_band }
     }
 
-    /// Paint one or more quads into the scene for the next frame at the current stacking context.
-    /// Quads are colored rectangular regions with an optional background, border, and corner radius.
-    /// see [`fill`], [`outline`], and [`quad`] to construct this type.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
-    ///
-    /// Note that the `quad.corner_radii` are allowed to exceed the bounds, creating sharp corners
-    /// where the circular arcs meet. This will not display well when combined with dashed borders.
-    /// Use `Corners::clamp_radii_for_quad_size` if the radii should fit within the bounds.
+    /// `quad.corner_radii` may exceed the bounds, which renders badly with dashed borders; use
+    /// `Corners::clamp_radii_for_quad_size` to fit them.
     pub fn paint_quad(&mut self, quad: PaintQuad) {
         let opacity = self.element_opacity();
         let snapped_bounds = self.snap_bounds(quad.bounds);
@@ -473,9 +451,6 @@ impl Window {
         }
     }
 
-    /// Paint the given `Path` into the scene for the next frame at the current z-index.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
     pub fn paint_path(&mut self, mut path: Path<Pixels>, color: impl Into<Background>) {
         let scale_factor = self.scale_factor();
         let content_mask = self.content_mask();
@@ -486,17 +461,11 @@ impl Window {
         self.next_frame.scene.insert_primitive(path.scale(scale_factor));
     }
 
-    /// Paint an underline into the scene for the next frame at the current z-index.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
     pub fn paint_underline(&mut self, origin: Point<Pixels>, width: Pixels, style: &UnderlineStyle) {
         let underline = self.underline(origin, width, style);
         self.next_frame.scene.insert_primitive(underline);
     }
 
-    /// Paint a strikethrough into the scene for the next frame at the current z-index.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
     pub(crate) fn paint_strikethrough(&mut self, origin: Point<Pixels>, width: Pixels, style: &StrikethroughStyle) {
         let scale_factor = self.scale_factor();
         let height = style.thickness;
@@ -517,14 +486,8 @@ impl Window {
         });
     }
 
-    /// Paints a monochrome (non-emoji) glyph into the scene for the next frame at the current z-index.
-    ///
-    /// The y component of the origin is the baseline of the glyph.
-    /// You should generally prefer to use the [`ShapedLine::paint`](crate::ShapedLine::paint) or
-    /// [`WrappedLine::paint`](crate::WrappedLine::paint) methods in the [`TextSystem`](crate::TextSystem).
-    /// This method is only useful if you need to paint a single glyph that has already been shaped.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// The origin's y is the glyph baseline. Prefer [`ShapedLine::paint`](crate::ShapedLine::paint);
+    /// this is only for a single already-shaped glyph.
     pub(crate) fn paint_glyph(
         &mut self,
         origin: Point<Pixels>,
@@ -585,14 +548,8 @@ impl Window {
         Ok(())
     }
 
-    /// Paints an emoji glyph into the scene for the next frame at the current z-index.
-    ///
-    /// The y component of the origin is the baseline of the glyph.
-    /// You should generally prefer to use the [`ShapedLine::paint`](crate::ShapedLine::paint) or
-    /// [`WrappedLine::paint`](crate::WrappedLine::paint) methods in the [`TextSystem`](crate::TextSystem).
-    /// This method is only useful if you need to paint a single emoji that has already been shaped.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// The origin's y is the glyph baseline. Prefer [`ShapedLine::paint`](crate::ShapedLine::paint);
+    /// this is only for a single already-shaped emoji.
     pub(crate) fn paint_emoji(
         &mut self,
         origin: Point<Pixels>,
@@ -681,7 +638,7 @@ impl Window {
             size: tile.bounds.size.map(|value| ScaledPixels(value.0 as f32 / SMOOTH_SVG_SCALE_FACTOR)),
         };
         let final_bounds =
-            svg_bounds.map_origin(|value| ScaledPixels(round_half_toward_zero(value.0))).map_size(|size| size.ceil());
+            svg_bounds.map_origin(|value| ScaledPixels(round_half_toward_zero(value.0))).map_size(ScaledPixels::ceil);
 
         let sprite = MonochromeSprite {
             order: 0,
@@ -700,20 +657,14 @@ impl Window {
         Ok(())
     }
 
-    /// Paint an image into the scene for the next frame at the current z-index.
-    /// This method will panic if the frame_index is not valid.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
-    /// Paint an image into `bounds`, positioning and scaling it according to `image_bounds`.
-    ///
-    /// The visible region rendered is `bounds.intersect(&image_bounds)`, with `corner_radii`
-    /// applied to `bounds`.
+    /// Positions and scales the image by `image_bounds`; the visible region is
+    /// `bounds.intersect(&image_bounds)`, with `corner_radii` applied to `bounds`.
     pub(crate) fn paint_image(
         &mut self,
         bounds: Bounds<Pixels>,
         image_bounds: Bounds<Pixels>,
         corner_radii: Corners<Pixels>,
-        data: Arc<RenderImage>,
+        data: &RenderImage,
         frame_index: usize,
         grayscale: bool,
     ) -> Result<()> {
@@ -794,7 +745,7 @@ impl Window {
     }
 
     /// Removes an image from the sprite atlas.
-    pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+    pub fn drop_image(&mut self, data: &RenderImage) -> Result<()> {
         for frame_index in 0..data.frame_count() {
             let params = RenderImageParams { image_id: data.id, frame_index };
 
@@ -807,7 +758,7 @@ impl Window {
 
 /// A rectangle to be rendered in the window at the given position and size.
 /// Passed as an argument [`Window::paint_quad`].
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PaintQuad {
     /// The bounds of the quad within the window.
     pub bounds: Bounds<Pixels>,
@@ -890,10 +841,8 @@ fn floor_to_device_pixel(logical: f32, scale_factor: f32) -> f32 {
 fn cover_bounds(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<ScaledPixels> {
     let left = floor_to_device_pixel(bounds.left().0, scale_factor);
     let top = floor_to_device_pixel(bounds.top().0, scale_factor);
-    // Rounding outward would turn an empty region into a 1px strip at
-    // fractional positions, so return a zero size instead. Negative
-    // sizes become zero too, because the blurred shadow shader draws a
-    // negative-size hole the same as a positive one.
+    // Rounding outward would turn an empty region into a 1px strip, and the blurred shadow shader
+    // draws a negative-size hole like a positive one, so empty or negative sizes become zero.
     if bounds.is_empty() {
         return Bounds::new(point(ScaledPixels(left), ScaledPixels(top)), crate::Size::default());
     }

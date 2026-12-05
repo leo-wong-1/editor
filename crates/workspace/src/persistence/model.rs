@@ -284,9 +284,8 @@ impl SerializedPane {
             pane.update(cx, |pane, _| pane.set_preview_item_id(Some(preview_item.item_id())))?;
         }
 
-        // `items` keeps a `None` for every item that failed to deserialize, and those
-        // were never added to the pane. Counting them would leave the pinned count
-        // pointing past the pinned tabs and pin unpinned ones in their place.
+        // `None` items failed to deserialize and were never added; counting them would pin
+        // unpinned tabs in their place.
         let pinned_count = items.iter().take(self.pinned_count).filter(|item| item.is_some()).count();
         pane.update(cx, |pane, _| {
             pane.set_pinned_count(pinned_count);

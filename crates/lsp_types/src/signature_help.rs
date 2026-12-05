@@ -15,10 +15,6 @@ struct SignatureInformationSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     parameter_information: Option<ParameterInformationSettings>,
 
-    /// The client support the `activeParameter` property on `SignatureInformation`
-    /// literal.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     active_parameter_support: Option<bool>,
 }
@@ -26,10 +22,6 @@ struct SignatureInformationSettings {
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ParameterInformationSettings {
-    /// The client supports processing label offsets instead of a
-    /// simple label string.
-    ///
-    /// @since 3.14.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     label_offset_support: Option<bool>,
 }
@@ -46,12 +38,7 @@ pub struct SignatureHelpClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     signature_information: Option<SignatureInformationSettings>,
 
-    /// The client supports to send additional context information for a
-    /// `textDocument/signatureHelp` request. A client that opts into
-    /// contextSupport will also support the `retriggerCharacters` on
-    /// `SignatureHelpOptions`.
-    ///
-    /// @since 3.15.0.
+    /// Opting into context support also implies support for `retriggerCharacters`.
     #[serde(skip_serializing_if = "Option::is_none")]
     context_support: Option<bool>,
 }
@@ -64,9 +51,7 @@ pub struct SignatureHelpOptions {
     #[serde(skip_serializing_if = "Option::is_none")]
     trigger_characters: Option<Vec<String>>,
 
-    /// List of characters that re-trigger signature help.
-    /// These trigger characters are only active when signature help is already showing. All trigger characters
-    /// are also counted as re-trigger characters.
+    /// Only active while signature help is showing; all trigger characters also count as re-trigger ones.
     #[serde(skip_serializing_if = "Option::is_none")]
     retrigger_characters: Option<Vec<String>>,
 

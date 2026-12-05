@@ -37,6 +37,11 @@ use super::Paste;
 use super::ProjectPanel;
 use crate::undo::Change;
 
+enum EntryTransferTask {
+    Rename { task: Task<Result<CreatedEntry>>, from: ProjectPath, to: ProjectPath },
+    Copy { task: Task<Result<Option<Entry>>>, destination: ProjectPath },
+}
+
 impl ProjectPanel {
     pub(super) fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
         let entries = self.disjoint_effective_entries_excluding_roots(cx);
@@ -115,9 +120,8 @@ impl ProjectPanel {
     }
 
     pub(super) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        // Files copied in another window (or Finder) arrive as external paths;
-        // files this panel copied itself go through the internal clipboard so
-        // cut-moves and "copy" renaming keep working.
+        // Files copied in another window (or Finder) arrive as external paths; our own
+        // go through the internal clipboard so cut-moves and "copy" renaming keep working.
         if let Some(external_paths) = self.external_paths_from_system_clipboard(cx)
             && self.internal_clipboard_paths(cx).as_deref() != Some(external_paths.paths())
         {
@@ -189,7 +193,7 @@ impl ProjectPanel {
                 }
 
                 let (worktree_id, task) = worktree.update(cx, |worktree, cx| {
-                    (worktree.id(), worktree.copy_external_entries(target_directory, paths, cx))
+                    (worktree.id(), worktree.copy_external_entries(&target_directory, paths, cx))
                 });
 
                 let opened_entries: Vec<_> = task.await.with_context(|| "failed to copy external paths")?;
@@ -235,7 +239,7 @@ impl ProjectPanel {
             ClipboardEntry::Copied(entries) => (entries, EntryTransferOperation::Copy),
             ClipboardEntry::Cut(entries) => (entries, EntryTransferOperation::Move),
         };
-        if self.transfer_entries(entries, operation, window, cx).is_some()
+        if self.transfer_entries(&entries, operation, window, cx).is_some()
             && matches!(operation, EntryTransferOperation::Move)
         {
             // Convert the clipboard cut entry to a copy entry after the first paste.
@@ -246,7 +250,7 @@ impl ProjectPanel {
     /// Copies or moves `entries` into the selected entry, without touching either clipboard.
     fn transfer_entries(
         &mut self,
-        entries: BTreeSet<SelectedEntry>,
+        entries: &BTreeSet<SelectedEntry>,
         operation: EntryTransferOperation,
         window: &Window,
         cx: &mut Context<Self>,
@@ -255,14 +259,9 @@ impl ProjectPanel {
         let entry = entry.clone();
         let worktree_id = worktree.read(cx).id();
 
-        enum EntryTransferTask {
-            Rename { task: Task<Result<CreatedEntry>>, from: ProjectPath, to: ProjectPath },
-            Copy { task: Task<Result<Option<Entry>>>, destination: ProjectPath },
-        }
-
         let mut transfer_tasks = Vec::new();
         let mut disambiguation_range = None;
-        for source_entry in &entries {
+        for source_entry in entries {
             let (new_path, new_disambiguation_range) =
                 self.create_paste_path(source_entry, self.selected_sub_entry(cx)?, cx)?;
             let source_entry_id = source_entry.entry_id;
@@ -355,7 +354,7 @@ impl ProjectPanel {
             return;
         }
 
-        self.transfer_entries(entries, EntryTransferOperation::Copy, window, cx);
+        self.transfer_entries(&entries, EntryTransferOperation::Copy, window, cx);
     }
 
     fn write_entries_to_system_clipboard(&self, entries: &BTreeSet<SelectedEntry>, cx: &App) {
@@ -388,9 +387,8 @@ impl ProjectPanel {
         cx.write_to_clipboard(item);
     }
 
-    /// Paths of `entries` that exist on this machine: every local entry, plus
-    /// remote entries whose path is also visible here (e.g. a VM sharing the
-    /// host's folders at the same path).
+    /// Every local entry, plus remote entries whose path is also visible here
+    /// (e.g. a VM sharing the host's folders at the same path).
     fn clipboard_file_paths(&self, entries: impl IntoIterator<Item = SelectedEntry>, cx: &App) -> Vec<PathBuf> {
         let project = self.project.read(cx);
         entries

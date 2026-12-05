@@ -70,9 +70,7 @@ impl Anchored {
         self
     }
 
-    /// Sets the position mode for this anchored element. Local will have this
-    /// interpret its [`Anchored::position`] as relative to the parent element.
-    /// While Window will have it interpret the position as relative to the window.
+    /// Local interprets [`Anchored::position`] relative to the parent element, Window relative to the window.
     pub const fn position_mode(mut self, mode: AnchoredPositionMode) -> Self {
         self.position_mode = mode;
         self
@@ -110,7 +108,7 @@ impl Element for Anchored {
 
         let anchored_style = Style { position: Position::Absolute, display: Display::Flex, ..Style::default() };
 
-        let layout_id = window.request_layout(anchored_style, child_layout_ids.iter().copied(), cx);
+        let layout_id = window.request_layout(&anchored_style, child_layout_ids.iter().copied(), cx);
 
         (layout_id, AnchoredState { child_layout_ids })
     }

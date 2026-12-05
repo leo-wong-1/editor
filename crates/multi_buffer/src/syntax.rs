@@ -127,11 +127,7 @@ impl MultiBufferSnapshot {
         }
     }
 
-    /// Returns the smallest enclosing bracket ranges containing the given range or
-    /// None if no brackets contain range or the range is not contained in a single
-    /// excerpt.
-    ///
-    /// Can optionally pass a range_filter to filter the ranges of brackets to consider.
+    /// `None` if no brackets contain the range or it spans multiple excerpts.
     #[allow(clippy::type_complexity)]
     pub fn innermost_enclosing_bracket_ranges<T: ToOffset>(
         &self,
@@ -294,6 +290,10 @@ impl MultiBufferSnapshot {
         &self,
         mut target_row: MultiBufferRow,
     ) -> Option<(Range<MultiBufferRow>, LineIndent)> {
+        const SEARCH_ROW_LIMIT: u32 = 25000;
+        const SEARCH_WHITESPACE_ROW_LIMIT: u32 = 2500;
+        const YIELD_INTERVAL: u32 = 100;
+
         let max_row = MultiBufferRow(self.max_point().row);
         if target_row >= max_row {
             return None;
@@ -310,10 +310,6 @@ impl MultiBufferSnapshot {
                 target_row.0 += 1;
             }
         }
-
-        const SEARCH_ROW_LIMIT: u32 = 25000;
-        const SEARCH_WHITESPACE_ROW_LIMIT: u32 = 2500;
-        const YIELD_INTERVAL: u32 = 100;
 
         let mut accessed_row_counter = 0;
 
@@ -422,6 +418,8 @@ impl MultiBufferSnapshot {
         range: Range<T>,
         ignore_disabled_for_language: bool,
     ) -> impl Iterator<Item = IndentGuide> {
+        const TRAILING_ROW_SEARCH_LIMIT: u32 = 25;
+
         let range = range.start.to_point(self)..range.end.to_point(self);
         let start_row = MultiBufferRow(range.start.row);
         let end_row = MultiBufferRow(range.end.row);
@@ -448,7 +446,6 @@ impl MultiBufferSnapshot {
                     let Some((target_row, new_line_indent, _)) = row_indents.next() else {
                         break;
                     };
-                    const TRAILING_ROW_SEARCH_LIMIT: u32 = 25;
                     if target_row > MultiBufferRow(end_row.0 + TRAILING_ROW_SEARCH_LIMIT) {
                         break;
                     }
@@ -472,11 +469,7 @@ impl MultiBufferSnapshot {
                     for _ in 0..(current_depth - depth) {
                         let mut indent = indent_stack.pop().expect("indent stack is as deep as current depth");
                         if last_row != first_row {
-                            // In this case, we landed on an empty row, had to seek forward,
-                            // and discovered that the indent we where on is ending.
-                            // This means that the last display row must
-                            // be on line that ends this indent range, so we
-                            // should display the range up to the first non-empty line
+                            // Seeking past an empty row found the indent ending; end before the first non-empty line.
                             indent.end_row = MultiBufferRow(first_row.0.saturating_sub(1));
                         }
 

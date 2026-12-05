@@ -3,6 +3,7 @@ use std::ops::Range;
 use futures::FutureExt as _;
 use gpui::AppContext as _;
 use gpui::Context;
+use gpui::Entity;
 use gpui::HighlightStyle;
 use gpui::Task;
 use itertools::Itertools as _;
@@ -24,9 +25,7 @@ use crate::LSP_REQUEST_DEBOUNCE_TIMEOUT;
 use crate::display_map::DisplaySnapshot;
 
 impl Editor {
-    /// Returns all document outline items for a buffer, from LSP or, with the
-    /// `document_symbols` setting off, the buffer's Markdown headings.
-    /// External consumers (outline panel) should use this.
+    /// From LSP, or Markdown headings with `document_symbols` off; external consumers should use this.
     pub fn buffer_outline_items(
         &self,
         buffer_id: BufferId,
@@ -55,15 +54,12 @@ impl Editor {
         }
     }
 
-    /// Fetches document symbols from the LSP for buffers that have the setting
-    /// enabled. Called from `update_lsp_data` on edits, server events, etc.
-    /// When the fetch completes, stores results in `self.lsp_document_symbols`
-    /// and emits `DocumentSymbolsChanged` so the outline panel picks up the new data.
+    /// Emits `DocumentSymbolsChanged` when done so the outline panel picks up new data.
     pub(super) fn refresh_document_symbols(&mut self, for_buffer: Option<BufferId>, cx: &mut Context<Self>) {
         if !self.lsp_data_enabled() {
             return;
         }
-        let Some(project) = self.project.as_ref().map(|p| p.downgrade()) else {
+        let Some(project) = self.project.as_ref().map(Entity::downgrade) else {
             return;
         };
 
@@ -143,13 +139,8 @@ fn lsp_symbols_enabled(buffer: &Buffer) -> bool {
     buffer.settings().lsp_document_symbols
 }
 
-/// Finds where the symbol name appears in the buffer and returns combined
-/// (lexer + semantic token) highlights for those positions.
-///
-/// First tries to find the name verbatim near the selection range so that
-/// complex names (`impl Trait for Type`) get full highlighting. Falls back
-/// to word-by-word matching for cases like `impl<T> Trait<T> for Type`
-/// where the LSP name doesn't appear verbatim in the buffer.
+/// Tries the verbatim name near the selection range first (`impl Trait for Type`), then word by word for
+/// names not in the buffer verbatim (`impl<T> Trait<T> for Type`).
 fn highlights_from_buffer(
     display_snapshot: &DisplaySnapshot,
     item: &OutlineItem<text::Anchor>,

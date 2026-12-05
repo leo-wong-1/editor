@@ -53,9 +53,8 @@ pub(crate) fn extract_wrap(raw: &str) -> SeqText {
     SeqText { text: trim(text.get(cut..).unwrap_or("")).to_owned(), wrap }
 }
 
-/// Splits a box line into a leading color and the rest, as Mermaid's
-/// `/^((?:rgba?|hsla?)\s*\(.*\)|\w*)(.*)$/` does. `.` stops at a line terminator, so a line that
-/// holds one outside the gap before the parenthesis does not match at all.
+/// As Mermaid's `/^((?:rgba?|hsla?)\s*\(.*\)|\w*)(.*)$/`; `.` stops at a line terminator, so one
+/// outside the gap before the parenthesis fails the whole match.
 fn split_box(text: &str) -> Option<(&str, &str)> {
     let has_terminator = |s: &str| s.chars().any(|c| c == '\r' || c == '\u{2028}' || c == '\u{2029}');
     let name = ["rgba", "rgb", "hsla", "hsl"].into_iter().find(|name| text.starts_with(name));
@@ -491,13 +490,6 @@ impl SeqDb {
     }
 
     /// Applies the parsed statements in order.
-    ///
-    /// # Errors
-    ///
-    /// Returns a semantic error for a participant in two boxes, a created participant declared
-    /// twice or not created by the next message, a destroyed participant not in the next message,
-    /// and a deactivation of an inactive participant, and a syntax error for a participant config
-    /// that is not valid YAML.
     pub(crate) fn apply(&mut self, statements: Vec<Statement>) -> Result<(), Error> {
         for statement in statements {
             self.apply_one(statement)?;

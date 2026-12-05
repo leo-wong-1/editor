@@ -1,7 +1,5 @@
-//! Opt-in record of what each frame painted, read by external automation (`edctl`).
-//!
-//! Recording happens in the paint phase, so cached views replay their entries
-//! together with the rest of their paint output.
+//! Opt-in record of what each frame painted, read by `edctl`. Recorded during paint, so cached views
+//! replay their entries with the rest of their paint output.
 
 use anyhow::Result;
 use image::RgbaImage;

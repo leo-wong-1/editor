@@ -49,10 +49,8 @@ impl MetalAtlas {
         })))
     }
 
-    /// Returns the GPU texture backing `id`, or `None` once every tile in it
-    /// has been removed. A scene can still reference such a texture when a
-    /// cached view replays a paint from before the image was dropped, so
-    /// callers must skip those sprites rather than assume the texture exists.
+    /// `None` once every tile was removed; a cached view can replay a paint from before the image
+    /// was dropped, so callers must skip those sprites.
     pub(crate) fn metal_texture(&self, id: AtlasTextureId) -> Option<Retained<Texture>> {
         Some(self.0.lock().backend.texture(id)?.metal_texture.clone())
     }

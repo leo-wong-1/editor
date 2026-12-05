@@ -52,12 +52,10 @@ impl Project {
 
     pub fn create_terminal_task(
         &mut self,
-        spawn_task: SpawnInTerminal,
+        task: SpawnInTerminal,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Terminal>>> {
-        let original_task = spawn_task.clone();
-
-        let path: Option<Arc<Path>> = if let Some(cwd) = &spawn_task.cwd {
+        let path: Option<Arc<Path>> = if let Some(cwd) = &task.cwd {
             let cwd = cwd.to_string_lossy();
             let tilde_substituted = util::paths::expand_tilde(&cwd);
             Some(Arc::from(Path::new(tilde_substituted.as_ref())))
@@ -69,9 +67,9 @@ impl Project {
         let venv = self.project_venv(path.as_deref(), &settings, cx);
 
         // The terminal keeps the task as requested so a rerun wraps it in the shell afresh.
-        let spawn_task = wrap_task_in_shell(&spawn_task, &Shell::System);
+        let spawn_task = wrap_task_in_shell(&task, &Shell::System);
         let terminal_mode =
-            TerminalMode::task(SpawnInTerminal { command_label: spawn_task.command_label.clone(), ..original_task });
+            TerminalMode::task(SpawnInTerminal { command_label: spawn_task.command_label.clone(), ..task });
 
         let env_task = self.resolve_directory_environment(&get_system_shell(), path.clone(), cx);
 

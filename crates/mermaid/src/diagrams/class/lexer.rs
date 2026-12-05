@@ -1,9 +1,5 @@
-//! The class lexer: a state machine equivalent to Mermaid's Jison lexer. Port of Pele's
-//! `src/diagrams/class/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes: every delimiter and keyword is
-//! ASCII, and non-ASCII characters are decoded whole wherever `\s` or a letter test reads them,
-//! so token boundaries match. Each regular expression in Pele is a hand-written matcher below.
+//! A state machine equivalent to Mermaid's Jison lexer, ported from Pele's `class/lexer.ts` on
+//! UTF-8 bytes: delimiters are ASCII and non-ASCII decodes whole, so token boundaries match.
 
 use super::tokens::T;
 use crate::util::chars::is_line_end;
@@ -76,9 +72,8 @@ fn until(src: &str, from: usize, byte: u8) -> usize {
     src.as_bytes().get(from..).and_then(|rest| rest.iter().position(|&b| b == byte)).map_or(src.len(), |at| from + at)
 }
 
-/// Where a direction statement that the lexer could take at `p` ends, as
-/// `/.*direction\s+XX[^\n]*/y` matches: `kind` is 0 to 3 for `TB`, `BT`, `RL`, and `LR`.
-/// `.*` is greedy, so the last `direction` on the line that is followed by the pair wins.
+/// As `/.*direction\s+XX[^\n]*/y` matches; `kind` 0 to 3 is `TB`, `BT`, `RL`, `LR`. The greedy
+/// `.*` makes the last matching `direction` on the line win.
 fn direction_end(src: &str, p: usize, line_end: usize, pair: &str) -> Option<usize> {
     let bytes = src.as_bytes();
     let mut candidates = Vec::new();

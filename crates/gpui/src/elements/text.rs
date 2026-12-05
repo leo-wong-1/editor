@@ -47,7 +47,7 @@ impl Element for &'static str {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let state = TextLayout::default();
-        let layout_id = state.layout(SharedString::new_static(self), None, window, cx);
+        let layout_id = state.layout(&SharedString::new_static(self), None, window, cx);
         (layout_id, state)
     }
 
@@ -114,7 +114,7 @@ impl Element for SharedString {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let state = TextLayout::default();
-        let layout_id = state.layout(self.clone(), None, window, cx);
+        let layout_id = state.layout(self, None, window, cx);
         (layout_id, state)
     }
 
@@ -150,11 +150,7 @@ impl IntoElement for SharedString {
     }
 }
 
-/// Renders text with runs of different styles.
-///
-/// Callers are responsible for setting the correct style for each run.
-/// For text with a uniform style, you can usually avoid calling this constructor
-/// and just pass text directly.
+/// Renders text with runs of different styles; callers must set the correct style for each run.
 pub struct StyledText {
     text: SharedString,
     runs: Option<Vec<TextRun>>,
@@ -218,14 +214,8 @@ impl StyledText {
         runs
     }
 
-    /// Override the font family for specific byte ranges of the text.
-    ///
-    /// This is resolved lazily at layout time, so the overrides are applied
-    /// on top of the inherited text style from the parent element.
-    /// Can be combined with [`with_highlights`](Self::with_highlights).
-    ///
-    /// The overrides must be sorted by range start and non-overlapping.
-    /// Each override range must fall on character boundaries.
+    /// Resolved at layout time on top of the inherited text style. Ranges must be sorted, non-overlapping and on
+    /// character boundaries.
     pub fn with_font_family_overrides(
         mut self,
         overrides: impl IntoIterator<Item = (Range<usize>, SharedString)>,
@@ -290,7 +280,7 @@ impl Element for StyledText {
             Self::apply_font_family_overrides(runs, overrides);
         }
 
-        let layout_id = self.layout.layout(self.text.clone(), runs, window, cx);
+        let layout_id = self.layout.layout(&self.text, runs.as_deref(), window, cx);
         (layout_id, ())
     }
 
@@ -347,9 +337,8 @@ struct TextLayoutInner {
     bounds: Option<Bounds<Pixels>>,
 }
 
-/// What a text measure function measures, kept with it between frames. An
-/// element whose text, runs and style are the ones measured last frame takes
-/// over that frame's layout instead of being measured again.
+/// Kept with the measure function between frames, so an element whose text, runs and style are unchanged reuses
+/// last frame's layout.
 struct TextMeasure {
     text: SharedString,
     /// `None` for a single run in the text style.
@@ -370,24 +359,24 @@ impl MeasureState for TextMeasure {
 }
 
 impl TextLayout {
-    fn layout(&self, text: SharedString, runs: Option<Vec<TextRun>>, window: &mut Window, _: &mut App) -> LayoutId {
+    fn layout(&self, text: &SharedString, runs: Option<&[TextRun]>, window: &mut Window, _: &mut App) -> LayoutId {
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
         let line_height = window.pixel_snap(text_style.line_height.to_pixels(font_size.into(), window.rem_size()));
 
         let (layout_id, measure) = window.request_retained_measured_layout(
-            crate::Style::default(),
+            &crate::Style::default(),
             |measure: &TextMeasure| {
                 measure.font_size == font_size
                     && measure.line_height == line_height
-                    && measure.text == text
-                    && measure.runs == runs
+                    && measure.text == *text
+                    && measure.runs.as_deref() == runs
                     && measure.text_style == text_style
             },
             || {
                 let measure = Rc::new(TextMeasure {
                     text: text.clone(),
-                    runs: runs.clone(),
+                    runs: runs.map(<[TextRun]>::to_vec),
                     text_style: text_style.clone(),
                     font_size,
                     line_height,
@@ -450,14 +439,8 @@ impl TextLayout {
                     (None, "".into(), TruncateFrom::End)
                 };
 
-            // Only use cached layout if:
-            // 1. We have a cached size
-            // 2. wrap_width matches (or both are None)
-            // 3. truncate_width is None (if truncate_width is Some, we need to re-layout
-            //    because the previous layout may have been computed without truncation)
-            // 4. the cached layout was not truncated (a truncated layout answers an
-            //    unconstrained probe with the truncated size, which poisons intrinsic
-            //    sizing with whatever width some earlier measure pass happened to use)
+            // Reuse needs matching wrap_width, no truncate_width, and an untruncated cached layout: a truncated
+            // one answers unconstrained probes with a stale truncated size, poisoning intrinsic sizing.
             if let Some(text_layout) = element_state.0.borrow().as_ref()
                 && let Some(size) = text_layout.size
                 && (wrap_width.is_none() || wrap_width == text_layout.wrap_width)
@@ -470,7 +453,7 @@ impl TextLayout {
             let (text, runs) = if let Some(truncate_width) = truncate_width {
                 // Taking a wrapper from the pool locks it and moves its character width
                 // cache around, so only do it when truncating.
-                let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
+                let mut line_wrapper = cx.text_system().line_wrapper(&text_style.font(), font_size);
                 if let Some(max_lines) = text_style.line_clamp
                     && let Some(wrap_width) = wrap_width
                 {
@@ -488,12 +471,8 @@ impl TextLayout {
                     .iter()
                     .all(|line| line.size(line_height).width <= truncate_width)
                 {
-                    // The truncation decision below sums per-character advances,
-                    // which overestimates the shaped width (no kerning), truncating
-                    // text that fits exactly in its measured width. Skip truncation
-                    // whenever the honestly-shaped text fits; the shaping result
-                    // comes from the line layout cache when the same text was
-                    // already measured untruncated this frame.
+                    // Summed per-character advances overestimate the shaped width (no kerning), so skip truncation
+                    // when the shaped text fits; shaping hits the line layout cache if measured untruncated this frame.
                     (text.clone(), Cow::Borrowed(&*runs))
                 } else {
                     line_wrapper.truncate_line(text.clone(), truncate_width, &truncation_affix, &runs, truncate_from)
@@ -544,9 +523,8 @@ impl TextLayout {
             .unwrap_or_else(|err| panic!("failed to paint {text}: {err:#}"));
     }
 
-    /// Paints the backgrounds of the text runs without the glyphs, so that callers can paint
-    /// content, such as highlights, between the backgrounds and the text. Follow it with
-    /// [`Self::paint_foreground`] to paint the glyphs.
+    /// Paints run backgrounds without glyphs so callers can paint highlights in between; follow with
+    /// [`Self::paint_foreground`].
     pub fn paint_background(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
         self.paint_lines(TextPaintPass::Background, window, cx)
     }

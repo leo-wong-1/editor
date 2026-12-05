@@ -525,13 +525,8 @@ fn convert_mouse_position(position: NSPoint, window_height: Pixels) -> Point<Pix
     )
 }
 
-/// Stores the cursor style on the active GPUI window and invalidates its cursor rects.
-///
 /// # Safety
-///
-/// This function is not thread safe. Callers must ensure this is called on the AppKit main
-/// thread because it reads the active AppKit window and updates GPUI window state associated
-/// with Objective-C objects.
+/// Must be called on the AppKit main thread.
 pub(crate) unsafe fn set_active_window_cursor_style(style: CursorStyle) {
     // SAFETY: The caller guarantees AppKit main-thread access. `is_gpui_window` ensures the
     // window carries GPUI window state before reading it.
@@ -615,10 +610,8 @@ struct MacWindowState {
     do_command_handled: Option<bool>,
     // Whether the next left-mouse click is also the focusing click.
     first_mouse: bool,
-    // When true, the whole content view is reported as app-owned titlebar content via
-    // `_opaqueRectForWindowMoveWhenInTitlebar`, so AppKit does not drag the window from
-    // the titlebar or delay titlebar clicks (a delay first observed on macOS 27). Such
-    // windows draw their own titlebar and move the window via `start_window_move`.
+    // Reports the whole content view as app-owned titlebar so AppKit neither drags from the titlebar
+    // nor delays its clicks (macOS 27); such windows move via `start_window_move`.
     app_owns_titlebar_drag: bool,
     fullscreen_restore_bounds: Bounds<Pixels>,
     is_exiting_fullscreen: bool,
@@ -685,9 +678,7 @@ impl MacWindowState {
     }
 
     fn native_window(&self) -> &Objc2NSWindow {
-        // SAFETY: `MacWindow::new` initializes `self.native_window` with the AppKit
-        // window for this state. It is either `NSWindow` or `NSPanel`, so borrowing it
-        // as `Objc2NSWindow` is valid here.
+        // SAFETY: `MacWindow::new` sets `native_window` to an `NSWindow` or `NSPanel`.
         unsafe { &*self.native_window.cast::<Objc2NSWindow>() }
     }
 
@@ -997,11 +988,8 @@ impl MacWindow {
             let _: () = msg_send![native_view, setAutoresizingMask: NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable];
             let _: () = msg_send![native_view, setWantsBestResolutionOpenGLSurface: true];
 
-            // From winit crate: On Mojave, views automatically become layer-backed shortly after
-            // being added to a native_window. Changing the layer-backedness of a view breaks the
-            // association between the view and its associated OpenGL context. To work around this,
-            // on we explicitly make the view layer-backed up front so that AppKit doesn't do it
-            // itself and break the association with its context.
+            // Make the view layer-backed up front: AppKit would do it later itself, breaking the
+            // view's association with its context (from winit).
             let _: () = msg_send![native_view, setWantsLayer: true];
             let _: () = msg_send![
             native_view,
@@ -1063,10 +1051,8 @@ impl MacWindow {
                 let _: () = msg_send![native_window, orderFront: nil];
             }
 
-            // Set the initial position of the window to the specified origin.
-            // Although we already specified the position using `initWithContentRect_styleMask_backing_defer_screen_`,
-            // the window position might be incorrect if the main screen (the screen that contains the window that has focus)
-            //  is different from the primary screen.
+            // Set again: the init position can be wrong when the main screen differs from the
+            // primary screen.
             let _: () = msg_send![native_window, setFrameTopLeftPoint: window_rect.origin];
             {
                 let mut window_state = window.0.lock();
@@ -1140,12 +1126,8 @@ impl Drop for MacWindow {
     }
 }
 
-/// Calls `f` if the window is not closed.
-///
-/// This should be used when spawning foreground tasks interacting with the
-/// window, as some messages will end hard faulting if dispatched to no longer
-/// valid window handles.
-fn if_window_not_closed(closed: Arc<AtomicBool>, f: impl FnOnce()) {
+/// Some messages hard fault when dispatched to a closed window's handle.
+fn if_window_not_closed(closed: &AtomicBool, f: impl FnOnce()) {
     if !closed.load(Ordering::Acquire) {
         f();
     }
@@ -1170,7 +1152,7 @@ impl PlatformWindow for MacWindow {
         let closed = Arc::clone(&this.closed);
         this.foreground_executor
             .spawn(async move {
-                if_window_not_closed(closed, || unsafe {
+                if_window_not_closed(&closed, || unsafe {
                     let _: () = msg_send![window, setContentSize: NSSize { width: size.width.as_f32() as f64, height: size.height.as_f32() as f64, }];
                 });
             })
@@ -1250,10 +1232,8 @@ impl PlatformWindow for MacWindow {
     ) -> oneshot::Receiver<usize> {
         use objc2_foundation::NSString;
 
-        // NSAlert's first button keeps Return and Cancel keeps Escape, but the keyboard
-        // focus (and therefore Space) defaults to Cancel, leaving the middle button of
-        // prompts like "Save / Don't Save / Cancel" unreachable from the keyboard. Move
-        // the initial focus onto the last non-cancel, non-default button instead.
+        // NSAlert focuses Cancel by default, making a middle button (e.g. "Don't Save") unreachable by
+        // keyboard; focus the last non-cancel, non-default button instead.
         let initial_focus_ix = answers
             .iter()
             .enumerate()
@@ -1460,7 +1440,7 @@ impl PlatformWindow for MacWindow {
         let closed = Arc::clone(&this.closed);
         this.foreground_executor
             .spawn(async move {
-                if_window_not_closed(closed, || unsafe {
+                if_window_not_closed(&closed, || unsafe {
                     let _: () = msg_send![window, zoom: nil];
                 });
             })
@@ -1473,7 +1453,7 @@ impl PlatformWindow for MacWindow {
         let closed = Arc::clone(&this.closed);
         this.foreground_executor
             .spawn(async move {
-                if_window_not_closed(closed, || unsafe {
+                if_window_not_closed(&closed, || unsafe {
                     let _: () = msg_send![window, toggleFullScreen: nil];
                 });
             })
@@ -1580,7 +1560,7 @@ impl PlatformWindow for MacWindow {
         let closed = Arc::clone(&this.closed);
         this.foreground_executor
             .spawn(async move {
-                if_window_not_closed(closed, || {
+                if_window_not_closed(&closed, || {
                     unsafe {
                         let defaults: id = msg_send![class!(NSUserDefaults), standardUserDefaults];
                         let domain = ns_string("NSGlobalDomain");
@@ -1598,11 +1578,6 @@ impl PlatformWindow for MacWindow {
                             "Minimize" => {
                                 if is_minimizable {
                                     let _: () = msg_send![window, miniaturize: nil];
-                                }
-                            }
-                            "Maximize" => {
-                                if is_resizable {
-                                    let _: () = msg_send![window, zoom: nil];
                                 }
                             }
                             "Fill" => {
@@ -1669,12 +1644,8 @@ fn get_scale_factor(native_window: id) -> f32 {
         factor as f32
     };
 
-    // We are not certain what triggers this, but it seems that sometimes
-    // this method would return 0 (https://github.com/zed-industries/zed/issues/6412)
-    // It seems most likely that this would happen if the window has no screen
-    // (if it is off-screen), though we'd expect to see viewDidChangeBackingProperties before
-    // it was rendered for real.
-    // Regardless, attempt to avoid the issue here.
+    // Sometimes 0 (https://github.com/zed-industries/zed/issues/6412), likely for an off-screen
+    // window; fall back to 2.
     if factor == 0.0 { 2. } else { factor }
 }
 
@@ -1729,9 +1700,8 @@ fn add_mouse_tracking_area(native_view: &Objc2NSView) {
 }
 
 fn reset_cursor_rects(this: &AnyObject) {
-    // SAFETY: AppKit invokes cursor-rect updates on the main thread for GPUIView instances,
-    // whose window-state ivar is initialized when the view is created. The cursor registered
-    // below is a valid NSCursor.
+    // SAFETY: AppKit calls this on the main thread for GPUIView instances with an initialized
+    // window-state ivar.
     unsafe {
         let _: () = msg_send![super(this, class!(NSView)), resetCursorRects];
 
@@ -1745,12 +1715,12 @@ fn reset_cursor_rects(this: &AnyObject) {
             CursorStyle::ClosedHand => msg_send![class!(NSCursor), closedHandCursor],
             CursorStyle::OpenHand => msg_send![class!(NSCursor), openHandCursor],
             CursorStyle::PointingHand => msg_send![class!(NSCursor), pointingHandCursor],
-            CursorStyle::ResizeLeftRight => msg_send![class!(NSCursor), resizeLeftRightCursor],
-            CursorStyle::ResizeUpDown => msg_send![class!(NSCursor), resizeUpDownCursor],
+            CursorStyle::ResizeLeftRight | CursorStyle::ResizeColumn => {
+                msg_send![class!(NSCursor), resizeLeftRightCursor]
+            }
+            CursorStyle::ResizeUpDown | CursorStyle::ResizeRow => msg_send![class!(NSCursor), resizeUpDownCursor],
             CursorStyle::ResizeLeft => msg_send![class!(NSCursor), resizeLeftCursor],
             CursorStyle::ResizeRight => msg_send![class!(NSCursor), resizeRightCursor],
-            CursorStyle::ResizeColumn => msg_send![class!(NSCursor), resizeLeftRightCursor],
-            CursorStyle::ResizeRow => msg_send![class!(NSCursor), resizeUpDownCursor],
             CursorStyle::ResizeUp => msg_send![class!(NSCursor), resizeUpCursor],
             CursorStyle::ResizeDown => msg_send![class!(NSCursor), resizeDownCursor],
 
@@ -1791,43 +1761,8 @@ fn handle_key_up(this: &AnyObject, native_event: id) {
     handle_key_event(this, native_event, false);
 }
 
-// Things to test if you're modifying this method:
-//  U.S. layout:
-//   - The IME consumes characters like 'j' and 'k', which makes paging through `less` in
-//     the terminal behave incorrectly by default. This behavior should be patched by our
-//     IME integration
-//   - `alt-t` should open the tasks menu
-//   - In vim mode, this keybinding should work:
-//     ```
-//        {
-//          "context": "Editor && vim_mode == insert",
-//          "bindings": {"j j": "vim::NormalBefore"}
-//        }
-//     ```
-//     and typing 'j k' in insert mode with this keybinding should insert the two characters
-//  Brazilian layout:
-//   - `" space` should create an unmarked quote
-//   - `" backspace` should delete the marked quote
-//   - `" "`should create an unmarked quote and a second marked quote
-//   - `" up` should insert a quote, unmark it, and move up one line
-//   - `" cmd-down` should insert a quote, unmark it, and move to the end of the file
-//   - `cmd-ctrl-space` and clicking on an emoji should type it
-//  Czech (QWERTY) layout:
-//   - in vim mode `option-4`  should go to end of line (same as $)
-//  Japanese (Romaji) layout:
-//   - type `a i left down up enter enter` should create an unmarked text "愛"
-//   - In vim mode with `jj` bound to `vim::NormalBefore` in insert mode, typing 'j i' with
-//     Japanese IME should produce "じ" (ji), not "jい"
-
-/// Returns true if the current keyboard input source is a composition-based IME
-/// (e.g. Japanese Hiragana, Korean, Chinese Pinyin) that produces non-ASCII output.
-///
-/// This checks two properties:
-/// 1. The source type is `kTISTypeKeyboardInputMode` (an IME input mode, not a plain
-///    keyboard layout). This excludes non-ASCII layouts like Armenian and Ukrainian
-///    that map keys directly without composition.
-/// 2. The source is not ASCII-capable, which excludes modes like Japanese Romaji that
-///    produce ASCII characters and should allow multi-stroke keybindings like `jj`.
+/// True for a composition IME (`kTISTypeKeyboardInputMode`, not ASCII-capable): excludes direct
+/// non-ASCII layouts like Armenian and ASCII modes like Romaji, so `jj` bindings still work there.
 unsafe fn is_ime_input_source_active() -> bool {
     unsafe {
         let source = TISCopyCurrentKeyboardInputSource();
@@ -1868,10 +1803,8 @@ fn handle_key_event(this: &AnyObject, native_event: id, key_equivalent: bool) ->
 
     match event {
         PlatformInput::KeyDown(key_down_event) => {
-            // For certain keystrokes, macOS will first dispatch a "key equivalent" event.
-            // If that event isn't handled, it will then dispatch a "key down" event. GPUI
-            // makes no distinction between these two types of events, so we need to ignore
-            // the "key down" event if we've already just processed its "key equivalent" version.
+            // macOS may send a "key equivalent" then a "key down" for one keystroke; GPUI doesn't
+            // distinguish them, so ignore the key down after its key equivalent.
             if key_equivalent {
                 lock.last_key_equivalent = Some(key_down_event.clone());
             } else if lock.last_key_equivalent.take().as_ref() == Some(&key_down_event) {
@@ -1880,24 +1813,10 @@ fn handle_key_event(this: &AnyObject, native_event: id, key_equivalent: bool) ->
 
             drop(lock);
 
-            let is_composing =
-                with_input_handler(this, |input_handler| input_handler.marked_text_range()).flatten().is_some();
+            let is_composing = with_input_handler(this, PlatformInputHandler::marked_text_range).flatten().is_some();
 
-            // If we're composing, send the key to the input handler first;
-            // otherwise we only send to the input handler if we don't have a matching binding.
-            // The input handler may call `do_command_by_selector` if it doesn't know how to handle
-            // a key. If it does so, it will return true so we won't send the key twice.
-            // We also do this for non-printing keys (like arrow keys and escape) as the IME menu
-            // may need them even if there is no marked text;
-            // however we skip keys with control or the input handler adds control-characters to the buffer.
-            // and keys with function, as the input handler swallows them.
-            // and keys with platform (Cmd), so that Cmd+key events (e.g. Cmd+`) are not
-            // consumed by the IME on non-QWERTY / dead-key layouts.
-            // We also send printable keys to the IME first when an IME input source (e.g. Japanese,
-            // Korean, Chinese) is active and the input handler accepts text input. This prevents
-            // multi-stroke keybindings like `jj` from intercepting keys that the IME should compose
-            // (e.g. typing 'ji' should produce 'じ', not 'jい'). If the IME doesn't handle the key,
-            // it calls `doCommandBySelector:` which routes it back to keybinding matching.
+            // The IME goes first when composing, for non-printing keys without ctrl/fn/cmd, and for
+            // printable keys under a composition IME; unhandled keys return via `doCommandBySelector:`.
             let is_ime_printable_key = !is_composing
                 && key_down_event
                     .keystroke
@@ -1908,7 +1827,7 @@ fn handle_key_event(this: &AnyObject, native_event: id, key_equivalent: bool) ->
                 && !key_down_event.keystroke.modifiers.function
                 && !key_down_event.keystroke.modifiers.platform
                 && unsafe { is_ime_input_source_active() }
-                && with_input_handler(this, |input_handler| input_handler.query_prefers_ime_for_printable_keys())
+                && with_input_handler(this, PlatformInputHandler::query_prefers_ime_for_printable_keys)
                     .unwrap_or(false);
 
             if is_composing
@@ -2020,9 +1939,8 @@ fn handle_view_event(this: &AnyObject, native_event: id) {
                 lock.first_mouse = false;
             }
 
-            // Because we map a ctrl-left_down to a right_down -> right_up let's ignore
-            // the ctrl-left_up to avoid having a mismatch in button down/up events if the
-            // user is still holding ctrl when releasing the left mouse button
+            // ctrl-left_down maps to right_down/right_up, so drop the matching ctrl-left_up to keep
+            // button down/up events balanced.
             PlatformInput::MouseUp(
                 event @ MouseUpEvent { button: MouseButton::Left, modifiers: Modifiers { control: true, .. }, .. },
             ) => {
@@ -2105,10 +2023,8 @@ fn report_visibility(window_state: &Arc<Mutex<MacWindowState>>) {
     let executor = state.foreground_executor.clone();
     drop(state);
 
-    // AppKit can notify while GPUI is updating a window. Deliver observers
-    // after that update completes, as activation notifications do. The state
-    // is read at delivery rather than captured here so a burst of
-    // notifications collapses to the final value.
+    // AppKit can notify mid-update, so deliver after it; state is read at delivery so a burst
+    // collapses to the final value.
     executor
         .spawn({
             let window_state = Arc::clone(window_state);
@@ -2269,15 +2185,8 @@ fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: id) {
     // AppKit also unhides the cursor on activation changes, so mirror that here.
     lock.cursor_visible.store(true, Ordering::Relaxed);
 
-    // When opening a pop-up while the application isn't active, Cocoa sends a spurious
-    // `windowDidBecomeKey` message to the previous key window even though that window
-    // isn't actually key. This causes a bug if the application is later activated while
-    // the pop-up is still open, making it impossible to activate the previous key window
-    // even if the pop-up gets closed. The only way to activate it again is to de-activate
-    // the app and re-activate it, which is a pretty bad UX.
-    // The following code detects the spurious event and invokes `resignKeyWindow`:
-    // in theory, we're not supposed to invoke this method manually but it balances out
-    // the spurious `becomeKeyWindow` event and helps us work around that bug.
+    // Cocoa sends a spurious `windowDidBecomeKey` to the previous key window when a pop-up opens
+    // in an inactive app, which later blocks reactivating it; `resignKeyWindow` balances it.
     if selector == sel!(windowDidBecomeKey:) && !is_active {
         let native_window = lock.native_window;
         drop(lock);
@@ -2290,12 +2199,8 @@ fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: id) {
     let executor = lock.foreground_executor.clone();
     drop(lock);
 
-    // When a window becomes active, trigger an immediate synchronous frame request to prevent
-    // tab flicker when switching between windows in native tabs mode.
-    //
-    // This is only done on subsequent activations (not the first) to ensure the initial focus
-    // path is properly established. Without this guard, the focus state would remain unset until
-    // the first mouse click, causing keybindings to be non-functional.
+    // A synchronous frame on reactivation prevents flicker; skipped on the first activation, which
+    // would otherwise leave focus unset until the first click.
     if selector == sel!(windowDidBecomeKey:) && is_active {
         let window_state = unsafe { get_window_state(this) };
         let mut lock = window_state.lock();
@@ -2439,15 +2344,15 @@ fn valid_attributes_for_marked_text(_: &AnyObject) -> id {
 }
 
 fn has_marked_text(this: &AnyObject) -> bool {
-    let has_marked_text_result = with_input_handler(this, |input_handler| input_handler.marked_text_range()).flatten();
+    let has_marked_text_result = with_input_handler(this, PlatformInputHandler::marked_text_range).flatten();
 
     has_marked_text_result.is_some()
 }
 
 fn marked_range(this: &AnyObject) -> NSRange {
-    let marked_range_result = with_input_handler(this, |input_handler| input_handler.marked_text_range()).flatten();
+    let marked_range_result = with_input_handler(this, PlatformInputHandler::marked_text_range).flatten();
 
-    marked_range_result.map_or(NSRange::invalid(), |range| range.into())
+    marked_range_result.map_or(NSRange::invalid(), Into::into)
 }
 
 fn selected_range(this: &AnyObject) -> NSRange {
@@ -2513,7 +2418,7 @@ fn set_marked_text(this: &AnyObject, text: id, selected_range: NSRange, replacem
     }
 }
 fn unmark_text(this: &AnyObject) {
-    with_input_handler(this, |input_handler| input_handler.unmark_text());
+    with_input_handler(this, PlatformInputHandler::unmark_text);
 }
 
 fn attributed_substring_for_proposed_range(this: &AnyObject, range: NSRange, actual_range: *mut NSRange) -> id {
@@ -2589,14 +2494,8 @@ fn accepts_first_mouse(this: &AnyObject, _: id) -> bool {
     true
 }
 
-// Reports which region of the view AppKit should treat as app-owned titlebar content
-// (rather than a system-owned window-move region). When `app_owns_titlebar_drag` is
-// true, we claim the entire view so AppKit neither drags the window from the titlebar
-// nor waits to disambiguate double-clicks before delivering titlebar clicks (the macOS
-// 27 delay); such windows implement dragging themselves via [`Window::start_window_move`].
-// Otherwise we return an empty rect so AppKit's native titlebar dragging keeps working.
-// This is independent of `NSWindow.isMovable`, so the Window-menu tiling items stay
-// enabled regardless.
+// With `app_owns_titlebar_drag`, claim the whole view so AppKit neither drags nor delays titlebar
+// clicks (macOS 27); otherwise empty, keeping native dragging. Independent of `isMovable`.
 fn opaque_rect_for_window_move_when_in_titlebar(this: &AnyObject) -> NSRect {
     let zero_rect = NSRect::new(NSPoint::new(0., 0.), NSSize::new(0., 0.));
     let window_state = unsafe { get_window_state(this) };
@@ -2694,10 +2593,8 @@ fn display_id_for_screen(screen: id) -> Option<CGDirectDisplayID> {
 fn blurred_view_init_with_frame(this: &AnyObject, frame: NSRect) -> id {
     unsafe {
         let view: id = msg_send![super(this, class!(NSVisualEffectView)), initWithFrame: frame];
-        // A window-background material, whose tint and extra saturation
-        // `blurred_view_update_layer` strips, leaving only the blur. `Selection`, used before,
-        // has no `CABackdropLayer` on macOS 27, so nothing behind the window was blurred. (Setting
-        // a material also avoids the deprecated default, `AppearanceBased`.)
+        // A window-background material, with tint and saturation stripped by `blurred_view_update_layer`;
+        // `Selection` has no `CABackdropLayer` on macOS 27, so it didn't blur.
         let _: () = msg_send![view, setMaterial: NSVisualEffectMaterial::UnderWindowBackground];
         // The default, but blurring what's behind the window is this view's whole purpose.
         let _: () = msg_send![view, setBlendingMode: NSVisualEffectBlendingMode::BehindWindow];
@@ -2739,11 +2636,8 @@ unsafe fn remove_layer_background(layer: id) {
 
         let filters: id = msg_send![layer, filters];
         if !filters.is_null() {
-            // Remove the increased saturation.
-            // The effect of a `CAFilter` or `CIFilter` is determined by its name, and the
-            // `description` reflects its name and some parameters. Currently `NSVisualEffectView`
-            // uses a `CAFilter` named "colorSaturate". If one day they switch to `CIFilter`, the
-            // `description` will still contain "Saturat" ("... inputSaturation = ...").
+            // Remove the increased saturation: the filter's `description` contains "Saturat" for both
+            // the current `CAFilter` ("colorSaturate") and a possible `CIFilter` ("inputSaturation").
             let test_string: id = ns_string("Saturat");
             let count = array_count(filters);
             for (i, filter) in array_iter(filters).enumerate() {

@@ -38,7 +38,7 @@ use gpui::Render;
 use gpui::SharedString;
 use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Subscription;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -273,13 +273,8 @@ impl ContextMenu {
         cx.new(|cx| Self::new(window, cx, f))
     }
 
-    /// Rebuilds the menu.
-    ///
-    /// This is used to refresh the menu entries when entries are toggled when the menu is configured with
-    /// `keep_open_on_confirm = true`.
-    ///
-    /// This only works if the [`ContextMenu`] was constructed using [`ContextMenu::build_persistent`]. Otherwise it is
-    /// a no-op.
+    /// Refreshes entries toggled with `keep_open_on_confirm`. A no-op unless the menu was built
+    /// with [`ContextMenu::build_persistent`].
     fn rebuild(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(builder) = self.builder.clone() else {
             return;
@@ -629,7 +624,7 @@ impl ContextMenu {
     }
 
     fn select_first(&mut self, _: &SelectFirst, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.items.iter().position(|item| item.is_selectable()) {
+        if let Some(ix) = self.items.iter().position(ContextMenuItem::is_selectable) {
             self.select_index(ix, window, cx);
         }
         cx.notify();
@@ -781,10 +776,10 @@ impl ContextMenu {
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<ContextMenu> {
-        cx.new(|cx| {
+        cx.new(move |cx| {
             let focus_handle = cx.focus_handle();
 
-            let _on_blur_subscription = cx.on_blur(&focus_handle, window, |_this: &mut ContextMenu, _window, _cx| {});
+            let on_blur_subscription = cx.on_blur(&focus_handle, window, |_this: &mut ContextMenu, _window, _cx| {});
 
             let mut menu = ContextMenu {
                 builder: None,
@@ -794,7 +789,7 @@ impl ContextMenu {
                 selected_index: None,
                 clicked: false,
                 key_context: "menu".into(),
-                _on_blur_subscription,
+                _on_blur_subscription: on_blur_subscription,
                 keep_open_on_confirm: false,
                 spacing: ListItemSpacing::default(),
                 documentation_aside: None,
@@ -1255,7 +1250,7 @@ impl ContextMenu {
                         let contents = div()
                             .flex_none()
                             .child(Icon::new(icon.unwrap_or(icons::CHECK)).color(icon_color).size(*icon_size))
-                            .when(!toggled, |contents| contents.invisible());
+                            .when(!toggled, Styled::invisible);
 
                         match position {
                             IconPosition::Start => list_item.start_slot(contents),
@@ -1276,7 +1271,7 @@ impl ContextMenu {
                                 div()
                                     .ml_4()
                                     .child(binding.disabled(*disabled))
-                                    .when(*disabled && documentation_aside.is_some(), |parent| parent.invisible())
+                                    .when(*disabled && documentation_aside.is_some(), Styled::invisible)
                             }))
                             .when(*disabled && documentation_aside.is_some(), |parent| {
                                 parent.child(Icon::new(icons::INFO).size(IconSize::XSmall).color(Color::Muted))
@@ -1305,7 +1300,7 @@ impl ContextMenu {
     #[inline(never)]
     fn new_inner(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        let _on_blur_subscription = cx.on_blur(&focus_handle, window, |context_menu: &mut ContextMenu, window, cx| {
+        let on_blur_subscription = cx.on_blur(&focus_handle, window, |context_menu: &mut ContextMenu, window, cx| {
             if let Some(ignore_until) = context_menu.ignore_blur_until {
                 if Instant::now() < ignore_until {
                     return;
@@ -1334,7 +1329,7 @@ impl ContextMenu {
             selected_index: None,
             clicked: false,
             key_context: SharedString::from("menu"),
-            _on_blur_subscription,
+            _on_blur_subscription: on_blur_subscription,
             keep_open_on_confirm: false,
             spacing: ListItemSpacing::default(),
             main_menu: None,
@@ -1370,9 +1365,8 @@ impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ui_font_size = font::ui_font_size(cx);
         let ui_font_family = font::ui_font().family.clone();
-        // Menus can be deferred from inside elements that override the text
-        // style (e.g. the editor with a custom `buffer_line_height`), so always
-        // apply the default line height to render the same everywhere.
+        // Menus can be deferred from inside elements that override the text style (e.g. the editor's
+        // `buffer_line_height`), so always apply the default line height.
         let line_height = relative(BUFFER_LINE_HEIGHT);
         let window_size = window.viewport_size();
         let rem_size = window.rem_size();
@@ -1397,8 +1391,8 @@ impl Render for ContextMenu {
                 .w_full()
                 .p_2()
                 .overflow_hidden()
-                .when(is_wide_window, |this| this.max_w_96())
-                .when(!is_wide_window, |this| this.max_w_48())
+                .when(is_wide_window, Styled::max_w_96)
+                .when(!is_wide_window, Styled::max_w_48)
                 .child((aside.render)(cx))
         };
 

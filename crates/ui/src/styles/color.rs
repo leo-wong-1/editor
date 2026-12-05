@@ -4,30 +4,23 @@ use gpui::Hsla;
 #[derive(Debug, Default, Eq, PartialEq, Copy, Clone)]
 pub enum Color {
     #[default]
-    /// The default text color. Might be known as "foreground" or "primary" in
-    /// some theme systems.
-    ///
-    /// For less emphasis, consider using [`Color::Muted`] or [`Color::Hidden`].
+    /// The default text color ("foreground" or "primary" elsewhere); for less emphasis use
+    /// [`Color::Muted`] or [`Color::Hidden`].
     Default,
     /// A text color used for accents, such as links or highlights.
     Accent,
-    /// A color used to indicate a conflict, such as a version control merge conflict, or a conflict between a file in the editor and the file system.
+    /// A conflict, such as a merge conflict, or between a file in the editor and on disk.
     Conflict,
     /// A color used to indicate a newly created item, such as a new file in
     /// version control, or a new file on disk.
     Created,
-    /// It is highly, HIGHLY recommended not to use this! Using this color
-    /// means detaching it from any semantic meaning across themes.
-    ///
-    /// A custom color specified by an HSLA value.
+    /// Avoid: a custom color detaches it from any semantic meaning across themes.
     Custom(Hsla),
     /// A color used to indicate a deleted item, such as a file removed from version control.
     Deleted,
     /// A color used for disabled UI elements or text, like a disabled button or menu item.
     Disabled,
-    /// A color used to indicate an error condition, or something the user
-    /// cannot do. In very rare cases, it might be used to indicate dangerous or
-    /// destructive action.
+    /// An error, or something the user cannot do; rarely, a dangerous or destructive action.
     Error,
     /// A color used for elements that represent something that is hidden, like
     /// a hidden file, or an element that should be visually de-emphasized.
@@ -41,11 +34,7 @@ pub enum Color {
     Info,
     /// A color used to indicate a modified item, such as an edited file, or a modified entry in version control.
     Modified,
-    /// A color used for text or UI elements that should be visually muted or de-emphasized.
-    ///
-    /// For more emphasis, consider using [`Color::Default`].
-    ///
-    /// For less emphasis, consider using [`Color::Hidden`].
+    /// Muted or de-emphasized; more emphasis is [`Color::Default`], less [`Color::Hidden`].
     Muted,
     /// A color used for placeholder text in input fields.
     Placeholder,
@@ -69,6 +58,7 @@ pub enum Color {
 
 impl Color {
     /// Returns the Color's HSLA value.
+    #[expect(clippy::match_same_arms, reason = "per-variant style table")]
     pub fn color(&self) -> Hsla {
         match self {
             Color::Default => theme::theme().colors().text,

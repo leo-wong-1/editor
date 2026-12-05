@@ -101,12 +101,10 @@ static WORD_MATCH_TEST: LazyLock<Regex> =
     LazyLock::new(|| RegexBuilder::new(r"\B").build().expect("Failed to create WORD_MATCH_TEST"));
 
 impl SearchQuery {
-    /// Create a text query.
-    ///
-    /// If `match_full_paths` is true, include/exclude patterns will always be matched against fully qualified project paths beginning with a project root.
-    /// If `match_full_paths` is false, patterns will be matched against worktree-relative paths.
+    /// With `match_full_paths`, include/exclude match paths starting with the project root name,
+    /// otherwise worktree-relative paths.
     pub fn text(
-        query: impl ToString,
+        query: impl Into<String>,
         whole_word: bool,
         case_sensitive: bool,
         include_ignored: bool,
@@ -115,12 +113,10 @@ impl SearchQuery {
         match_full_paths: bool,
         buffers: Option<Vec<Entity<Buffer>>>,
     ) -> Result<Self> {
-        let mut query = query.to_string();
+        let mut query: String = query.into();
         text::LineEnding::normalize(&mut query);
         if !case_sensitive && !query.is_ascii() {
-            // AhoCorasickBuilder doesn't support case-insensitive search with unicode characters
-            // Fallback to regex search as recommended by
-            // https://docs.rs/aho-corasick/1.1/aho_corasick/struct.AhoCorasickBuilder.html#method.ascii_case_insensitive
+            // AhoCorasick has no unicode case-insensitive search; fall back to regex as its docs recommend.
             return Self::escaped_regex(
                 query,
                 whole_word,
@@ -137,13 +133,10 @@ impl SearchQuery {
         Ok(Self::Text { search, replacement: None, whole_word, case_sensitive, include_ignored, inner })
     }
 
-    /// Create a regex query.
-    ///
-    /// If `match_full_paths` is true, include/exclude patterns will be matched against fully qualified project paths
-    /// beginning with a project root name. If false, they will be matched against project-relative paths (which don't start
-    /// with their respective project root).
+    /// With `match_full_paths`, include/exclude match paths starting with the project root name,
+    /// otherwise worktree-relative paths.
     pub fn regex(
-        query: impl ToString,
+        query: impl Into<String>,
         whole_word: bool,
         case_sensitive: bool,
         include_ignored: bool,
@@ -153,7 +146,7 @@ impl SearchQuery {
         match_full_paths: bool,
         buffers: Option<Vec<Entity<Buffer>>>,
     ) -> Result<Self> {
-        let query = query.to_string();
+        let query: String = query.into();
         let inner = SearchInputs {
             query: Arc::from(query.as_str()),
             files_to_include,
@@ -164,13 +157,9 @@ impl SearchQuery {
         Self::build_regex(query, whole_word, case_sensitive, include_ignored, one_match_per_line, inner, false)
     }
 
-    /// Create a regex query from a literal string, escaping any regex
-    /// metacharacters so that the resulting query matches the literal text.
-    ///
-    /// Unlike `regex`, the query stored on the resulting `SearchQuery` is the
-    /// original unescaped text, so `as_str` returns what the user typed.
+    /// Stores the original unescaped text, so `as_str` returns what the user typed.
     fn escaped_regex(
-        query: impl ToString,
+        mut query: String,
         whole_word: bool,
         case_sensitive: bool,
         include_ignored: bool,
@@ -179,7 +168,6 @@ impl SearchQuery {
         match_full_paths: bool,
         buffers: Option<Vec<Entity<Buffer>>>,
     ) -> Result<Self> {
-        let mut query = query.to_string();
         text::LineEnding::normalize(&mut query);
         let inner = SearchInputs {
             query: Arc::from(query.as_str()),
@@ -236,15 +224,7 @@ impl SearchQuery {
         })
     }
 
-    /// Extracts case sensitivity settings from pattern items in the provided
-    /// query and returns the same query, with the pattern items removed.
-    ///
-    /// The following pattern modifiers are supported:
-    ///
-    /// - `\c` (case_sensitive: false)
-    /// - `\C` (case_sensitive: true)
-    ///
-    /// If no pattern item were found, `None` will be returned.
+    /// Strips `\c` (insensitive) / `\C` (sensitive) modifiers; `None` if there are none.
     fn case_sensitive_from_pattern(query: &str) -> Option<(bool, String)> {
         if !(query.contains("\\c") || query.contains("\\C")) {
             return None;
@@ -331,9 +311,8 @@ impl SearchQuery {
                     .flatten()
                     .filter(|captures| captures.get(0).is_some_and(|m| m.range() == hit));
                 let Some(captures) = captures else {
-                    // The pattern is not guaranteed to match the whole line, for instance when
-                    // searching within a selection that starts or ends mid-line, so fall back to
-                    // matching the hit on its own.
+                    // The pattern may not match the whole line (e.g. a selection starting mid-line), so match the hit
+                    // alone.
                     return Some(regex.replace(line.get(hit)?, replacement.as_str()));
                 };
                 let mut replaced = String::new();
@@ -420,22 +399,19 @@ impl SearchQuery {
 
     pub const fn whole_word(&self) -> bool {
         match self {
-            Self::Text { whole_word, .. } => *whole_word,
-            Self::Regex { whole_word, .. } => *whole_word,
+            Self::Text { whole_word, .. } | Self::Regex { whole_word, .. } => *whole_word,
         }
     }
 
     pub const fn case_sensitive(&self) -> bool {
         match self {
-            Self::Text { case_sensitive, .. } => *case_sensitive,
-            Self::Regex { case_sensitive, .. } => *case_sensitive,
+            Self::Text { case_sensitive, .. } | Self::Regex { case_sensitive, .. } => *case_sensitive,
         }
     }
 
     pub const fn include_ignored(&self) -> bool {
         match self {
-            Self::Text { include_ignored, .. } => *include_ignored,
-            Self::Regex { include_ignored, .. } => *include_ignored,
+            Self::Text { include_ignored, .. } | Self::Regex { include_ignored, .. } => *include_ignored,
         }
     }
 
@@ -646,10 +622,7 @@ fn prepare_replacement_template(regex: &Regex, replacement: &str) -> String {
     delimit_capture_references(regex, &replacement).into_owned()
 }
 
-/// `fancy_regex` reads an unbraced capture reference up to the first character that is neither a
-/// Unicode alphanumeric nor `_`, so `$1ème` refers to a group named `1ème` and expands to nothing.
-/// Unless such a group exists, end the reference before its first non-ASCII character by rewriting
-/// it as `${1}ème`. Every other reference is left for `fancy_regex` to interpret.
+/// `fancy_regex` would read `$1ème` as group `1ème`; unless that group exists, rewrite it as `${1}ème`.
 fn delimit_capture_references<'a>(regex: &Regex, replacement: &'a str) -> Cow<'a, str> {
     let mut delimited = String::new();
     let mut copied_len = 0;
@@ -724,7 +697,7 @@ mod tests {
     fn replace_first_hit(pattern: &str, replacement: &str, line: &str) -> Option<String> {
         let query = regex_query(pattern, replacement);
         let hit = query.search_str(line).into_iter().next()?;
-        query.replacement_for(line, hit).map(|replacement| replacement.into_owned())
+        query.replacement_for(line, hit).map(std::borrow::Cow::into_owned)
     }
 
     #[test]

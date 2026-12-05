@@ -23,7 +23,8 @@ pub struct PackageJsonData {
 }
 
 impl PackageJsonData {
-    pub fn new(path: Arc<Path>, package_json: FxHashMap<String, Value>) -> Self {
+    pub fn new(path: &Path, package_json: &FxHashMap<String, Value>) -> Self {
+        let path: Arc<Path> = Arc::from(path);
         let mut jest_package_path = None;
         let mut mocha_package_path = None;
         let mut vitest_package_path = None;
@@ -71,7 +72,7 @@ impl PackageJsonData {
             }
         }
 
-        let package_manager = package_manager_from_package_json(&package_json);
+        let package_manager = package_manager_from_package_json(package_json);
 
         Self {
             jest_package_path,

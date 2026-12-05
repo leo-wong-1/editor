@@ -58,23 +58,17 @@ pub(super) fn hints_in_range(
     hints
 }
 
-/// A logic to apply when querying for new inlay hints and deciding what to do with the old entries in the cache in case of conflicts.
+/// How to treat cached entries when querying for new inlay hints.
 #[derive(Debug, Clone, Copy)]
 pub enum InvalidationStrategy {
-    /// Language servers reset hints via <a href="https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_inlayHint_refresh">request</a>.
-    /// Demands to re-query all inlay hints needed and invalidate all cached entries, but does not require instant update with invalidation.
-    ///
-    /// Despite nothing forbids language server from sending this request on every edit, it is expected to be sent only when certain internal server state update, invisible for the editor otherwise.
+    /// Server `workspace/inlayHint/refresh`: re-query everything and invalidate the cache, without
+    /// needing an instant update; expected only on server-internal state changes.
     RefreshRequested { server_id: LanguageServerId },
-    /// Multibuffer excerpt(s) and/or singleton buffer(s) were edited at least on one place.
-    /// Neither editor nor LSP is able to tell which open file hints' are not affected, so all of them have to be invalidated, re-queried and do that fast enough to avoid being slow, but also debounce to avoid loading hints on every fast keystroke sequence.
+    /// No one can tell which files' hints are unaffected, so invalidate and re-query all, debounced
+    /// against fast keystroke sequences.
     BufferEdited,
-    /// A new file got opened/new excerpt was added to a multibuffer/a [multi]buffer was scrolled to a new position.
-    /// No invalidation should be done at all, all new hints are added to the cache.
-    ///
-    /// A special case is the editor toggles and settings change:
-    /// in addition to LSP capabilities, ed allows omitting certain hint kinds (defined by the corresponding LSP part: type/parameter/other) and toggling hints.
-    /// This does not lead to cache invalidation, but would require cache usage for determining which hints are not displayed and issuing an update to inlays on the screen.
+    /// File opened, excerpt added or scrolled: no invalidation, new hints are added to the cache.
+    /// Toggles and per-kind settings also land here, using the cache to decide what is displayed.
     None,
 }
 
@@ -168,11 +162,8 @@ impl BufferInlayHints {
         self.work_end_refreshes.insert(server_id);
     }
 
-    /// A server finishing a long-running operation may have produced new hints without
-    /// requesting an explicit refresh, but servers like rust-analyzer report work (e.g.
-    /// flycheck) after every save: refresh at most once per server until the buffer
-    /// changes. Explicit refresh requests also count against this limit, as they make a
-    /// subsequent work-end refresh redundant.
+    /// Servers like rust-analyzer report work (e.g. flycheck) on every save, so refresh at most once per
+    /// server until the buffer changes; explicit refreshes count too, as they make this redundant.
     fn mark_refresh_pending_on_work_end(&mut self, server_id: LanguageServerId) -> bool {
         if self.work_end_refreshes.insert(server_id) {
             self.pending_refreshes.insert(server_id);
@@ -200,10 +191,8 @@ impl BufferInlayHints {
     ) {
         let chunk_hints = self.hints_by_chunks[chunk.id].get_or_insert_default();
 
-        // A response always covers the entire chunk, so it supersedes the server's previously
-        // cached hints for this chunk: a concurrent fetch for the same chunk and server
-        // (e.g. a server refresh arriving mid-fetch) would otherwise append the same hints
-        // again under fresh ids, duplicating them.
+        // A response covers the whole chunk, so it replaces the server's cached hints there; otherwise a
+        // concurrent fetch (e.g. refresh mid-fetch) appends duplicates under fresh ids.
         for (stale_id, _) in chunk_hints.remove(&server_id).into_iter().flatten() {
             self.hints_by_id.remove(&stale_id);
             self.hint_resolves.remove(&stale_id);
@@ -230,9 +219,8 @@ impl BufferInlayHints {
         Some(hint)
     }
 
-    /// Consumes a pending refresh for the given server, if any, invalidating its cached
-    /// hints: only the first query after [`LspStore::refresh_inlay_hints`] invalidates,
-    /// while concurrent queriers share the re-fetch it has started.
+    /// Only the first query after [`LspStore::refresh_inlay_hints`] invalidates; concurrent queriers share its
+    /// re-fetch.
     pub(crate) fn invalidate_for_server_refresh(&mut self, for_server: LanguageServerId) -> bool {
         if !self.pending_refreshes.remove(&for_server) {
             return false;
@@ -267,6 +255,7 @@ impl BufferInlayHints {
 }
 
 impl LspStore {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(super) fn resolve_inlay_hint(
         &self,
         mut hint: InlayHint,

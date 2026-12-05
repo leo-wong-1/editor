@@ -168,7 +168,7 @@ impl ProjectPanel {
         &self,
         entry_id: ProjectEntryId,
         details: EntryDetails,
-        marked_selections: Arc<[SelectedEntry]>,
+        marked_selections: &Arc<[SelectedEntry]>,
         window: &Window,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
@@ -294,7 +294,7 @@ impl ProjectPanel {
                         let path_for_dragged_selection = Arc::clone(&path);
                         let dragged_selection = DraggedSelection {
                             active_selection: selection,
-                            marked_selections: Arc::clone(&marked_selections),
+                            marked_selections: Arc::clone(marked_selections),
                         };
 
                         this.on_drag_move::<DraggedSelection>(cx.listener(
@@ -584,7 +584,7 @@ impl ProjectPanel {
                             Some(folded_ancestors) => this.children(self.render_folder_elements(
                                 folded_ancestors,
                                 entry_id,
-                                file_name,
+                                &file_name,
                                 is_sticky,
                                 kind.is_file(),
                                 is_active || is_marked,
@@ -603,10 +603,8 @@ impl ProjectPanel {
                         // Stop propagation to prevent the catch-all context menu for the project
                         // panel from being deployed.
                         cx.stop_propagation();
-                        // Some context menu actions apply to all marked entries. If the user
-                        // right-clicks on an entry that is not marked, they may not realize the
-                        // action applies to multiple entries. To avoid inadvertent changes, all
-                        // entries are unmarked.
+                        // Right-clicking an unmarked entry clears the marks, so menu actions
+                        // don't inadvertently apply to entries the user may not realize are marked.
                         if !this.marked_entries.contains(&selection) {
                             this.marked_entries.clear();
                         }
@@ -631,9 +629,8 @@ impl ProjectPanel {
                 ))
             })
             .when(show_drag_highlight, |this| {
-                // One rounded box around the whole target subtree: each row draws the sides, the
-                // target row the top and its last visible descendant the bottom. Offsets
-                // cover the row's own border.
+                // Each row draws the box's sides, the target row its top and its last visible
+                // descendant its bottom; offsets cover the row's own border.
                 this.child(
                     div()
                         .absolute()
@@ -677,7 +674,7 @@ impl ProjectPanel {
         &self,
         folded_ancestors: &FoldedAncestors,
         entry_id: ProjectEntryId,
-        file_name: String,
+        file_name: &str,
         is_sticky: bool,
         is_file: bool,
         is_active_or_marked: bool,
@@ -686,7 +683,7 @@ impl ProjectPanel {
         filename_text_color: Color,
         cx: &Context<Self>,
     ) -> impl Iterator<Item = AnyElement> {
-        let components = Path::new(&file_name)
+        let components = Path::new(file_name)
             .components()
             .map(|comp| comp.as_os_str().to_string_lossy().into_owned())
             .collect::<Vec<_>>();
@@ -814,9 +811,8 @@ impl ProjectPanel {
     fn find_active_indent_guide(&self, indent_guides: &[IndentGuideLayout], cx: &App) -> Option<usize> {
         let (worktree, entry) = self.selected_entry(cx)?;
 
-        // Find the parent entry of the indent guide, this will either be the
-        // expanded folder we have selected, or the parent of the currently
-        // selected file/collapsed directory
+        // The guide's parent is the selected expanded folder, or the parent of
+        // the selected file or collapsed directory.
         let mut entry = entry;
         loop {
             let is_expanded_dir = entry.is_dir()
@@ -940,7 +936,7 @@ impl ProjectPanel {
                     window,
                     cx,
                 );
-                self.render_entry(entry.id, details, Arc::clone(&marked_selections), window, cx)
+                self.render_entry(entry.id, details, &marked_selections, window, cx)
                     .when(index == last_item_index, |this| {
                         let shadow_color_top = hsla(0.0, 0.0, 0.0, 0.1);
                         let shadow_color_bottom = hsla(0.0, 0.0, 0.0, 0.);
@@ -980,7 +976,7 @@ fn get_item_color(is_sticky: bool) -> ItemColors {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct StickyProjectPanelCandidate {
     index: usize,
     depth: usize,
@@ -1053,6 +1049,72 @@ static PROJECT_PANEL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<ProjectPanel
     t
 });
 
+fn handle_drag_move<T: 'static>(
+    this: &mut ProjectPanel,
+    e: &DragMoveEvent<T>,
+    window: &mut Window,
+    cx: &mut Context<ProjectPanel>,
+) {
+    if let Some(previous_position) = this.previous_drag_position {
+        // Refresh cursor only when an actual drag happens,
+        // because modifiers are not updated when the cursor is not moved.
+        if e.event.position != previous_position {
+            this.refresh_drag_cursor_style(e.event.modifiers, window, cx);
+        }
+    }
+    this.previous_drag_position = Some(e.event.position);
+
+    if !e.bounds.contains(&e.event.position) {
+        this.clear_drag_state(cx);
+        return;
+    }
+    this.hover_scroll_task.take();
+    let panel_height = e.bounds.size.height;
+    if panel_height <= px(0.) {
+        return;
+    }
+
+    let event_offset = e.event.position.y - e.bounds.origin.y;
+    // How far along in the project panel is our cursor? (0. is the top of a list, 1. is the bottom)
+    let hovered_region_offset = event_offset / panel_height;
+
+    // We want the scrolling to be a bit faster when the cursor is closer to the edge of a list.
+    // These pixels offsets were picked arbitrarily.
+    let vertical_scroll_offset = if hovered_region_offset <= 0.05 {
+        8.
+    } else if hovered_region_offset <= 0.15 {
+        5.
+    } else if hovered_region_offset >= 0.95 {
+        -8.
+    } else if hovered_region_offset >= 0.85 {
+        -5.
+    } else {
+        return;
+    };
+    let adjustment = point(px(0.), px(vertical_scroll_offset));
+    this.hover_scroll_task = Some(cx.spawn_in(window, async move |this, cx| {
+        loop {
+            let should_stop_scrolling = this
+                .update(cx, |this, cx| {
+                    this.hover_scroll_task.as_ref()?;
+                    let handle = this.scroll_handle.0.borrow_mut();
+                    let offset = handle.base_handle.offset();
+
+                    handle.base_handle.set_offset(offset + adjustment);
+                    cx.notify();
+                    Some(())
+                })
+                .ok()
+                .flatten()
+                .is_some();
+            if should_stop_scrolling {
+                return;
+            }
+            cx.background_executor().timer(Duration::from_millis(16)).await;
+        }
+    }));
+}
+
 impl Render for ProjectPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !cx.has_active_drag() {
@@ -1065,71 +1127,6 @@ impl Render for ProjectPanel {
         if has_worktree {
             let item_count = self.state.visible_entries.iter().map(|worktree| worktree.entries.len()).sum();
 
-            fn handle_drag_move<T: 'static>(
-                this: &mut ProjectPanel,
-                e: &DragMoveEvent<T>,
-                window: &mut Window,
-                cx: &mut Context<ProjectPanel>,
-            ) {
-                if let Some(previous_position) = this.previous_drag_position {
-                    // Refresh cursor only when an actual drag happens,
-                    // because modifiers are not updated when the cursor is not moved.
-                    if e.event.position != previous_position {
-                        this.refresh_drag_cursor_style(e.event.modifiers, window, cx);
-                    }
-                }
-                this.previous_drag_position = Some(e.event.position);
-
-                if !e.bounds.contains(&e.event.position) {
-                    this.clear_drag_state(cx);
-                    return;
-                }
-                this.hover_scroll_task.take();
-                let panel_height = e.bounds.size.height;
-                if panel_height <= px(0.) {
-                    return;
-                }
-
-                let event_offset = e.event.position.y - e.bounds.origin.y;
-                // How far along in the project panel is our cursor? (0. is the top of a list, 1. is the bottom)
-                let hovered_region_offset = event_offset / panel_height;
-
-                // We want the scrolling to be a bit faster when the cursor is closer to the edge of a list.
-                // These pixels offsets were picked arbitrarily.
-                let vertical_scroll_offset = if hovered_region_offset <= 0.05 {
-                    8.
-                } else if hovered_region_offset <= 0.15 {
-                    5.
-                } else if hovered_region_offset >= 0.95 {
-                    -8.
-                } else if hovered_region_offset >= 0.85 {
-                    -5.
-                } else {
-                    return;
-                };
-                let adjustment = point(px(0.), px(vertical_scroll_offset));
-                this.hover_scroll_task = Some(cx.spawn_in(window, async move |this, cx| {
-                    loop {
-                        let should_stop_scrolling = this
-                            .update(cx, |this, cx| {
-                                this.hover_scroll_task.as_ref()?;
-                                let handle = this.scroll_handle.0.borrow_mut();
-                                let offset = handle.base_handle.offset();
-
-                                handle.base_handle.set_offset(offset + adjustment);
-                                cx.notify();
-                                Some(())
-                            })
-                            .ok()
-                            .flatten()
-                            .is_some();
-                        if should_stop_scrolling {
-                            return;
-                        }
-                        cx.background_executor().timer(Duration::from_millis(16)).await;
-                    }
-                }));
-            }
             h_flex()
                 .id("project-panel")
                 .group("project-panel")
@@ -1160,13 +1157,7 @@ impl Render for ProjectPanel {
                                         Arc::from(this.marked_entries.clone());
                                     this.drag_highlight_last_entry_id = this.find_drag_highlight_last_entry_id();
                                     this.for_each_visible_entry(range, window, cx, &mut |id, details, window, cx| {
-                                        items.push(this.render_entry(
-                                            id,
-                                            details,
-                                            Arc::clone(&marked_selections),
-                                            window,
-                                            cx,
-                                        ));
+                                        items.push(this.render_entry(id, details, &marked_selections, window, cx));
                                     });
                                     items
                                 })
@@ -1204,7 +1195,7 @@ impl Render for ProjectPanel {
                                                         return;
                                                     };
 
-                                                    this.collapse_entry(target_entry.clone(), worktree, window, cx);
+                                                    this.collapse_entry(target_entry.id, worktree, window, cx);
                                                 }
                                             },
                                         ))
@@ -1315,9 +1306,8 @@ impl Render for ProjectPanel {
                             div()
                                 .id("project-panel-blank-area")
                                 .block_mouse_except_scroll()
-                                // `block_mouse_except_scroll` prevents the dock's own
-                                // focus-follows-mouse hover handler from seeing this area,
-                                // so handle it here directly.
+                                // `block_mouse_except_scroll` hides this area from the dock's
+                                // focus-follows-mouse hover handler, so handle it here.
                                 .flex_grow_1()
                                 .on_scroll_wheel({
                                     let scroll_handle = self.scroll_handle.clone();

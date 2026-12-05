@@ -633,12 +633,8 @@ impl EditorElement {
                 } else {
                     let start_row = display_row_range.start;
                     let end_row = display_row_range.end;
-                    // If we're in a multibuffer, row range span might include an
-                    // excerpt header, so if we were to draw the marker straight away,
-                    // the hunk might include the rows of that header.
-                    // Making the range inclusive doesn't quite cut it, as we rely on the exclusivity for the soft wrap.
-                    // Instead, we simply check whether the range we're dealing with includes
-                    // any excerpt headers and if so, we stop painting the diff hunk on the first row of that header.
+                    // The row range may span an excerpt header; an inclusive range would break soft wrap,
+                    // so stop painting the hunk at the first header row instead.
                     let end_row_in_current_excerpt = snapshot
                         .blocks_in_range(start_row..end_row)
                         .find_map(|(start_row, block)| {
@@ -830,10 +826,8 @@ impl Gutter<'_> {
     }
 }
 
-/// Marks `rows` as holding a selection head. Block rows (buffer headers,
-/// split spacers) are skipped: nothing on them can be "the current line", and
-/// the split's left side draws no header over them, so a highlight there would
-/// show as a stray band around a folded file's header.
+/// Block rows are skipped: none can be the current line, and the split's left side draws no header over
+/// them, so a highlight there shows as a stray band around a folded file's header.
 pub(super) fn mark_active_rows(
     active_rows: &mut BTreeMap<DisplayRow, LineHighlightSpec>,
     rows: RangeInclusive<u32>,
@@ -845,6 +839,7 @@ pub(super) fn mark_active_rows(
     }
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 fn render_blame_entry(
     ix: usize,
     blame: &Entity<GitBlame>,

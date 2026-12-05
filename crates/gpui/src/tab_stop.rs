@@ -5,11 +5,8 @@ use rustc_hash::FxHashMap;
 use crate::FocusHandle;
 use crate::FocusId;
 
-/// Represents a collection of focus handles using the tab-index APIs.
-///
-/// Every focusable element is inserted on every frame, while the tab order is only needed
-/// when the user moves focus with tab. So insertion just appends the node, and the nodes
-/// are sorted in place the first time the order is needed after an insertion.
+/// Every focusable element is inserted each frame but the order is only needed on tab, so inserts
+/// append and the nodes are sorted lazily on first use after an insertion.
 #[derive(Debug, Default)]
 pub(crate) struct TabStopMap {
     current_path: TabStopPath,
@@ -43,9 +40,7 @@ struct TabStopPath(smallvec::SmallVec<[TabIndex; 6]>);
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct TabStopNode {
-    /// Path to access the node in the tree
-    /// The final node in the list is a leaf node corresponding to an actual focus handle,
-    /// all other nodes are group nodes.
+    /// The last node is the leaf focus handle; all others are group nodes.
     path: TabStopPath,
     /// index into the backing array of nodes. Corresponds to insertion order.
     node_insertion_index: usize,

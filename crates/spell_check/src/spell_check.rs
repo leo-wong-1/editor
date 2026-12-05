@@ -1,8 +1,5 @@
-//! English spell checking for prose inside code: comments, strings, names.
-//!
-//! Word splitting and skip patterns follow codebook
-//! (https://github.com/blopker/codebook): identifiers are split into their
-//! camelCase / snake_case parts and each part is checked on its own.
+//! English spell checking for prose in code. Word splitting and skip patterns follow codebook
+//! (https://github.com/blopker/codebook): identifier parts are checked separately.
 
 use std::iter;
 use std::ops::Range;
@@ -69,9 +66,7 @@ pub fn parse_project_words(text: &str) -> FxHashSet<String> {
         .collect()
 }
 
-/// Where to insert `word` into a project word list, and the text to insert,
-/// keeping the words sorted case-insensitively (comments stay put). `None`
-/// when the word is already listed.
+/// Keeps the list sorted case-insensitively (comments stay put); `None` when already listed.
 pub fn project_word_insertion(text: &str, word: &str) -> Option<(usize, String)> {
     let key = word.to_lowercase();
     let mut offset = 0;
@@ -215,8 +210,7 @@ fn split_identifier(token: &str, parts: &mut Vec<Range<usize>>) {
             CharKind::Lower
         };
         let boundary = match (prev, kind) {
-            (_, CharKind::Underscore) => true,
-            (Some(CharKind::Lower), CharKind::Upper) => true,
+            (_, CharKind::Underscore) | (Some(CharKind::Lower), CharKind::Upper) => true,
             // The last capital of a run starts the next word: HTTPResponse.
             (Some(CharKind::Upper), CharKind::Upper) => chars.peek().is_some_and(|(_, next)| next.is_lowercase()),
             (Some(prev), kind) => (prev == CharKind::Digit) != (kind == CharKind::Digit),

@@ -13,9 +13,7 @@ pub struct RenameParams {
     #[serde(flatten)]
     pub text_document_position: TextDocumentPositionParams,
 
-    /// The new name of the symbol. If the given name is not valid the
-    /// request must return a [ResponseError](#ResponseError) with an
-    /// appropriate message set.
+    /// An invalid name must be answered with a `ResponseError`.
     pub new_name: String,
 
     #[serde(flatten)]
@@ -40,28 +38,13 @@ pub struct RenameClientCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dynamic_registration: Option<bool>,
 
-    /// Client supports testing for validity of rename operations before execution.
-    ///
-    /// @since 3.12.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prepare_support: Option<bool>,
 
-    /// Client supports the default behavior result.
-    ///
-    /// The value indicates the default behavior used by the
-    /// client.
-    ///
-    /// @since 3.16.0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prepare_support_default_behavior: Option<PrepareSupportDefaultBehavior>,
 
-    /// Whether the client honors the change annotations in
-    /// text edits and resource operations returned via the
-    /// rename request's workspace edit by for example presenting
-    /// the workspace edit in the user interface and asking
-    /// for confirmation.
-    ///
-    /// @since 3.16.0.
+    /// Whether the client honors change annotations in the rename's workspace edit, e.g. by asking for confirmation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub honors_change_annotations: Option<bool>,
 }

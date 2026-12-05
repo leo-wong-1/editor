@@ -143,10 +143,8 @@ pub use paint::fill;
 pub use paint::outline;
 pub use paint::quad;
 
-/// Default window size used when no explicit size is provided.
-/// How often a window presents again to advance its scene's animated sprites
-/// (rotating spinners) when nothing else draws. A spinner can show for minutes
-/// while a language server indexes, so this is well below the display rate.
+/// Re-presents to advance animated sprites (spinners) when nothing else draws; well below display rate since a
+/// spinner can show for minutes while a language server indexes.
 const SPRITE_ANIMATION_FRAME_INTERVAL: Duration = Duration::from_millis(100);
 
 pub const DEFAULT_WINDOW_SIZE: Size<Pixels> = size(px(1536.), px(1095.));
@@ -154,17 +152,11 @@ pub const DEFAULT_WINDOW_SIZE: Size<Pixels> = size(px(1536.), px(1095.));
 /// Represents the two different phases when dispatching events.
 #[derive(Default, Copy, Clone, Debug, Eq, PartialEq)]
 pub enum DispatchPhase {
-    /// After the capture phase comes the bubble phase, in which mouse event listeners are
-    /// invoked front to back and keyboard event listeners are invoked from the focused element
-    /// to the root of the element tree. This is the phase you'll most commonly want to use when
-    /// registering event listeners.
+    /// Mouse listeners run front to back, key listeners from the focused element up to the root.
     #[default]
     Bubble,
-    /// During the initial capture phase, mouse event listeners are invoked back to front, and keyboard
-    /// listeners are invoked from the root of the tree downward toward the focused element. This phase
-    /// is used for special purposes such as clearing the "pressed" state for click events. If
-    /// you stop event propagation during this phase, you need to know what you're doing. Handlers
-    /// outside of the immediate region may rely on detecting non-local events during this phase.
+    /// Mouse listeners run back to front, key listeners root down to focus; used e.g. to clear "pressed" state.
+    /// Handlers outside the immediate region may rely on seeing non-local events here, so stop propagation with care.
     Capture,
 }
 
@@ -255,9 +247,7 @@ impl WindowInvalidator {
         }
     }
 
-    /// Wakes the platform's frame-request source so a frame request is
-    /// delivered even if the platform stops requesting frames for idle
-    /// windows. No-op on platforms without a frame waker.
+    /// Ensures a frame request arrives even on platforms that stop requesting frames for idle windows.
     fn wake_platform(&self) {
         let waker = self.inner.borrow().platform_waker.clone();
         if let Some(waker) = waker {
@@ -316,22 +306,12 @@ thread_local! {
     /// In production, each window draw sets CURRENT_ELEMENT_ARENA to the app's arena.
     static ELEMENT_ARENA: RefCell<Arena> = RefCell::new(Arena::new(1024 * 1024));
 
-    /// Points to the current App's element arena during draw operations.
-    /// This allows multiple test Apps to have isolated arenas, preventing
-    /// cross-session corruption when the scheduler interleaves their tasks.
+    /// Per-App arena during draws, so test Apps interleaved by the scheduler don't corrupt each other's arenas.
     static CURRENT_ELEMENT_ARENA: Cell<Option<*const RefCell<Arena>>> = const { Cell::new(None) };
 }
 
-/// Whether a window draw is currently in progress on this thread.
-///
-/// This holds exactly while an `ElementArenaScope` is active: nested scopes
-/// restore the previous (still set) arena pointer, so `CURRENT_ELEMENT_ARENA`
-/// is `Some` from the outermost draw's start to its end.
-///
-/// The `on_request_frame` callback uses this to defer draw requests that
-/// arrive re-entrantly while a draw is already on the stack (e.g. via nested
-/// message pumping in the Windows window procedure), instead of running a
-/// nested draw or panicking on the already-borrowed App.
+/// Lets `on_request_frame` skip draw requests that arrive re-entrantly mid-draw (e.g. Windows nested message
+/// pumping) instead of nesting a draw or panicking on the already-borrowed App.
 pub(crate) fn draw_in_progress() -> bool {
     CURRENT_ELEMENT_ARENA.with(|current| current.get().is_some())
 }
@@ -350,20 +330,8 @@ pub(crate) fn with_element_arena<R>(callback: impl FnOnce(&mut Arena) -> R) -> R
     result.expect("arena callback produces a result")
 }
 
-/// Scope guard that sets CURRENT_ELEMENT_ARENA for the duration of a draw
-/// operation and tracks the arena's scope depth, so that a nested draw's
-/// `ArenaClearNeeded::clear` is deferred rather than freeing memory the outer
-/// draw still references (see `Arena::clear`).
-///
-/// Call [`ElementArenaScope::exit`] with the same arena that was entered to
-/// obtain the [`ArenaClearNeeded`] token the draw now owes; requiring `exit`
-/// makes it impossible to request a clear before the scope has ended. The
-/// scope's teardown — restoring the thread-local and balancing `begin_scope`
-/// with `end_scope` — happens in `Drop`, so the arena's scope depth stays
-/// balanced on every path, including when a panic unwinds a draw before `exit`
-/// is reached. (If teardown lived only in `exit`, such a panic would leave the
-/// scope depth permanently elevated and defer every future clear, leaking
-/// memory unboundedly.)
+/// Defers a nested draw's arena clear while an outer draw still references it (see `Arena::clear`). Teardown is
+/// in `Drop` so scope depth stays balanced on panic; otherwise every future clear would be deferred, leaking memory.
 struct ElementArenaScope {
     /// The entered arena: compared against the argument in `exit`, and
     /// dereferenced in `Drop` to end its scope (see the SAFETY note there).
@@ -384,39 +352,23 @@ impl ElementArenaScope {
         Self { entered: ptr::from_ref::<RefCell<Arena>>(arena), previous, exited: false }
     }
 
-    /// End the scope: restores the previously-current arena and ends the
-    /// arena's clear-deferral scope. Returns the token for the arena clear the
-    /// draw now owes; producing it here makes it impossible to request a clear
-    /// before the scope has ended (which would be silently deferred forever).
-    ///
-    /// Panics if passed a different arena than was entered: ending the scope
-    /// of the wrong arena would unbalance two arenas' scope depths, allowing
-    /// one of them to clear while a draw still references its memory.
+    /// Returns the clear token only after the scope ends, so a clear can't be requested early and deferred forever.
+    /// Panics on a different arena: that would unbalance two arenas' scope depths.
     fn exit(mut self, arena: &RefCell<Arena>) -> ArenaClearNeeded {
         assert!(ptr::eq(self.entered, arena), "ElementArenaScope::exit called with a different arena than was entered");
         self.exited = true;
-        // Teardown (restoring the thread-local and ending the arena's
-        // clear-deferral scope) runs in `Drop`, which fires both here — `self`
-        // is dropped as `exit` returns, before the token reaches the caller —
-        // and when a panic unwinds the draw before `exit` is reached.
+        // Teardown runs in `Drop`, both here as `self` drops and when a panic unwinds before `exit`.
         ArenaClearNeeded::new(arena)
     }
 }
 
 impl Drop for ElementArenaScope {
     fn drop(&mut self) {
-        // Teardown lives here (rather than in `exit`) so it runs exactly once on
-        // every path: `exit` consumes and drops the guard on the normal path,
-        // and unwinding drops it on the panic path. Balancing `begin_scope` here
-        // keeps the arena's scope depth correct even when a draw panics; if this
-        // only happened in `exit`, a panic between `enter` and `exit` would leave
-        // the depth elevated and defer every future clear.
+        // Lives here, not in `exit`, so it runs exactly once on both the normal and the unwinding path.
         CURRENT_ELEMENT_ARENA.with(|current| {
             current.set(self.previous);
         });
-        // SAFETY: `entered` came from a `&RefCell<Arena>` in `enter`, and the
-        // arena (owned by the `App` being drawn) outlives this guard on both the
-        // normal and unwinding paths, since the guard is a local of the draw.
+        // SAFETY: `entered` came from a `&RefCell<Arena>` owned by the drawn App, which outlives this local guard.
         unsafe { &*self.entered }.borrow_mut().end_scope();
         if !self.exited && !thread::panicking() {
             log::error!(
@@ -442,14 +394,8 @@ impl ArenaClearNeeded {
         Self { arena: ptr::from_ref::<RefCell<Arena>>(arena) }
     }
 
-    /// Clear the element arena of the App the draw ran against. If an enclosing
-    /// draw is still in progress (this draw was nested inside it), the clear is
-    /// deferred to the enclosing draw's own `ArenaClearNeeded` so that its live
-    /// allocations aren't freed.
-    ///
-    /// Panics if passed a different App than the draw ran against, since
-    /// clearing another App's arena could free memory its draws still
-    /// reference.
+    /// Defers to the enclosing draw's token if this draw was nested, so its live allocations aren't freed.
+    /// Panics on a different App, whose draws may still reference its arena.
     pub fn clear(self, cx: &App) {
         assert!(
             ptr::eq(self.arena, &raw const *cx.element_arena),
@@ -530,6 +476,7 @@ pub(crate) struct Frame {
 }
 
 #[derive(Clone, Default)]
+#[expect(clippy::struct_field_names, reason = "each field indexes the frame list it names")]
 pub(crate) struct PrepaintStateIndex {
     hitboxes_index: usize,
     tooltips_index: usize,
@@ -540,6 +487,7 @@ pub(crate) struct PrepaintStateIndex {
 }
 
 #[derive(Clone, Default)]
+#[expect(clippy::struct_field_names, reason = "each field indexes the frame list it names")]
 pub(crate) struct PaintIndex {
     scene_index: usize,
     mouse_listeners_index: usize,
@@ -653,6 +601,7 @@ enum InputModality {
 }
 
 /// Holds the state for a specific window.
+#[expect(clippy::struct_field_names, reason = "platform_window is the native counterpart of this Window")]
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
     pub(crate) invalidator: WindowInvalidator,
@@ -664,10 +613,6 @@ pub struct Window {
     sprite_atlas: Arc<dyn PlatformAtlas>,
     text_system: Rc<WindowTextSystem>,
     rem_size: Pixels,
-    /// The stack of override values for the window's rem size.
-    ///
-    /// This is used by `with_rem_size` to allow rendering an element tree with
-    /// a given rem size.
     rem_size_override_stack: SmallVec<[Pixels; 8]>,
     viewport_size: Size<Pixels>,
     layout_engine: Option<TaffyLayoutEngine>,
@@ -786,14 +731,12 @@ struct ElementStateBox {
 }
 
 fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
-    // TODO, BUG: if you open a window with the currently active window
-    // on the stack, this will erroneously fallback to `None`
-    //
-    // TODO these should be the initial window bounds not considering maximized/fullscreen
+    const CASCADE_OFFSET: f32 = 25.0;
+
+    // TODO, BUG: an active window on the stack makes this fall back to `None`; should also use initial (unmaximized)
+    // bounds.
     let active_window_bounds =
         cx.active_window().and_then(|w| w.update(cx, |_, window, _| window.window_bounds()).ok());
-
-    const CASCADE_OFFSET: f32 = 25.0;
 
     let display = display_id.map_or_else(|| cx.main_display(), |id| cx.find_display(id));
 
@@ -919,22 +862,14 @@ impl Window {
             let input_rate_tracker = Rc::clone(&input_rate_tracker);
             let mut deferred_force_render = false;
             move |request_frame_options| {
-                // This must be checked before accessing App: if this request
-                // arrived re-entrantly while a draw is on this thread's stack,
-                // drawing would nest draws, and even touching the App would
-                // panic on its already-mutable borrow. Skip instead;
-                // the platform leaves the window invalidated (or re-invalidates
-                // it), so a fresh request arrives once the in-progress draw
-                // unwinds. Remember force_render so the deferred frame still
-                // bypasses the view cache.
+                // Before touching App: a re-entrant request mid-draw would nest draws or panic on the borrowed App. The
+                // platform re-requests once the draw unwinds; keep force_render so that frame bypasses the view cache.
                 if draw_in_progress() {
                     log::debug!("deferring re-entrant window draw request");
                     deferred_force_render |= request_frame_options.force_render;
                     return;
                 }
-                // Take the deferred flag first: `||` short-circuits, and leaving
-                // the flag set when this request already forces a render would
-                // force a second, redundant render on the next frame.
+                // Take the deferred flag first: `||` short-circuits and would leave it set, forcing a redundant render.
                 let force_render = mem::take(&mut deferred_force_render) || request_frame_options.force_render;
 
                 // Cap an inactive (unfocused) window to ~30fps to save energy.
@@ -961,10 +896,8 @@ impl Window {
                             window.platform_window.schedule_frame();
                         })
                         .log_err();
-                    // The demand that entered this branch (a deferred forced
-                    // render or pending next-frame callbacks) is still
-                    // unserved; platforms that stop requesting frames for
-                    // idle windows need a wakeup to deliver the retry.
+                    // The demand that entered this branch is unserved; platforms that stop requesting frames for idle
+                    // windows need a wakeup to deliver the retry.
                     invalidator.wake_platform();
                     return;
                 }
@@ -981,9 +914,7 @@ impl Window {
                         .log_err();
                 }
 
-                // Keep presenting if input was recently arriving at a high rate (>= 60fps).
-                // Once high-rate input is detected, we sustain presentation for 1 second
-                // to prevent display underclocking during active input.
+                // After high-rate input (>= 60fps), keep presenting for 1 second to prevent display underclocking.
                 let needs_present = request_frame_options.require_presentation
                     || needs_present.get()
                     || input_rate_tracker.borrow_mut().is_high_rate();
@@ -1020,11 +951,8 @@ impl Window {
                     })
                     .log_err();
 
-                // Platforms that stop requesting frames for idle windows only
-                // deliver another request after a wakeup. If demand remains
-                // after this frame (the window was re-invalidated mid-draw, or
-                // animations scheduled next-frame callbacks), re-arm the frame
-                // source explicitly.
+                // Platforms that stop requesting frames for idle windows need a wakeup if demand remains after this
+                // frame (re-invalidated mid-draw, or next-frame callbacks scheduled).
                 if invalidator.is_dirty() || !next_frame_callbacks.borrow().is_empty() {
                     invalidator.wake_platform();
                 }
@@ -1228,9 +1156,8 @@ impl Window {
         }
     }
 
-    /// Makes a cached view render again in the frame being drawn. A notify
-    /// during a draw only takes effect in the next frame, so this is for a parent
-    /// that learns during its own prepaint that a cached child's inputs changed.
+    /// A notify during a draw only lands next frame; this is for a parent that learns in prepaint a cached child's
+    /// inputs changed.
     pub fn invalidate_cached_view(&mut self, view_id: EntityId) {
         self.dirty_views.insert(view_id);
     }
@@ -1246,9 +1173,7 @@ impl Window {
         FocusHandle::for_id(id, &cx.focus_handles)
     }
 
-    /// While focus-lost listeners are being dispatched, returns the closest ancestor of the
-    /// previously focused element that can still receive focus, making it a suitable target
-    /// for focus restoration. Returns `None` at all other times, or when no such ancestor exists.
+    /// Only during focus-lost dispatch: the closest still-focusable ancestor of the previously focused element.
     pub fn focus_lost_restore_target(&self, cx: &App) -> Option<FocusHandle> {
         let (_leaf, ancestors) = self.focus_lost_path.split_last()?;
         ancestors.iter().rev().find_map(|id| {
@@ -1341,9 +1266,7 @@ impl Window {
         });
     }
 
-    /// Subscribe to events emitted by a entity.
-    /// The entity to which you're subscribing must implement the [`EventEmitter`] trait.
-    /// The callback will be invoked a handle to the emitting entity, the event, and a window context for the current window.
+    /// The callback receives a handle to the emitting entity, the event, and a window context.
     pub fn subscribe<Emitter, Evt>(
         &mut self,
         entity: &Entity<Emitter>,
@@ -1393,20 +1316,13 @@ impl Window {
         self.invalidator.wake_platform();
     }
 
-    /// Schedule a frame to be drawn on the next animation frame.
-    ///
-    /// This is useful for elements that need to animate continuously, such as a video player or an animated GIF.
-    /// It will cause the window to redraw on the next frame, even if no other changes have occurred.
-    ///
-    /// If called from within a view, it will notify that view on the next frame. Otherwise, it will refresh the entire window.
+    /// Forces a redraw next frame even without other changes; from within a view it notifies that view, otherwise it
+    /// refreshes the whole window.
     pub fn request_animation_frame(&self) {
         let entity = self.current_view();
         self.on_next_frame(move |_, cx| cx.notify(entity));
     }
 
-    /// Spawn the future returned by the given closure on the application thread pool.
-    /// The closure is provided a handle to the current window and an `AsyncWindowContext` for
-    /// use within your future.
     #[track_caller]
     pub fn spawn<AsyncFn, R>(&self, cx: &App, f: AsyncFn) -> Task<R>
     where
@@ -1420,11 +1336,7 @@ impl Window {
         })
     }
 
-    /// Notify the window that its bounds have changed.
-    ///
-    /// This updates internal state like `viewport_size` and `scale_factor` from
-    /// the platform window, then notifies observers. Normally called automatically
-    /// by the platform's resize callback, but exposed publicly for test infrastructure.
+    /// Normally called by the platform's resize callback; exposed for test infrastructure.
     fn bounds_changed(&mut self, cx: &mut App) {
         let scale_factor = self.platform_window.scale_factor();
         if scale_factor != self.scale_factor {
@@ -1462,7 +1374,7 @@ impl Window {
         }
     }
 
-    /// Returns the bounds of the current window in the global coordinate space, which could span across multiple displays.
+    /// In global coordinates, which may span multiple displays.
     pub fn bounds(&self) -> Bounds<Pixels> {
         self.platform_window.bounds()
     }
@@ -1513,8 +1425,6 @@ impl Window {
         self.platform_window.zoom();
     }
 
-    /// Hands window movement to the system for a drag that started in this window.
-    ///
     /// Events may not be received during a move operation.
     pub fn start_window_move(&self) {
         self.platform_window.start_window_move();
@@ -1546,9 +1456,7 @@ impl Window {
         self.platform_window.show_character_palette();
     }
 
-    /// The scale factor of the display associated with the window. For example, it could
-    /// return 2.0 for a "retina" display, indicating that each logical pixel should actually
-    /// be rendered as two pixels on screen.
+    /// E.g. 2.0 on a "retina" display: each logical pixel renders as two physical pixels.
     pub const fn scale_factor(&self) -> f32 {
         self.scale_factor
     }
@@ -1585,11 +1493,7 @@ impl Window {
         result
     }
 
-    /// Executes the provided function with the specified rem size.
-    ///
-    /// This method must only be called as part of element drawing.
-    // This function is called in a highly recursive manner in editor
-    // prepainting, make sure its inlined to reduce the stack burden
+    // Called highly recursively in editor prepaint; inlined to reduce the stack burden.
     #[inline]
     pub fn with_rem_size<F, R>(&mut self, rem_size: Option<impl Into<Pixels>>, f: F) -> R
     where
@@ -1656,10 +1560,7 @@ impl Window {
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
 
-        // Restore the previously-used input handler.
-        // Place it back into a None slot (left by a previous .take()) so that
-        // cached paint_range indices in reuse_paint find the handler at the
-        // expected position.
+        // Put it back into the None slot left by `.take()` so cached paint_range indices in reuse_paint stay valid.
         if let Some(input_handler) = self.platform_window.take_input_handler() {
             if let Some(slot) = self.rendered_frame.input_handlers.iter_mut().rev().find(|h| h.is_none()) {
                 *slot = Some(input_handler);
@@ -1673,11 +1574,8 @@ impl Window {
         self.dirty_views.clear();
         self.next_frame.window_active = self.active.get();
 
-        // Register requested input handler with the platform window.
-        // Use .take() instead of .pop() to preserve Vec length, so that cached
-        // paint_range indices remain valid for reuse_paint on the next frame.
-        // Search backwards to find the last Some entry, since reuse_paint may
-        // have copied None slots from the previous frame. (Fixes #50456)
+        // `.take()` rather than `.pop()` keeps paint_range indices valid for reuse_paint; search backwards because
+        // reuse_paint may have copied None slots from the previous frame.
         if let Some(input_handler) = self.next_frame.input_handlers.iter_mut().rev().find_map(Option::take) {
             self.platform_window.set_input_handler(input_handler);
         }
@@ -1700,10 +1598,8 @@ impl Window {
                 self.focus_lost_path.clone_from(&previous_focus_path);
                 self.focus_lost_listeners.clone().retain(|listener| listener(self, cx));
                 self.focus_lost_path = SmallVec::new();
-                // The focus-lost fallback (e.g. a workspace refocusing itself) may target
-                // an element that isn't part of the element tree, in which case scheduling
-                // a redraw below would dispatch focus-lost again, looping forever. Only
-                // track focus movement caused by the focus listeners.
+                // The focus-lost fallback may target an element outside the tree, and redrawing would dispatch
+                // focus-lost again forever; only track focus moved by the listeners.
                 focus_before_listeners = self.focus;
             }
 
@@ -1718,10 +1614,7 @@ impl Window {
         self.reset_cursor_style(cx);
         self.refreshing = false;
         self.invalidator.set_phase(DrawPhase::None);
-        // Focus listeners may move focus (e.g. a dock forwarding focus to its active
-        // panel). `Window::focus` suppresses `refresh` while a draw is in progress, so
-        // schedule another frame here to render the new focus state and dispatch the
-        // resulting focus events.
+        // `Window::focus` suppresses `refresh` mid-draw, so schedule another frame to render focus moved by listeners.
         if self.focus != focus_before_listeners {
             self.refresh();
         }
@@ -1743,7 +1636,7 @@ impl Window {
         cx.record_entities_accessed(
             handle,
             // Try moving window invalidator into the Window
-            self.invalidator.clone(),
+            &self.invalidator,
             &entities,
         );
         cx.entities.restore_accessed(entities);
@@ -1798,9 +1691,7 @@ impl Window {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
 
-        // Layout all root elements. Like the root element on the web, which
-        // stretches to fill the viewport unless explicitly sized, window roots
-        // fill the window when their size is `auto`.
+        // Like the web's root element, window roots fill the window when their size is `auto`.
         let scale_factor = self.scale_factor();
         // lint: expect(module_cycle)
         let mut root_element = self.root.as_ref().expect("window has a root view").clone().into_any_element();
@@ -1892,9 +1783,8 @@ impl Window {
                 }
             }
 
-            // It's possible for an element to have an active tooltip while not being painted (e.g.
-            // via the `visible_on_hover` method). Since mouse listeners are not active in this
-            // case, instead update the tooltip's visibility here.
+            // An element may have an active tooltip while not painted (e.g. `visible_on_hover`) and so without mouse
+            // listeners; update its visibility here instead.
             let is_visible = (tooltip_request.tooltip.check_visible_and_update)(tooltip_bounds, self, cx);
             if !is_visible {
                 continue;
@@ -1912,16 +1802,8 @@ impl Window {
     fn prepaint_deferred_draws(&mut self, cx: &mut App) {
         assert_eq!(self.element_id_stack.len(), 0);
 
-        // Process deferred draws in multiple rounds to support nesting.
-        // Each round processes all current deferred draws, which may push new ones.
-        //
-        // The draws are processed in place rather than being moved out of
-        // `next_frame.deferred_draws`: `prepaint_index` snapshots that vector's
-        // length, so any prepaint range recorded during a round (view caches,
-        // nested deferred draws) must index the same vector `reuse_prepaint`
-        // slices on the next frame. Moving the draws out and re-appending them
-        // shifts the indices of nested draws, causing reused subtrees to graft
-        // the wrong deferred draws and panic in the dispatch tree.
+        // Rounds support nesting. Processed in place: `prepaint_index` snapshots this vector's length, and moving draws
+        // out shifts nested indices so reused subtrees graft the wrong deferred draws and panic in the dispatch tree.
         let mut round_start = 0;
         let mut depth = 0;
         loop {
@@ -2146,9 +2028,6 @@ impl Window {
         self.next_frame.scene.replay(range.start.scene_index..range.end.scene_index, &self.rendered_frame.scene);
     }
 
-    /// Push a text style onto the stack, and call a function with that style active.
-    /// Use [`Window::text_style`] to get the current, combined text style. This method
-    /// should only be called as part of element drawing.
     pub fn with_text_style<F, R>(&mut self, style: Option<TextStyleRefinement>, f: F) -> R
     where
         F: FnOnce(&mut Self) -> R,
@@ -2169,10 +2048,7 @@ impl Window {
         self.next_frame.cursor_styles.push(CursorStyleRequest { hitbox_id: Some(hitbox.id), style });
     }
 
-    /// Updates the cursor style for the entire window at the platform level. A cursor
-    /// style using this method will have precedence over any cursor style set using
-    /// `set_cursor_style`. This method should only be called during the paint
-    /// phase of element drawing.
+    /// Takes precedence over `set_cursor_style`. Only call during paint.
     pub fn set_window_cursor_style(&mut self, style: CursorStyle) {
         self.next_frame.cursor_styles.push(CursorStyleRequest { hitbox_id: None, style });
     }
@@ -2185,10 +2061,7 @@ impl Window {
         id
     }
 
-    /// Invoke the given function with the given content mask after intersecting it
-    /// with the current mask. This method should only be called during element drawing.
-    // This function is called in a highly recursive manner in editor
-    // prepainting, make sure its inlined to reduce the stack burden
+    // Called highly recursively in editor prepaint; inlined to reduce the stack burden.
     #[inline]
     pub fn with_content_mask<R>(&mut self, mask: Option<ContentMask<Pixels>>, f: impl FnOnce(&mut Self) -> R) -> R {
         if let Some(mask) = mask {
@@ -2213,9 +2086,6 @@ impl Window {
         self.with_absolute_element_offset(abs_offset, f)
     }
 
-    /// Updates the global element offset based on the given offset. This is used to implement
-    /// drag handles and other manual painting of elements. This method should only be called during
-    /// the prepaint phase of element drawing.
     pub fn with_absolute_element_offset<R>(&mut self, offset: Point<Pixels>, f: impl FnOnce(&mut Self) -> R) -> R {
         self.element_offset_stack.push(offset);
         let result = f(self);
@@ -2235,11 +2105,8 @@ impl Window {
         result
     }
 
-    /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
-    /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
-    /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
-    /// element offset and prepaint again. See [`crate::List`] for an example. This method should only be
-    /// called during the prepaint phase of element drawing.
+    /// Lets prepaint side effects be discarded and redone, e.g. autoscroll in [`crate::List`] prepaints once to find
+    /// the bounds, then again with an adjusted offset.
     pub(crate) fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
         let index = self.prepaint_index();
         let result = f(self);
@@ -2254,11 +2121,7 @@ impl Window {
         result
     }
 
-    /// When you call this method during [`Element::prepaint`], containing elements will attempt to
-    /// scroll to cause the specified bounds to become visible. When they decide to autoscroll, they will call
-    /// [`Element::prepaint`] again with a new set of bounds. See [`crate::List`] for an example of an element
-    /// that supports this method being called on the elements it contains. This method should only be
-    /// called during the prepaint phase of element drawing.
+    /// Containing elements that autoscroll re-run [`Element::prepaint`] with new bounds; see [`crate::List`].
     pub const fn request_autoscroll(&mut self, bounds: Bounds<Pixels>) {
         self.requested_autoscroll = Some(bounds);
     }
@@ -2269,20 +2132,12 @@ impl Window {
         self.requested_autoscroll.take()
     }
 
-    /// Asynchronously load an asset, if the asset hasn't finished loading this will return None.
-    /// Your view will be re-drawn once the asset has finished loading.
-    ///
-    /// Note that the multiple calls to this method will only result in one `Asset::load` call at a
-    /// time.
+    /// Returns None until loaded and redraws the view then; concurrent calls share one `Asset::load`.
     pub(crate) fn use_asset<A: Asset>(&self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
         cx.asset_entry::<A>(source).use_by(self.current_view())
     }
 
-    /// Asynchronously load an asset, if the asset hasn't finished loading or doesn't exist this will return None.
-    /// Your view will not be re-drawn once the asset has finished loading.
-    ///
-    /// Note that the multiple calls to this method will only result in one `Asset::load` call at a
-    /// time.
+    /// Unlike `use_asset`, doesn't redraw the view once loaded.
     pub(crate) fn get_asset<A: Asset>(&self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
         cx.fetch_asset::<A>(source)
     }
@@ -2337,11 +2192,7 @@ impl Window {
         })
     }
 
-    /// Use a piece of state that exists as long this element is being rendered in consecutive frames, without needing to specify a key.
-    ///
-    /// NOTE: This method uses the location of the caller to generate an ID for this state.
-    ///       If this is not sufficient to identify your state (e.g. you're rendering a list item),
-    ///       you can provide a custom ElementID using the `use_keyed_state` method.
+    /// Keyed by caller location; use `use_keyed_state` when that isn't unique (e.g. list items).
     #[track_caller]
     pub fn use_state<S: 'static>(
         &mut self,
@@ -2351,10 +2202,6 @@ impl Window {
         self.use_keyed_state(ElementId::CodeLocation(*core::panic::Location::caller()), cx, init)
     }
 
-    /// Updates or initializes state for an element with the given id that lives across multiple
-    /// frames. If an element with this ID existed in the rendered frame, its state will be passed
-    /// to the given closure. The state returned by the closure will be stored so it can be referenced
-    /// when drawing the next frame. This method should only be called as part of element drawing.
     #[inline(always)]
     pub fn with_element_state<S, R>(
         &mut self,
@@ -2387,12 +2234,7 @@ impl Window {
         }
     }
 
-    /// A variant of `with_element_state` that allows the element's id to be optional. This is a convenience
-    /// method for elements where the element id may or may not be assigned. Prefer using `with_element_state`
-    /// when the element is guaranteed to have an id.
-    ///
-    /// The first option means 'no ID provided'
-    /// The second option means 'not yet initialized'.
+    /// Outer `None` means no id was provided, inner `None` means not yet initialized.
     pub fn with_optional_element_state<S, R>(
         &mut self,
         // lint: expect(module_cycle)
@@ -2428,14 +2270,7 @@ impl Window {
         }
     }
 
-    /// Defers the drawing of the given element, scheduling it to be painted on top of the currently-drawn tree
-    /// at a later time. The `priority` parameter determines the drawing order relative to other deferred elements,
-    /// with higher values being drawn on top.
-    ///
-    /// When `content_mask` is provided, the deferred element will be clipped to that region during
-    /// both prepaint and paint. When `None`, no additional clipping is applied.
-    ///
-    /// This method should only be called as part of the prepaint phase of element drawing.
+    /// Painted on top of the current tree; higher `priority` draws on top.
     pub fn defer_draw(
         &mut self,
         // lint: expect(module_cycle)
@@ -2461,15 +2296,10 @@ impl Window {
         });
     }
 
-    /// Add a node to the layout tree for the current frame. Takes the `Style` of the element for which
-    /// layout is being requested, along with the layout ids of any children. This method is called during
-    /// calls to the [`Element::request_layout`] trait method and enables any element to participate in layout.
-    ///
-    /// This method should only be called as part of the request_layout or prepaint phase of element drawing.
     #[must_use]
     pub fn request_layout(
         &mut self,
-        style: Style,
+        style: &Style,
         children: impl IntoIterator<Item = LayoutId>,
         cx: &mut App,
     ) -> LayoutId {
@@ -2481,26 +2311,18 @@ impl Window {
         let scope = self.element_id_stack.hash();
         self.layout_engine.as_mut().expect("layout engine is present outside compute_layout").request_layout(
             scope,
-            &style,
+            style,
             rem_size,
             scale_factor,
             &cx.layout_id_buffer,
         )
     }
 
-    /// Requests a layout sized by a measure function that can be kept between frames.
-    ///
-    /// `new` returns the measure function along with a state describing what it measures. When the
-    /// element in this position passed a state of the same type last frame and `retain` accepts
-    /// it, that frame's measure function stays in place, the sizes cached from it stay valid, and
-    /// its state is returned; `new` isn't called. `retain` must reject the state unless the old
-    /// function measures exactly as the one `new` would return.
-    ///
-    /// A measure function that leaves results in its state for the element to paint must say so
-    /// with [`MeasureState::RESETS`].
+    /// The previous frame's measure function and its cached sizes are kept when `retain` accepts its state, so `retain`
+    /// must reject unless it measures exactly as `new`'s would; one that leaves paint results must use `RESETS`.
     pub fn request_retained_measured_layout<S, F>(
         &mut self,
-        style: Style,
+        style: &Style,
         retain: impl FnOnce(&S) -> bool,
         new: impl FnOnce() -> (Rc<S>, F),
     ) -> (LayoutId, Rc<S>)
@@ -2514,27 +2336,18 @@ impl Window {
         self.layout_engine
             .as_mut()
             .expect("layout engine is present outside compute_layout")
-            .request_retained_measured_layout(scope, &style, rem_size, scale_factor, retain, || {
+            .request_retained_measured_layout(scope, style, rem_size, scale_factor, retain, || {
                 let (state, measure) = new();
                 (state, Box::new(measure) as Box<crate::taffy::MeasureFn>)
             })
     }
 
-    /// Compute the layout for the given id within the given available space.
-    /// This method is called for its side effect, typically by the framework prior to painting.
-    /// After calling it, you can request the bounds of the given layout node id or any descendant.
-    ///
-    /// This method should only be called as part of the prepaint phase of element drawing.
     pub(crate) fn compute_layout(&mut self, layout_id: LayoutId, available_space: Size<AvailableSpace>, cx: &mut App) {
         let mut layout_engine = self.layout_engine.take().expect("compute_layout is not reentrant");
         layout_engine.compute_layout(layout_id, available_space, self, cx);
         self.layout_engine = Some(layout_engine);
     }
 
-    /// Obtain the bounds computed for the given LayoutId relative to the window. This method will usually be invoked by
-    /// GPUI itself automatically in order to pass your element its `Bounds` automatically.
-    ///
-    /// This method should only be called as part of element drawing.
     pub fn layout_bounds(&mut self, layout_id: LayoutId) -> Bounds<Pixels> {
         let scale_factor = self.scale_factor();
         let mut bounds = self
@@ -2548,11 +2361,7 @@ impl Window {
         bounds
     }
 
-    /// This method should be called during `prepaint`. You can use
-    /// the returned [Hitbox] during `paint` or in an event handler
-    /// to determine whether the inserted hitbox was the topmost.
-    ///
-    /// This method should only be called as part of the prepaint phase of element drawing.
+    /// Use the returned [Hitbox] during paint or in an event handler to check whether it was topmost.
     pub fn insert_hitbox(&mut self, bounds: Bounds<Pixels>, behavior: HitboxBehavior) -> Hitbox {
         let content_mask = self.content_mask();
         let id = self.next_hitbox_id;
@@ -2562,25 +2371,14 @@ impl Window {
         hitbox
     }
 
-    /// Set a hitbox which will act as a control area of the platform window.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
     pub(crate) fn insert_window_control_hitbox(&mut self, area: WindowControlArea, hitbox: Hitbox) {
         self.next_frame.window_control_hitboxes.push((area, hitbox));
     }
 
-    /// Sets the key context for the current element. This context will be used to translate
-    /// keybindings into actions.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
     pub fn set_key_context(&mut self, context: KeyContext) {
         self.next_frame.dispatch_tree.set_key_context(context);
     }
 
-    /// Sets the focus handle for the current element. This handle will be used to manage focus state
-    /// and keyboard event dispatch for the element.
-    ///
-    /// This method should only be called as part of the prepaint phase of element drawing.
     pub fn set_focus_handle(&mut self, focus_handle: &FocusHandle, _: &App) {
         if focus_handle.is_focused(self) {
             self.next_frame.focus = Some(focus_handle.id);
@@ -2588,11 +2386,7 @@ impl Window {
         self.next_frame.dispatch_tree.set_focus_id(focus_handle.id);
     }
 
-    /// Sets the view id for the current element, which will be used to manage view caching.
-    ///
-    /// This method should only be called as part of element prepaint. We plan on removing this
-    /// method eventually when we solve some issues that require us to construct editor elements
-    /// directly instead of always using editors via views.
+    /// Only call during prepaint; to be removed once editor elements no longer need building outside views.
     pub fn set_view_id(&mut self, view_id: EntityId) {
         self.next_frame.dispatch_tree.set_view_id(view_id);
     }
@@ -2610,14 +2404,7 @@ impl Window {
         result
     }
 
-    /// Sets an input handler, such as [`ElementInputHandler`][element_input_handler], which interfaces with the
-    /// platform to receive textual input with proper integration with concerns such
-    /// as IME interactions. This handler will be active for the upcoming frame until the following frame is
-    /// rendered.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
-    ///
-    /// [element_input_handler]: crate::ElementInputHandler
+    /// Active for the upcoming frame only. Only call during paint.
     pub fn handle_input(&mut self, focus_handle: &FocusHandle, input_handler: impl InputHandler, cx: &App) {
         if focus_handle.is_focused(self) {
             let cx = self.to_async(cx);
@@ -2625,11 +2412,7 @@ impl Window {
         }
     }
 
-    /// Register a mouse event listener on the window for the next frame. The type of event
-    /// is determined by the first parameter of the given listener. When the next frame is rendered
-    /// the listener will be cleared.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// Event type comes from the listener's first parameter; cleared when the next frame renders.
     pub fn on_mouse_event<Event: MouseEvent>(
         &mut self,
         mut listener: impl FnMut(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
@@ -2643,14 +2426,8 @@ impl Window {
         )));
     }
 
-    /// Register a key event listener on this node for the next frame. The type of event
-    /// is determined by the first parameter of the given listener. When the next frame is rendered
-    /// the listener will be cleared.
-    ///
-    /// This is a fairly low-level method, so prefer using event handlers on elements unless you have
-    /// a specific need to register a listener yourself.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// Event type comes from the listener's first parameter; cleared when the next frame renders.
+    /// Low level: prefer element event handlers.
     pub fn on_key_event<Event: KeyEvent>(
         &mut self,
         listener: impl Fn(&Event, DispatchPhase, &mut Window, &mut App) + 'static,
@@ -2664,12 +2441,7 @@ impl Window {
         ));
     }
 
-    /// Register a modifiers changed event listener on the window for the next frame.
-    ///
-    /// This is a fairly low-level method, so prefer using event handlers on elements unless you have
-    /// a specific need to register a global listener.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// Low level: prefer element event handlers.
     pub(crate) fn on_modifiers_changed(
         &mut self,
         listener: impl Fn(&ModifiersChangedEvent, &mut Window, &mut App) + 'static,
@@ -2718,9 +2490,7 @@ impl Window {
         });
     }
 
-    /// Present a platform dialog.
-    /// The provided message will be presented, along with buttons for each answer.
-    /// When a button is clicked, the returned Receiver will receive the index of the clicked button.
+    /// The returned Receiver gets the index of the clicked answer.
     pub fn prompt<T>(
         &self,
         level: PromptLevel,
@@ -2735,7 +2505,7 @@ impl Window {
         self.platform_window.prompt(level, message, detail, &answers)
     }
 
-    /// Returns a generic event listener that invokes the given listener with the view and context associated with the given view handle.
+    /// Wraps a listener so it runs with the given view and its context.
     pub fn listener_for<T: 'static, E>(
         &self,
         view: &Entity<T>,
@@ -2747,7 +2517,7 @@ impl Window {
         }
     }
 
-    /// Returns a generic handler that invokes the given handler with the view and context associated with the given view handle.
+    /// Wraps a handler so it runs with the given view and its context.
     pub fn handler_for<E: 'static, Callback: Fn(&mut E, &mut Window, &mut Context<E>) + 'static>(
         &self,
         entity: &Entity<E>,
@@ -2766,11 +2536,8 @@ impl Window {
         self.platform_window.on_should_close(Box::new(move || cx.update(|window, cx| f(window, cx)).unwrap_or(true)));
     }
 
-    /// Attach `table` to the current dispatch node for the next frame, with `entity` as the view
-    /// its handlers run on. Costs one push however many actions the table handles, plus one call
-    /// per distinct condition of the table; those read `entity`, which must not be being updated.
-    ///
-    /// This method should only be called as part of the paint phase of element drawing.
+    /// One push however many actions the table handles, plus one call per distinct condition; those read `entity`,
+    /// which must not be being updated.
     pub fn on_action_table<V: 'static>(&mut self, entity: &Entity<V>, table: &'static ActionTable<V>, cx: &App) {
         let mut table = DispatchActionTable::new(entity, table);
         table.evaluate_conditions(cx);
@@ -2823,9 +2590,7 @@ impl Window {
     }
 }
 
-/// Indicates which region of the window is visible. Content falling outside of this mask will not be
-/// rendered. Currently, only rectangular content masks are supported, but we give the mask its own type
-/// to leave room to support more complex shapes in the future.
+/// Only rectangles for now; its own type leaves room for more complex shapes.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {

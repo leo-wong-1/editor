@@ -33,11 +33,7 @@ use crate::TextStyle;
 use crate::WeakEntity;
 use crate::Window;
 
-/// A dynamically-typed view handle that can be downcast to a specific `Entity<V>`.
-///
-/// This is the type-erased counterpart to [`ViewElement`]: it holds an entity plus
-/// a function pointer to its render, and is itself a [`View`], so embedding it as an
-/// element goes through the same [`ViewElement`] machinery as any other view.
+/// Type-erased view: an entity plus a render fn pointer, itself a [`View`] so it embeds via [`ViewElement`].
 #[derive(Clone, Debug)]
 pub struct AnyView {
     entity: AnyEntity,
@@ -51,11 +47,7 @@ impl<V: Render> From<Entity<V>> for AnyView {
 }
 
 impl AnyView {
-    /// Embed this view as a cached [`ViewElement`] laid out at `style`.
-    ///
-    /// The rendered subtree is recycled from the previous frame unless
-    /// [Context::notify] was called on the backing entity since it was rendered
-    /// (or [Window::refresh] is called, which ignores caching).
+    /// The subtree is recycled until [Context::notify] on the backing entity, or [Window::refresh].
     pub fn cached(self, style: StyleRefinement) -> ViewElement<AnyView> {
         self.into_element().cached(style)
     }
@@ -93,9 +85,6 @@ impl PartialEq for AnyView {
 
 impl Eq for AnyView {}
 
-/// `AnyView` is the type-erased [`View`]: its `render` is a function pointer rather
-/// than a concrete type, but it participates in the reactive graph exactly like any
-/// other view via [`ViewElement`].
 impl View for AnyView {
     fn entity_id(&self) -> Option<EntityId> {
         Some(self.entity.entity_id())
@@ -173,26 +162,11 @@ mod any_view {
     }
 }
 
-/// A renderable that participates in GPUI's reactive graph — the unifying model
-/// behind [`Render`] and [`RenderOnce`].
-///
-/// When `entity_id()` returns `Some`, that id becomes the view's identity: it gets
-/// a unique element-id space (so internal `use_state` / `.id(..)` never collide
-/// across siblings) and `cx.notify()` on that entity re-renders only this view's
-/// subtree. `None` behaves like a stateless component.
-///
-/// You rarely implement `View` directly. `Entity<T: Render>` and any `T: RenderOnce`
-/// get a blanket impl below; implement it by hand only when a component needs both
-/// parent-supplied props *and* a backing entity for identity.
+/// When `entity_id()` is `Some`, it scopes the view's element ids and `cx.notify()` re-renders only this subtree.
+/// Implement by hand only when a component needs both parent-supplied props and a backing entity.
 pub trait View: 'static + Sized {
-    /// This view's identity, if it has one. A view typically holds the backing
-    /// entity as a field and returns its [`EntityId`] here.
-    ///
-    /// The id becomes this view's [`ElementId`], so two views keyed on the same
-    /// entity must not be rendered at the same position in the element tree
-    /// (e.g. as siblings under the same parent): their internal element state
-    /// (`use_state`, scroll offsets, etc.) would silently collide. Nesting is
-    /// fine — the id is scoped by the parent path.
+    /// Views keyed on the same entity must not render at the same tree position (e.g. siblings):
+    /// their element state (`use_state`, scroll offsets) would silently collide. Nesting is fine.
     fn entity_id(&self) -> Option<EntityId>;
 
     /// Render this view into an element tree, consuming `self`.
@@ -224,13 +198,7 @@ impl<T: Render> View for Entity<T> {
 }
 
 impl<T: Render> Entity<T> {
-    /// Embed this entity as a cached [`ViewElement`] laid out at `style`.
-    ///
-    /// The rendered subtree is reused until the entity is notified (or the
-    /// cached bounds / text style change). Caching requires a definite size:
-    /// a cached view is laid out from `style` and is *not* measured from its
-    /// contents. Use [`ViewElement::new`] (or `.child(entity)`) for the
-    /// uncached case.
+    /// Caching requires a definite size: a cached view is laid out from `style`, not measured from contents.
     pub fn cached(self, style: StyleRefinement) -> ViewElement<Entity<T>> {
         ViewElement::new(self).cached(style)
     }
@@ -251,15 +219,8 @@ impl<V: View> ViewElement<V> {
         ViewElement { entity_id, cached_style: None, view: Some(view) }
     }
 
-    /// Enable caching of this view's rendered subtree, laid out at `style`.
-    /// The composer supplies the layout style because caching skips rendering
-    /// the contents to measure them.
-    ///
-    /// Crate-private on purpose: caching is only sound for entity-backed views,
-    /// where [`Context::notify`] is the contract that busts the cache. A stateless
-    /// view has no such contract, so a frozen subtree could never be invalidated.
-    /// Reach this through [`Entity::cached`] or [`AnyView::cached`], which are
-    /// entity-backed by construction.
+    /// Crate-private: caching is only sound for entity-backed views, where [`Context::notify`] busts
+    /// the cache; a stateless view's frozen subtree could never be invalidated.
     fn cached(mut self, style: StyleRefinement) -> Self {
         self.cached_style = Some(style);
         self
@@ -278,9 +239,8 @@ struct ViewElementState {
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
-    /// The frame the ranges index into. They can only be replayed in the frame
-    /// right after it: a view inside a reused view isn't visited, so its ranges
-    /// go stale while its state is carried along.
+    /// Ranges replay only in the next frame: a view inside a reused view isn't visited, so its
+    /// ranges go stale while its state is carried along.
     frame_number: u64,
     /// The entities the view accessed while it was last drawn, in any phase,
     /// restored when its prepaint is reused so the window stays subscribed.
@@ -376,11 +336,10 @@ fn request_layout_view(
         if let Some(style) = cached_style {
             let mut root_style = Style::default();
             root_style.refine(style);
-            // Requested every frame, under an id path of its own: the view's
-            // content is only requested when it renders, and layout nodes
-            // outlive a clean view only under a path that requests nothing.
+            // Requested every frame under its own id path: layout nodes outlive a clean view only
+            // under a path that requests nothing, and content is only requested when it renders.
             let layout_id =
-                window.with_id(CACHED_VIEW_PLACEHOLDER, |window| window.request_layout(root_style, None, cx));
+                window.with_id(CACHED_VIEW_PLACEHOLDER, |window| window.request_layout(&root_style, None, cx));
             (layout_id, None)
         } else {
             let mut element = render(window, cx);
@@ -511,11 +470,8 @@ fn paint_view(
                     let paint_start = window.paint_index();
                     let opacity = window.element_opacity();
 
-                    // Prepaint can only predict the opacity paint applies: an ancestor's
-                    // hover or drag-over style depends on this frame's hit test, which
-                    // isn't known until prepaint finishes. The key records what was
-                    // actually painted, and output replayed under a different opacity is
-                    // redrawn on the next frame.
+                    // An ancestor's hover/drag-over opacity depends on this frame's hit test, unknown in prepaint;
+                    // the key records the opacity actually painted, and a mismatched replay redraws next frame.
                     if let Some(element) = element {
                         let ((), accessed_entities) = cx.detect_accessed_entities(|cx| element.paint(window, cx));
                         element_state.accessed_entities.extend(accessed_entities);

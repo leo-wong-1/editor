@@ -27,11 +27,8 @@ use crate::ResponseHandler;
 
 const HEADER_DELIMITER: &[u8; 4] = b"\r\n\r\n";
 
-/// Bounds the number of incoming LSP messages buffered between the background
-/// reader and the foreground dispatcher. When the queue is full, the reader
-/// stops reading the server's stdout, letting the OS pipe apply backpressure
-/// to the server instead of buffering messages in memory without limit while
-/// the foreground thread is unresponsive.
+/// When full, the reader stops reading stdout so the OS pipe backpressures the server instead of
+/// buffering without limit while the foreground is unresponsive.
 const INCOMING_MESSAGE_QUEUE_CAPACITY: usize = 128;
 
 /// Handler for stdout of language server.
@@ -62,7 +59,7 @@ impl LspStdoutHandler {
         stdout: Input,
         response_handlers: Arc<Mutex<Option<FxHashMap<RequestId, ResponseHandler>>>>,
         io_handlers: Arc<Mutex<FxHashMap<i32, IoHandler>>>,
-        cx: BackgroundExecutor,
+        cx: &BackgroundExecutor,
     ) -> Self
     where
         Input: AsyncRead + Unpin + Send + 'static,

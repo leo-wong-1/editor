@@ -28,13 +28,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed use case model: Pele's `UsecaseModel`.
 pub(crate) use types::UsecaseModel as Model;
 
-/// Parses preprocessed use case `source`, as Pele's `usecase.parse` does. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns Mermaid's lexing, parsing, and JSON errors as syntax errors, and its model errors as
-/// semantic errors.
+/// As Pele's `usecase.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     parser::parse_usecase(source, title)
 }

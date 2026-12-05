@@ -1,8 +1,5 @@
-//! A scrollable list of elements with uniform height, optimized for large lists.
-//! Rather than use the full taffy layout system, uniform_list simply measures
-//! the first element and then lays out all remaining elements in a line based on that
-//! measurement. This is much faster than the full layout system, but only works for
-//! elements with uniform height.
+//! A list of uniform-height elements: measures the first item and lays out the rest from it, much faster than
+//! full taffy layout.
 
 use std::cell::RefCell;
 use std::cmp;
@@ -41,9 +38,7 @@ use crate::point;
 use crate::px;
 use crate::size;
 
-/// uniform_list provides lazy rendering for a set of items that are of uniform height.
-/// When rendered into a container with overflow-y: hidden and a fixed (or max) height,
-/// uniform_list will only render the visible subset of items.
+/// Renders only the visible items when placed in a container with overflow-y hidden and a fixed or max height.
 pub fn uniform_list<R>(
     id: impl Into<ElementId>,
     item_count: usize,
@@ -57,7 +52,7 @@ where
     base_style.overflow.y = Some(Overflow::Scroll);
 
     let render_range = move |range: Range<usize>, window: &mut Window, cx: &mut App| {
-        f(range, window, cx).into_iter().map(|x| x.into_any_element()).collect()
+        f(range, window, cx).into_iter().map(IntoElement::into_any_element).collect()
     };
 
     UniformList {
@@ -104,17 +99,11 @@ pub struct UniformListScrollHandle(pub Rc<RefCell<UniformListScrollState>>);
 pub enum ScrollStrategy {
     /// Place the element at the top of the list's viewport.
     Top,
-    /// Attempt to place the element in the middle of the list's viewport.
-    /// May not be possible if there's not enough list items above the item scrolled to:
-    /// in this case, the element will be placed at the closest possible position.
+    /// Clamped to the closest possible position when there aren't enough items.
     Center,
-    /// Attempt to place the element at the bottom of the list's viewport.
-    /// May not be possible if there's not enough list items above the item scrolled to:
-    /// in this case, the element will be placed at the closest possible position.
+    /// Clamped to the closest possible position when there aren't enough items.
     Bottom,
-    /// If the element is not visible attempt to place it at:
-    /// - The top of the list's viewport if the target element is above currently visible elements.
-    /// - The bottom of the list's viewport if the target element is above currently visible elements.
+    /// If not visible, aligns to the top when the item is above the visible ones, else to the bottom.
     Nearest,
 }
 
@@ -160,50 +149,27 @@ impl UniformListScrollHandle {
         })))
     }
 
-    /// Scroll the list so that the given item index is visible.
-    ///
-    /// This uses non-strict scrolling: if the item is already fully visible, no scrolling occurs.
-    /// If the item is out of view, it scrolls the minimum amount to bring it into view according
-    /// to the strategy.
+    /// Non-strict: scrolls the minimum amount per the strategy, and not at all if the item is fully visible.
     pub fn scroll_to_item(&self, ix: usize, strategy: ScrollStrategy) {
         self.0.borrow_mut().deferred_scroll_to_item =
             Some(DeferredScrollToItem { item_index: ix, strategy, offset: 0, scroll_strict: false });
     }
 
-    /// Scroll the list so that the given item index is at scroll strategy position.
-    ///
-    /// This uses strict scrolling: the item will always be scrolled to match the strategy position,
-    /// even if it's already visible. Use this when you need precise positioning.
+    /// Strict: always scrolls to the strategy position, even if the item is already visible.
     pub fn scroll_to_item_strict(&self, ix: usize, strategy: ScrollStrategy) {
         self.0.borrow_mut().deferred_scroll_to_item =
             Some(DeferredScrollToItem { item_index: ix, strategy, offset: 0, scroll_strict: true });
     }
 
-    /// Scroll the list to the given item index with an offset in number of items.
-    ///
-    /// This uses non-strict scrolling: if the item is already visible within the offset region,
-    /// no scrolling occurs.
-    ///
-    /// The offset parameter shrinks the effective viewport by the specified number of items
-    /// from the corresponding edge, then applies the scroll strategy within that reduced viewport:
-    /// - `ScrollStrategy::Top`: Shrinks from top, positions item at the new top
-    /// - `ScrollStrategy::Center`: Shrinks from top, centers item in the reduced viewport
-    /// - `ScrollStrategy::Bottom`: Shrinks from bottom, positions item at the new bottom
+    /// Non-strict; `offset` items shrink the viewport from the strategy's edge (top for Top and Center, bottom for
+    /// Bottom) before the strategy is applied.
     pub fn scroll_to_item_with_offset(&self, ix: usize, strategy: ScrollStrategy, offset: usize) {
         self.0.borrow_mut().deferred_scroll_to_item =
             Some(DeferredScrollToItem { item_index: ix, strategy, offset, scroll_strict: false });
     }
 
-    /// Scroll the list so that the given item index is at the exact scroll strategy position with an offset.
-    ///
-    /// This uses strict scrolling: the item will always be scrolled to match the strategy position,
-    /// even if it's already visible.
-    ///
-    /// The offset parameter shrinks the effective viewport by the specified number of items
-    /// from the corresponding edge, then applies the scroll strategy within that reduced viewport:
-    /// - `ScrollStrategy::Top`: Shrinks from top, positions item at the new top
-    /// - `ScrollStrategy::Center`: Shrinks from top, centers item in the reduced viewport
-    /// - `ScrollStrategy::Bottom`: Shrinks from bottom, positions item at the new bottom
+    /// Strict; `offset` items shrink the viewport from the strategy's edge (top for Top and Center, bottom for
+    /// Bottom) before the strategy is applied.
     pub fn scroll_to_item_strict_with_offset(&self, ix: usize, strategy: ScrollStrategy, offset: usize) {
         self.0.borrow_mut().deferred_scroll_to_item =
             Some(DeferredScrollToItem { item_index: ix, strategy, offset, scroll_strict: true });
@@ -268,7 +234,7 @@ impl Element for UniformList {
                 ListSizingBehavior::Infer => window.with_text_style(style.text_style().cloned(), |window| {
                     let content = InferredContent { item_size, max_items };
                     let (layout_id, _) = window.request_retained_measured_layout(
-                        style,
+                        &style,
                         |kept: &InferredContent| *kept == content,
                         || {
                             (
@@ -293,9 +259,8 @@ impl Element for UniformList {
                     );
                     layout_id
                 }),
-                ListSizingBehavior::Auto => {
-                    window.with_text_style(style.text_style().cloned(), |window| window.request_layout(style, None, cx))
-                }
+                ListSizingBehavior::Auto => window
+                    .with_text_style(style.text_style().cloned(), |window| window.request_layout(&style, None, cx)),
             });
 
         (layout_id, UniformListFrameState { items: SmallVec::new(), decorations: SmallVec::new() })
@@ -560,9 +525,8 @@ impl UniformList {
         self
     }
 
-    /// Sets the horizontal sizing behavior, controlling the way list items laid out horizontally.
-    /// With [`ListHorizontalSizingBehavior::Unconstrained`] behavior, every item and the list itself will
-    /// have the size of the widest item and lay out pushing the `end_slot` to the right end.
+    /// With [`ListHorizontalSizingBehavior::Unconstrained`], every item and the list take the widest item's width,
+    /// pushing the `end_slot` to the right end.
     pub fn with_horizontal_sizing_behavior(mut self, behavior: ListHorizontalSizingBehavior) -> Self {
         self.horizontal_sizing_behavior = behavior;
         match behavior {

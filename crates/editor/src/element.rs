@@ -636,10 +636,7 @@ impl EditorElement {
         let visible_end = DisplayPoint::new(DisplayRow(start_row.0 + row_infos.len() as u32), 0)
             .to_offset(&snapshot.display_snapshot, Bias::Right);
 
-        // Gather the word diffs that intersect the viewport. A hunk stores the
-        // word diffs for its entire range, so without this filter a large hunk
-        // that is only partially scrolled into view would cost work
-        // proportional to its whole size every frame.
+        // A hunk stores word diffs for its whole range, so filter to the viewport to keep per-frame cost bounded.
         let mut visible_word_diffs: Vec<&Range<MultiBufferOffset>> = display_hunks
             .iter()
             .filter_map(|(hunk, _)| match hunk {
@@ -650,9 +647,7 @@ impl EditorElement {
             .filter(|word_diff| word_diff.start < visible_end && word_diff.end > visible_start)
             .collect();
 
-        // The converter walks each display-map layer with a forward-only cursor,
-        // so it must receive ranges in non-decreasing order. Word diffs are
-        // disjoint, so sorting by offset yields a monotonic sequence.
+        // The converter's cursors are forward-only; word diffs are disjoint, so sorting makes them monotonic.
         visible_word_diffs.sort_unstable_by_key(|word_diff| (word_diff.start, word_diff.end));
 
         let mut converter = snapshot.display_snapshot.display_point_converter();
@@ -679,6 +674,7 @@ impl EditorElement {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn layout_diff_hunk_controls(
         &self,
         row_range: Range<DisplayRow>,
@@ -905,6 +901,10 @@ impl EditorElement {
     }
 
     fn paint_indent_guides(&self, layout: &EditorLayout, window: &mut Window) {
+        // TODO fixed for now, expose them through themes later
+        const INDENT_AWARE_ALPHA: f32 = 0.2;
+        const INDENT_AWARE_ACTIVE_ALPHA: f32 = 0.4;
+
         let Some(indent_guides) = &layout.indent_guides else {
             return;
         };
@@ -918,10 +918,6 @@ impl EditorElement {
         for indent_guide in indent_guides {
             let indent_accent_colors = theme::theme().accents().color_for_index(indent_guide.depth);
             let settings = &indent_guide.settings;
-
-            // TODO fixed for now, expose them through themes later
-            const INDENT_AWARE_ALPHA: f32 = 0.2;
-            const INDENT_AWARE_ACTIVE_ALPHA: f32 = 0.4;
 
             let line_color = faded_color(
                 indent_accent_colors,
@@ -1182,9 +1178,7 @@ impl EditorElement {
         }
     }
 
-    /// Returns the rem size to use when rendering the [`EditorElement`].
-    ///
-    /// This allows UI elements to scale based on the `buffer_font_size`.
+    /// Lets UI elements scale with `buffer_font_size`.
     fn rem_size(&self, cx: &App) -> Option<Pixels> {
         match self.editor.read(cx).mode {
             EditorMode::Full { scale_ui_elements_with_buffer_font_size: true, .. } | EditorMode::Minimap { .. } => {
@@ -1210,9 +1204,7 @@ impl EditorElement {
                     AbsoluteLength::Rems(rems) => Some(rems.to_pixels(ui::BASE_REM_SIZE_IN_PX.into())),
                 }
             }
-            // We currently use single-line and auto-height editors in UI contexts,
-            // so we don't want to scale everything with the buffer font size, as it
-            // ends up looking off.
+            // Scaling single-line and auto-height editors (used in UI) with the buffer font looks off.
             EditorMode::SingleLine | EditorMode::AutoHeight { .. } | EditorMode::Full { .. } => None,
         }
     }
@@ -1233,18 +1225,13 @@ const MINIMAP_BLOCK_OPACITY: f32 = 0.6;
 
 #[derive(Default)]
 pub struct EditorRequestLayoutState {
-    // We use prepaint depth to limit the number of times prepaint is
-    // called recursively. We need this so that we can update stale
-    // data for e.g. block heights in block map.
+    // Limits recursive prepaint, which is needed to update stale data such as block heights.
     prepaint_depth: Rc<Cell<usize>>,
 }
 
 impl EditorRequestLayoutState {
-    // In ideal conditions we only need one more subsequent prepaint call for resize to take effect.
-    // i.e. MAX_PREPAINT_DEPTH = 2, but placing near blocks can expose more lines from below, and
-    // we end up querying blocks for those lines too in subsequent renders.
-    // Setting MAX_PREPAINT_DEPTH = 3, passes all tests. Just to be on the safe side we set it to 5, so
-    // that subsequent shrinking does not lead to incorrect block placing.
+    // Placing blocks can expose more lines needing further prepaints; 3 passes all tests, 5 adds margin so
+    // later shrinking doesn't misplace blocks.
     const MAX_PREPAINT_DEPTH: usize = 5;
 
     fn increment_prepaint_depth(&self) -> EditorPrepaintGuard {
@@ -1267,6 +1254,12 @@ impl Drop for EditorPrepaintGuard {
         let depth = self.prepaint_depth.get();
         self.prepaint_depth.set(depth.saturating_sub(1));
     }
+}
+
+struct DiffHunkHighlightColors {
+    filled_background: Hsla,
+    hollow_background: Hsla,
+    hollow_border: Hsla,
 }
 
 impl Element for EditorElement {
@@ -1295,14 +1288,14 @@ impl Element for EditorElement {
                         let mut style = Style::default();
                         style.size.height = height.into();
                         style.size.width = relative(1.).into();
-                        window.request_layout(style, None, cx)
+                        window.request_layout(&style, None, cx)
                     }
                     EditorMode::AutoHeight { min_lines, max_lines } => {
                         let measure = Rc::new(AutoHeightMeasure::new(editor, min_lines, max_lines, window, cx));
                         // Retained with the layout node, so it must not keep the editor alive.
                         let editor_handle = cx.weak_entity();
                         let (layout_id, _) = window.request_retained_measured_layout(
-                            Style::default(),
+                            &Style::default(),
                             |kept: &AutoHeightMeasure| *kept == *measure,
                             || {
                                 (
@@ -1336,7 +1329,7 @@ impl Element for EditorElement {
                         let mut style = Style::default();
                         style.size.width = relative(1.).into();
                         style.size.height = relative(1.).into();
-                        window.request_layout(style, None, cx)
+                        window.request_layout(&style, None, cx)
                     }
                     EditorMode::Full { sizing_behavior, .. } => {
                         let mut style = Style::default();
@@ -1349,7 +1342,7 @@ impl Element for EditorElement {
                         } else {
                             style.size.height = relative(1.).into();
                         }
-                        window.request_layout(style, None, cx)
+                        window.request_layout(&style, None, cx)
                     }
                 };
 
@@ -1451,9 +1444,7 @@ impl Element for EditorElement {
                     let height_in_lines = f64::from(bounds.size.height / line_height);
                     let max_row = snapshot.max_point().row().as_f64();
 
-                    // Calculate how much of the editor is clipped by parent containers (e.g., List).
-                    // This allows us to only render lines that are actually visible, which is
-                    // critical for performance when large content-sized editors are inside Lists.
+                    // Only render lines not clipped by parents; critical for large content-sized editors in Lists.
                     let visible_bounds = window.content_mask().bounds;
                     let visible_top = bounds.top().max(visible_bounds.top());
                     let visible_bottom = bounds.bottom().min(visible_bounds.bottom());
@@ -1498,10 +1489,7 @@ impl Element for EditorElement {
                         scroll_position.y =
                             window.pixel_snap_f64(scroll_position.y * f64::from(line_height)) / f64::from(line_height);
                     }
-                    // The scroll position is a fractional point, the whole number of which represents
-                    // the top of the window in terms of display rows.
-                    // We add clipped_top_in_lines to skip rows that are clipped by parent containers,
-                    // but we don't modify scroll_position itself since the parent handles positioning.
+                    // Skip rows clipped by parents but keep scroll_position, since the parent handles positioning.
                     let max_row = snapshot.max_point().row();
                     let start_row =
                         cmp::min(DisplayRow((scroll_position.y + clipped_top_in_lines).floor() as u32), max_row);
@@ -1548,12 +1536,6 @@ impl Element for EditorElement {
                             theme::theme(),
                         )
                     });
-
-                    struct DiffHunkHighlightColors {
-                        filled_background: Hsla,
-                        hollow_background: Hsla,
-                        hollow_border: Hsla,
-                    }
 
                     let colors = theme::theme().colors();
                     let added_diff_hunk_colors = DiffHunkHighlightColors {
@@ -2293,11 +2275,11 @@ impl Element for EditorElement {
                         (vec![], vec![])
                     } else {
                         // Already laid out when the newest selection is on screen.
-                        let current_selection_head = newest_selection_head.map(|head| head.row()).or_else(|| {
+                        let current_selection_head = newest_selection_head.map(DisplayPoint::row).or_else(|| {
                             let editor = self.editor.read(cx);
                             (editor.selections.count() != 0).then(|| {
                                 SelectionLayout::new(
-                                    editor.selections.newest::<Point>(&snapshot),
+                                    &editor.selections.newest::<Point>(&snapshot),
                                     editor.selections.line_mode(),
                                     editor.cursor_offset_on_selection,
                                     editor.cursor_shape,
@@ -2630,8 +2612,7 @@ impl PositionMap {
         } else {
             match self.snapshot.inlay_bias_at(exact_unclipped) {
                 Some(Bias::Left) => next_valid,
-                Some(Bias::Right) => previous_valid,
-                None => previous_valid,
+                Some(Bias::Right) | None => previous_valid,
             }
         };
 

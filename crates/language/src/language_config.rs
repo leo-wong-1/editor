@@ -37,14 +37,10 @@ pub struct LanguageConfig {
     /// A line matching any of these patterns goes one indentation level out.
     #[serde(default)]
     pub decrease_indent_patterns: Vec<DecreaseIndentConfig>,
-    /// A list of characters that trigger the automatic insertion of a closing
-    /// bracket when they immediately precede the point where an opening
-    /// bracket is inserted.
+    /// Characters before which typing an opening bracket auto-inserts the closing one.
     #[serde(default)]
     pub autoclose_before: String,
-    /// A line comment string that is inserted in e.g. `toggle comments` action.
-    /// A language can have multiple flavours of line comments. All of the provided line comments are
-    /// used for comment continuations on the next line, but only the first one is used for Editor::ToggleComments.
+    /// All are continued on the next line; only the first is used by `ToggleComments`.
     #[serde(default)]
     pub line_comments: Vec<Arc<str>>,
     /// Delimiters and configuration for recognizing and formatting block comments.
@@ -59,20 +55,15 @@ pub struct LanguageConfig {
     /// Configuration for ordered lists with auto-incrementing numbers on newline (e.g., `1. ` becomes `2. `).
     #[serde(default)]
     pub ordered_list: Vec<OrderedListConfig>,
-    /// Configuration for task lists where multiple markers map to a single continuation prefix (e.g., `- [x] ` continues as `- [ ] `).
+    /// Several markers map to one continuation prefix (e.g. `- [x] ` continues as `- [ ] `).
     #[serde(default)]
     pub task_list: Option<TaskListConfig>,
-    /// A list of additional regex patterns that should be treated as prefixes
-    /// for creating boundaries during rewrapping, ensuring content from one
-    /// prefixed section doesn't merge with another (e.g., markdown list items).
-    /// By default, ed treats as paragraph and comment prefixes as boundaries.
+    /// Extra rewrap boundaries beyond paragraph and comment prefixes (e.g. markdown list items).
     #[serde(default, deserialize_with = "deserialize_regex_vec")]
     pub rewrap_prefixes: Vec<Regex>,
     #[serde(default)]
     pub overrides: FxHashMap<String, LanguageConfigOverride>,
-    /// A list of characters that ed should treat as word characters for the
-    /// purpose of features that operate on word boundaries, like 'move to next word end'
-    /// or a whole-word search in buffer search.
+    /// Extra word characters for word motions and whole-word search.
     #[serde(default)]
     pub word_characters: FxHashSet<char>,
     /// When set, selections can be wrapped using prefix/suffix pairs on both sides.
@@ -155,7 +146,7 @@ pub struct TaskListConfig {
 
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct LanguageMatcher {
-    /// Given a list of `LanguageConfig`'s, the language of a file can be determined based on the path extension matching any of the `path_suffixes`.
+    /// A file's language is the one whose `path_suffixes` match its extension.
     #[serde(default)]
     pub path_suffixes: Vec<SharedString>,
     /// A regex pattern that determines whether the language should be assigned to a file or not.
@@ -244,16 +235,12 @@ impl<T> Override<T> {
     }
 }
 
-/// Configuration of handling bracket pairs for a given language.
-///
-/// This struct includes settings for defining which pairs of characters are considered brackets and
-/// also specifies any language-specific scopes where these pairs should be ignored for bracket matching purposes.
+/// Bracket pairs and the scopes where each is ignored for matching.
 #[derive(Clone, Debug, Default)]
 pub struct BracketPairConfig {
     /// A list of character pairs that should be treated as brackets in the context of a given language.
     pub(crate) pairs: Vec<BracketPair>,
-    /// A list of scopes (`string`, `comment`) for which a given bracket should not be active.
-    /// N-th entry in `[Self::disabled_scopes_by_bracket_ix]` contains a list of disabled scopes for an n-th entry in `[Self::pairs]`.
+    /// Scopes (`string`, `comment`) in which the bracket at the same index in `pairs` is inactive.
     pub(crate) disabled_scopes_by_bracket_ix: Vec<Vec<String>>,
 }
 

@@ -9,7 +9,7 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
 use gpui::SharedString;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 use gpui::relative;
@@ -203,7 +203,7 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> RenderOnce for Togg
                 let entry_index = row_index * COLS + col_index;
 
                 ButtonLike::new((group_name.clone(), entry_index))
-                    .when(!self.auto_width, |this| this.full_width())
+                    .when(!self.auto_width, FixedWidth::full_width)
                     .rounding(Some(
                         ToggleButtonPosition {
                             leftmost: col_index == 0,
@@ -254,7 +254,7 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> RenderOnce for Togg
             .children(entries.enumerate().map(|(row_index, row)| {
                 let last_row = row_index == ROWS - 1;
                 h_flex()
-                    .when(!is_outlined_or_filled, |this| this.gap_px())
+                    .when(!is_outlined_or_filled, Styled::gap_px)
                     .when(is_outlined_or_filled && !last_row, |this| this.border_b_1().border_color(border_color))
                     .children(row.enumerate().map(|(item_index, item)| {
                         let last_item = item_index == COLS - 1;

@@ -75,9 +75,8 @@ struct DiagramContents {
     scale: u32,
 }
 
-/// The mermaid diagrams of a markdown document: their rendered rasters, cached
-/// by contents, and their view state (tab, scroll), keyed by the source
-/// offset of their code block.
+/// Rasters are cached by contents; view state (tab, scroll) is keyed by the code block's
+/// source offset.
 pub(crate) struct MermaidDiagrams {
     /// The parse the diagrams were last synced against.
     #[allow(clippy::type_complexity)]
@@ -319,6 +318,7 @@ impl CachedMermaidDiagram {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn on_render_complete(
         this: gpui::WeakEntity<MermaidDiagrams>,
         fallback_image: Option<Arc<RenderImage>>,
@@ -391,9 +391,7 @@ fn mermaid_theme() -> mermaid::Theme {
     }
 }
 
-/// The contents of `block` if it is a mermaid diagram: a
-/// ```` ```mermaid [scale%] ```` fence, or a fence naming a `.mermaid` or
-/// `.mmd` file.
+/// A ```` ```mermaid [scale%] ```` fence, or a fence naming a `.mermaid` or `.mmd` file.
 fn diagram_contents(block: &CodeBlock) -> Option<DiagramContents> {
     let scale = match block.kind {
         CodeBlockKind::FencedLang(info) => parse_mermaid_info(info)?,
@@ -417,10 +415,8 @@ fn parse_mermaid_info(info: &str) -> Option<u32> {
     Some(parts.next().and_then(|scale| scale.parse().ok()).unwrap_or(100).clamp(10, 500))
 }
 
-/// The logical size of a diagram's raster.
-///
-/// Mermaid rasters come from `SvgRenderer::render_parsed`, whose images have a
-/// device scale of [`SMOOTH_SVG_SCALE_FACTOR`].
+/// Mermaid rasters come from `SvgRenderer::render_parsed`, whose images have a device scale
+/// of [`SMOOTH_SVG_SCALE_FACTOR`].
 fn mermaid_display_size(image: &RenderImage) -> Size<Pixels> {
     let device_size = image.size(0);
     size(
@@ -429,20 +425,16 @@ fn mermaid_display_size(image: &RenderImage) -> Size<Pixels> {
     )
 }
 
-/// The horizontal scroll container wrapping a mermaid raster. The element id
-/// and the [`ScrollHandle`] identity are both stable per source offset so the
-/// scroll position survives raster swaps. Diagrams keep their natural size and
-/// scroll instead of being crushed via max_w_full (#61051).
+/// Id and scroll handle are stable per source offset so scroll survives raster swaps.
+/// Diagrams keep their natural size and scroll instead of being crushed via max_w_full.
 fn scroll_container(source_offset: usize, scroll_handle: &ScrollHandle) -> Stateful<Div> {
     let mut container = div()
         .id(ElementId::named_usize("mermaid-diagram-body", source_offset))
         .w_full()
         .overflow_x_scroll()
         .track_scroll(scroll_handle);
-    // Without this, gpui maps vertical wheel deltas onto the x axis for
-    // x-only scroll containers (see `paint_scroll_listener` in gpui's div),
-    // hijacking plain vertical scrolls. Restricting to the actual axis lets
-    // vertical deltas propagate to the surrounding view.
+    // Otherwise gpui maps vertical wheel deltas onto x for x-only scroll containers,
+    // hijacking vertical scrolls from the surrounding view.
     container.style().restrict_scroll_to_axis = Some(true);
     container
 }
@@ -454,10 +446,7 @@ fn with_horizontal_scrollbar(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    // Always show the scrollbar (rather than autohiding) so it's clear a
-    // wide diagram can be scrolled. It only appears when the content
-    // actually overflows, since the thumb isn't drawn when there's nothing to
-    // scroll.
+    // Always visible so a wide diagram reads as scrollable; the thumb only draws on overflow.
     let scrollbars = Scrollbars::always_visible(ScrollAxes::Horizontal)
         .id(("mermaid-diagram-scrollbar", source_offset))
         .tracked_scroll_handle(scroll_handle)
@@ -467,6 +456,7 @@ fn with_horizontal_scrollbar(
     div().w_full().custom_scrollbars(scrollbars, window, cx).child(body).into_any_element()
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 fn render_tab_header(source_offset: usize, showing_code: bool, diagrams: Entity<MermaidDiagrams>) -> impl IntoElement {
     let tab = |name: &'static str, label: &'static str, selected: bool, show_code: bool| {
         let diagrams = diagrams.clone();

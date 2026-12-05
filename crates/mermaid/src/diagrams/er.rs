@@ -28,12 +28,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed ER model: Pele's `ErDb`.
 pub(crate) use db::ErDb as Model;
 
-/// Parses preprocessed ER diagram `source`, as Pele's `er.parse` does. `title` comes from front
-/// matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `er.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     if let Some(title) = title.filter(|title| !title.is_empty()) {

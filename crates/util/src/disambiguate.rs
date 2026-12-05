@@ -1,16 +1,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-/// Computes the minimum detail level needed for each item so that no two items
-/// share the same description. Items whose descriptions are unique at level 0
-/// stay at 0; items that collide get their detail level incremented until either
-/// the collision is resolved or increasing the level no longer changes the
-/// description (preventing infinite loops for truly identical items).
-///
-/// The `get_description` closure must return a sequence that eventually reaches
-/// a "fixed point" where increasing `detail` no longer changes the output. If
-/// an item reaches its fixed point, it is assumed it will no longer change and
-/// will no longer be checked for collisions.
+/// Colliding items step up their detail level until unique or until `get_description` reaches
+/// a fixed point, where the item stops being checked, so identical items can't loop forever.
 pub fn compute_disambiguation_details<T, D>(items: &[T], get_description: impl Fn(&T, usize) -> D) -> Vec<usize>
 where
     D: Eq + Hash + Clone,

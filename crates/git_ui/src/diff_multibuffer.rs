@@ -98,11 +98,12 @@ pub(crate) struct DiffMultibuffer {
     focus_handle: FocusHandle,
     pending_scroll: Option<PathKey>,
     empty_label: SharedString,
-    _task: Task<Result<()>>,
+    task: Task<Result<()>>,
     _subscription: Subscription,
 }
 
 impl DiffMultibuffer {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn new(
         branch_diff: Entity<diff_buffer_list::DiffBufferList>,
         multibuffer_capability: Capability,
@@ -136,14 +137,14 @@ impl DiffMultibuffer {
         let branch_diff_subscription =
             cx.subscribe_in(&branch_diff, window, move |this, _git_store, event, window, cx| match event {
                 BranchDiffEvent::FileListChanged => {
-                    this._task = window.spawn(cx, {
+                    this.task = window.spawn(cx, {
                         let this = cx.weak_entity();
                         async |cx| Self::refresh(this, cx).await
                     });
                 }
                 BranchDiffEvent::DiffBaseChanged => {
                     this.pending_scroll.take();
-                    this._task = window.spawn(cx, {
+                    this.task = window.spawn(cx, {
                         let this = cx.weak_entity();
                         async |cx| Self::refresh(this, cx).await
                     });
@@ -151,7 +152,7 @@ impl DiffMultibuffer {
             });
 
         cx.observe_global_in::<GitPanelViewOptions>(window, |this, window, cx| {
-            this._task = window.spawn(cx, {
+            this.task = window.spawn(cx, {
                 let this = cx.weak_entity();
                 async |cx| Self::refresh(this, cx).await
             });
@@ -172,7 +173,7 @@ impl DiffMultibuffer {
             buffer_subscriptions: FxHashMap::default(),
             pending_scroll: None,
             empty_label: empty_label.into(),
-            _task: task,
+            task,
             _subscription: Subscription::join(branch_diff_subscription, editor_subscription),
         }
     }
@@ -207,7 +208,7 @@ impl DiffMultibuffer {
         &self.multibuffer
     }
 
-    pub(crate) fn move_to_entry(&mut self, entry: GitStatusEntry, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_to_entry(&mut self, entry: &GitStatusEntry, window: &mut Window, cx: &mut Context<Self>) {
         let path_key = project_diff_path_key(&entry.repo_path, cx);
 
         self.move_to_path(path_key, window, cx);
@@ -282,9 +283,8 @@ impl DiffMultibuffer {
     ) {
         match event {
             EditorEvent::SelectionsChanged { local: true } => {
-                // Only follow the git panel selection from the view the user is
-                // actually interacting with. Background (non-active) diff views
-                // refresh on their own and must not hijack the panel selection.
+                // Background diff views refresh on their own and must not hijack
+                // the git panel selection.
                 if !editor.focus_handle(cx).contains_focused(window, cx) {
                     return;
                 }
@@ -296,13 +296,13 @@ impl DiffMultibuffer {
                     .update(cx, |workspace, cx| {
                         if let Some(git_panel) = workspace.panel::<GitPanel>(cx) {
                             git_panel
-                                .update(cx, |git_panel, cx| git_panel.select_entry_by_path(project_path, window, cx));
+                                .update(cx, |git_panel, cx| git_panel.select_entry_by_path(&project_path, window, cx));
                         }
                     })
                     .ok();
             }
             EditorEvent::Saved => {
-                self._task = cx.spawn_in(window, async move |this, cx| Self::refresh(this, cx).await);
+                self.task = cx.spawn_in(window, async move |this, cx| Self::refresh(this, cx).await);
             }
 
             // lint: expect(wildcard_match) only some variants matter here
@@ -493,7 +493,7 @@ impl DiffMultibuffer {
                         conflict_view::buffers_removed(editor, &[buffer_id], cx);
                     });
 
-                    editor.remove_excerpts_for_path(path, cx);
+                    editor.remove_excerpts_for_path(&path, cx);
                 }
             });
 
@@ -630,7 +630,7 @@ impl Focusable for DiffMultibuffer {
 impl Render for DiffMultibuffer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_empty = self.multibuffer.read(cx).is_empty();
-        let is_loading = self.branch_diff.read(cx).is_tree_base_loading() || !self._task.is_ready();
+        let is_loading = self.branch_diff.read(cx).is_tree_base_loading() || !self.task.is_ready();
         let empty_label = self.empty_label.clone();
 
         div()
@@ -690,27 +690,15 @@ impl Render for DiffMultibuffer {
 
 const SORT_PREFIX: u64 = 1;
 
-/// Computes a stable [`PathKey`] for a buffer in the project diff.
-///
-/// The key is an intrinsic function of the file's own repo path; it
-/// never depends on which other buffers happen to be present in the
-/// multibuffer. This is required because the multibuffer uses the path key both
-/// to order excerpts and to identify which excerpts belong to a given buffer, so
-/// a key that shifted as files were added or removed would break that identity.
-///
-/// The order is encoded in the (possibly synthetic) path so that `PathKey`'s
-/// natural ordering reproduces the git panel's order. The path here is only ever used
-/// for sorting and multibuffer identity; the path shown in the UI comes from the
-/// buffer's own `File`.
+/// Depends only on the file's own repo path, as the multibuffer uses it for both excerpt order and
+/// identity; the (possibly synthetic) path encodes the git panel's order and is never displayed.
 fn project_diff_path_key(repo_path: &RepoPath, cx: &App) -> PathKey {
     let path = if GitPanelViewOptions::get(cx).tree_view { tree_sort_path(repo_path) } else { repo_path.into_arc() };
     PathKey::with_sort_prefix(SORT_PREFIX, path)
 }
 
-/// Builds a synthetic path whose natural component-wise ordering reproduces a
-/// folder-first tree order. Each directory component is prefixed with a NUL
-/// byte, which can never appear in a real path component and sorts before every
-/// printable character, so at each level directories sort before files.
+/// Directory components get a NUL prefix, which no real component contains and
+/// sorts before every printable character, so directories sort before files.
 fn tree_sort_path(repo_path: &RelPath) -> Arc<RelPath> {
     let components: Vec<&str> = repo_path.components().collect();
     if components.len() <= 1 {
@@ -727,5 +715,5 @@ fn tree_sort_path(repo_path: &RelPath) -> Arc<RelPath> {
         }
         synthetic.push_str(component);
     }
-    RelPath::from_unix_str(&synthetic).map_or_else(|_| repo_path.into_arc(), |path| path.into_arc())
+    RelPath::from_unix_str(&synthetic).map_or_else(|_| repo_path.into_arc(), RelPath::into_arc)
 }

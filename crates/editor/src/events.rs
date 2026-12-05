@@ -51,7 +51,7 @@ impl Editor {
                     if self.project.is_some() {
                         self.register_buffer(buffer_id, cx);
                         self.update_lsp_data(Some(buffer_id), window, cx);
-                        self.refresh_inlay_hints(InlayHintRefreshReason::BufferEdited(buffer_id), cx);
+                        self.refresh_inlay_hints(&InlayHintRefreshReason::BufferEdited(buffer_id), cx);
                     }
                     self.refresh_runnables(Some(buffer_id), window, cx);
                     self.refresh_selected_text_highlights(&snapshot.display_snapshot, true, window, cx);
@@ -76,7 +76,7 @@ impl Editor {
                 }
                 self.register_visible_buffers(cx);
                 self.update_lsp_data(Some(buffer_id), window, cx);
-                self.refresh_inlay_hints(InlayHintRefreshReason::NewLinesShown, cx);
+                self.refresh_inlay_hints(&InlayHintRefreshReason::NewLinesShown, cx);
                 self.inlay_hint_visibility_changed(cx);
                 self.refresh_runnables(None, window, cx);
                 self.refresh_spell_check(cx);
@@ -93,7 +93,7 @@ impl Editor {
                 if let Some(inlay_hints) = &mut self.inlay_hints {
                     inlay_hints.remove_inlay_chunk_data(removed_buffer_ids);
                 }
-                self.refresh_inlay_hints(InlayHintRefreshReason::BuffersRemoved(removed_buffer_ids.clone()), cx);
+                self.refresh_inlay_hints(&InlayHintRefreshReason::BuffersRemoved(removed_buffer_ids.clone()), cx);
                 for buffer_id in removed_buffer_ids {
                     self.jsx_tag_auto_close_enabled_buffers.remove(buffer_id);
                     self.registered_buffers.remove(buffer_id);
@@ -126,16 +126,13 @@ impl Editor {
                 if !is_fresh_language {
                     self.registered_buffers.remove(buffer_id);
                 }
-                // No event exists for a buffer detaching from a language server: a switch
-                // to a language with no server emits neither LanguageServerRemoved nor
-                // LanguageServerBufferRegistered, so the language change itself is the only
-                // signal that this buffer's server set changed. Run the same LSP data sweep
-                // as those events do, or hints and colors from the old server stay visible.
+                // No event fires when a buffer switches to a language without a server, so the language change is the
+                // only signal; run the same LSP data sweep or the old server's hints and colors stay.
                 if self.project.is_some() {
                     self.register_buffer(*buffer_id, cx);
                     self.invalidate_semantic_tokens(Some(*buffer_id));
                     self.update_lsp_data(Some(*buffer_id), window, cx);
-                    self.refresh_inlay_hints(InlayHintRefreshReason::ServerRemoved, cx);
+                    self.refresh_inlay_hints(&InlayHintRefreshReason::ServerRemoved, cx);
                     self.refresh_document_highlights(cx);
                 }
                 if let Some(buffer) = multibuffer.read(cx).buffer(*buffer_id) {

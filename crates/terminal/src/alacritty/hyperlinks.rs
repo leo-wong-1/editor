@@ -149,14 +149,12 @@ fn normalize_found_word(found_word: (String, bool, Match)) -> HyperlinkMatch {
 
 fn normalize_hyperlink_match(maybe_url_or_path: String, is_url: bool, range: Range) -> HyperlinkMatch {
     if is_url {
-        // Treat "file://" IRIs like file paths to ensure
-        // that line numbers at the end of the path are
-        // handled correctly.
+        // Treat "file://" IRIs like paths so trailing line numbers are handled.
         if maybe_url_or_path.starts_with("file://") {
             if let Ok(url) = Url::parse(&maybe_url_or_path) {
                 if let Ok(path) = url.to_file_path() {
                     return HyperlinkMatch { text: path.to_string_lossy().into_owned(), is_url: false, range };
-                } else if let Some(path) = try_osc8_url_to_path(url) {
+                } else if let Some(path) = try_osc8_url_to_path(&url) {
                     return HyperlinkMatch { text: path, is_url: false, range };
                 }
             }
@@ -173,7 +171,7 @@ fn normalize_hyperlink_match(maybe_url_or_path: String, is_url: bool, range: Ran
 
 // OSC 8 mandates that file:// URIs must be encoded as file://{host}{path}
 // We need to skip the {host} part if it's set
-fn try_osc8_url_to_path(url: Url) -> Option<String> {
+fn try_osc8_url_to_path(url: &Url) -> Option<String> {
     use percent_encoding::percent_decode;
     if url.scheme() != "file" {
         return None;
@@ -198,11 +196,9 @@ fn sanitize_url_punctuation<T: EventListener>(url: String, url_match: Match, ter
     // Remove trailing characters that shouldn't be at the end of URLs
     while let Some(last_char) = sanitized_url.chars().last() {
         let should_remove = match last_char {
-            // These may be part of a URL but not at the end. It's not that the spec
-            // doesn't allow them, but they are frequently used in plain text as delimiters
-            // where they're not meant to be part of the URL.
-            '.' | ',' | ':' | ';' => true,
-            '(' => true,
+            // Allowed in URLs but frequently used as plain-text delimiters, so not
+            // treated as part of a URL at its end.
+            '.' | ',' | ':' | ';' | '(' => true,
             ')' if close_parens > open_parens => {
                 close_parens -= 1;
 
@@ -228,9 +224,8 @@ fn sanitize_url_punctuation<T: EventListener>(url: String, url_match: Match, ter
     }
 }
 
-/// Returns the byte offset just past the first unbalanced `(` in `s`, or `None`
-/// if all parentheses are balanced. Used to strip prefixes like `Update(` from
-/// path matches while preserving balanced parens in filenames like `file(copy).txt`.
+/// Strips prefixes like `Update(` from path matches while keeping balanced parens
+/// in filenames like `file(copy).txt`.
 fn first_unbalanced_open_paren(s: &str) -> Option<usize> {
     let mut balance: i32 = 0;
     let mut first_unmatched = None;
@@ -274,10 +269,8 @@ fn path_match<T>(
             .then_some((elapsed_time.as_millis(), path_hyperlink_timeout.as_millis()))
     };
 
-    // This used to be: `let line = term.bounds_to_string(line_start, line_end)`, however, that
-    // api compresses tab characters into a single space, whereas we require a cell accurate
-    // string representation of the line. The below algorithm does this, but seems a bit odd.
-    // Maybe there is a clean api for doing this, but I couldn't find it.
+    // Built cell by cell since `bounds_to_string` compresses tabs into one space and we
+    // need a cell accurate line.
     let mut line = String::with_capacity((line_end.line.0 - line_start.line.0 + 1) as usize * term.grid().columns());
     let first_cell = &term.grid()[line_start];
     let mut prev_len = 0;
@@ -365,11 +358,8 @@ fn path_match<T>(
             link_range.start += line_start_offset;
             link_range.end += line_start_offset;
 
-            // Strip prefix up to the first unbalanced `(` in the matched path.
-            // This handles delimiter parens like `Update(.claude/SKILL.md)` while
-            // preserving balanced parens in filenames like `file(copy).txt`.
-            // Analogous to `sanitize_url_punctuation` which strips unbalanced
-            // trailing `)` from URLs.
+            // Strip delimiter parens like `Update(.claude/SKILL.md)`, mirroring
+            // `sanitize_url_punctuation` for trailing `)` in URLs.
             if let Some(trim) = first_unbalanced_open_paren(&line[path_range.clone()]) {
                 path_range.start += trim;
                 link_range.start = link_range.start.max(path_range.start);

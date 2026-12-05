@@ -101,9 +101,8 @@ const PATH_SAMPLE_COUNT: u32 = 4;
 /// Metal requires the offset a buffer is bound at to be 256-byte aligned.
 const INSTANCE_BUFFER_ALIGNMENT: usize = 256;
 const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
-/// The compositor lets go of a replaced surface about 11 ms later, after the
-/// next refresh at 120 Hz, so sustained 120 Hz drawing cycles through three.
-/// A window drawing at 60 Hz or less allocates only two.
+/// The compositor releases a replaced surface ~11 ms later, so sustained 120 Hz cycles through
+/// three; 60 Hz or less allocates only two.
 const MAX_SURFACES: usize = 3;
 
 pub(crate) type Context = Arc<Mutex<InstanceBufferPool>>;
@@ -211,9 +210,7 @@ impl MetalRenderer {
     }
 
     fn create_device() -> Retained<Device> {
-        // Prefer low‐power integrated GPUs on Intel Mac. On Apple
-        // Silicon, there is only ever one GPU, so this is equivalent to
-        // `MTLCreateSystemDefaultDevice()`.
+        // Prefer low-power integrated GPUs on Intel Macs; Apple Silicon has only one GPU.
         if let Some(d) = MTLCopyAllDevices().iter().min_by_key(|d| (d.isRemovable(), !d.isLowPower())) {
             d
         } else {
@@ -232,6 +229,13 @@ impl MetalRenderer {
     }
 
     pub(crate) fn new(instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>, transparent: bool) -> Self {
+        const fn to_float2_bits(point: PointF) -> u64 {
+            let mut output = point.y.to_bits() as u64;
+            output <<= 32;
+            output |= point.x.to_bits() as u64;
+            output
+        }
+
         let device = Self::create_device();
         let layer = CALayer::new();
         Self::configure_layer(&layer, transparent);
@@ -246,19 +250,10 @@ impl MetalRenderer {
             .newLibraryWithData_error(&dispatch2::DispatchData::from_static_bytes(SHADERS_METALLIB))
             .expect("error building metal library");
 
-        const fn to_float2_bits(point: PointF) -> u64 {
-            let mut output = point.y.to_bits() as u64;
-            output <<= 32;
-            output |= point.x.to_bits() as u64;
-            output
-        }
-
         // Shared memory can be used only if CPU and GPU share the same memory space.
         // https://developer.apple.com/documentation/metal/setting-resource-storage-modes
         let is_unified_memory = device.hasUnifiedMemory();
-        // Apple GPU families support memoryless textures, which can significantly reduce
-        // memory usage by keeping render targets in on-chip tile memory instead of
-        // allocating backing store in system memory.
+        // Apple GPU families support memoryless textures, keeping render targets in tile memory.
         // https://developer.apple.com/documentation/metal/mtlgpufamily
         let is_apple_gpu = device.supportsFamily(MTLGPUFamily::Apple1);
 
@@ -398,9 +393,8 @@ impl MetalRenderer {
         self.path_intermediate_msaa_texture = None;
     }
 
-    /// Whether a frame can be drawn without growing past [`MAX_SURFACES`]:
-    /// when the compositor still holds every surface, the frame is skipped
-    /// and drawn on a later refresh instead.
+    /// When the compositor still holds all [`MAX_SURFACES`], the frame is skipped and drawn on a
+    /// later refresh.
     pub(crate) fn can_draw(&self) -> bool {
         self.surfaces.len() < MAX_SURFACES || self.free_surface().is_some()
     }
@@ -423,9 +417,8 @@ impl MetalRenderer {
             self.surfaces.push(surface);
             return Ok(self.surfaces.len() - 1);
         }
-        // Only a draw that did not check `can_draw` gets here (AppKit asking
-        // for a frame synchronously). The compositor keeps the replaced
-        // surface alive until it is done with it.
+        // Only a draw that skipped `can_draw` gets here (AppKit asking synchronously); the
+        // compositor keeps the replaced surface alive until done with it.
         let ix = if self.front == Some(0) { 1 } else { 0 };
         self.surfaces[ix] = surface;
         Ok(ix)
@@ -446,10 +439,8 @@ impl MetalRenderer {
         let properties: CFRetained<CFDictionary<CFString, CFNumber>> =
             CFDictionary::from_slices(&keys, &[&*values[0], &*values[1], &*values[2], &*values[3]]);
         let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }.context("failed to create a surface")?;
-        // Tag output as Display P3: color values (authored as sRGB hex) are deliberately
-        // interpreted as P3, matching the untagged look on Mac panels. Neutrals are unchanged,
-        // saturated colors render more vivid than sRGB; macOS converts to each monitor's
-        // profile so the look is consistent across displays and screenshots.
+        // Tag output as Display P3: sRGB-authored colors are deliberately interpreted as P3, matching
+        // the untagged look on Mac panels; macOS converts per monitor so screenshots stay consistent.
         if let Some(color_space) = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceDisplayP3 }))
             && let Some(properties) = color_space.property_list()
         {
@@ -899,13 +890,8 @@ impl MetalRenderer {
                 .setFragmentTexture_atIndex(Some(intermediate_texture), SpriteInputIndex::AtlasTexture as usize);
         };
 
-        // When copying paths from the intermediate texture to the drawable,
-        // each pixel must only be copied once, in case of transparent paths.
-        //
-        // If all paths have the same draw order, then their bounds are all
-        // disjoint, so we can copy each path's bounds individually. If this
-        // batch combines different draw orders, we perform a single copy
-        // for a minimal spanning rect.
+        // Each pixel must be copied once (transparent paths): same draw order means disjoint bounds,
+        // so copy each; mixed orders copy one minimal spanning rect.
 
         let sprites = if paths.last().expect("paths are non-empty").order == first_path.order {
             paths.iter().map(|path| PathSprite { bounds: path.clipped_bounds() }).collect()
@@ -1141,8 +1127,6 @@ fn new_command_encoder_for_texture(
     Ok(command_encoder)
 }
 
-/// Binds `value` as inline vertex data at `index`.
-///
 /// # Safety `index` must name a vertex argument whose type matches `T`.
 unsafe fn set_vertex_bytes<T>(command_encoder: &RenderCommandEncoder, index: usize, value: &T) {
     unsafe {

@@ -31,10 +31,8 @@ pub struct OngoingScroll {
 }
 
 impl OngoingScroll {
-    /// Filters the given delta to the dominant axis of the current scroll gesture.
-    ///
-    /// Gestures are delimited by their touch phase when available, with a timeout
-    /// fallback for platforms that only emit [`TouchPhase::Moved`].
+    /// Gestures are delimited by touch phase, with a timeout fallback for platforms that only emit
+    /// [`TouchPhase::Moved`].
     pub fn filter(&mut self, delta: &mut Point<Pixels>, touch_phase: TouchPhase) {
         self.filter_at(delta, touch_phase, Instant::now());
     }

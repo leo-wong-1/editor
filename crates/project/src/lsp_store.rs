@@ -1,8 +1,5 @@
-//! LSP store provides unified access to the language server protocol.
-//! The consumers of LSP store can interact with language servers without knowing exactly which language server they're interacting with.
-//!
-//! [`LocalLspStore`] manages the lifecycle of language servers; [`LspStore`] is the interface consumers use.
-//! The actual implementation of the LSP protocol is handled by [`lsp`] crate.
+//! Unified language server access: [`LocalLspStore`] manages server lifecycles, [`LspStore`] is the
+//! consumer interface, and the protocol lives in [`lsp`].
 use std::fmt;
 use std::fmt::Display;
 
@@ -287,7 +284,7 @@ pub(crate) struct LocalLspStore {
 
     buffers_to_refresh_hash_set: FxHashSet<BufferId>,
     buffers_to_refresh_queue: VecDeque<BufferId>,
-    _background_diagnostics_worker: Shared<Task<()>>,
+    background_diagnostics_worker: Shared<Task<()>>,
 }
 
 fn workspace_folder_uri(worktree: &Worktree, path: &RelPath) -> Option<Uri> {
@@ -321,7 +318,7 @@ impl LocalLspStore {
 
     fn language_server_ids_for_project_path(
         &self,
-        project_path: ProjectPath,
+        project_path: &ProjectPath,
         language: &Language,
         cx: &mut App,
     ) -> Vec<LanguageServerId> {
@@ -330,7 +327,7 @@ impl LocalLspStore {
         };
         let delegate: Arc<dyn ManifestDelegate> = Arc::new(ManifestQueryDelegate::new(worktree.read(cx).snapshot()));
 
-        self.lsp_tree.get(project_path, language.name(), language.manifest(), &delegate, cx).collect::<Vec<_>>()
+        self.lsp_tree.get(project_path, &language.name(), language.manifest(), &delegate, cx).collect::<Vec<_>>()
     }
 
     fn language_server_ids_for_buffer(&self, buffer: &Buffer, cx: &mut App) -> Vec<LanguageServerId> {
@@ -339,7 +336,7 @@ impl LocalLspStore {
 
             let path: Arc<RelPath> = file.path().parent().map_or_else(|| Arc::clone(file.path()), Arc::from);
             let worktree_path = ProjectPath { worktree_id, path };
-            self.language_server_ids_for_project_path(worktree_path, language, cx)
+            self.language_server_ids_for_project_path(&worktree_path, language, cx)
         } else {
             Vec::new()
         }
@@ -385,7 +382,7 @@ impl LocalLspStore {
         };
         let delegate: Arc<dyn ManifestDelegate> = Arc::new(ManifestQueryDelegate::new(snapshot));
 
-        for server_id in self.lsp_tree.get(path, language.name(), language.manifest(), &delegate, cx) {
+        for server_id in self.lsp_tree.get(&path, &language.name(), language.manifest(), &delegate, cx) {
             let Some((server, adapter)) = self.language_servers.get(&server_id).and_then(|server_state| {
                 if let LanguageServerState::Running { server, adapter, .. } = server_state {
                     Some((Arc::clone(server), Arc::clone(adapter)))
@@ -412,7 +409,7 @@ impl LocalLspStore {
                 return;
             };
             let path = ProjectPath { worktree_id: old_file.worktree_id(cx), path: Arc::clone(&old_file.path) };
-            for server_id in self.language_server_ids_for_project_path(path, language, cx) {
+            for server_id in self.language_server_ids_for_project_path(&path, language, cx) {
                 buffer.update_diagnostics(server_id, DiagnosticSet::new([], buffer), cx);
                 buffer.set_completion_triggers(server_id, BTreeSet::default(), cx);
             }
@@ -448,7 +445,7 @@ impl LocalLspStore {
     fn register_buffer_with_language_servers(
         &mut self,
         buffer_handle: &Entity<Buffer>,
-        only_register_servers: FxHashSet<LanguageServerSelector>,
+        only_register_servers: &FxHashSet<LanguageServerSelector>,
         start_mode: LanguageServerStartMode,
         cx: &mut Context<LspStore>,
     ) {
@@ -495,7 +492,7 @@ impl LocalLspStore {
 
                 let servers = self
                     .lsp_tree
-                    .walk(ProjectPath { worktree_id, path }, language.name(), language.manifest(), &delegate, cx)
+                    .walk(&ProjectPath { worktree_id, path }, language.name(), language.manifest(), &delegate, cx)
                     .collect::<Vec<_>>();
                 (lsp_delegate, servers)
             });
@@ -634,7 +631,7 @@ impl LocalLspStore {
         let worktree_id = worktree.read(cx).id();
         let apply = move |tree: &mut LanguageServerTree| {
             for server_node in &servers {
-                tree.register_reused(worktree_id, language_name.clone(), server_node.clone());
+                tree.register_reused(worktree_id, language_name.clone(), server_node);
             }
             servers
         };
@@ -772,16 +769,8 @@ impl LocalLspStore {
     }
 }
 
-/// Prunes per-server cached LSP data of servers no longer relevant for the buffer, and
-/// returns the relevant servers that were not fetched for yet.
-/// `None` means the cache covers all relevant servers and can be returned as is.
-///
-/// `fetched_servers` tracks the servers a completed fetch has queried, not the ones that
-/// answered: a server that returned no data (not capable or errored) would otherwise be
-/// considered perpetually missing and every call would re-fetch.
-///
-/// An empty `current_servers` set does not prune: data of removed servers is cleaned up
-/// via the `remove_server_data` methods.
+/// `None` means the cache covers all relevant servers. `fetched_servers` holds queried (not answering)
+/// servers, so dataless ones don't re-fetch forever; empty `current_servers` doesn't prune.
 fn missing_servers_to_query<T>(
     cached: &mut FxHashMap<LanguageServerId, T>,
     fetched_servers: &mut FxHashSet<LanguageServerId>,
@@ -810,10 +799,8 @@ struct RunningFetch<T> {
 }
 
 impl<T> RunningFetch<T> {
-    /// Unregisters the completed fetch and reports whether its results are still
-    /// relevant: an eviction, a buffer version reset, or a superseding fetch (whose
-    /// server set covers this one's) all clear or replace the registration, in which
-    /// case the results must be discarded.
+    /// False when an eviction, version reset or superseding fetch cleared or replaced the registration,
+    /// so the results must be discarded.
     fn take_finished(update: &mut Option<Self>, fetch_id: u64) -> bool {
         if update.as_ref().is_some_and(|running| running.id == fetch_id) {
             *update = None;
@@ -823,9 +810,7 @@ impl<T> RunningFetch<T> {
         }
     }
 
-    /// Unregisters a fetch that has queried the given server, so that, when the server
-    /// is removed, a still-running fetch cannot re-insert the removed server's data
-    /// after its cache entries were cleaned up.
+    /// So a still-running fetch can't re-insert a removed server's data after its cache was cleaned.
     fn discard_if_queried(update: &mut Option<Self>, server_id: LanguageServerId) {
         if update.as_ref().is_some_and(|running| running.servers.contains(&server_id)) {
             *update = None;
@@ -846,7 +831,7 @@ pub struct LspStore {
     pub(crate) languages: Arc<LanguageRegistry>,
     pub language_server_statuses: BTreeMap<LanguageServerId, LanguageServerStatus>,
     active_entry: Option<ProjectEntryId>,
-    _maintain_workspace_config: (Task<Result<()>>, watch::Sender<()>),
+    maintain_workspace_config: (Task<Result<()>>, watch::Sender<()>),
     diagnostic_summaries:
         FxHashMap<WorktreeId, FxHashMap<Arc<RelPath>, FxHashMap<LanguageServerId, DiagnosticSummary>>>,
     pub lsp_server_capabilities: FxHashMap<LanguageServerId, lsp_types::ServerCapabilities>,
@@ -1033,11 +1018,8 @@ impl SymbolLocation {
     }
 }
 
-/// Whether a failed request is a fault worth reviewing. A server that answers
-/// with an error of its own is working: terraform-ls, for one, reports "no
-/// definition here" that way. That answer is in the LSP log's RPC trace. What
-/// is logged is a request that got no answer (timeout, dead connection,
-/// malformed response) or one the server could not accept (protocol error).
+/// A server answering with its own error is working (terraform-ls reports "no definition" that way);
+/// log only unanswered requests (timeout, dead connection, malformed) and protocol errors.
 fn should_log_lsp_request_error(error: &anyhow::Error) -> bool {
     error.downcast_ref::<lsp::ResponseError>().is_none_or(lsp::ResponseError::is_protocol_error)
 }
@@ -1087,15 +1069,15 @@ impl LspStore {
         worktree_store: Entity<WorktreeStore>,
         environment: Entity<ProjectEnvironment>,
         manifest_tree: Entity<ManifestTree>,
-        languages: Arc<LanguageRegistry>,
+        languages: &Arc<LanguageRegistry>,
         fs: Arc<Fs>,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.subscribe(&buffer_store, Self::on_buffer_store_event).detach();
         cx.subscribe(&worktree_store, Self::on_worktree_store_event).detach();
-        let binary_status_task = subscribe_to_binary_statuses(&languages, cx);
+        let binary_status_task = subscribe_to_binary_statuses(languages, cx);
 
-        let _maintain_workspace_config = {
+        let maintain_workspace_config = {
             let (sender, receiver) = watch::channel(());
             (Self::maintain_workspace_config(receiver, cx), sender)
         };
@@ -1105,7 +1087,7 @@ impl LspStore {
                 weak: cx.weak_entity(),
                 worktree_store: worktree_store.clone(),
 
-                languages: Arc::clone(&languages),
+                languages: Arc::clone(languages),
                 language_server_ids: FxHashMap::default(),
                 language_servers: FxHashMap::default(),
                 last_workspace_edits_by_language_server: FxHashMap::default(),
@@ -1116,7 +1098,7 @@ impl LspStore {
                 buffers_being_formatted: FxHashSet::default(),
                 buffers_to_refresh_hash_set: FxHashSet::default(),
                 buffers_to_refresh_queue: VecDeque::new(),
-                _background_diagnostics_worker: Task::ready(()).shared(),
+                background_diagnostics_worker: Task::ready(()).shared(),
                 buffer_snapshots: FxHashMap::default(),
                 environment,
                 fs,
@@ -1124,7 +1106,7 @@ impl LspStore {
                 diagnostics: FxHashMap::default(),
                 _subscription: cx.on_app_quit(|this, _| this.local.shutdown_language_servers_on_quit()),
                 _binary_status_task: binary_status_task,
-                lsp_tree: LanguageServerTree::new(manifest_tree, Arc::clone(&languages)),
+                lsp_tree: LanguageServerTree::new(manifest_tree, Arc::clone(languages)),
                 registered_buffers: FxHashMap::default(),
                 buffers_opened_in_servers: FxHashMap::default(),
                 buffer_pull_diagnostics_result_ids: FxHashMap::default(),
@@ -1137,7 +1119,7 @@ impl LspStore {
             last_formatting_failure: None,
             buffer_store,
             worktree_store,
-            languages: Arc::clone(&languages),
+            languages: Arc::clone(languages),
             language_server_statuses: BTreeMap::default(),
             diagnostic_summaries: FxHashMap::default(),
             lsp_server_capabilities: FxHashMap::default(),
@@ -1147,7 +1129,7 @@ impl LspStore {
             disk_change_flycheck_tasks: FxHashMap::default(),
             next_hint_id: Arc::default(),
             active_entry: None,
-            _maintain_workspace_config,
+            maintain_workspace_config,
         }
     }
 
@@ -1178,7 +1160,7 @@ impl LspStore {
                     if local.registered_buffers.contains_key(&buffer_id) {
                         local.register_buffer_with_language_servers(
                             buffer,
-                            FxHashSet::default(),
+                            &FxHashSet::default(),
                             LanguageServerStartMode::Automatic,
                             cx,
                         );
@@ -1216,16 +1198,12 @@ impl LspStore {
     }
 
     fn request_workspace_config_refresh(&mut self) {
-        self._maintain_workspace_config.1.send(()).ok();
+        self.maintain_workspace_config.1.send(()).ok();
     }
 
     fn on_buffer_event(&mut self, buffer: Entity<Buffer>, event: &language::BufferEvent, cx: &mut Context<Self>) {
         match event {
-            language::BufferEvent::Edited => {
-                self.on_buffer_edited(buffer, cx);
-            }
-
-            language::BufferEvent::LineEndingChanged => {
+            language::BufferEvent::Edited | language::BufferEvent::LineEndingChanged => {
                 self.on_buffer_edited(buffer, cx);
             }
 
@@ -1270,7 +1248,7 @@ impl LspStore {
     pub(crate) fn register_buffer_with_language_servers(
         &mut self,
         buffer: &Entity<Buffer>,
-        only_register_servers: FxHashSet<LanguageServerSelector>,
+        only_register_servers: &FxHashSet<LanguageServerSelector>,
         cx: &mut Context<Self>,
     ) -> OpenLspBufferHandle {
         let buffer_id = buffer.read(cx).buffer_id();
@@ -1280,10 +1258,8 @@ impl LspStore {
             let refcount = local.registered_buffers.entry(buffer_id).or_insert(0);
             *refcount += 1;
 
-            // We run early exits on non-existing buffers AFTER we mark the buffer as registered in order to handle buffer saving.
-            // When a new unnamed buffer is created and saved, we will start loading it's language. Once the language is loaded, we go over all "language-less" buffers and try to fit that new language
-            // with them. However, we do that only for the buffers that we think are open in at least one editor; thus, we need to keep tab of unnamed buffers as well, even though they're not actually registered with any language
-            // servers in practice (we don't support non-file URI schemes in our LSP impl).
+            // Unnamed buffers stay registered (though never sent to servers) so that once saved, a newly loaded
+            // language can be matched to them; hence early exit only after marking registration.
             if File::from_dyn(buffer.read(cx).file()).is_none() {
                 return handle;
             }
@@ -1326,11 +1302,8 @@ impl LspStore {
                             });
                         }
 
-                        // Closing the buffer does not change which servers are relevant
-                        // to its path, so pushed diagnostics stay: a running server may
-                        // still describe the file. Pulled document diagnostics need an
-                        // open document to be refreshed, so they are dropped, except for
-                        // servers whose workspace pull still owns the path's verdict.
+                        // Pushed diagnostics stay (a running server may still describe the file); pulled document ones
+                        // need an open document, so drop them unless a workspace pull owns the path's verdict.
                         let servers_to_clear = local
                             .language_servers
                             .keys()
@@ -1338,7 +1311,7 @@ impl LspStore {
                             .filter(|server_id| !local.server_pulls_workspace_diagnostics(*server_id))
                             .collect::<Vec<_>>();
                         lsp_store.clear_path_diagnostics_for_servers(
-                            buffer_abs_path,
+                            &buffer_abs_path,
                             servers_to_clear,
                             |_, diagnostic, _| diagnostic.source_kind != DiagnosticSourceKind::Pulled,
                             cx,
@@ -1396,19 +1369,14 @@ impl LspStore {
         if buffer_file.is_some() && local.registered_buffers.contains_key(&buffer_id) {
             local.register_buffer_with_language_servers(
                 buffer_entity,
-                FxHashSet::default(),
+                &FxHashSet::default(),
                 LanguageServerStartMode::Automatic,
                 cx,
             );
         }
 
-        // A detached server keeps running and may legitimately re-publish for this path,
-        // since publishes are applied by path with no regard for registration. So only
-        // drop what it already said: clear the (path, server) diagnostics everywhere,
-        // exempting servers whose workspace-diagnostics pull owns the verdict, mirroring
-        // the buffer-close path. Anything a live server still asserts comes back on its
-        // next publish; a verdict from a server that stopped tracking the file has no
-        // other way to ever go away.
+        // A detached server may re-publish by path, so only clear what it already said (exempting workspace
+        // pull owners, as on buffer close); otherwise a stopped-tracking verdict could never go away.
         if let Some(abs_path) = detached_abs_path
             && !detached_servers.is_empty()
         {
@@ -1427,7 +1395,7 @@ impl LspStore {
                     lsp_data.remove_server_data(*server_id);
                 }
             }
-            self.clear_path_diagnostics_for_servers(abs_path, servers_to_clear, |_, _, _| false, cx);
+            self.clear_path_diagnostics_for_servers(&abs_path, servers_to_clear, |_, _, _| false, cx);
         }
 
         cx.emit(LspStoreEvent::LanguageDetected { buffer: buffer_entity.clone(), new_language: Some(new_language) });
@@ -1551,9 +1519,10 @@ impl LspStore {
                 .log_err();
 
                 defer(|| {
+                    let token = token;
                     cx.update(|cx| {
                         this.update(cx, |this, cx| {
-                            this.on_lsp_work_end(language_server.server_id(), token, cx);
+                            this.on_lsp_work_end(language_server.server_id(), &token, cx);
                         })
                     })
                     .log_err();
@@ -1661,7 +1630,7 @@ impl LspStore {
         position: PointUtf16,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
-        let definitions_task = self.request_multiple_lsp_locally(buffer, GetDefinitions { position }, cx);
+        let definitions_task = self.request_multiple_lsp_locally(buffer, &GetDefinitions { position }, cx);
         let symbol_query = self.definition_symbol_query(buffer, position, cx);
         let buffer = buffer.clone();
         cx.spawn(async move |this, cx| {
@@ -1684,7 +1653,7 @@ impl LspStore {
         position: PointUtf16,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
-        let declarations_task = self.request_multiple_lsp_locally(buffer, GetDeclarations { position }, cx);
+        let declarations_task = self.request_multiple_lsp_locally(buffer, &GetDeclarations { position }, cx);
         cx.background_spawn(async move {
             Ok(Some(declarations_task.await.into_iter().flat_map(|(_, declarations)| declarations).dedup().collect()))
         })
@@ -1696,7 +1665,7 @@ impl LspStore {
         position: PointUtf16,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
-        let type_definitions_task = self.request_multiple_lsp_locally(buffer, GetTypeDefinitions { position }, cx);
+        let type_definitions_task = self.request_multiple_lsp_locally(buffer, &GetTypeDefinitions { position }, cx);
         cx.background_spawn(async move {
             Ok(Some(
                 type_definitions_task
@@ -1715,7 +1684,7 @@ impl LspStore {
         position: PointUtf16,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
-        let implementations_task = self.request_multiple_lsp_locally(buffer, GetImplementations { position }, cx);
+        let implementations_task = self.request_multiple_lsp_locally(buffer, &GetImplementations { position }, cx);
         cx.background_spawn(async move {
             Ok(Some(
                 implementations_task
@@ -1734,7 +1703,7 @@ impl LspStore {
         position: PointUtf16,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<Location>>>> {
-        let references_task = self.request_multiple_lsp_locally(buffer, GetReferences { position }, cx);
+        let references_task = self.request_multiple_lsp_locally(buffer, &GetReferences { position }, cx);
         cx.background_spawn(async move {
             Ok(Some(references_task.await.into_iter().flat_map(|(_, references)| references).dedup().collect()))
         })
@@ -1764,11 +1733,12 @@ impl LspStore {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn inlay_hints(
         &mut self,
         invalidate: InvalidationStrategy,
         buffer: Entity<Buffer>,
-        ranges: Vec<Range<Anchor>>,
+        ranges: &[Range<Anchor>],
         known_chunks: Option<(Global, FxHashSet<Range<BufferRow>>)>,
         cx: &mut Context<Self>,
     ) -> FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints>>> {
@@ -1844,16 +1814,14 @@ impl LspStore {
                         running_fetch.await.ok();
                     }
                     let new_fetch_task = lsp_store.update(cx, |lsp_store, cx| {
-                        lsp_store.fetch_inlay_hints(servers_to_query, &buffer, range_to_query, cx)
+                        lsp_store.fetch_inlay_hints(servers_to_query.as_ref(), &buffer, range_to_query, cx)
                     })?;
                     match new_fetch_task.await {
                         Ok(new_hints_by_server) => lsp_store
                             .update(cx, |lsp_store, cx| {
                                 let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
-                                // `chunk` indexes the chunks of the buffer version this fetch
-                                // was started for. If the buffer changed meanwhile, the hint
-                                // cache has been rebuilt for the new version and may hold fewer
-                                // chunks, so the stale id must not be used to index it.
+                                // `chunk` indexes the fetch's buffer version; a newer version rebuilt the cache, maybe
+                                // with fewer chunks.
                                 if lsp_data.buffer_version != query_version {
                                     return CacheInlayHints::default();
                                 }
@@ -1913,13 +1881,13 @@ impl LspStore {
 
     fn fetch_inlay_hints(
         &self,
-        for_servers: Option<FxHashSet<LanguageServerId>>,
+        for_servers: Option<&FxHashSet<LanguageServerId>>,
         buffer: &Entity<Buffer>,
         range: Range<Anchor>,
         cx: &mut Context<Self>,
     ) -> Task<Result<FxHashMap<LanguageServerId, Vec<InlayHint>>>> {
         let request = InlayHints { range: range.clone() };
-        let inlay_hints_task = self.request_filtered_lsp_locally(buffer, request, for_servers.as_ref(), cx);
+        let inlay_hints_task = self.request_filtered_lsp_locally(buffer, &request, for_servers, cx);
         let buffer = buffer.clone();
         cx.spawn(async move |_, cx| {
             let inlay_hints = inlay_hints_task.await;
@@ -1943,7 +1911,7 @@ impl LspStore {
         position: PointUtf16,
         cx: &mut Context<Self>,
     ) -> Task<Option<Vec<Hover>>> {
-        let all_actions_task = self.request_multiple_lsp_locally(buffer, GetHover { position }, cx);
+        let all_actions_task = self.request_multiple_lsp_locally(buffer, &GetHover { position }, cx);
         cx.background_spawn(async move {
             Some(deduplicate_hovers(
                 all_actions_task
@@ -1959,13 +1927,14 @@ impl LspStore {
         let language_registry = Arc::clone(&self.languages);
 
         {
-            let local = &self.local;
             struct WorkspaceSymbolsResult {
                 server_id: LanguageServerId,
                 lsp_adapter: Arc<CachedLspAdapter>,
                 worktree: WeakEntity<Worktree>,
                 lsp_symbols: Vec<(String, language::SymbolKind, lsp_types::Location, Option<String>)>,
             }
+
+            let local = &self.local;
 
             let mut requests = Vec::new();
             let mut requested_servers = BTreeSet::new();
@@ -2115,6 +2084,7 @@ impl LspStore {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn on_buffer_edited(&mut self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Option<()> {
         let language_servers: Vec<_> = buffer.update(cx, |buffer, cx| {
             Some(self.local.language_servers_for_buffer(buffer, cx).map(|i| Arc::clone(i.1)).collect())
@@ -2140,9 +2110,8 @@ impl LspStore {
                 .and_then(|m| m.get_mut(&language_server.server_id()))?;
             let previous_snapshot = buffer_snapshots.last()?;
 
-            // If the line ending differs from what this server was last sent, the LF-normalized
-            // rope is byte-identical so `edits_since` yields no diffs. We must resync the whole
-            // document, otherwise the server keeps the stale line endings indefinitely.
+            // The LF-normalized rope is identical across line ending changes so `edits_since` yields nothing;
+            // resync the whole document or the server keeps stale line endings.
             let line_ending_changed = line_ending != previous_snapshot.snapshot.line_ending();
 
             let build_full_change = || {
@@ -2202,6 +2171,7 @@ impl LspStore {
         None
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn on_buffer_saved(&mut self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Option<()> {
         let file = File::from_dyn(buffer.read(cx).file())?;
         let worktree_id = file.worktree_id(cx);
@@ -2381,7 +2351,7 @@ impl LspStore {
     fn request_multiple_lsp_locally<R>(
         &self,
         buffer: &Entity<Buffer>,
-        request: R,
+        request: &R,
         cx: &mut Context<Self>,
     ) -> Task<Vec<(LanguageServerId, R::Response)>>
     where
@@ -2395,7 +2365,7 @@ impl LspStore {
     fn request_filtered_lsp_locally<R>(
         &self,
         buffer: &Entity<Buffer>,
-        request: R,
+        request: &R,
         only_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
     ) -> Task<Vec<(LanguageServerId, R::Response)>>
@@ -2409,7 +2379,7 @@ impl LspStore {
         let server_ids = buffer.update(cx, |buffer, cx| {
             local
                 .language_servers_for_buffer(buffer, cx)
-                .filter(|(adapter, server)| lsp_command_allowed_for_buffer(local, &request, buffer, adapter, server))
+                .filter(|(adapter, server)| lsp_command_allowed_for_buffer(local, request, buffer, adapter, server))
                 .map(|(_, server)| server.server_id())
                 .filter(|server_id| only_servers.is_none_or(|only_servers| only_servers.contains(server_id)))
                 .filter(|server_id| {
@@ -2555,10 +2525,7 @@ async fn find_worktree_for_lsp_path(
         if worktree.is_some() {
             return Ok(worktree);
         }
-        // Language servers may report files in symlinked external
-        // directories by their canonical path. These directories are
-        // known only after they are scanned. `scan_complete` resolves
-        // immediately for worktrees that are not scanning.
+        // Servers may report files in symlinked external dirs by canonical path, known only once scanned.
         while let Some(worktree) = scans.next().await {
             let relative_path =
                 worktree.read_with(cx, |worktree, _| worktree.relative_path_for_external_abs_path(&canonical_path));
@@ -2634,7 +2601,7 @@ fn deduplicate_hovers(hovers: Vec<Hover>) -> Vec<Hover> {
     unique_hovers
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum LanguageServerToQuery {
     /// Query language servers in order of users preference, up until one capable of handling the request is found.
     FirstCapable,

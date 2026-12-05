@@ -14,7 +14,7 @@ pub(crate) struct Icons {
     /// File suffix → icon key.
     pub(crate) file_suffixes: FxHashMap<String, String>,
     /// Icon key → icon.
-    pub(crate) file_icons: FxHashMap<&'static str, SvgIcon>,
+    pub(crate) by_key: FxHashMap<&'static str, SvgIcon>,
 }
 
 /// Collapsed / expanded icon pair.
@@ -346,5 +346,5 @@ pub(crate) static ICONS: LazyLock<Icons> = LazyLock::new(|| Icons {
     chevron: FolderIcons { collapsed: icons::file::CHEVRON_RIGHT, expanded: icons::file::CHEVRON_DOWN },
     file_stems: icon_keys_by_association(FILE_STEMS_BY_ICON_KEY),
     file_suffixes: icon_keys_by_association(FILE_SUFFIXES_BY_ICON_KEY),
-    file_icons: FILE_ICONS.iter().copied().collect(),
+    by_key: FILE_ICONS.iter().copied().collect(),
 });

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use actions::menu;
+use git::status::FileStatus;
 use workspace::item::ItemBufferKind;
 use workspace::item::ItemEvent;
 mod image_info;
@@ -72,7 +73,7 @@ use ui::Icon;
 use ui::IconButton;
 use ui::IconSize;
 use ui::Label;
-use ui::LabelCommon as _;
+use ui::LabelCommon;
 use ui::LabelSize;
 use ui::TextSize;
 use ui::Tooltip;
@@ -138,7 +139,7 @@ struct DisplayedImage {
 
 impl DisplayedImage {
     fn drop_atlas_entry(&self, window: &mut Window) {
-        window.drop_image(Arc::clone(&self.render_image)).log_err();
+        window.drop_image(&self.render_image).log_err();
     }
 
     fn release(self, window: &mut Window, cx: &mut App) {
@@ -383,7 +384,7 @@ impl Element for ImageContentElement {
     ) -> (LayoutId, Self::RequestLayoutState) {
         (
             window.request_layout(
-                Style { size: size(relative(1.).into(), relative(1.).into()), ..Default::default() },
+                &Style { size: size(relative(1.).into(), relative(1.).into()), ..Default::default() },
                 [],
                 cx,
             ),
@@ -540,7 +541,7 @@ impl Item for ImageView {
             .git_store()
             .read(cx)
             .status_for_project_path(&project_path, cx)
-            .map_or_default(|status| status.summary());
+            .map_or_default(FileStatus::summary);
         let label_color = self.project.read(cx).entry_for_path(&project_path, cx).map_or_else(
             || params.text_color(),
             |entry| entry_git_aware_label_color(git_status, entry.is_ignored, params.selected),
@@ -549,7 +550,7 @@ impl Item for ImageView {
         Label::new(self.tab_content_text(params.detail.unwrap_or_default(), cx))
             .single_line()
             .color(label_color)
-            .when(params.preview, |this| this.italic())
+            .when(params.preview, LabelCommon::italic)
             .into_any_element()
     }
 
@@ -690,18 +691,18 @@ impl ProjectItem for ImageView {
 
 pub struct ImageViewToolbarControls {
     image_view: Option<WeakEntity<ImageView>>,
-    _subscription: Option<Subscription>,
+    subscription: Option<Subscription>,
     zoom_editor: Option<Entity<Editor>>,
-    _zoom_subscription: Option<Subscription>,
+    zoom_subscription: Option<Subscription>,
 }
 
 impl ImageViewToolbarControls {
     pub const fn new() -> Self {
-        Self { image_view: None, _subscription: None, zoom_editor: None, _zoom_subscription: None }
+        Self { image_view: None, subscription: None, zoom_editor: None, zoom_subscription: None }
     }
 
     fn start_editing_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(image_view) = self.image_view.as_ref().and_then(|v| v.upgrade()) else {
+        let Some(image_view) = self.image_view.as_ref().and_then(WeakEntity::upgrade) else {
             return;
         };
         let zoom_level = image_view.read(cx).zoom_level;
@@ -726,7 +727,7 @@ impl ImageViewToolbarControls {
                 EditorEvent::Edited { .. } => {
                     let text = editor.read(cx).text(cx);
                     let sanitized =
-                        text.chars().filter(|ch| ch.is_ascii_digit()).take(ZOOM_EDITOR_MAX_DIGITS).collect::<String>();
+                        text.chars().filter(char::is_ascii_digit).take(ZOOM_EDITOR_MAX_DIGITS).collect::<String>();
                     if sanitized != text {
                         editor.update(cx, |editor, cx| editor.set_text(sanitized, window, cx));
                     }
@@ -740,7 +741,7 @@ impl ImageViewToolbarControls {
         editor.focus_handle(cx).focus(window, cx);
 
         self.zoom_editor = Some(editor);
-        self._zoom_subscription = Some(subscription);
+        self.zoom_subscription = Some(subscription);
 
         cx.notify();
     }
@@ -759,11 +760,11 @@ impl ImageViewToolbarControls {
             return;
         };
 
-        self._zoom_subscription = None;
+        self.zoom_subscription = None;
         self.zoom_editor = None;
 
         let new_zoom = (parsed as f32 / 100.0).clamp(MIN_ZOOM, MAX_ZOOM);
-        if let Some(image_view) = self.image_view.as_ref().and_then(|v| v.upgrade()) {
+        if let Some(image_view) = self.image_view.as_ref().and_then(WeakEntity::upgrade) {
             image_view.update(cx, |this, cx| {
                 this.set_zoom(new_zoom, None, cx);
             });
@@ -774,7 +775,7 @@ impl ImageViewToolbarControls {
 
     fn cancel_edit(&mut self, cx: &mut Context<Self>) {
         self.zoom_editor = None;
-        self._zoom_subscription = None;
+        self.zoom_subscription = None;
         cx.notify();
     }
 }
@@ -795,7 +796,7 @@ static IMAGE_VIEW_TOOLBAR_CONTROLS_ACTIONS: std::sync::LazyLock<gpui::ActionTabl
 
 impl Render for ImageViewToolbarControls {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(image_view) = self.image_view.as_ref().and_then(|v| v.upgrade()) else {
+        let Some(image_view) = self.image_view.as_ref().and_then(WeakEntity::upgrade) else {
             return div().into_any_element();
         };
 
@@ -909,12 +910,12 @@ impl ToolbarItemView for ImageViewToolbarControls {
         cx: &mut Context<Self>,
     ) -> ToolbarItemLocation {
         self.image_view = None;
-        self._subscription = None;
+        self.subscription = None;
         self.zoom_editor = None;
-        self._zoom_subscription = None;
+        self.zoom_subscription = None;
 
-        if let Some(item) = active_pane_item.and_then(|i| i.downcast::<ImageView>()) {
-            self._subscription = Some(cx.observe(&item, |_, _, cx| {
+        if let Some(item) = active_pane_item.and_then(<dyn ItemHandle>::downcast::<ImageView>) {
+            self.subscription = Some(cx.observe(&item, |_, _, cx| {
                 cx.notify();
             }));
             self.image_view = Some(item.downgrade());

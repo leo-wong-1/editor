@@ -1,11 +1,5 @@
-//! Visual-only motion for pane layout changes (split, close, move, swap, zoom).
-//!
-//! Layout always jumps to its final state, so panes keep their cached frames and
-//! nothing re-lays out per frame. Each pane gets a spring-driven "presented" rect
-//! that travels from where it was drawn toward its final bounds, and an overlay
-//! painted over the panes fakes the card being there: background covers the part
-//! of the final bounds the card hasn't reached, and flat card colour fills where it
-//! hangs past them.
+//! Visual-only pane layout motion: layout jumps to its final state and a spring-driven overlay
+//! fakes each card travelling there, so panes keep cached frames and nothing re-lays out.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -182,10 +176,8 @@ impl PaneMotion {
         self.region = None;
     }
 
-    /// Consumes this frame's recorded panes and advances to `now`. Returns whether
-    /// anything is still moving. A region change (window resize, dock toggle) or a
-    /// pressed pointer snaps everything; so does the first frame. Zooming in or out
-    /// (`zoomed` flips) animates even though the region changes with it.
+    /// A region change, pressed pointer or first frame snaps everything, except that a zoom flip
+    /// animates though the region changes with it.
     fn update(&mut self, region: Bounds<Pixels>, zoomed: bool, now: Instant) -> bool {
         let zoom_changed = self.zoomed != zoomed;
         self.zoomed = zoomed;
@@ -220,9 +212,8 @@ impl PaneMotion {
         active
     }
 
-    /// Reconciles this frame's recorded panes with the tracks, keeping the
-    /// recording buffer's capacity. On a zoom change the zoomed pane travels raised
-    /// between its rects, and panes it covered or uncovered just vanish or appear.
+    /// Keeps the recording buffer's capacity. On a zoom change the zoomed pane travels raised;
+    /// panes it covered or uncovered just vanish or appear.
     fn recorded_into_tracks(&mut self, unchanged: bool, snap: bool, zoom_changed: bool) {
         if unchanged {
             for ((_, _, strip), track) in self.recorded.drain(..).zip(&mut self.tracks) {
@@ -322,12 +313,8 @@ pub(crate) fn record_bounds(motion: Rc<RefCell<PaneMotion>>, id: EntityId, strip
         .size_full()
 }
 
-/// Paints `motion`'s overlay after the group's panes (which record their bounds
-/// during prepaint), keeping frames coming while anything moves. `backdrop` is
-/// what shows between the group's cards; `zoomed` says one pane is shown zoomed.
-/// Deferred so it escapes ancestor clipping and paints over neighbours: an
-/// unzooming pane shrinks from the whole area, over docks and the sidebar, back
-/// into a group that may be clipped to the center column.
+/// Deferred so it escapes ancestor clipping: an unzooming pane shrinks from the whole area, over
+/// docks and the sidebar, into a group that may be clipped to the center column.
 pub(crate) fn render_overlay(motion: Rc<RefCell<PaneMotion>>, backdrop: Hsla, zoomed: bool) -> impl IntoElement {
     let card = theme::theme().colors().editor_background;
     deferred(

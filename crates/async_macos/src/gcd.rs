@@ -48,8 +48,6 @@ const IDLE: u8 = 0;
 const ARMED: u8 = 1;
 const CLOSED: u8 = 2;
 
-/// Readiness of one direction of a file descriptor.
-///
 /// The source is level triggered, so it stays suspended (`IDLE`) until a poll
 /// hits `WouldBlock`, and suspends itself again when it fires.
 struct Readiness {
@@ -231,8 +229,6 @@ impl AsyncWrite for AsyncFd {
     }
 }
 
-/// Reaps a child process when it exits and hands out its status.
-///
 /// The watcher keeps itself alive until the process is reaped, so dropping the
 /// handle never leaves a zombie.
 pub(crate) struct ProcessExit {

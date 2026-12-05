@@ -159,12 +159,7 @@ fn expression(r: &mut Reader<'_>, nodes: &mut Vec<RailroadNode>) -> Result<usize
     }
 }
 
-/// Parses `railroad-beta` `src` as Pele's `parseIr` does, with each rule's definition built into
-/// `nodes`.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// As Pele's `parseIr`, with each rule's definition built into `nodes`.
 pub(crate) fn parse_ir(src: &str, nodes: &mut Vec<RailroadNode>) -> Result<Grammar<RailroadRule>, Error> {
     parse_grammar(src, IR_TOKENS, t::TITLE, unescape, |r| {
         let name = r.expect(t::ID)?.to_owned();

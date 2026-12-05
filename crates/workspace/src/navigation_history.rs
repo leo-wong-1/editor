@@ -253,7 +253,7 @@ impl Workspace {
     }
 
     pub(super) fn remember_navigation_history_path(&mut self, project_path: &ProjectPath, cx: &App) -> bool {
-        if self.restoring_workspace {
+        if self.restoring {
             return false;
         }
         let Some(absolute_path) = self.project.read(cx).absolute_path(project_path, cx) else {
@@ -290,8 +290,7 @@ impl Workspace {
         self.navigate_history_impl(NavigationMode::Normal, window, &mut |history, _cx| history.pop_tag(mode), cx)
     }
 
-    /// Walks the shared history to the next entry that moves the user, revealing
-    /// its tab in whichever pane (and mode) holds it, or reopening a closed file in
+    /// Reveals the target's tab in whichever pane and mode holds it, or reopens a closed file in
     /// the last active center pane.
     fn navigate_history_impl(
         &mut self,
@@ -301,9 +300,8 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Task<Result<()>> {
         let mut history = self.nav_history.clone();
-        // Where the user is now goes on the opposite stack (back <-> forward). Only
-        // this is recorded: activating the target must not record what its pane
-        // showed before, since the user was never there.
+        // Only where the user is now is recorded on the opposite stack: what the target's pane
+        // showed before activating it was never visited.
         let current_item = self.last_content_pane.upgrade().and_then(|pane| pane.read(cx).active_item());
         if let Some(current_item) = &current_item {
             history.set_mode(mode);
@@ -344,7 +342,7 @@ impl Workspace {
             .unwrap_or_else(|| self.active_pane.clone());
         self.reveal_pane(&pane, window, cx);
         let pane = pane.downgrade();
-        let open_by_project_path = self.load_path(project_path.clone(), window, cx);
+        let open_by_project_path = self.load_path(&project_path, window, cx);
         cx.spawn_in(window, async move |workspace, cx| {
             let open_by_project_path = open_by_project_path.await;
             let mut navigated = false;
@@ -358,7 +356,7 @@ impl Workspace {
                     pane.update_in(cx, |pane, window, cx| {
                         let item = pane.open_item(
                             project_entry_id,
-                            project_path,
+                            &project_path,
                             true,
                             entry.is_preview,
                             true,

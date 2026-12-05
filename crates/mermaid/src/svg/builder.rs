@@ -44,10 +44,8 @@ pub(crate) fn esc(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Escapes text that is only ever read as text: a tooltip, an accessible name, a `data-id`.
-/// Entity codes become their characters first. A value that was checked before it is written,
-/// such as a style, a color, or a URL, goes through [`esc`] instead, so what was checked is what
-/// is written.
+/// For text only read as text; entity codes are decoded first. Checked values (styles, colors,
+/// URLs) go through [`esc`] instead, so what was checked is what is written.
 pub(crate) fn esc_text(text: &str) -> Cow<'_, str> {
     match decode(text) {
         Cow::Borrowed(text) => esc(text),

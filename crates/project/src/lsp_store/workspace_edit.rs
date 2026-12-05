@@ -111,15 +111,8 @@ impl LocalLspStore {
                 let mut range = snapshot.clip_point_utf16(range.start, Bias::Left)
                     ..snapshot.clip_point_utf16(range.end, Bias::Left);
 
-                // Combine any LSP edits that are adjacent.
-                //
-                // Also, combine LSP edits that are separated from each other by only
-                // a newline. This is important because for some code actions,
-                // Rust-analyzer rewrites the entire buffer via a series of edits that
-                // are separated by unchanged newline characters.
-                //
-                // In order for the diffing logic below to work properly, any edits that
-                // cancel each other out must be combined into one.
+                // Merge adjacent edits and ones separated only by a newline (rust-analyzer rewrites whole buffers
+                // that way), so edits that cancel out are combined before the diff below.
                 while let Some((next_range, next_text)) = lsp_edits.peek() {
                     if next_range.start.0 > range.end {
                         if next_range.start.0.row > range.end.row + 1
@@ -137,9 +130,7 @@ impl LocalLspStore {
                     lsp_edits.next();
                 }
 
-                // For multiline edits, perform a diff of the old and new text so that
-                // we can identify the changes more precisely, preserving the locations
-                // of any anchors positioned in the unchanged regions.
+                // Diff multiline edits so anchors in unchanged regions keep their positions.
                 if range.end.row > range.start.row {
                     let offset = range.start.to_offset(&snapshot);
                     let old_text = snapshot.text_for_range(range).collect::<String>();
@@ -219,9 +210,8 @@ impl LocalLspStore {
                     let target_abs_path =
                         op.new_uri.to_file_path().map_err(|()| anyhow!("can't convert URI to path"))?;
 
-                    // An LSP "rename symbol" can also rename the file, with the text edit
-                    // applied only to the in-memory buffer. Persist it before renaming, or
-                    // fs.rename moves the stale on-disk content and the files' contents swap.
+                    // A rename-symbol file rename edits only the in-memory buffer; save it first or fs.rename moves
+                    // stale disk content and the files' contents swap.
                     let dirty_buffer = this.update(cx, |this, cx| {
                         let project_path =
                             this.worktree_store().read(cx).project_path_for_absolute_path(&source_abs_path, cx)?;
@@ -247,11 +237,8 @@ impl LocalLspStore {
 
                     fs.rename(&source_abs_path, &target_abs_path, options).await?;
 
-                    // Preserve the entry id across the rename so an open buffer follows it
-                    // to the new path, instead of being stranded at the old path when the
-                    // filesystem watcher reports the deletion before the creation. Only a
-                    // rename within one worktree can do this; anything else falls back to
-                    // the watcher.
+                    // Keep the entry id so an open buffer follows to the new path even if the watcher reports deletion
+                    // before creation; only possible within one worktree, otherwise the watcher handles it.
                     let refresh = this.update(cx, |this, cx| {
                         let (source_worktree, source_rel_path) =
                             this.worktree_store().read(cx).find_worktree(&source_abs_path, cx)?;
@@ -261,7 +248,7 @@ impl LocalLspStore {
                             return None;
                         }
                         target_worktree.update(cx, |worktree, cx| {
-                            Some(worktree.refresh_entry(target_rel_path, Some(source_rel_path), cx))
+                            Some(worktree.refresh_entry(target_rel_path, Some(&source_rel_path), cx))
                         })
                     });
                     if let Some(refresh) = refresh {

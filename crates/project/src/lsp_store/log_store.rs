@@ -397,7 +397,7 @@ impl LogStore {
                                         log_store.add_language_server_trace(
                                             &server_key,
                                             message,
-                                            verbose_info.clone(),
+                                            verbose_info.as_deref(),
                                             cx,
                                         );
                                     }
@@ -494,7 +494,7 @@ impl LogStore {
         &mut self,
         key: &LanguageServerLogKey,
         message: &str,
-        verbose_info: Option<String>,
+        verbose_info: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Option<()> {
         let language_server_state = self.get_language_server_state(key)?;
@@ -505,10 +505,10 @@ impl LogStore {
             TraceMessage { message: message.trim().to_owned(), is_verbose: false },
             TraceValue::Messages,
         ) {
-            if let Some(verbose_message) = verbose_info.as_ref() {
+            if let Some(verbose_message) = verbose_info {
                 Self::push_new_message(
                     log_lines,
-                    TraceMessage { message: verbose_message.clone(), is_verbose: true },
+                    TraceMessage { message: verbose_message.to_owned(), is_verbose: true },
                     TraceValue::Verbose,
                 );
             }

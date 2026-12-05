@@ -7,16 +7,14 @@ use super::tokens::Pattern;
 use super::tokens::TokenType;
 use super::tokens::acc_descr_head;
 
-/// The common `accDescr` token type, named `name` (Pele's default is `ACC_DESCR`). Lexing goes
-/// on after an `accDescr {` that never closes, and each one would otherwise read to the end of
-/// the text.
+/// Memoized, since lexing goes on after an unclosed `accDescr {` and each one would otherwise
+/// read to the end of the text.
 pub(crate) const fn acc_descr(name: &'static str) -> TokenType {
     TokenType { name, pattern: Pattern::Scan(scan), ..ACC_DESCR }
 }
 
-/// The braced form scans for its closing brace. Once none is found there is none further on, so
-/// later braced descriptions fail without scanning the rest of the text again. `memo[0]` is 1
-/// once a brace was found unclosed.
+/// Once no closing brace is found there is none further on, so `memo[0]` records it and later
+/// braced descriptions fail without rescanning.
 fn scan(src: &str, at: usize, memo: &mut Memo) -> Option<usize> {
     let (end, braced) = acc_descr_head(src, at)?;
     if !braced {

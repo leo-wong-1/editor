@@ -1,10 +1,5 @@
-//! Handling of `client/registerCapability` and `client/unregisterCapability` requests,
-//! which let language servers toggle their capabilities at runtime.
-//!
-//! Multiple registrations of the same capability may coexist: the most recent one is
-//! "active" and mirrored into the server's [`lsp_types::ServerCapabilities`], while the rest
-//! (including the statically declared capability, if any) are kept to be restored when
-//! the active registration is unregistered.
+//! The most recent registration of a capability is active and mirrored into `ServerCapabilities`;
+//! the rest (including the static one) are kept to restore when it is unregistered.
 
 use std::sync::Arc;
 
@@ -128,9 +123,8 @@ impl LspStore {
         })
     }
 
-    /// Returns `true` when the registration changed the server's active capability value:
-    /// duplicate-ID replacements of non-active registrations and (re-)registrations with
-    /// options identical to the active ones do not.
+    /// `true` only when the active capability value changed; non-active replacements and identical
+    /// re-registrations don't.
     fn register_dynamic_capability<T: Clone + PartialEq>(
         &mut self,
         server: &LanguageServer,
@@ -251,7 +245,7 @@ impl LspStore {
                         let notify = {
                             let local_lsp_store = &mut self.local;
                             let caps = serde_json::from_value(options)?;
-                            local_lsp_store.on_lsp_did_change_watched_files(server_id, &reg.id, caps, cx);
+                            local_lsp_store.on_lsp_did_change_watched_files(server_id, &reg.id, &caps, cx);
                             true
                         };
                         if notify {
@@ -260,7 +254,7 @@ impl LspStore {
                     }
                 }
                 "workspace/didChangeConfiguration" => {
-                    // Ignore payload since we notify clients of setting changes unconditionally, relying on them pulling the latest settings.
+                    // Payload ignored: setting changes are always notified and clients pull the latest settings.
                 }
                 "workspace/didChangeWorkspaceFolders" => {
                     // In this case register options is an empty object, we can ignore it
@@ -571,7 +565,7 @@ impl LspStore {
                             if supports_workspace_diagnostics(&caps)
                                 && let Some(task) = lsp_workspace_diagnostics_refresh(
                                     Some(registration_id.clone()),
-                                    caps,
+                                    &caps,
                                     Arc::clone(&server),
                                     cx,
                                 )
@@ -674,7 +668,7 @@ impl LspStore {
     pub(super) fn unregister_server_capabilities(
         &mut self,
         server_id: LanguageServerId,
-        params: lsp_types::UnregistrationParams,
+        params: &lsp_types::UnregistrationParams,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let server = self.language_server_for_id(server_id).with_context(|| format!("no server {server_id} found"))?;
@@ -691,7 +685,7 @@ impl LspStore {
                     }
                 }
                 "workspace/didChangeConfiguration" => {
-                    // Ignore payload since we notify clients of setting changes unconditionally, relying on them pulling the latest settings.
+                    // Payload ignored: setting changes are always notified and clients pull the latest settings.
                 }
                 "workspace/didChangeWorkspaceFolders" => {
                     self.unregister_dynamic_capability(
@@ -857,7 +851,7 @@ impl LspStore {
                             workspace_diagnostics_refresh_tasks.remove(&Some(unreg.id.clone()));
                         }
 
-                        self.clear_unregistered_diagnostics(server_id, SharedString::from(unreg.id.clone()), cx)?;
+                        self.clear_unregistered_diagnostics(server_id, &SharedString::from(unreg.id.clone()), cx)?;
                     }
                 }
                 "textDocument/documentColor" => {
@@ -1014,8 +1008,7 @@ fn parse_text_document_registration(
         .and_then(|options| options.document_selector))
 }
 
-// Registration with registerOptions as null, should fallback to true.
-// https://github.com/microsoft/vscode-languageserver-node/blob/d90a87f9557a0df9142cfb33e251cfa6fe27d970/client/src/common/client.ts#L2133
+// Null registerOptions means enabled, matching vscode-languageserver-node.
 fn parse_register_capabilities<T: DeserializeOwned>(
     register_options: Option<serde_json::Value>,
 ) -> Result<OneOf<bool, T>> {

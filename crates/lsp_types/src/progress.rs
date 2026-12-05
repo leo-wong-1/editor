@@ -34,31 +34,18 @@ pub struct WorkDoneProgressParams {
 #[derive(Debug, PartialEq, Eq, Default, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkDoneProgressBegin {
-    /// Mandatory title of the progress operation. Used to briefly inform
-    /// about the kind of operation being performed.
-    /// Examples: "Indexing" or "Linking dependencies".
+    /// Briefly tells the kind of operation, e.g. "Indexing".
     pub title: String,
 
-    /// Controls if a cancel button should show to allow the user to cancel the
-    /// long running operation. Clients that don't support cancellation are allowed
-    /// to ignore the setting.
+    /// Clients that don't support cancellation may ignore this.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cancellable: Option<bool>,
 
-    /// Optional, more detailed associated progress message. Contains
-    /// complementary information to the `title`.
-    ///
-    /// Examples: "3/25 files", "project/src/module2", "node_modules/some_dep".
-    /// If unset, the previous progress message (if any) is still valid.
+    /// Complements `title`, e.g. "3/25 files"; if unset, the previous message is still valid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 
-    /// Optional progress percentage to display (value 100 is considered 100%).
-    /// If not provided infinite progress is assumed and clients are allowed
-    /// to ignore the `percentage` value in subsequent in report notifications.
-    ///
-    /// The value should be steadily rising. Clients are free to ignore values
-    /// that are not following this rule. The value range is [0, 100].
+    /// In [0, 100] and steadily rising; if absent, progress is infinite.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percentage: Option<u32>,
 }
@@ -66,25 +53,15 @@ pub struct WorkDoneProgressBegin {
 #[derive(Debug, PartialEq, Eq, Default, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkDoneProgressReport {
-    /// Controls if a cancel button should show to allow the user to cancel the
-    /// long running operation. Clients that don't support cancellation are allowed
-    /// to ignore the setting.
+    /// Clients that don't support cancellation may ignore this.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cancellable: Option<bool>,
 
-    /// Optional, more detailed associated progress message. Contains
-    /// complementary information to the `title`.
-    /// Examples: "3/25 files", "project/src/module2", "node_modules/some_dep".
-    /// If unset, the previous progress message (if any) is still valid.
+    /// Complements `title`, e.g. "3/25 files"; if unset, the previous message is still valid.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
 
-    /// Optional progress percentage to display (value 100 is considered 100%).
-    /// If not provided infinite progress is assumed and clients are allowed
-    /// to ignore the `percentage` value in subsequent in report notifications.
-    ///
-    /// The value should be steadily rising. Clients are free to ignore values
-    /// that are not following this rule. The value range is [0, 100].
+    /// In [0, 100] and steadily rising; if absent, progress is infinite.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percentage: Option<u32>,
 }
@@ -92,10 +69,7 @@ pub struct WorkDoneProgressReport {
 #[derive(Debug, PartialEq, Eq, Default, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkDoneProgressEnd {
-    /// Optional, more detailed associated progress message. Contains
-    /// complementary information to the `title`.
-    /// Examples: "3/25 files", "project/src/module2", "node_modules/some_dep".
-    /// If unset, the previous progress message (if any) is still valid.
+    /// Complements `title`, e.g. "3/25 files"; if unset, the previous message is still valid.
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
 }

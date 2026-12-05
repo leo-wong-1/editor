@@ -35,6 +35,13 @@
   as text. Wrapping breaks at spaces, between Chinese/Japanese characters,
   at zero-width spaces, and at soft hyphens (shown as `-` only at a break);
   a label of several lines uses a 1.3 line height.
+- Flowchart edge layout (`layout/layered.rs`) trades goals in this order:
+  lines can be told apart (`spread`, `assign_tracks`), fewest crossings
+  (`reduce_crossings`), shortest and simplest routes (`align_labels`,
+  `straighten`, `settle`, `snap`), meeting the middle of a side (`settle`),
+  balance, source order of nodes, then compactness.
+- Edge endpoints are checked once on entry (`layered`, `orient`, `rank`) and
+  every array is sized from the graph it indexes, so indexing needs no checks.
 - Sankey links are filled with source-to-target gradients by default; since
   each SVG is rasterized alone, the fixed gradient ids cannot clash.
 - Diagrams render at their natural size times the fence scale

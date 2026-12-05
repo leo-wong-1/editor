@@ -152,7 +152,7 @@ impl ProjectDiff {
 
         if let Some(entry) = entry {
             project_diff.update(cx, |project_diff, cx| {
-                project_diff.move_to_entry(entry, window, cx);
+                project_diff.move_to_entry(&entry, window, cx);
             });
         }
     }
@@ -172,6 +172,7 @@ impl ProjectDiff {
         Self::new_impl(branch_diff, project, workspace, window, cx)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new_impl(
         branch_diff: Entity<diff_buffer_list::DiffBufferList>,
         project: Entity<Project>,
@@ -201,6 +202,7 @@ impl ProjectDiff {
         Self::from_diff(diff, workspace, cx)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn from_diff(diff: Entity<DiffMultibuffer>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
         let diff_event_subscription = cx.subscribe(&diff, |_, _, event: &EditorEvent, cx| {
             if event == &(EditorEvent::SelectionsChanged { local: true }) {
@@ -222,10 +224,10 @@ impl ProjectDiff {
     }
 
     fn set_repo(&self, repo: Option<Entity<Repository>>, cx: &mut Context<Self>) {
-        self.diff.update(cx, |diff, cx| diff.set_repo(repo.clone(), cx));
+        self.diff.update(cx, |diff, cx| diff.set_repo(repo, cx));
     }
 
-    pub(crate) fn move_to_entry(&self, entry: GitStatusEntry, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_to_entry(&self, entry: &GitStatusEntry, window: &mut Window, cx: &mut Context<Self>) {
         self.diff.update(cx, |diff, cx| diff.move_to_entry(entry, window, cx));
     }
 

@@ -37,12 +37,10 @@ use crate::persistence::model::SessionWorkspace;
 use crate::persistence::recent_project_workspaces;
 
 impl Workspace {
-    /// Bypass the serialization throttle and write the workspace state now.
-    /// Returns a task the caller can await to ensure the write completes before
-    /// the process exits.
+    /// Await the task to ensure the write completes before the process exits.
     fn flush_serialization(&mut self, window: &Window, cx: &Context<Self>) -> Task<()> {
-        self._schedule_serialize_workspace.take();
-        self._serialize_workspace_task.take();
+        self.scheduled_serialize.take();
+        self.serialize_task.take();
         self.serialize_workspace_internal(window, cx)
     }
 
@@ -54,7 +52,7 @@ impl Workspace {
     /// Writes this workspace's state to `.ed/workspace.json` in its first root
     /// folder. Workspaces without root folders aren't persisted.
     pub(super) fn serialize_workspace_internal(&mut self, window: &Window, cx: &Context<Self>) -> Task<()> {
-        if self.restoring_workspace {
+        if self.restoring {
             return Task::ready(());
         }
         let Some(location) = self.project_location(cx) else {
@@ -63,27 +61,6 @@ impl Workspace {
         let Some(root) = location.paths.into_iter().next() else {
             return Task::ready(());
         };
-
-        fn build_serialized_pane_group(
-            pane_group: &Member,
-            workspace: &Workspace,
-            window: &Window,
-            cx: &App,
-        ) -> SerializedPaneGroup {
-            match pane_group {
-                Member::Axis(PaneAxis { axis, members, flexes, bounding_boxes: _ }) => SerializedPaneGroup::Group {
-                    axis: *axis,
-                    children: members
-                        .iter()
-                        .map(|member| build_serialized_pane_group(member, workspace, window, cx))
-                        .collect::<Vec<_>>(),
-                    flexes: Some(flexes.lock().clone()),
-                },
-                Member::Pane(pane_handle) => {
-                    SerializedPaneGroup::Pane(serialize_pane_handle(pane_handle, workspace, window, cx))
-                }
-            }
-        }
 
         let serialized_workspace = SerializedWorkspace {
             center_group: build_serialized_pane_group(&self.center.root, self, window, cx),
@@ -135,7 +112,7 @@ impl Workspace {
                 if matches!(workspace.terminal_layout, TerminalLayout::Pending(_)) {
                     workspace.terminal_layout = TerminalLayout::Pending(terminal_layout);
                 }
-                workspace.restoring_workspace = true;
+                workspace.restoring = true;
             })?;
             let project = workspace.read_with(cx, |workspace, _| workspace.project().clone())?;
 
@@ -210,7 +187,7 @@ impl Workspace {
                     });
                 }
 
-                workspace.restoring_workspace = false;
+                workspace.restoring = false;
                 cx.notify();
             })?;
 
@@ -283,9 +260,7 @@ pub(super) fn open_items(
                         .update(cx, |project, cx| project.resolve_abs_path(abs_path.to_string_lossy().as_ref(), cx))
                 });
 
-                // We only want to open file paths here. If one of the items
-                // here is a directory, it was already opened further above
-                // with a `find_or_create_worktree`.
+                // Directories were already opened above with `find_or_create_worktree`.
                 if let Ok(task) = abs_path_task
                     && task.await.is_none_or(|p| p.is_file())
                 {
@@ -347,6 +322,27 @@ pub async fn restore_workspace(
     Ok(window_handle)
 }
 
+fn build_serialized_pane_group(
+    pane_group: &Member,
+    workspace: &Workspace,
+    window: &Window,
+    cx: &App,
+) -> SerializedPaneGroup {
+    match pane_group {
+        Member::Axis(PaneAxis { axis, members, flexes, bounding_boxes: _ }) => SerializedPaneGroup::Group {
+            axis: *axis,
+            children: members
+                .iter()
+                .map(|member| build_serialized_pane_group(member, workspace, window, cx))
+                .collect::<Vec<_>>(),
+            flexes: Some(flexes.lock().clone()),
+        },
+        Member::Pane(pane_handle) => {
+            SerializedPaneGroup::Pane(serialize_pane_handle(pane_handle, workspace, window, cx))
+        }
+    }
+}
+
 fn serialize_pane_handle(
     pane_handle: &Entity<Pane>,
     workspace: &Workspace,
@@ -356,10 +352,8 @@ fn serialize_pane_handle(
     let (items, active, pinned_count, zoomed) = {
         let pane = pane_handle.read(cx);
         let active_item_id = pane.active_item().map(|item| item.item_id());
-        // Pinned tabs are the leading tabs of a pane, so the pinned count has to
-        // shrink along with every pinned item that is dropped here. Otherwise a
-        // tab that was not pinned would take the dropped item's slot and come
-        // back pinned on the next restore.
+        // Pinned tabs lead the pane, so shrink the count per dropped pinned item, or an unpinned
+        // tab would come back pinned on the next restore.
         let pinned_region = 0..pane.pinned_count();
         let mut pinned_count = pane.pinned_count();
         let items = pane

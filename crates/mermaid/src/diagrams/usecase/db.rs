@@ -471,12 +471,7 @@ fn text(parts: &[&str]) -> String {
     parts.concat()
 }
 
-/// Resolves what the parser read into a model: which ids are actors, use cases, boundaries,
-/// JSON nodes, or edges, in what order they appear, and whether the statements about them agree.
-///
-/// # Errors
-///
-/// Returns Mermaid's semantic error for the first statement that disagrees with another.
+/// Fails with Mermaid's semantic error for the first statement that disagrees with another.
 #[expect(clippy::too_many_lines, reason = "mirrors Pele's resolveUsecase")]
 pub(crate) fn resolve_usecase(src: &str, drafts: Drafts, title: Option<&str>) -> Result<UsecaseModel, Error> {
     let mut symbols: BTreeMap<String, Origin> = BTreeMap::new();

@@ -285,10 +285,8 @@ impl RenderedLine {
         source_index_for_rendered_index(&self.source_mappings, self.source_end, rendered_index)
     }
 
-    /// Returns the source index for use as an exclusive range end at a word/selection boundary.
-    /// When the rendered index is exactly at the start of a segment with a gap from the previous
-    /// segment (e.g., after stripped markdown syntax like backticks), this returns the end of the
-    /// previous segment rather than the start of the current one.
+    /// At the start of a segment that follows a gap (stripped syntax like backticks), this returns
+    /// the previous segment's end rather than the current segment's start.
     fn source_index_for_exclusive_rendered_end(&self, rendered_index: usize) -> usize {
         if rendered_index >= self.layout.len() {
             return self.source_end;
@@ -389,8 +387,6 @@ pub(crate) fn rendered_index_for_source_index(
     (mapping.rendered_index + source_index.saturating_sub(mapping.source_index)).min(segment_end)
 }
 
-/// Returns the source index for a rendered index below the line's rendered length.
-///
 /// Rendered text can be longer than its source, so the result is kept within the source of
 /// the segment containing the index.
 fn source_index_for_rendered_index(mappings: &[SourceMapping], source_end: usize, rendered_index: usize) -> usize {
@@ -403,11 +399,8 @@ fn source_index_for_rendered_index(mappings: &[SourceMapping], source_end: usize
     (mapping.source_index + (rendered_index - mapping.rendered_index)).min(segment_source_end)
 }
 
-/// Records where `text`, rendered from `source_range`, starts in a line.
-///
-/// Within a mapping, a rendered index and its source index advance together. Text longer than
-/// its source, such as dashes substituted for a run of hyphens, would run out of source that
-/// way, so each of its characters gets a mapping of its own.
+/// Text longer than its source (dashes substituted for hyphens) would run out of source if
+/// indices advanced together, so each of its characters gets its own mapping.
 // lint: expect(misplaced_item) builds the SourceMapping list the lookups here read; their tests use it
 pub(crate) fn push_source_mappings(
     mappings: &mut Vec<SourceMapping>,
@@ -494,7 +487,7 @@ pub(crate) struct RenderedFootnoteRef {
 impl RenderedText {
     /// Joins the texts of consecutive blocks, which cover only part of a
     /// document ending at `document_end`.
-    pub(crate) fn concat(texts: Vec<RenderedText>, document_end: usize) -> Self {
+    pub(crate) fn concat(texts: &[RenderedText], document_end: usize) -> Self {
         Self {
             lines: texts.iter().flat_map(|text| text.lines.iter().cloned()).collect(),
             links: texts.iter().flat_map(|text| text.links.iter().cloned()).collect(),

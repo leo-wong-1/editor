@@ -170,7 +170,7 @@ impl<M: ManagedView> Element for RightClickMenu<M> {
                 if this.size_full {
                     style.size = Size::full();
                 }
-                let layout_id = window.request_layout(style, menu_layout_id.into_iter().chain(child_layout_id), cx);
+                let layout_id = window.request_layout(&style, menu_layout_id.into_iter().chain(child_layout_id), cx);
 
                 (layout_id, RequestLayoutState { child_layout_id, child_element, menu_element })
             },
@@ -259,12 +259,8 @@ impl<M: ManagedView> Element for RightClickMenu<M> {
                             })
                             .detach();
 
-                        // Since menus are rendered in a deferred fashion, their focus handles are
-                        // not linked in the dispatch tree until after the deferred draw callback
-                        // runs. We need to wait for that to happen before focusing it, so that
-                        // calling `contains_focused` on the parent's focus handle returns `true`
-                        // when the menu is focused. This prevents the pane's tab bar buttons from
-                        // flickering when opening menus.
+                        // Deferred menus join the dispatch tree only after the deferred draw, so
+                        // focus next frame to keep tab bar buttons from flickering.
                         let focus_handle = new_menu.focus_handle(cx);
                         window.on_next_frame(move |window, _cx| {
                             window.on_next_frame(move |window, cx| {

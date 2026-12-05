@@ -1,8 +1,5 @@
-//! The body of a `json` node: a JSON object whose keys keep the order they were written in, with
-//! the errors Node's `JSON.parse` reports. Port of Pele's `src/diagrams/usecase/json.ts`.
-//!
-//! Pele parses with `JSON.parse` and walks the text again for its key order. This reads the text
-//! once, as V8's JSON parser does, and reports V8's messages at V8's positions.
+//! Key-ordered JSON object with Node's `JSON.parse` errors, read in one pass as V8 does, at V8's
+//! positions. Port of Pele's `src/diagrams/usecase/json.ts`.
 
 use std::mem;
 
@@ -47,13 +44,8 @@ impl JsonDoc {
     }
 }
 
-/// Parses the body of a `json` node. `origin` is the line and column the text starts at in the
-/// diagram.
-///
-/// # Errors
-///
-/// Returns `Invalid JSON: <V8's message>` at the position V8 names, mapped into the diagram, or
-/// an error when the root is not an object.
+/// `origin` is where the text starts in the diagram; errors carry V8's message at V8's position,
+/// mapped into the diagram.
 pub(crate) fn parse_ordered_json(text: &str, origin: (u32, u32)) -> Result<JsonDoc, Error> {
     let (line, column) = origin;
     let doc = match V8::parse(text) {

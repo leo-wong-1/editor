@@ -116,20 +116,13 @@ struct OpenFolderEntry {
 #[derive(Clone, Debug)]
 enum ProjectPickerEntry {
     Header(SharedString),
-    /// A currently open folder from the active workspace's "Current Folders" section.
-    ///
-    /// `index` points into `RecentProjectsDelegate::open_folders`, and `positions` stores the
-    /// fuzzy-match highlight positions for rendering the folder name.
+    /// `index` points into `RecentProjectsDelegate::open_folders`; `positions` are the
+    /// fuzzy-match highlights.
     OpenFolder {
         index: usize,
         positions: Vec<usize>,
     },
-    /// A workspace from the recent-project database's "Recent Projects" section.
-    ///
-    /// The match's `candidate_id` indexes into `RecentProjectsDelegate::workspaces`. Confirming
-    /// one opens that recent workspace in either the current window or a new window, depending on
-    /// whether the picker was invoked for new-window behavior and whether this was a primary or
-    /// secondary confirm.
+    /// `candidate_id` indexes `RecentProjectsDelegate::workspaces`.
     RecentProject(StringMatch),
 }
 
@@ -556,13 +549,8 @@ impl RecentProjectsDelegate {
         .detach();
     }
 
-    /// Returns the new selection index after the entry at `deleted_index`
-    /// is removed.
-    ///
-    /// - Prefers the nearest entry matching `prefer_section` so the user
-    ///   stays in the same section they were navigating.
-    /// - Falls back to any other selectable entry so the picker doesn't
-    ///   land on a header.
+    /// Prefers the nearest entry in `prefer_section` so the user stays in that
+    /// section, else any selectable entry so the picker doesn't land on a header.
     fn replacement_index_after_deletion(
         &self,
         deleted_index: usize,
@@ -668,9 +656,8 @@ impl RecentProjectsDelegate {
         !self.is_current_workspace(workspace, cx) && !self.is_open_folder(workspace)
     }
 
-    /// A row of circles, one per theme accent colour, starting on the menu's
-    /// text edge, setting the window's border colour; the picked one is
-    /// ringed, and clicking it again clears the colour.
+    /// One circle per theme accent sets the window's border colour; clicking the
+    /// ringed, picked one again clears it.
     fn render_border_colors(&self, cx: &Context<Picker<Self>>) -> impl IntoElement + use<> {
         let theme = theme::theme();
         let current = self.workspace.upgrade().and_then(|workspace| workspace.read(cx).border_color());
@@ -990,7 +977,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                 let mut path_start_offset = 0;
                 let (match_labels, paths): (Vec<_>, Vec<_>) = identity_paths
                     .ordered_paths()
-                    .map(|p| p.compact())
+                    .map(util::paths::PathExt::compact)
                     .map(|path| {
                         let highlighted_text = highlights_for_path(path.as_ref(), &hit.positions, path_start_offset);
                         path_start_offset += highlighted_text.1.text.len();
@@ -1314,6 +1301,7 @@ pub(crate) fn highlights_for_path(
     )
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 fn open_local_project(workspace: WeakEntity<Workspace>, create_new_window: bool, window: &mut Window, cx: &mut App) {
     use gpui::PathPromptOptions;
     use project::DirectoryLister;

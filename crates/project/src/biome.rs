@@ -1,7 +1,4 @@
-//! Built-in formatting via the Biome CLI (`biome format --stdin-file-path <path>`).
-//!
-//! Each format spawns a short-lived process; Biome is a native binary, so there is
-//! no long-running server to manage.
+//! Built-in formatting via the Biome CLI: a short-lived native process per format, no server to manage.
 
 use std::ffi::OsString;
 use std::path::Path;

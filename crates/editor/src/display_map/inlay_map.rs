@@ -1,9 +1,5 @@
-//! The inlay map. See the [`display_map`][super] docs for an overview of how the inlay map fits
-//! into the rest of the [`DisplayMap`][super::DisplayMap]. Much of the documentation for this
-//! module generalizes to other layers.
-//!
-//! The core of this module is the [`InlayMap`] struct, which maintains a vec of [`Inlay`]s, and
-//! [`InlaySnapshot`], which holds a sum tree of [`Transform`]s.
+//! Inlay map: [`InlayMap`] holds the inlays, [`InlaySnapshot`] a sum tree of [`Transform`]s.
+//! Its structure generalizes to the other display map layers.
 
 use std::cmp;
 use std::cmp::Ordering;
@@ -96,9 +92,6 @@ impl Inlay {
     }
 }
 
-/// Decides where the [`Inlay`]s should be displayed.
-///
-/// See the [`display_map` module documentation](crate::display_map) for more information.
 pub(crate) struct InlayMap {
     snapshot: InlaySnapshot,
     inlays: Vec<Inlay>,
@@ -287,6 +280,7 @@ pub(crate) struct InlayBufferRows<'a> {
     max_buffer_row: MultiBufferRow,
 }
 
+#[expect(clippy::struct_field_names, reason = "inlay_chunks/inlay_chunk mirror buffer_chunks/buffer_chunk")]
 pub(crate) struct InlayChunks<'a> {
     transforms: Cursor<'a, 'static, Transform, Dimensions<InlayOffset, MultiBufferOffset>>,
     buffer_chunks: CustomHighlightsChunks<'a>,
@@ -450,7 +444,7 @@ impl<'a> Iterator for InlayChunks<'a> {
                     inlay_chunk.len()
                 } else if next_inlay_highlight_endpoint == 0 {
                     // Need to take at least one character to make progress
-                    inlay_chunk.chars().next().map_or(1, |c| c.len_utf8())
+                    inlay_chunk.chars().next().map_or(1, char::len_utf8)
                 } else {
                     inlay_chunk.ceil_char_boundary(next_inlay_highlight_endpoint)
                 };
@@ -1146,14 +1140,8 @@ impl InlayPointCursor<'_> {
     }
 }
 
-/// Forward-only cursor that maps buffer-offset ranges to the inlay-point ranges
-/// covering only actual buffer text (excluding inlay text), reusing its tree
-/// position across calls.
-///
-/// This is the streaming equivalent of
-/// [`InlaySnapshot::buffer_offset_to_inlay_ranges`] composed with
-/// [`InlaySnapshot::to_point`]. Because the cursor only seeks forward, callers
-/// must provide ranges with non-decreasing offsets.
+/// Streaming `buffer_offset_to_inlay_ranges` + `to_point`, excluding inlay text; offsets must be
+/// non-decreasing since the cursor only seeks forward.
 pub(crate) struct BufferOffsetToInlayPointCursor<'a> {
     snapshot: &'a InlaySnapshot,
     cursor: Cursor<'a, 'static, Transform, Dimensions<MultiBufferOffset, InlayPoint>>,
@@ -1196,10 +1184,8 @@ impl BufferOffsetToInlayPointCursor<'_> {
                         result.push(start..end);
                     }
 
-                    // Leave the cursor on the transform containing `range.end`
-                    // rather than advancing past it, so a subsequent call with a
-                    // larger (but possibly same-transform) start does not seek
-                    // backward.
+                    // Stay on the transform containing `range.end` so a next call starting in the same transform
+                    // doesn't seek backward.
                     if seg_buffer_end >= range.end {
                         break;
                     }

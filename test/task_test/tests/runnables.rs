@@ -23,7 +23,7 @@ fn line(row: usize, task: &SpawnInTerminal) -> String {
 fn package_json(file: &str) -> PackageJsonData {
     let path = assets().join(file);
     let contents = std::fs::read_to_string(&path).expect("fixture exists");
-    PackageJsonData::new(path.as_path().into(), serde_json::from_str(&contents).expect("valid package.json"))
+    PackageJsonData::new(&path, &serde_json::from_str(&contents).expect("valid package.json"))
 }
 
 #[test]

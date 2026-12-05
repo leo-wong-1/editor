@@ -36,11 +36,8 @@ impl MacDisplay {
         Self::all().find(|screen| screen.id() == id)
     }
 
-    /// The screen the user is working on: the one under the mouse cursor,
-    /// else `NSScreen.mainScreen`. Not `mainScreen` first: without a key
-    /// window (e.g. at launch) it is the menu bar's screen, which stays on the
-    /// primary display unless displays have separate Spaces. `None` without a
-    /// window server connection.
+    /// The screen under the mouse cursor, else `mainScreen`: without a key window (e.g. at launch)
+    /// `mainScreen` is the menu bar's screen. `None` without a window server connection.
     pub(crate) fn main() -> Option<Self> {
         unsafe {
             let mouse: NSPoint = msg_send![class!(NSEvent), mouseLocation];
@@ -65,10 +62,7 @@ impl MacDisplay {
         }
     }
 
-    /// Obtains an iterator over all currently active system displays.
-    ///
-    /// Empty if the system can't list them, e.g. without a window server
-    /// connection.
+    /// Empty if the system can't list them, e.g. without a window server connection.
     pub(crate) fn all() -> impl Iterator<Item = Self> {
         // We're assuming there aren't more than 32 displays connected to the system.
         let mut displays = Vec::with_capacity(32);
@@ -164,9 +158,8 @@ impl PlatformDisplay for MacDisplay {
     }
 }
 
-/// Whether AppKit's bottom-left-origin `frame` contains `point`, matching
-/// `NSMouseInRect` (unflipped): the top edge is in, the bottom edge is not, so
-/// a cursor on the boundary between two stacked screens belongs to one.
+/// Matches unflipped `NSMouseInRect`: top edge in, bottom edge out, so a cursor on the boundary
+/// between two stacked screens belongs to one.
 fn contains_point(frame: NSRect, point: NSPoint) -> bool {
     point.x >= frame.origin.x
         && point.x < frame.origin.x + frame.size.width

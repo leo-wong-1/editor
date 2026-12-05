@@ -1,9 +1,5 @@
-//! The requirement lexer: a state machine equivalent to Mermaid's Jison lexer. Port of Pele's
-//! `src/diagrams/requirement/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes: every delimiter and keyword is
-//! ASCII, and non-ASCII characters are decoded whole wherever `\s` tests them, so token
-//! boundaries match. Each regular expression in Pele is a hand-written matcher below.
+//! A state machine equivalent to Mermaid's Jison lexer, ported from Pele's `requirement/lexer.ts`
+//! on UTF-8 bytes: delimiters are ASCII and non-ASCII decodes whole, so token boundaries match.
 
 use super::tokens::T;
 use crate::text::label::trim;

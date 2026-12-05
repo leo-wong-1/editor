@@ -33,11 +33,7 @@ pub struct CodeLensParams {
     pub partial_result_params: PartialResultParams,
 }
 
-/// A code lens represents a command that should be shown along with
-/// source text, like the number of references, a way to run tests, etc.
-///
-/// A code lens is _unresolved_ when no command is associated to it. For performance
-/// reasons the creation of a code lens and resolving should be done in two stages.
+/// A code lens is _unresolved_ when no command is associated to it; resolving is a separate stage.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeLens {
@@ -57,13 +53,7 @@ pub struct CodeLens {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeLensWorkspaceClientCapabilities {
-    /// Whether the client implementation supports a refresh request sent from the
-    /// server to the client.
-    ///
-    /// Note that this event is global and will force the client to refresh all
-    /// code lenses currently shown. It should be used with absolute care and is
-    /// useful for situation where a server for example detect a project wide
-    /// change that requires such a calculation.
+    /// Forces the client to refresh all code lenses currently shown, so use it sparingly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refresh_support: Option<bool>,
 }

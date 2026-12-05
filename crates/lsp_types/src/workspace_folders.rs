@@ -11,13 +11,7 @@ pub struct WorkspaceFoldersServerCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supported: Option<bool>,
 
-    /// Whether the server wants to receive workspace folder
-    /// change notifications.
-    ///
-    /// If a string is provided, the string is treated as an ID
-    /// under which the notification is registered on the client
-    /// side. The ID can be used to unregister for these events
-    /// using the `client/unregisterCapability` request.
+    /// A string is the registration ID, usable with `client/unregisterCapability`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub change_notifications: Option<OneOf<bool, String>>,
 }

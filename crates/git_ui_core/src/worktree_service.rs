@@ -99,9 +99,7 @@ impl WorktreeCreateTarget {
     }
 }
 
-/// Whether a worktree operation is creating a new one or switching to an
-/// existing one. Controls whether the source workspace's state (dock layout,
-/// open files) is inherited by the destination.
+/// Only creation inherits the source workspace's state (dock layout, open files).
 enum WorktreeOperation {
     Create,
     Switch,
@@ -350,25 +348,15 @@ async fn fetch_remote_for_worktree_base(
     Ok(())
 }
 
-/// Kicks off an async git-worktree creation for each repository. Returns:
-///
-/// - `creation_infos`: a vec of `(repo, new_path, receiver)` tuples.
-/// - `path_remapping`: `(old_work_dir, new_worktree_path)` pairs for remapping editor tabs.
-///
-/// Multiple entries in `git_repos` can be linked worktrees of the *same*
-/// underlying repository (e.g. a project that has both the main checkout and
-/// one of its linked worktrees open as separate ed worktrees). Those entries
-/// resolve to the same target path via [`project::git_store::RepositorySnapshot::path_for_new_linked_worktree`],
-/// so we create the new worktree only once and remap every contributing
-/// work directory onto it. Without this dedup, the second `git worktree add`
-/// fails with "already exists".
+/// Linked worktrees of the same repository resolve to the same target path, so it is
+/// created once and every contributing work dir remaps onto it; else `git worktree add` fails.
 #[allow(clippy::type_complexity)]
 fn start_worktree_creations(
     git_repos: &[Entity<Repository>],
     worktree_name: Option<String>,
     existing_worktree_names: &[String],
     existing_worktree_paths: &FxHashSet<PathBuf>,
-    base_ref: Option<String>,
+    base_ref: Option<&str>,
     cx: &mut gpui::App,
 ) -> anyhow::Result<(Vec<(Entity<Repository>, PathBuf, Receiver<anyhow::Result<()>>)>, Vec<(PathBuf, PathBuf)>)> {
     let mut creation_infos = Vec::new();
@@ -387,13 +375,11 @@ fn start_worktree_creations(
                 anyhow::bail!("A worktree already exists at {}", new_path.display());
             }
             let work_dir = Arc::clone(&repo.work_directory_abs_path);
-            // Only the first repo that resolves to a given target path
-            // actually creates the worktree; subsequent linked worktrees of
-            // the same repository just contribute a path remapping.
+            // Later linked worktrees of the same repository only contribute a remapping.
             let receiver = if scheduled_paths.contains(&new_path) {
                 None
             } else {
-                let target = CreateWorktreeTarget::Detached { base_sha: base_ref.clone() };
+                let target = CreateWorktreeTarget::Detached { base_sha: base_ref.map(str::to_owned) };
                 Some(repo.create_worktree(target, new_path.clone()))
             };
             anyhow::Ok((work_dir, new_path, receiver))
@@ -408,9 +394,8 @@ fn start_worktree_creations(
     Ok((creation_infos, path_remapping))
 }
 
-/// Waits for every in-flight worktree creation to complete. If any
-/// creation fails, all successfully-created worktrees are rolled back
-/// (removed) so the project isn't left in a half-migrated state.
+/// On any failure the created worktrees are removed so the project isn't left
+/// half-migrated.
 async fn await_and_rollback_on_failure(
     creation_infos: Vec<(Entity<Repository>, PathBuf, Receiver<anyhow::Result<()>>)>,
     fs: Arc<Fs>,
@@ -491,8 +476,6 @@ async fn await_and_rollback_on_failure(
     Err(anyhow!(error_message))
 }
 
-/// Handles the `CreateWorktree` action.
-/// Creates a new git worktree, opens the workspace, restores layout and files.
 /// Errors are surfaced to the user via toasts.
 pub fn handle_create_worktree(
     workspace: &mut Workspace,
@@ -526,10 +509,8 @@ fn create_worktree_workspace_inner(
         return Task::ready(Err(anyhow!("create_worktree: no git repository in the project")));
     }
 
-    // Guard against concurrent creation. We treat a concurrent creation as
-    // a hard error here so the caller can surface it; the user-facing
-    // wrapper [`handle_create_worktree`] swallows the error via
-    // `detach_and_log_err`, matching the pre-existing silent return.
+    // A concurrent creation is a hard error here; [`handle_create_worktree`] swallows
+    // it via `detach_and_log_err`.
     if workspace.active_worktree_creation().label.is_some() {
         return Task::ready(Err(anyhow!("A worktree creation is already in progress")));
     }
@@ -542,7 +523,7 @@ fn create_worktree_workspace_inner(
 
     if git_repos.is_empty() {
         let toast_workspace = cx.entity();
-        show_error_toast(toast_workspace, "worktree create", anyhow!("No git repositories found in the project"), cx);
+        show_error_toast(toast_workspace, "worktree create", &anyhow!("No git repositories found in the project"), cx);
         return Task::ready(Err(anyhow!("No git repositories found in the project")));
     }
 
@@ -584,7 +565,7 @@ fn create_worktree_workspace_inner(
                         });
                         workspace.toggle_status_toast(toast, cx);
                     } else {
-                        show_error_toast(cx.entity(), "worktree create", anyhow!("{err:#}"), cx);
+                        show_error_toast(cx.entity(), "worktree create", &anyhow!("{err:#}"), cx);
                     }
                 })
                 .ok();
@@ -645,7 +626,7 @@ pub fn handle_switch_worktree(
             workspace_handle
                 .update(cx, |workspace, cx| {
                     workspace.set_active_worktree_creation(None, false, cx);
-                    show_error_toast(cx.entity(), "worktree switch", anyhow!("{err:#}"), cx);
+                    show_error_toast(cx.entity(), "worktree switch", &anyhow!("{err:#}"), cx);
                 })
                 .ok();
         }
@@ -707,7 +688,7 @@ async fn do_create_worktree(
             worktree_name,
             &existing_worktree_names,
             &existing_worktree_paths,
-            base_ref,
+            base_ref.as_deref(),
             cx,
         )
     })??;

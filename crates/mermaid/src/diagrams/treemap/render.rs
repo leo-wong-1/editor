@@ -325,6 +325,7 @@ mod tests {
     }
 
     // Boxes too thin to keep a gap are left out.
+    #[expect(clippy::needless_pass_by_value, reason = "cheap iterator, cloned for a nested loop")]
     fn smallest_gap<'a>(boxes: impl Iterator<Item = &'a Rect> + Clone) -> f64 {
         let mut least = f64::INFINITY;
         for a in boxes.clone() {

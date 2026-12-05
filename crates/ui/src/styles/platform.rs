@@ -6,9 +6,6 @@ macro_rules! alt_key_name {
     };
 }
 
-/// The platform style to use when rendering UI.
-///
-/// This can be used to abstract over platform differences.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Clone, Copy)]
 pub(crate) enum PlatformStyle {
     /// Display in macOS style.

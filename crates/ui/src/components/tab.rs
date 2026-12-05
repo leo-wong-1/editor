@@ -34,9 +34,7 @@ pub enum TabPosition {
     /// The tab is first in the list.
     First,
 
-    /// The tab is in the middle of the list (i.e., it is not the first or last tab).
-    ///
-    /// The [`Ordering`] is where this tab is positioned with respect to the selected tab.
+    /// The [`Ordering`] is this tab's position relative to the selected tab.
     Middle(Ordering),
 
     /// The tab is last in the list.
@@ -205,9 +203,8 @@ impl RenderOnce for Tab {
                 );
         }
 
-        // Tabs fill the tab bar height with rounded tops; the active one joins the card below,
-        // flaring into it. Inactive tabs are the bar's colour, so they paint no fill that would
-        // cover a neighbouring flare.
+        // The active tab flares into the card below; inactive tabs are the bar's colour, so they
+        // paint no fill that would cover a neighbouring flare.
         let flares = self.selected && !self.floating;
         let chrome_bg = theme::theme().colors().tab_bar_background;
         self.div

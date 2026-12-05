@@ -63,11 +63,8 @@ use crate::project_diff::CompareWithBranch;
 use crate::project_diff::DiffBranch;
 use crate::project_diff::ProjectDiff;
 
-/// The workspace item for a branch (merge-base) diff: "Changes since {branch}".
-/// It wraps a single [`DiffMultibuffer`] over [`DiffBase::Merge`] and delegates
-/// the [`Item`] surface to it. The merge base can be changed in place via the
-/// [`BranchDiffToolbar`]'s branch picker, which reloads without reconfiguring
-/// the editor (the merge styling is identical for every base ref).
+/// The merge base changes in place via the toolbar's branch picker, reloading without
+/// reconfiguring the editor, since the merge styling is the same for every base ref.
 pub(crate) struct BranchDiff {
     diff: Entity<DiffMultibuffer>,
     workspace: WeakEntity<Workspace>,
@@ -230,6 +227,7 @@ impl BranchDiff {
         })
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new_with_base_ref(
         project: Entity<Project>,
         workspace: Entity<Workspace>,
@@ -265,6 +263,7 @@ impl BranchDiff {
         Self::from_diff(diff, workspace, cx)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn from_diff(diff: Entity<DiffMultibuffer>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
         let diff_event_subscription = cx.subscribe(&diff, |_, _, event: &EditorEvent, cx| cx.emit(event.clone()));
         Self { diff, workspace: workspace.downgrade(), _diff_event_subscription: diff_event_subscription }

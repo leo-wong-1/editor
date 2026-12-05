@@ -90,7 +90,7 @@ pub(crate) struct StashList {
     width: Rems,
     picker: Entity<Picker<StashListDelegate>>,
     picker_focus_handle: FocusHandle,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
 }
 
 impl StashList {
@@ -102,12 +102,12 @@ impl StashList {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut _subscriptions = Vec::new();
+        let mut subscriptions = Vec::new();
         let stash_request =
             repository.clone().map(|repository| repository.read_with(cx, |repo, _| repo.cached_stash()));
 
         if let Some(repo) = repository.clone() {
-            _subscriptions.push(cx.subscribe_in(&repo, window, |this, _, event, window, cx| {
+            subscriptions.push(cx.subscribe_in(&repo, window, |this, _, event, window, cx| {
                 if matches!(event, RepositoryEvent::StashEntriesChanged) {
                     let stash_entries = this.picker.read_with(cx, |picker, cx| {
                         picker.delegate.repo.clone().map(|repo| repo.read(cx).cached_stash().entries.to_vec())
@@ -139,7 +139,7 @@ impl StashList {
             Picker::uniform_list(delegate, window, cx)
                 .initial_width(width)
                 .show_scrollbar(true)
-                .when(embedded, |picker| picker.embedded())
+                .when(embedded, Picker::embedded)
         });
         let picker_focus_handle = picker.focus_handle(cx);
         picker.update(cx, |picker, _| {
@@ -147,7 +147,7 @@ impl StashList {
             picker.delegate.show_footer = !embedded;
         });
 
-        Self { width, picker, picker_focus_handle, _subscriptions }
+        Self { width, picker, picker_focus_handle, subscriptions }
     }
 
     fn new_embedded(
@@ -162,7 +162,7 @@ impl StashList {
         this.picker.update(cx, |picker, _| {
             picker.delegate.show_footer = show_footer;
         });
-        this._subscriptions.push(cx.subscribe(&this.picker, |_, _, _, cx| {
+        this.subscriptions.push(cx.subscribe(&this.picker, |_, _, _, cx| {
             cx.emit(DismissEvent);
         }));
         this

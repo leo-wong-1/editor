@@ -292,9 +292,7 @@ impl EditorElement {
             let mut captured_mouse_down = None;
 
             move |event: &MouseUpEvent, phase, window, cx| match phase {
-                // Clear the pending mouse down during the capture phase,
-                // so that it happens even if another event handler stops
-                // propagation.
+                // Clear during capture so it happens even if another handler stops propagation.
                 DispatchPhase::Capture => editor.update(cx, |editor, _cx| {
                     let pending_mouse_down = Rc::clone(editor.pending_mouse_down.get_or_insert_with(Default::default));
 
@@ -486,7 +484,7 @@ impl EditorElement {
                 let line_offset_from_top = display_row - position_map.scroll_position.y as u32;
 
                 editor.open_excerpts_common(
-                    JumpData::MultiBufferRow { row: MultiBufferRow(multi_buffer_row), line_offset_from_top },
+                    &JumpData::MultiBufferRow { row: MultiBufferRow(multi_buffer_row), line_offset_from_top },
                     modifiers.alt,
                     window,
                     cx,

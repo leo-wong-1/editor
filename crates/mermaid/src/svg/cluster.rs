@@ -78,10 +78,8 @@ pub(crate) fn title_crossed(c: &CNode, width: f64, x: f64, crossings: &Crossings
     xs.iter().any(|&cx| cx > left && cx < left + c.w && (cx - x).abs() < width / 2.0 + 4.0)
 }
 
-/// A title that an edge runs through, drawn over the edges: the text on an outline in the color
-/// of the cluster behind it, so only the line is seen to stop short of the letters. `nodes` and
-/// `index` find how many clusters deep the title is, each of which tints the background. `id` is
-/// written as given.
+/// Text outlined in the color of the cluster behind it, so an edge appears to stop short of the
+/// letters; `nodes` and `index` give the cluster depth that tints the background.
 pub(crate) fn struck_title(
     label: &Label,
     x: f64,

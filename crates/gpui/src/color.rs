@@ -109,12 +109,12 @@ impl Serialize for Rgba {
         let b = (self.b * 255.0).round() as u8;
         let a = (self.a * 255.0).round() as u8;
 
-        let s = format!("#{r:02x}{g:02x}{b:02x}{a:02x}");
-        serializer.serialize_str(&s)
+        serializer.serialize_str(&format!("#{r:02x}{g:02x}{b:02x}{a:02x}"))
     }
 }
 
 impl From<Hsla> for Rgba {
+    #[expect(clippy::many_single_char_names, reason = "conventional math names")]
     fn from(color: Hsla) -> Self {
         let h = color.h;
         let s = color.s;
@@ -152,6 +152,12 @@ impl TryFrom<&'_ str> for Rgba {
         const EXPECTED_FORMATS: &str = "Expected #rgb, #rgba, #rrggbb, or #rrggbbaa";
         const INVALID_UNICODE: &str = "invalid unicode characters in color";
 
+        /// Duplicates a given hex digit.
+        /// E.g., `0xf` -> `0xff`.
+        const fn duplicate(value: u8) -> u8 {
+            (value << 4) | value
+        }
+
         let Some(("", hex)) = value.trim().split_once('#') else {
             bail!("invalid RGBA hex color: '{value}'. {EXPECTED_FORMATS}");
         };
@@ -185,12 +191,6 @@ impl TryFrom<&'_ str> for Rgba {
                 } else {
                     0xf
                 };
-
-                /// Duplicates a given hex digit.
-                /// E.g., `0xf` -> `0xff`.
-                const fn duplicate(value: u8) -> u8 {
-                    (value << 4) | value
-                }
 
                 (duplicate(r), duplicate(g), duplicate(b), duplicate(a))
             }
@@ -347,17 +347,8 @@ impl Hsla {
         self.a == 1.0
     }
 
-    /// Blends `other` on top of `self` based on `other`'s alpha value. The resulting color is a combination of `self`'s and `other`'s colors.
-    ///
-    /// If `other`'s alpha value is 1.0 or greater, `other` color is fully opaque, thus `other` is returned as the output color.
-    /// If `other`'s alpha value is 0.0 or less, `other` color is fully transparent, thus `self` is returned as the output color.
-    /// Else, the output color is calculated as a blend of `self` and `other` based on their weighted alpha values.
-    ///
-    /// Assumptions:
-    /// - Alpha values are contained in the range [0, 1], with 1 as fully opaque and 0 as fully transparent.
-    /// - The relative contributions of `self` and `other` is based on `self`'s alpha value (`self.a`) and `other`'s  alpha value (`other.a`), `self` contributing `self.a * (1.0 - other.a)` and `other` contributing its own alpha value.
-    /// - RGB color components are contained in the range [0, 1].
-    /// - If `self` and `other` colors are out of the valid range, the blend operation's output and behavior is undefined.
+    /// Alpha-composites `other` over `self` (`self` weighted by `self.a * (1 - other.a)`); returns `other` if
+    /// opaque and `self` if fully transparent. Components outside [0, 1] give undefined results.
     pub fn blend(self, other: Hsla) -> Hsla {
         let alpha = other.a;
 
@@ -379,11 +370,7 @@ impl Hsla {
         self.a *= 1.0 - factor.clamp(0., 1.);
     }
 
-    /// Multiplies the alpha value of the color by a given factor
-    /// and returns a new HSLA color.
-    ///
-    /// Useful for transforming colors with dynamic opacity,
-    /// like a color from an external source.
+    /// Useful for applying dynamic opacity to a color from an external source.
     pub fn opacity(&self, factor: f32) -> Self {
         Hsla { h: self.h, s: self.s, l: self.l, a: self.a * factor.clamp(0., 1.) }
     }
@@ -396,6 +383,7 @@ impl Hsla {
 }
 
 impl From<Rgba> for Hsla {
+    #[expect(clippy::many_single_char_names, reason = "conventional math names")]
     fn from(color: Rgba) -> Self {
         let r = color.r;
         let g = color.g;
@@ -455,11 +443,7 @@ pub(crate) enum BackgroundTag {
     Checkerboard = 3,
 }
 
-/// A color space for color interpolation.
-///
-/// References:
-/// - <https://developer.mozilla.org/en-US/docs/Web/CSS/color-interpolation-method>
-/// - <https://www.w3.org/TR/css-color-4/#typedef-color-space>
+/// A color space for color interpolation, per CSS `color-interpolation-method`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[repr(C)]
 enum ColorSpace {
@@ -554,13 +538,7 @@ pub fn solid_background(color: impl Into<Hsla>) -> Background {
     Background { solid: color.into(), ..Default::default() }
 }
 
-/// Creates a LinearGradient background color.
-///
-/// The gradient line's angle of direction. A value of `0.` is equivalent to top; increasing values rotate clockwise from there.
-///
-/// The `angle` is in degrees value in the range 0.0 to 360.0.
-///
-/// <https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient>.
+/// `angle` is in degrees, 0 to 360: 0 points to the top and increasing values rotate clockwise, as in CSS.
 pub fn linear_gradient(angle: f32, from: impl Into<LinearColorStop>, to: impl Into<LinearColorStop>) -> Background {
     Background {
         tag: BackgroundTag::LinearGradient,
@@ -571,8 +549,6 @@ pub fn linear_gradient(angle: f32, from: impl Into<LinearColorStop>, to: impl In
 }
 
 /// A color stop in a linear gradient.
-///
-/// <https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient#linear-color-stop>.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct LinearColorStop {
@@ -582,9 +558,7 @@ pub struct LinearColorStop {
     percentage: f32,
 }
 
-/// Creates a new linear color stop.
-///
-/// The percentage of the gradient, in the range 0.0 to 1.0.
+/// `percentage` is the position along the gradient, from 0.0 to 1.0.
 pub fn linear_color_stop(color: impl Into<Hsla>, percentage: f32) -> LinearColorStop {
     LinearColorStop { color: color.into(), percentage }
 }
@@ -608,10 +582,10 @@ impl Background {
     /// Returns whether the background color is transparent.
     pub(crate) fn is_transparent(&self) -> bool {
         match self.tag {
-            BackgroundTag::Solid => self.solid.is_transparent(),
+            BackgroundTag::Solid | BackgroundTag::PatternSlash | BackgroundTag::Checkerboard => {
+                self.solid.is_transparent()
+            }
             BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
-            BackgroundTag::PatternSlash => self.solid.is_transparent(),
-            BackgroundTag::Checkerboard => self.solid.is_transparent(),
         }
     }
 }

@@ -8,7 +8,7 @@ use gpui::ParentElement;
 use gpui::Rems;
 use gpui::RenderOnce;
 use gpui::StyleRefinement;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::UnderlineStyle;
 use gpui::Window;
 use gpui::div;
@@ -39,9 +39,7 @@ pub enum LabelSize {
 /// Sets the line height of a label.
 #[derive(Default, PartialEq, Eq, Copy, Clone)]
 pub enum LineHeightStyle {
-    /// The default line height style of a label,
-    /// set by either the UI's default line height,
-    /// or the developer's default buffer line height.
+    /// The UI's default line height, or the user's buffer line height.
     #[default]
     TextLabel,
     /// Sets the line height to 1.
@@ -87,11 +85,8 @@ pub trait LabelCommon {
     fn inline_code(self) -> Self;
 }
 
-/// A label-like element that can be used to create a custom label when
-/// prebuilt labels are not sufficient. Use this sparingly, as it is
-/// unconstrained and may make the UI feel less consistent.
-///
-/// This is also used to build the prebuilt labels.
+/// Unconstrained, so use sparingly when prebuilt labels don't suffice; the prebuilt labels are
+/// built on it.
 #[derive(IntoElement)]
 pub struct LabelLike {
     pub(super) base: Div,
@@ -253,7 +248,7 @@ impl RenderOnce for LabelLike {
                 LabelSize::Custom(size) => this.text_size(size),
             })
             .when(self.line_height_style == LineHeightStyle::UiLabel, |this| this.line_height(relative(1.)))
-            .when(self.italic, |this| this.italic())
+            .when(self.italic, Styled::italic)
             .when(self.underline, |mut this| {
                 this.text_style().underline = Some(UnderlineStyle {
                     thickness: px(1.),
@@ -262,8 +257,8 @@ impl RenderOnce for LabelLike {
                 });
                 this
             })
-            .when(self.strikethrough, |this| this.line_through())
-            .when(self.single_line, |this| this.whitespace_nowrap())
+            .when(self.strikethrough, Styled::line_through)
+            .when(self.single_line, Styled::whitespace_nowrap)
             .when(self.truncate, |this| this.min_w_0().overflow_x_hidden().whitespace_nowrap().text_ellipsis())
             .when(self.truncate_start, |this| {
                 this.min_w_0().overflow_x_hidden().whitespace_nowrap().text_ellipsis_start()

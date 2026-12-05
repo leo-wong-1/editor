@@ -41,9 +41,7 @@ impl BufferSnapshot {
             .filter(move |pair| pair.open_range.start <= range.start && pair.close_range.end >= range.end)
     }
 
-    /// Returns the smallest enclosing bracket ranges containing the given range or None if no brackets contain range.
-    ///
-    /// Can optionally pass a range_filter to filter the ranges of brackets to consider.
+    /// The smallest bracket ranges enclosing `range`, optionally filtered by `range_filter`.
     pub fn innermost_enclosing_bracket_ranges<T: ToOffset>(
         &self,
         range: Range<T>,

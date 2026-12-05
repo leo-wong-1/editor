@@ -28,6 +28,7 @@ use language::LanguageAwareStyling;
 use lsp_types::CodeActionKind;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
+use multi_buffer::MultiBuffer;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::ToOffset as _;
 use project::Project;
@@ -76,15 +77,8 @@ fn rename_box_width(chars: usize, em_advance: Pixels) -> Pixels {
 }
 
 impl Editor {
-    /// Returns the anchor to use as the rename target for a selection.
-    ///
-    /// In selection-based modes, like vim's visual mode and helix, the rendered
-    /// block cursor sits one position to the left of the selection's head,
-    /// since the head is the exclusive end of a forward selection. Using the
-    /// head
-    /// directly would place the rename one character past the symbol, for
-    /// example, trailing whitespace, so for a non-empty forward selection we
-    /// shift one point left to land back on the symbol under the cursor.
+    /// In selection modes (vim visual, helix) the block cursor sits left of a forward selection's exclusive
+    /// head, so shift one point left to land on the symbol rather than past it.
     fn rename_target_anchor(&self, selection: &Selection<Anchor>, cx: &mut App) -> Anchor {
         let head = selection.head();
 
@@ -426,6 +420,7 @@ impl Editor {
         Some(self.perform_format(project, FormatTarget::Ranges(ranges), window, cx))
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(super) fn perform_format(
         &self,
         project: Entity<Project>,
@@ -465,10 +460,8 @@ impl Editor {
         let transaction_id_prev = buffer.read(cx).last_transaction_id(cx);
         let (selections_prev, add_selections_state_prev) = transaction_id_prev
             .and_then(|transaction_id_prev| {
-                // default to selections as they were after the last edit, if we have them,
-                // instead of how they are now.
-                // This will make it so that editing, moving somewhere else, formatting, then undoing the format
-                // will take you back to where you made the last edit, instead of staying where you scrolled
+                // Prefer selections from after the last edit, so undoing a format returns to where you edited, not
+                // where you scrolled.
                 self.selection_history
                     .transaction(transaction_id_prev)
                     .map(|transaction| (Arc::clone(&transaction.undo), transaction.undo_add_selections_state.clone()))
@@ -496,7 +489,7 @@ impl Editor {
                 cx.notify();
             });
 
-            if let Some(transaction_id_now) = buffer.read_with(cx, |b, cx| b.last_transaction_id(cx)) {
+            if let Some(transaction_id_now) = buffer.read_with(cx, MultiBuffer::last_transaction_id) {
                 let has_new_transaction = transaction_id_prev != Some(transaction_id_now);
                 if has_new_transaction {
                     editor
@@ -528,6 +521,7 @@ impl Editor {
         Some(self.perform_code_action_kind(project, CodeActionKind::SOURCE_ORGANIZE_IMPORTS, window, cx))
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn perform_code_action_kind(
         &self,
         project: Entity<Project>,
@@ -584,7 +578,7 @@ impl Editor {
             self.buffer.update(cx, |multi_buffer, cx| {
                 project.update(cx, |project, cx| {
                     project.stop_language_servers_for_buffers(
-                        multi_buffer.all_buffers().into_iter().collect(),
+                        &multi_buffer.all_buffers().into_iter().collect::<Vec<_>>(),
                         FxHashSet::default(),
                         cx,
                     );

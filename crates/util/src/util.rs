@@ -67,9 +67,8 @@ pub fn truncate_and_remove_front(s: &str, max_chars: usize) -> String {
     }
 }
 
-/// Extend a sorted vector with a sorted sequence of items, maintaining the vector's sort order and
-/// enforcing a maximum length. This also de-duplicates items. Sort the items according to the given callback. Before calling this,
-/// both `vec` and `new_items` should already be sorted according to the `cmp` comparator.
+/// Both `vec` and `new_items` must already be sorted by `cmp`; also de-duplicates and
+/// enforces `limit`.
 pub fn extend_sorted<T, I, F>(vec: &mut Vec<T>, new_items: I, limit: usize, mut cmp: F)
 where
     I: IntoIterator<Item = T>,
@@ -99,8 +98,6 @@ pub fn prevent_root_execution() {
     }
 }
 
-/// Raises the soft limit on open file descriptors without changing the hard limit.
-///
 /// Call during startup, before spawning children that will inherit the limit.
 pub fn increase_open_file_limit() -> Result<()> {
     fn get() -> io::Result<libc::rlimit> {
@@ -193,19 +190,14 @@ pub async fn load_login_shell_environment() -> Result<()> {
 
     load_shell_from_passwd().log_err();
 
-    // If possible, we want to `cd` in the user's `$HOME` to trigger programs
-    // such as direnv, asdf, mise, ... to adjust the PATH. These tools often hook
-    // into shell's `cd` command (and hooks) to manipulate env.
-    // We do this so that we get the env a user would have when spawning a shell
-    // in home directory.
+    // `cd` into `$HOME` so tools hooking `cd` (direnv, asdf, mise) adjust the env as a
+    // shell spawned there would have it.
     for (name, value) in shell_env::capture(get_system_shell(), &[], paths::home_dir())
         .await
         .with_context(|| format!("capturing environment with {:?}", get_system_shell()))?
     {
-        // Skip SHLVL to prevent it from polluting ed's process environment.
-        // The login shell used for env capture increments SHLVL, and if we propagate it,
-        // terminals spawned by ed will inherit it and increment again, causing SHLVL
-        // to start at 2 instead of 1 (and increase by 2 on each reload).
+        // The capture shell increments SHLVL; propagating it would make spawned terminals
+        // start at 2 instead of 1.
         if name == "SHLVL" {
             continue;
         }
@@ -223,10 +215,8 @@ pub async fn load_login_shell_environment() -> Result<()> {
     Ok(())
 }
 
-/// Configures the process to start a new session, to prevent interactive shells from taking control
-/// of the terminal.
-///
-/// For more details: <https://registerspill.thorstenball.com/p/how-to-lose-control-of-your-shell>.
+/// A new session keeps interactive shells from taking control of the terminal; see
+/// <https://registerspill.thorstenball.com/p/how-to-lose-control-of-your-shell>.
 fn set_pre_exec_to_start_new_session(command: &mut std::process::Command) -> &mut std::process::Command {
     // safety: code in pre_exec should be signal safe.
     // https://man7.org/linux/man-pages/man7/signal-safety.7.html
@@ -241,9 +231,8 @@ fn set_pre_exec_to_start_new_session(command: &mut std::process::Command) -> &mu
     command
 }
 
-/// Merges `source` into `target`: objects are merged recursively, key by key;
-/// any other colliding value in `target` — including arrays — is replaced by
-/// `source`'s value wholesale.
+/// Objects merge recursively key by key; any other colliding value, arrays included, is
+/// replaced wholesale.
 pub fn merge_json_value_into(source: serde_json::Value, target: &mut serde_json::Value) {
     use serde_json::Value;
 
@@ -314,9 +303,8 @@ pub fn expanded_and_wrapped_usize_range(
     }
 }
 
-/// Yields `[i, i + 1, i - 1, i + 2, ..]`, each modulo `wrap_length` and bounded by
-/// `additional_before` and `additional_after`. If the wrapping causes overlap, duplicates are not
-/// emitted. If wrap_length is 0, nothing is yielded.
+/// Each step is modulo `wrap_length` and bounded by `additional_before`/`additional_after`;
+/// overlap from wrapping is not emitted twice.
 pub fn wrapped_usize_outward_from(
     start: usize,
     additional_before: usize,

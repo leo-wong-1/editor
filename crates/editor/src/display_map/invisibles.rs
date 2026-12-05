@@ -1,35 +1,5 @@
-// Invisibility in a Unicode context is not well defined, so we have to guess.
-//
-// We highlight all ASCII control codes, and unicode whitespace because they are likely
-// confused with an ASCII space in a programming context (U+0020).
-//
-// We also highlight the handful of blank non-space characters:
-//   U+2800 BRAILLE PATTERN BLANK - Category: So
-//   U+115F HANGUL CHOSEONG FILLER - Category: Lo
-//   U+1160 HANGUL CHOSEONG FILLER - Category: Lo
-//   U+3164 HANGUL FILLER - Category: Lo
-//   U+FFA0 HALFWIDTH HANGUL FILLER - Category: Lo
-//   U+FFFC OBJECT REPLACEMENT CHARACTER - Category: So
-//
-// For the rest of Unicode, invisibility happens for two reasons:
-// * A Format character (like a byte order mark or right-to-left override)
-// * An invisible Nonspacing Mark character (like U+034F, or variation selectors)
-//
-// We don't consider unassigned codepoints invisible as the font renderer already shows
-// a replacement character in that case (and there are a *lot* of them)
-//
-// Control characters are mostly fine to highlight; except:
-// * U+E0020..=U+E007F are used in emoji flags. We don't highlight them right now, but we could if we tightened our heuristics.
-// * U+200D is used to join characters. We highlight this but don't replace it. As our font system ignores mid-glyph highlights this mostly works to highlight unexpected uses.
-//
-// Nonspacing marks are handled like U+200D. This means that mid-glyph we ignore them, but
-// probably causes issues with end-of-glyph usage.
-//
-// ref: https://invisible-characters.com
-// ref: https://www.compart.com/en/unicode/category/Cf
-// ref: https://gist.github.com/ConradIrwin/f759e1fc29267143c4c7895aa495dca5?h=1
-// ref: https://unicode.org/Public/emoji/13.0/emoji-test.txt
-// https://github.com/bits/UTF-8-Unicode-Test-Documents/blob/master/UTF-8_sequence_separated/utf8_sequence_0-0x10ffff_assigned_including-unprintable-asis.txt
+// Highlight ASCII controls, Unicode whitespace, blank non-space chars, Format chars and invisible
+// nonspacing marks; skip unassigned codepoints and emoji flag tags, highlight but keep U+200D.
 use unicode_segmentation::GraphemeCursor;
 
 pub(crate) const fn is_invisible(c: char) -> bool {
@@ -42,9 +12,7 @@ pub(crate) const fn is_invisible(c: char) -> bool {
     }
 }
 
-// ASCII control characters have fancy unicode glyphs, everything else
-// is replaced by a space - unless it is used in combining characters in
-// which case we need to leave it in the string.
+// Combining characters must stay in the string, so they get no replacement.
 pub(crate) fn replacement(c: char) -> Option<char> {
     if c <= '\x1f' {
         C0_SYMBOLS.get(c as usize).copied()
@@ -118,9 +86,7 @@ pub(super) fn is_standalone_grapheme(text: &str, start: usize, end: usize) -> bo
 
 const FIXED_WIDTH_SPACE: char = '\u{2007}';
 
-// IDEOGRAPHIC SPACE is common alongside Chinese and other wide character sets.
-// We don't highlight this for now (as it already shows up wide in the editor),
-// but could if we tracked state in the classifier.
+// Not highlighted since it already renders wide; would need classifier state.
 const IDEOGRAPHIC_SPACE: char = '\u{3000}';
 
 const C0_SYMBOLS: &[char] = &[

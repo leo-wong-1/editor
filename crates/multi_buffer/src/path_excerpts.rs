@@ -53,15 +53,13 @@ impl MultiBuffer {
         cx: &mut Context<Self>,
     ) -> bool {
         let path = PathKey::for_buffer(&buffer, cx);
-        self.set_excerpts_for_path(path, buffer, ranges, context_line_count, cx)
+        self.set_excerpts_for_path(&path, buffer, ranges, context_line_count, cx)
     }
 
-    /// Sets excerpts, returns `true` if at least one new excerpt was added.
-    ///
-    /// Any existing excerpts for this buffer or this path will be replaced by the provided ranges.
+    /// Replaces existing excerpts for this buffer or path; returns `true` if a new excerpt was added.
     pub fn set_excerpts_for_path(
         &mut self,
-        path: PathKey,
+        path: &PathKey,
         buffer: Entity<Buffer>,
         ranges: impl IntoIterator<Item = Range<Point>>,
         context_line_count: u32,
@@ -77,13 +75,10 @@ impl MultiBuffer {
         inserted
     }
 
-    /// Like [`Self::set_excerpts_for_path`], but expands the provided ranges to cover any overlapping existing excerpts
-    /// for the same buffer and path.
-    ///
-    /// Existing excerpts that do not overlap any of the provided ranges are discarded.
+    /// Expands ranges to cover overlapping existing excerpts; non-overlapping existing ones are discarded.
     pub fn update_excerpts_for_path(
         &mut self,
-        path: PathKey,
+        path: &PathKey,
         buffer: Entity<Buffer>,
         ranges: impl IntoIterator<Item = Range<Point>>,
         context_line_count: u32,
@@ -92,7 +87,7 @@ impl MultiBuffer {
         let buffer_snapshot = buffer.read(cx).snapshot();
         let ranges: Vec<_> = ranges.into_iter().collect();
         let excerpt_ranges = build_excerpt_ranges(ranges, context_line_count, &buffer_snapshot);
-        let merged = self.merge_new_with_existing_excerpt_ranges(&path, &buffer_snapshot, excerpt_ranges, cx);
+        let merged = self.merge_new_with_existing_excerpt_ranges(path, &buffer_snapshot, excerpt_ranges, cx);
 
         let (inserted, _path_key_index) =
             self.set_merged_excerpt_ranges_for_path(path, buffer, &buffer_snapshot, merged, cx);
@@ -140,13 +135,13 @@ impl MultiBuffer {
 
     pub fn set_excerpt_ranges_for_path(
         &mut self,
-        path: PathKey,
+        path: &PathKey,
         buffer: Entity<Buffer>,
         buffer_snapshot: &BufferSnapshot,
-        excerpt_ranges: Vec<ExcerptRange<Point>>,
+        excerpt_ranges: &[ExcerptRange<Point>],
         cx: &mut Context<Self>,
     ) -> bool {
-        let merged = Self::merge_excerpt_ranges(&excerpt_ranges);
+        let merged = Self::merge_excerpt_ranges(excerpt_ranges);
         let (inserted, _path_key_index) =
             self.set_merged_excerpt_ranges_for_path(path, buffer, buffer_snapshot, merged, cx);
         inserted
@@ -177,7 +172,7 @@ impl MultiBuffer {
             multi_buffer
                 .update(&mut app, move |multi_buffer, cx| {
                     let (_, path_key_index) = multi_buffer.set_merged_excerpt_ranges_for_path(
-                        path_key,
+                        &path_key,
                         buffer,
                         &buffer_snapshot,
                         merged_excerpt_ranges,
@@ -271,14 +266,14 @@ impl MultiBuffer {
 
             ranges.sort_by_key(|r| r.context.start);
 
-            self.set_excerpt_ranges_for_path(path.clone(), buffer, buffer_snapshot, ranges, cx);
+            self.set_excerpt_ranges_for_path(path, buffer, buffer_snapshot, &ranges, cx);
         }
     }
 
     /// Sets excerpts, returns `true` if at least one new excerpt was added.
     fn set_merged_excerpt_ranges_for_path<T>(
         &mut self,
-        path: PathKey,
+        path: &PathKey,
         buffer: Entity<Buffer>,
         buffer_snapshot: &BufferSnapshot,
         new: Vec<ExcerptRange<T>>,
@@ -295,8 +290,8 @@ impl MultiBuffer {
             })
             .collect::<Vec<_>>();
         let buffer_snapshot = buffer.read(cx).snapshot();
-        let inserted = self.update_path_excerpts(path.clone(), buffer, &buffer_snapshot, &anchor_ranges, cx);
-        let path_key_index = self.get_or_create_path_key_index(&path);
+        let path_key_index = self.get_or_create_path_key_index(path);
+        let inserted = self.update_path_excerpts(path, buffer, &buffer_snapshot, &anchor_ranges, cx);
         (inserted, path_key_index)
     }
 
@@ -312,17 +307,17 @@ impl MultiBuffer {
 
     pub fn update_path_excerpts(
         &mut self,
-        path_key: PathKey,
+        path_key: &PathKey,
         buffer: Entity<Buffer>,
         buffer_snapshot: &BufferSnapshot,
         to_insert: &[ExcerptRange<text::Anchor>],
         cx: &mut Context<Self>,
     ) -> bool {
-        let path_key_index = self.get_or_create_path_key_index(&path_key);
+        let path_key_index = self.get_or_create_path_key_index(path_key);
         if let Some(old_path_key) = self.snapshot(cx).path_for_buffer(buffer_snapshot.buffer_id())
-            && old_path_key != &path_key
+            && old_path_key != path_key
         {
-            self.remove_excerpts(old_path_key.clone(), cx);
+            self.remove_excerpts(old_path_key, cx);
         }
 
         if to_insert.is_empty() {
@@ -344,12 +339,12 @@ impl MultiBuffer {
         let mut patch = Patch::empty();
         let mut added_new_excerpt = false;
 
-        new_excerpts.append(cursor.slice(&path_key, Bias::Left), ());
+        new_excerpts.append(cursor.slice(path_key, Bias::Left), ());
 
         // handle the case where the path key used to be associated
         // with a different buffer by removing its excerpts.
         if let Some(excerpt) = cursor.item()
-            && excerpt.path_key == path_key
+            && excerpt.path_key == *path_key
             && excerpt.buffer_id != buffer_id
         {
             let old_buffer_id = excerpt.buffer_id;
@@ -358,7 +353,7 @@ impl MultiBuffer {
             remove_diff_state(&mut snapshot.diffs, old_buffer_id);
             self.diffs.remove(&old_buffer_id);
             let before = cursor.position.1;
-            cursor.seek_forward(&path_key, Bias::Right);
+            cursor.seek_forward(path_key, Bias::Right);
             let after = cursor.position.1;
             patch.push(Edit { old: before..after, new: new_excerpts.summary().len()..new_excerpts.summary().len() });
             cx.emit(Event::BuffersRemoved { removed_buffer_ids: vec![old_buffer_id] });
@@ -366,7 +361,7 @@ impl MultiBuffer {
 
         let mut primary_ranges_changed = false;
         while let Some(excerpt) = cursor.item()
-            && excerpt.path_key == path_key
+            && excerpt.path_key == *path_key
         {
             assert_eq!(excerpt.buffer_id, buffer_id);
             let Some(next_excerpt) = to_insert.peek() else {
@@ -457,7 +452,7 @@ impl MultiBuffer {
 
         // remove any further trailing excerpts
         let mut before = cursor.position.1;
-        cursor.seek_forward(&path_key, Bias::Right);
+        cursor.seek_forward(path_key, Bias::Right);
         let after = cursor.position.1;
         // if we removed the previous last excerpt, remove the trailing newline from the new last excerpt
         if cursor.item().is_none() && to_insert.peek().is_none() {
@@ -539,7 +534,7 @@ impl MultiBuffer {
 
         let edits = Self::sync_diff_transforms(snapshot, edits, DiffChangeKind::BufferEdited);
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
             cx.emit(Event::Edited { edited_buffer: None });
             cx.emit(Event::BufferRangesUpdated { buffer, path_key: path_key.clone(), ranges: new_ranges });
             cx.notify();
@@ -593,10 +588,10 @@ impl MultiBuffer {
         let Some(path) = snapshot.path_for_buffer(buffer).cloned() else {
             return;
         };
-        self.remove_excerpts(path, cx);
+        self.remove_excerpts(&path, cx);
     }
 
-    pub fn remove_excerpts_for_paths(&mut self, paths: Vec<PathKey>, cx: &mut Context<Self>) {
+    pub fn remove_excerpts_for_paths(&mut self, paths: &[PathKey], cx: &mut Context<Self>) {
         assert_eq!(self.history.transaction_depth(), 0);
         self.sync_mut(cx);
 
@@ -607,7 +602,7 @@ impl MultiBuffer {
         let mut excerpt_edits: Vec<Edit<ExcerptOffset>> = Vec::new();
         let mut removed_buffer_ids = Vec::new();
 
-        for path in &paths {
+        for path in paths {
             new_excerpts.append(cursor.slice(path, Bias::Left), ());
             let Some(excerpt) = cursor.item() else {
                 break;
@@ -671,23 +666,23 @@ impl MultiBuffer {
 
         let edits = Self::sync_diff_transforms(snapshot, excerpt_edits, DiffChangeKind::BufferEdited);
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
         cx.emit(Event::Edited { edited_buffer: None });
         cx.notify();
     }
 
-    pub fn remove_excerpts(&mut self, path: PathKey, cx: &mut Context<Self>) {
+    pub fn remove_excerpts(&mut self, path: &PathKey, cx: &mut Context<Self>) {
         assert_eq!(self.history.transaction_depth(), 0);
         self.sync_mut(cx);
 
         let snapshot = self.snapshot.get_mut();
         let mut cursor = snapshot.excerpts.cursor::<Dimensions<PathKey, ExcerptOffset>>(());
         let mut new_excerpts = SumTree::new(());
-        new_excerpts.append(cursor.slice(&path, Bias::Left), ());
+        new_excerpts.append(cursor.slice(path, Bias::Left), ());
         let mut edit_start = cursor.position.1;
-        let buffer_id = cursor.item().filter(|excerpt| excerpt.path_key == path).map(|excerpt| excerpt.buffer_id);
-        cursor.seek(&path, Bias::Right);
+        let buffer_id = cursor.item().filter(|excerpt| excerpt.path_key == *path).map(|excerpt| excerpt.buffer_id);
+        cursor.seek(path, Bias::Right);
         let edit_end = cursor.position.1;
         let suffix = cursor.suffix();
         let changed_trailing_excerpt = suffix.is_empty();
@@ -720,7 +715,7 @@ impl MultiBuffer {
 
         let edits = Self::sync_diff_transforms(snapshot, excerpt_edits, DiffChangeKind::BufferEdited);
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
 
         cx.emit(Event::Edited { edited_buffer: None });

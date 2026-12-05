@@ -141,10 +141,8 @@ const fn matcher(name: &'static str, first: &'static str, f: fn(&str, usize) -> 
     TokenType { first: Some(first), name, pattern: Pattern::Match(f), ..literal("") }
 }
 
-/// Pele's `TREEMAP_TOKENS`, in matching order. Mermaid's treemap grammar has its own terminals.
-/// Every run of spaces or tabs is an `INDENTATION` token, since that comes before `WS`, and line
-/// breaks are hidden, so rows are told apart by their tokens alone and the indentation of a row
-/// is whatever whitespace precedes it.
+/// In matching order. Space runs are `INDENTATION` (it precedes `WS`) and line breaks are hidden,
+/// so rows are told apart by tokens alone and a row's indentation is whatever precedes it.
 const TREEMAP_TOKENS: &[TokenType] = &[
     ACC_DESCR,
     ACC_TITLE,
@@ -239,11 +237,7 @@ fn parse_float(text: &str) -> f64 {
     number.parse().unwrap_or(f64::NAN)
 }
 
-/// Parses treemap `src` as Pele's `parseTreemap` does.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// As Pele's `parseTreemap`.
 pub(crate) fn parse_treemap(src: &str) -> Result<TreemapAst, Error> {
     let mut r = Reader::new(tokenize(src, TREEMAP_TOKENS, "treemap")?, TREEMAP_TOKENS, "treemap");
     let mut ast = TreemapAst::default();

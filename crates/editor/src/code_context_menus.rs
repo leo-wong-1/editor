@@ -33,7 +33,7 @@ use gpui::SharedString;
 use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
 use gpui::StrikethroughStyle;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::StyledText;
 use gpui::Task;
 use gpui::TaskExt as _;
@@ -99,12 +99,8 @@ const COMPLETION_MENU_MAX_WIDTH: Pixels = px(540.);
 const CODE_ACTION_MENU_MIN_WIDTH: Pixels = px(220.);
 const CODE_ACTION_MENU_MAX_WIDTH: Pixels = px(540.);
 
-// Constants for the markdown cache. The purpose of this cache is to reduce flickering due to
-// documentation not yet being parsed.
-//
-// The size of the cache is set to 16, which is roughly 3 times more than the number of items
-// fetched around the current selection. This way documentation is more often ready for render when
-// revisiting previous entries, such as when pressing backspace.
+// Markdown cache reduces flicker from unparsed docs; 16 is ~3x the items fetched around the selection,
+// so revisited entries are usually ready.
 const MARKDOWN_CACHE_MAX_SIZE: usize = 16;
 const MARKDOWN_CACHE_BEFORE_ITEMS: usize = 2;
 const MARKDOWN_CACHE_AFTER_ITEMS: usize = 2;
@@ -290,15 +286,11 @@ enum MarkdownCacheKey {
 pub(crate) enum CompletionsMenuSource {
     /// Show all completions (words, snippets, LSP).
     Normal,
-    /// Show only snippets (not words or LSP).
-    ///
-    /// Used after typing a non-word character.
+    /// Show only snippets; used after typing a non-word character.
     SnippetsOnly,
     /// Tab stops within a snippet that have a predefined finite set of choices.
     SnippetChoices,
-    /// Show only words (not snippets or LSP).
-    ///
-    /// Used when word completions are explicitly triggered.
+    /// Show only words; used when word completions are explicitly triggered.
     Words { ignore_threshold: bool },
 }
 
@@ -579,6 +571,8 @@ impl CompletionsMenu {
     }
 
     fn resolve_visible_completions(&mut self, provider: Option<&dyn CompletionProvider>, cx: &mut Context<Editor>) {
+        const APPROXIMATE_VISIBLE_COUNT: usize = 12;
+
         if !self.resolve_completions {
             return;
         }
@@ -595,15 +589,10 @@ impl CompletionsMenu {
             self.selected_item = entries.len() - 1;
         }
 
-        // Attempt to resolve completions for every item that will be displayed. This matters
-        // because single line documentation may be displayed inline with the completion.
-        //
-        // When navigating to the very beginning or end of completions, `last_rendered_range` may
-        // have no overlap with the completions that will be displayed, so instead use a range based
-        // on the last rendered count.
-        const APPROXIMATE_VISIBLE_COUNT: usize = 12;
+        // Resolve every displayed item since single-line docs may render inline. `last_rendered_range` may not
+        // overlap at the very start or end, so use a range based on the last rendered count.
         let last_rendered_range = self.last_rendered_range.borrow().clone();
-        let visible_count = last_rendered_range.clone().map_or(APPROXIMATE_VISIBLE_COUNT, |range| range.count());
+        let visible_count = last_rendered_range.clone().map_or(APPROXIMATE_VISIBLE_COUNT, Iterator::count);
         let entry_range = if self.selected_item == 0 {
             0..min(visible_count, entries.len())
         } else if self.selected_item == entries.len() - 1 {
@@ -668,11 +657,8 @@ impl CompletionsMenu {
     }
 
     fn start_markdown_parse_for_nearby_entries(&self, cx: &mut Context<Editor>) {
-        // Enqueue parse tasks of nearer items first.
-        //
-        // TODO: This means that the nearer items will actually be further back in the cache, which
-        // is not ideal. In practice this is fine because `get_or_create_markdown` moves the current
-        // selection to the front (when `is_render = true`).
+        // Nearer items are enqueued first, so they end up further back in the cache; acceptable since
+        // `get_or_create_markdown` moves the selection to the front.
         let entry_indices = util::wrapped_usize_outward_from(
             self.selected_item,
             MARKDOWN_CACHE_BEFORE_ITEMS,
@@ -696,7 +682,6 @@ impl CompletionsMenu {
             Some(CompletionDocumentation::MultiLineMarkdown(source)) if !source.is_empty() => self
                 .get_or_create_markdown(candidate_id, Some(source), false, &completions, cx)
                 .map(|(_, markdown)| markdown),
-            Some(_) => None,
             _ => None,
         }
     }
@@ -727,9 +712,7 @@ impl CompletionsMenu {
                                 if markdown_source == source)
                 });
             } else {
-                // Heuristic guess that documentation can be reused when new_text matches. This is
-                // to mitigate documentation flicker while typing. If this is wrong, then resolution
-                // should cause the correct documentation to be displayed soon.
+                // Reuse docs when new_text matches to reduce flicker while typing; resolution corrects any wrong guess.
                 let completion = &completions[candidate_id];
                 matching_entry = markdown_cache.iter().find_position(|(key, _)| {
                     matches!(key, MarkdownCacheKey::ForCompletionMatch { new_text, .. }
@@ -885,9 +868,8 @@ impl CompletionsMenu {
                                 label_match.string == completion.label.filter_text()
                             })
                             .or_else(|| {
-                                // Some servers change labels during resolve despite our advertised capabilities.
-                                // `mat` offsets index the candidate text, so reuse them only if it equals the
-                                // displayed label's filter slice.
+                                // Some servers change labels during resolve; `mat` offsets index the candidate text,
+                                // so reuse them only if it equals the displayed label's filter slice.
                                 (mat.string == completion.label.filter_text()).then_some(mat)
                             })
                             .into_iter()
@@ -1049,12 +1031,7 @@ impl CompletionsMenu {
                 Self::render_markdown(markdown, window, cx)
             }
             None => {
-                // Handle the case where documentation hasn't yet been resolved but there's a
-                // `new_text` match in the cache.
-                //
-                // TODO: It's inconsistent that documentation caching based on matching `new_text`
-                // only works for markdown. Consider generally caching the results of resolving
-                // completions.
+                // Docs not resolved yet, but a cached entry may match `new_text` (markdown only).
                 let Some((false, markdown)) =
                     self.get_or_create_markdown(mat.candidate_id, None, true, &completions, cx)
                 else {
@@ -1062,12 +1039,12 @@ impl CompletionsMenu {
                 };
                 Self::render_markdown(markdown, window, cx)
             }
-            Some(CompletionDocumentation::MultiLineMarkdown(_)) => return None,
-            Some(CompletionDocumentation::SingleLine(_)) => return None,
-            Some(CompletionDocumentation::Undocumented) => return None,
-            Some(CompletionDocumentation::SingleLineAndMultiLinePlainText { plain_text: None, .. }) => {
-                return None;
-            }
+            Some(
+                CompletionDocumentation::MultiLineMarkdown(_)
+                | CompletionDocumentation::SingleLine(_)
+                | CompletionDocumentation::Undocumented
+                | CompletionDocumentation::SingleLineAndMultiLinePlainText { plain_text: None, .. },
+            ) => return None,
         };
 
         Some(
@@ -1093,7 +1070,7 @@ impl CompletionsMenu {
                 move |link, window, cx| {
                     open_markdown_url(
                         editor.read_with(cx, |editor, _| editor.workspace()).ok().flatten(),
-                        link,
+                        &link,
                         window,
                         cx,
                     );
@@ -1122,7 +1099,7 @@ impl CompletionsMenu {
                     // lint: expect(module_cycle)
                     editor.with_completions_menu_matching_id(id, |this| {
                         if let Some(this) = this {
-                            this.set_filter_results(matches, provider, cx);
+                            this.set_filter_results(matches, provider.as_deref(), cx);
                         }
                     });
                 })
@@ -1176,11 +1153,8 @@ impl CompletionsMenu {
                     continue;
                 }
 
-                // The filter text may differ from the displayed label, so the
-                // main match positions don't map onto the label; match the
-                // label separately to get positions for the highlights. When
-                // the filter text is the label itself, the main match already
-                // covers the label, so no second pass is needed.
+                // Filter text may differ from the label, so match the label separately for highlight positions; skipped
+                // when the filter text is the label itself.
                 let matching_label_candidates = filter_matches
                     .iter()
                     .filter_map(|filter_match| {
@@ -1251,7 +1225,7 @@ impl CompletionsMenu {
     pub(crate) fn set_filter_results(
         &mut self,
         match_results: CompletionMatchResults,
-        provider: Option<Rc<dyn CompletionProvider>>,
+        provider: Option<&dyn CompletionProvider>,
         cx: &mut Context<Editor>,
     ) {
         let CompletionMatchResults { filter_matches, label_matches } = match_results;
@@ -1277,17 +1251,15 @@ impl CompletionsMenu {
         *self.label_match_state.label_matches.borrow_mut() = label_matches;
         *self.entries.borrow_mut() = entries.into_boxed_slice();
         self.selected_item = self.find_selectable_entry(0, true).unwrap_or(0);
-        self.handle_selection_changed(provider.as_deref(), cx);
+        self.handle_selection_changed(provider, cx);
     }
 
     /// `query_for_start` gives the query a completion was filtered by, from its `match_start`.
     fn sort_string_matches<'query>(
-        matches: Vec<StringMatch>,
+        mut matches: Vec<StringMatch>,
         query_for_start: impl Fn(Option<text::Anchor>) -> &'query str,
         completions: &[Completion],
     ) -> Vec<StringMatch> {
-        let mut matches = matches;
-
         #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
         enum MatchTier<'a> {
             WordStartMatch {
@@ -1352,7 +1324,7 @@ impl CompletionsMenu {
         matches
     }
 
-    pub(crate) fn preserve_markdown_cache(&mut self, prev_menu: CompletionsMenu) {
+    pub(crate) fn preserve_markdown_cache(&mut self, prev_menu: &CompletionsMenu) {
         self.markdown_cache = Rc::clone(&prev_menu.markdown_cache);
 
         // Convert ForCandidate cache keys to ForCompletionMatch keys.
@@ -1407,7 +1379,7 @@ fn render_completion_kind_letter(kind: Option<CompletionItemKind>, item_ix: usiz
         .id(("completion-kind", item_ix))
         .tooltip(Tooltip::text(completion_kind_name(kind)))
         .child(letter)
-        .when_some(color, |element, color| element.text_color(color))
+        .when_some(color, Styled::text_color)
         .into_any_element()
 }
 
@@ -1442,6 +1414,7 @@ const fn completion_kind_name(kind: CompletionItemKind) -> &'static str {
     }
 }
 
+#[expect(clippy::match_same_arms, reason = "lookup table")]
 const fn completion_kind_letter(kind: CompletionItemKind) -> Option<&'static str> {
     Some(match kind {
         CompletionItemKind::TEXT => "t",
@@ -1473,6 +1446,7 @@ const fn completion_kind_letter(kind: CompletionItemKind) -> Option<&'static str
     })
 }
 
+#[expect(clippy::match_same_arms, reason = "lookup table")]
 const fn completion_kind_highlight_name(kind: CompletionItemKind) -> Option<&'static str> {
     Some(match kind {
         CompletionItemKind::CLASS => "type",
@@ -1771,7 +1745,7 @@ impl CodeActionsMenu {
         let label = action.menu_label();
         let text_system = window.text_system();
         let mut line_wrapper = text_system
-            .line_wrapper(window.text_style().font(), window.text_style().font_size.to_pixels(window.rem_size()));
+            .line_wrapper(&window.text_style().font(), window.text_style().font_size.to_pixels(window.rem_size()));
         let is_truncated =
             line_wrapper.should_truncate_line(&label, CODE_ACTION_MENU_MAX_WIDTH, "…", gpui::TruncateFrom::End);
 

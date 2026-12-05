@@ -1,7 +1,5 @@
-//! Edge paths, end markers, edge labels, and self-loops. Port of Pele's `src/svg/edges.ts`.
-//!
-//! Marker types are Mermaid's: `arrow_point`, `arrow_circle`, and `arrow_cross`. Any other type
-//! draws nothing.
+//! Edge paths, end markers, labels, and self-loops. Port of Pele's `src/svg/edges.ts`.
+//! Marker types other than Mermaid's `arrow_point`, `arrow_circle`, `arrow_cross` draw nothing.
 
 use std::collections::BTreeMap;
 
@@ -58,9 +56,8 @@ fn sign_or_one(value: f64) -> f64 {
     if value == 0.0 || value.is_nan() { 1.0 } else { value.signum() }
 }
 
-/// How far from each side of each node the edges that meet it start to turn: as far as the
-/// largest marker there needs, for every edge on the side, so none turns sooner than its
-/// neighbor and crosses it.
+/// Every edge on a side starts turning as far out as the largest marker there needs, so none turns
+/// sooner than its neighbor and crosses it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SideReach {
     /// The reach by `node * 4 + side`.
@@ -172,9 +169,8 @@ fn near(ax: f64, ay: f64, bx: f64, by: f64) -> bool {
     (ax - bx).abs() < 0.01 && (ay - by).abs() < 0.01
 }
 
-/// Of the way from the end of a run to where it turns, the part that makes up for a larger marker
-/// beside this one is kept where it can be, and the rest is at most a quarter of what is left, so
-/// ends on one side of a node turn equally far from it.
+/// The part making up for a larger neighbouring marker is kept where possible, the rest capped at a
+/// quarter of what's left, so ends on one side turn equally far from the node.
 fn lead(reach: f64, trim: f64, run: f64) -> f64 {
     let room = js_min(js_max(0.0, reach - LEAD - trim), run / 4.0);
     room + js_min(reach - trim - room, (run - room) / 4.0)
@@ -197,16 +193,8 @@ fn push_point(out: &mut String, x: f64, y: f64) {
     push_num(out, y);
 }
 
-/// Builds the path for a route of `x, y, axis` triples, trimming both ends to leave room for
-/// markers.
-///
-/// Between two points that are not in line, a route is one S that leaves and arrives along the
-/// flow, or a step in a stepped route. Where the route itself turns a corner, a stepped route
-/// rounds it a little, and any other but a linear one turns as widely as it can: the turn takes
-/// the whole of a leg that ends at a node and half of a leg it shares with the next turn.
-/// `start_reach` and `end_reach` say how far from its nodes the edge starts to turn, where the
-/// other edges on the same side of a node need it to. By default, far enough to clear its own
-/// marker.
+/// Corners in a stepped route are rounded slightly; non-linear routes turn as widely as they can,
+/// taking a whole leg ending at a node and half a leg shared with the next turn.
 #[expect(clippy::many_single_char_names, reason = "mirrors Pele's geometry names")]
 pub(crate) fn route_path(
     route: &[f64],
@@ -462,10 +450,8 @@ pub(crate) fn edge_label_svg(
     out
 }
 
-/// A self-loop beside node `c` of drawn size `w` by `h`: out of the side that lies across the
-/// flow and back in. `k` counts the loops already on the node, so each one reaches a little
-/// further than `base`. `trim` leaves room for the end marker. Also places the edge's label
-/// beyond the loop.
+/// Out of the side across the flow and back in; `k` counts existing loops so each reaches further
+/// than `base`. Also places the label beyond the loop.
 #[expect(clippy::many_single_char_names, reason = "mirrors Pele's loopPath")]
 pub(crate) fn loop_path(
     c: &CNode,

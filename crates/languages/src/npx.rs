@@ -4,9 +4,8 @@ use std::sync::Arc;
 use language::LspAdapterDelegate;
 use lsp::LanguageServerBinary;
 
-/// Resolves a Node-based language server: `bin` on the shell `PATH`, otherwise
-/// the latest `packages` run through `npx`, which prefers a version installed
-/// in the project and otherwise downloads into npm's cache on first use.
+/// `bin` on the shell `PATH`, else the latest `packages` via `npx`, which prefers a project
+/// install and otherwise downloads into npm's cache on first use.
 pub(crate) async fn node_server_binary(
     delegate: &Arc<LspAdapterDelegate>,
     packages: &[&str],

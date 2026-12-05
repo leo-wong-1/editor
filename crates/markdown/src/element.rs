@@ -300,20 +300,15 @@ impl MarkdownElement {
         self
     }
 
-    /// Makes the element a scroll container that lays out only the visible
-    /// top-level blocks, so a frame's cost doesn't grow with the document.
-    /// The container style applies to each block, except its vertical
-    /// padding, which pads the list. Copying a selection then takes its text
-    /// from the parse, since off-screen blocks have no rendered text.
+    /// Lays out only the visible top-level blocks, so frame cost doesn't grow with the document.
+    /// Copy takes its text from the parse, since off-screen blocks have no rendered text.
     pub fn virtualized(mut self, list_state: MarkdownListState) -> Self {
         self.list_state = Some(list_state);
         self
     }
 
-    /// Registered before the children paint, so their handlers run first in
-    /// the bubble phase. `rendered_text` and `was_hovering_clickable` are
-    /// read when an event arrives, since a virtualized element only knows its
-    /// text once its blocks have painted.
+    /// Registered before the children paint, so their handlers run first in the bubble phase.
+    /// State is read when an event arrives, since a virtualized element knows its text only after paint.
     fn paint_mouse_listeners(
         &mut self,
         hitbox: &Hitbox,
@@ -852,9 +847,8 @@ impl BlockRenderer {
         builder.pop_div();
     }
 
-    /// Sets the cursor for the text under the mouse, and returns whether it is
-    /// over something clickable. Called before the children paint, so their
-    /// cursors take precedence.
+    /// Returns whether the mouse is over something clickable. Called before the children paint,
+    /// so their cursors take precedence.
     fn paint_cursor_style(&self, hitbox: &Hitbox, rendered_text: &RenderedText, window: &mut Window, cx: &App) -> bool {
         if self.style.prevent_mouse_interaction {
             return false;
@@ -1016,7 +1010,7 @@ impl Element for MarkdownBlock {
         // The list scrolls to reveal what its items request while they prepaint.
         let autoscroll_index = self.renderer.markdown.update(cx, |markdown, _| {
             let index = markdown.autoscroll_request?;
-            let block_index = markdown.parsed_markdown.block_for_source_index(index)?;
+            let block_index = markdown.parsed.block_for_source_index(index)?;
             (block_index == self.block_index).then(|| markdown.autoscroll_request.take())?
         });
         if let Some(index) = autoscroll_index {
@@ -1421,10 +1415,8 @@ impl RenderPass<'_> {
 
             let line_height =
                 renderer.style.paragraph_line_height.to_pixels(self.builder.text_style().font_size, window.rem_size());
-            // List items top-align their bullet, which suits text bullets
-            // but leaves the taller checkbox sitting above the text.
-            // Centering it in a slot one line tall aligns it with the
-            // first line, even when the item wraps.
+            // The taller checkbox would sit above top-aligned text; centering it in a one-line slot
+            // aligns it with the first line, even when the item wraps.
             div().h(line_height).flex().items_center().child(checkbox).into_any_element()
         } else if let Some(bullet_index) = self.builder.next_bullet_index() {
             div().child(format!("{bullet_index}.")).into_any_element()
@@ -1550,7 +1542,7 @@ impl Element for MarkdownElement {
         let frame = {
             let markdown = self.renderer.markdown.read(cx);
             RenderFrame {
-                parsed: Arc::clone(&markdown.parsed_markdown),
+                parsed: Arc::clone(&markdown.parsed),
                 images: markdown.images_by_source_offset.clone(),
                 active_root_block: markdown.active_root_block,
             }
@@ -1567,7 +1559,7 @@ impl Element for MarkdownElement {
             );
             let mut element = rendered.element;
             let child_layout_id = element.request_layout(window, cx);
-            let layout_id = window.request_layout(gpui::Style::default(), [child_layout_id], cx);
+            let layout_id = window.request_layout(&gpui::Style::default(), [child_layout_id], cx);
             return (layout_id, MarkdownLayout { element, text: Rc::new(RefCell::new(rendered.text)), painted: None });
         };
 
@@ -1637,7 +1629,7 @@ impl Element for MarkdownElement {
         // then requests the exact position as it prepaints.
         let target_block = {
             let markdown = markdown.read(cx);
-            markdown.autoscroll_request.and_then(|index| markdown.parsed_markdown.block_for_source_index(index))
+            markdown.autoscroll_request.and_then(|index| markdown.parsed.block_for_source_index(index))
         };
         if let Some(block_index) = target_block {
             let list = list_state.list();
@@ -1681,8 +1673,8 @@ impl Element for MarkdownElement {
                 window.set_cursor_style(CursorStyle::IBeam, hitbox);
             }
             layout.element.paint(window, cx);
-            let document_end = self.renderer.markdown.read(cx).parsed_markdown.source.len();
-            *layout.text.borrow_mut() = RenderedText::concat(painted.texts.take(), document_end);
+            let document_end = self.renderer.markdown.read(cx).parsed.source.len();
+            *layout.text.borrow_mut() = RenderedText::concat(&painted.texts.take(), document_end);
             was_hovering_clickable.set(painted.hovering_clickable.get());
         } else {
             let rendered_text = layout.text.borrow().clone();

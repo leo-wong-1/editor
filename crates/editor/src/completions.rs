@@ -5,6 +5,7 @@ use anyhow::Context as _;
 use language::language_settings::COMPLETIONS;
 use lsp_types::CompletionContext;
 use multi_buffer::AnchorRangeExt as _;
+use multi_buffer::MultiBuffer;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToOffset;
@@ -159,7 +160,7 @@ impl Editor {
             }
             _ => self.open_or_update_completions_menu(
                 None,
-                Some(text.to_owned()).filter(|x| !x.is_empty()),
+                Some(text).filter(|x| !x.is_empty()),
                 trigger_in_words,
                 window,
                 cx,
@@ -192,7 +193,7 @@ impl Editor {
 
         Some(cx.spawn(async move |editor, cx| {
             if on_type_formatting.await?.is_some() {
-                editor.update(cx, |editor, cx| editor.refresh_document_highlights(cx)).ok();
+                editor.update(cx, Editor::refresh_document_highlights).ok();
             }
             Ok(())
         }))
@@ -201,11 +202,15 @@ impl Editor {
     pub(super) fn open_or_update_completions_menu(
         &mut self,
         requested_source: Option<CompletionsMenuSource>,
-        trigger: Option<String>,
+        trigger: Option<&str>,
         trigger_in_words: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The document can be large, so stay in reasonable bounds when searching for words,
+        // otherwise completion pop-up might be slow to appear.
+        const WORD_LOOKUP_ROWS: u32 = 5_000;
+
         if self.pending_rename.is_some() {
             return;
         }
@@ -221,9 +226,8 @@ impl Editor {
 
         let anchor = self.selections.newest_anchor();
         let position = if is_showing_snippet_choices {
-            // Typically `start` == `end`, but with snippet tabstop choices the default choice is
-            // inserted and selected. To handle that case, the start of the selection is used so that
-            // the menu starts with all choices.
+            // With snippet tabstop choices the default choice is inserted and selected; use the selection start so
+            // the menu shows all choices.
             anchor.start.bias_right(&multibuffer_snapshot)
         } else {
             anchor.head().bias_right(&multibuffer_snapshot)
@@ -251,7 +255,7 @@ impl Editor {
         }
 
         let query: Option<Arc<str>> =
-            Self::completion_query(&multibuffer_snapshot, multibuffer_position).map(|query| query.into());
+            Self::completion_query(&multibuffer_snapshot, multibuffer_position).map(Into::into);
 
         drop(multibuffer_snapshot);
 
@@ -284,10 +288,7 @@ impl Editor {
             // is a suffix of the initial query.
             let was_complete = !menu.is_incomplete;
             if was_complete && !was_snippets_only {
-                // If the new query is a suffix of the old query (typing more characters) and
-                // the previous result was complete, the existing completions can be filtered.
-                //
-                // Note that snippet completions are always complete.
+                // Typing more onto a complete result can just refilter; snippet completions are always complete.
                 let query_matches = match (&menu.initial_query, &query) {
                     (Some(initial_query), Some(query)) => query.starts_with(initial_query.as_ref()),
                     (None, _) => true,
@@ -322,9 +323,6 @@ impl Editor {
 
         let show_completion_documentation = true;
 
-        // The document can be large, so stay in reasonable bounds when searching for words,
-        // otherwise completion pop-up might be slow to appear.
-        const WORD_LOOKUP_ROWS: u32 = 5_000;
         let buffer_row = text::ToPoint::to_point(&buffer_position, &buffer_snapshot).row;
         let min_word_search =
             buffer_snapshot.clip_point(Point::new(buffer_row.saturating_sub(WORD_LOOKUP_ROWS), 0), Bias::Left);
@@ -336,7 +334,7 @@ impl Editor {
         let skip_digits = query.as_ref().is_none_or(|query| !query.chars().any(|c| c.is_ascii_digit()));
 
         let load_provider_completions = provider.as_ref().is_some_and(|provider| {
-            trigger.as_ref().is_none_or(|trigger| {
+            trigger.is_none_or(|trigger| {
                 provider.is_completion_trigger(&buffer, buffer_position, trigger, trigger_in_words, cx)
             })
         });
@@ -344,10 +342,8 @@ impl Editor {
         let provider_responses = if let Some(provider) = &provider
             && load_provider_completions
         {
-            let trigger_character = trigger
-                .as_ref()
-                .filter(|trigger| buffer.read(cx).completion_triggers().contains(trigger.as_str()))
-                .cloned();
+            let trigger_character =
+                trigger.filter(|trigger| buffer.read(cx).completion_triggers().contains(*trigger)).map(str::to_owned);
             let completion_context = CompletionContext {
                 trigger_kind: match &trigger_character {
                     Some(_) => CompletionTriggerKind::TRIGGER_CHARACTER,
@@ -397,7 +393,7 @@ impl Editor {
         let snippets = if let Some(provider) = &provider
             && provider.show_snippets()
         {
-            let word_trigger = trigger.as_ref().is_some_and(|trigger| {
+            let word_trigger = trigger.is_some_and(|trigger| {
                 !trigger.is_empty() && trigger.chars().all(|character| snippet_char_classifier.is_word(character))
             });
             let requires_strong_snippet_match = !menu_is_open && !trigger_in_words && word_trigger;
@@ -496,7 +492,7 @@ impl Editor {
                         is_incomplete,
                         buffer.clone(),
                         completions.into(),
-                        editor.context_menu().borrow_mut().as_ref().map(|menu| menu.primary_scroll_handle()),
+                        editor.context_menu().borrow_mut().as_ref().map(CodeContextMenu::primary_scroll_handle),
                         display_options,
                         languages,
                         language,
@@ -532,11 +528,11 @@ impl Editor {
                         if position_matches {
                             // Preserve markdown cache before `set_filter_results` because it will
                             // try to populate the documentation cache.
-                            menu.preserve_markdown_cache(prev_menu);
+                            menu.preserve_markdown_cache(&prev_menu);
                         }
                     }
 
-                    menu.set_filter_results(matches, provider, cx);
+                    menu.set_filter_results(matches, provider.as_deref(), cx);
                 }) else {
                     return;
                 };
@@ -677,7 +673,7 @@ impl Editor {
             {
                 all_commit_ranges.push(anchor_range.clone());
                 if !self.linked_edit_ranges.is_empty() {
-                    linked_edits.push(self, anchor_range, Arc::clone(&text), cx);
+                    linked_edits.push(self, anchor_range, &text, cx);
                 }
             }
         }
@@ -697,7 +693,7 @@ impl Editor {
                 let offset_ranges =
                     ranges.iter().map(|range| range.to_offset(&multibuffer_snapshot)).collect::<Vec<_>>();
                 // lint: expect(module_cycle)
-                editor.insert_snippet(&offset_ranges, snippet, window, cx);
+                editor.insert_snippet(&offset_ranges, &snippet, window, cx);
             } else {
                 editor.buffer.update(cx, |multi_buffer, cx| {
                     let auto_indent = match completion.insert_text_mode {
@@ -751,7 +747,7 @@ impl Editor {
 
         // After the code completion is finished, we should finalize the last transaction.
         // This ensure vim/helix not group the edits together.
-        self.buffer.update(cx, |buffer, cx| buffer.finalize_last_transaction(cx));
+        self.buffer.update(cx, MultiBuffer::finalize_last_transaction);
 
         Some(cx.spawn_in(window, async move |editor, cx| {
             let additional_edits_tx = apply_edits.await?;
@@ -800,7 +796,7 @@ fn has_strong_snippet_prefix_match(
     let languages = buffer.read(cx).languages_at(buffer_anchor);
 
     languages.iter().any(|language| {
-        snippet::snippets_for(Some(language.snippet_scope_id()))
+        snippet::snippets_for(Some(&language.snippet_scope_id()))
             .iter()
             .flat_map(|snippet| snippet.prefix.iter())
             .flat_map(|prefix| snippet_candidate_suffixes(prefix, &is_word_char))
@@ -820,7 +816,7 @@ fn snippet_completions(
         .iter()
         .filter_map(|language| {
             let language_name = language.snippet_scope_id();
-            let snippets = snippet::snippets_for(Some(language_name));
+            let snippets = snippet::snippets_for(Some(&language_name));
 
             if snippets.is_empty() { None } else { Some((language.default_scope(), snippets)) }
         })
@@ -838,12 +834,14 @@ fn snippet_completions(
     let executor = cx.background_executor().clone();
 
     cx.background_spawn(async move {
+        const MAX_PREFIX_LEN: usize = 128;
+        const MAX_RESULTS: usize = 100;
+
         let is_word_char = |c| classifier.is_word(c);
 
         let mut is_incomplete = false;
         let mut completions: Vec<Completion> = Vec::new();
 
-        const MAX_PREFIX_LEN: usize = 128;
         let buffer_offset = text::ToOffset::to_offset(&buffer_anchor, &snapshot);
         let window_start = buffer_offset.saturating_sub(MAX_PREFIX_LEN);
         let window_start = snapshot.clip_offset(window_start, Bias::Left);
@@ -878,7 +876,6 @@ fn snippet_completions(
                 .take(sorted_snippet_candidates.first().map_or_default(|(_, _, word_count)| *word_count))
                 .collect_vec();
 
-            const MAX_RESULTS: usize = 100;
             // Each match also remembers how many characters from the buffer it consumed
             let mut matches: Vec<(StringMatch, usize)> = vec![];
 
@@ -904,8 +901,8 @@ fn snippet_completions(
                     // First char must match
                     .filter(|(_ix, prefix)| {
                         itertools::equal(
-                            prefix.chars().next().into_iter().flat_map(|c| c.to_lowercase()),
-                            buffer_window.chars().next().into_iter().flat_map(|c| c.to_lowercase()),
+                            prefix.chars().next().into_iter().flat_map(char::to_lowercase),
+                            buffer_window.chars().next().into_iter().flat_map(char::to_lowercase),
                         )
                     })
                     .map(|(ix, prefix)| StringMatchCandidate::new(ix, prefix.as_str()))
@@ -986,7 +983,7 @@ fn snippet_completions(
                     },
                     documentation: Some(CompletionDocumentation::SingleLineAndMultiLinePlainText {
                         single_line: snippet.name.clone().into(),
-                        plain_text: snippet.description.clone().map(|description| description.into()),
+                        plain_text: snippet.description.clone().map(Into::into),
                     }),
                     insert_text_mode: None,
                     confirm: None,
@@ -1100,12 +1097,7 @@ pub(crate) fn split_words(text: &str) -> impl Iterator<Item = &str> + '_ {
     })
 }
 
-/// Given a string of text immediately before the cursor, iterates over possible
-/// strings a snippet could match to. More precisely: returns an iterator over
-/// suffixes of `text` created by splitting at word boundaries (before & after
-/// every non-word character).
-///
-/// Shorter suffixes are returned first.
+/// Suffixes of `text` split at word boundaries (before and after every non-word character), shortest first.
 fn snippet_candidate_suffixes<'a>(
     text: &'a str,
     is_word_char: &'a dyn Fn(char) -> bool,
@@ -1135,9 +1127,8 @@ fn process_completion_for_edit(
     let buffer_snapshot = buffer.snapshot();
     let (snippet, new_text) = if completion.is_snippet() {
         let mut snippet_source = completion.new_text.clone();
-        // Workaround for typescript language server issues so that methods don't expand within
-        // strings and functions with type expressions. The previous point is used because the query
-        // for function identifier doesn't match when the cursor is immediately after. See PR #30312
+        // Workaround for typescript-language-server expanding methods inside strings and type expressions; the
+        // previous point is used since the function identifier query misses right after the cursor (PR #30312).
         let previous_point = text::ToPoint::to_point(cursor_position, &buffer_snapshot);
         let previous_point = if previous_point.column > 0 {
             cursor_position.to_previous_offset(&buffer_snapshot)

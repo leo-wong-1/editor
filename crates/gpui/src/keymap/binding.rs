@@ -87,9 +87,7 @@ impl Debug for KeyBinding {
     }
 }
 
-/// A unique identifier for retrieval of metadata associated with a key binding.
-/// Intended to be used as an index or key into a user-defined store of metadata
-/// associated with the binding, such as the source of the binding.
+/// Index into a store of binding metadata, such as the binding's source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct KeyBindingMetaIndex(pub(crate) u32);
 

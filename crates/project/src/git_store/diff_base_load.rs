@@ -67,9 +67,8 @@ where
     F: Fn(Vec<String>) -> Fut,
     Fut: Future<Output = Result<Vec<Option<Vec<u8>>>>>,
 {
-    // `git cat-file --batch` reads one revision per line, so a newline in a revision fails its
-    // batch. Loading those groups on their own keeps them from sending every other group to the
-    // retries below.
+    // `git cat-file --batch` is line-based, so a newline in a revision fails its batch; isolating those
+    // groups keeps them from pushing every other group into the retries below.
     let separate_groups = groups
         .iter_mut()
         .enumerate()

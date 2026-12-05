@@ -256,8 +256,6 @@ impl WrappedLineLayout {
         &self.wrap_boundaries
     }
 
-    /// The index corresponding to a given position in this layout for the given line height.
-    ///
     /// See also [`Self::closest_index_for_position`].
     pub(crate) fn index_for_position(&self, position: Point<Pixels>, line_height: Pixels) -> Result<usize, usize> {
         self.index_for_position_inner(position, line_height, false)
@@ -349,19 +347,15 @@ pub struct LineLayoutCache {
     shaped_lines: Cell<usize>,
 }
 
-/// How many unwrapped lines [`LineLayoutCache`] keeps after they leave both
-/// frames, so scrolling back doesn't reshape them. A count, not a byte budget:
-/// a line holds ~32 bytes per glyph, a few MB for typical code.
+/// Unwrapped lines kept after leaving both frames, so scrolling back doesn't reshape them.
+/// A count, not a byte budget: ~32 bytes per glyph, a few MB for typical code.
 pub const RECENT_LINES_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 struct LineLayoutCacheState {
     previous_frame: FrameCache,
     current_frame: FrameCache,
-    /// Lines used before the previous frame, least recently used evicted first.
-    /// Only a fallback behind the frame maps, whose `used_lines` order
-    /// cached views rely on. Wrapped lines aren't kept: their unwrapped line
-    /// lands here when they retire, and recomputing wrap boundaries doesn't
-    /// call the shaper.
+    /// LRU fallback behind the frame maps, whose `used_lines` order cached views rely on.
+    /// Wrapped lines aren't kept: their unwrapped line lands here when they retire.
     recent_lines: LruCache<Arc<CacheKey>, Arc<LineLayout>, FxBuildHasher>,
 }
 
@@ -383,7 +377,7 @@ struct FrameCache {
     used_wrapped_lines: Vec<Arc<CacheKey>>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 pub struct LineLayoutIndex {
     pub font_generation: usize,
     pub lines_index: usize,
@@ -600,11 +594,8 @@ impl LineLayoutCache {
     }
 }
 
-// Combining marks (e.g. Thai vowel signs, Arabic diacritics) are shaped by
-// HarfBuzz at the same x position as their base character. The force-width
-// loop must not advance the cell counter for these zero-advance glyphs,
-// otherwise they get displaced into the next cell. We detect them by checking
-// whether shaped x has advanced by at least half a cell beyond the last base.
+// Combining marks are shaped at their base's x, so they must not advance the cell counter;
+// a glyph counts as a new base only once shaped x is at least half a cell past the last one.
 fn apply_force_width_to_layout(layout: &mut LineLayout, force_width: Pixels) {
     let mut glyph_pos: usize = 0;
     // NEG_INFINITY ensures the first glyph is always classified as a base.

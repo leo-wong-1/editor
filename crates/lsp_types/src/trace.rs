@@ -7,11 +7,7 @@ pub struct SetTraceParams {
     pub value: TraceValue,
 }
 
-/// A TraceValue represents the level of verbosity with which the server systematically
-/// reports its execution trace using `LogTrace` notifications.
-///
-/// The initial trace value is set by the client at initialization and can be modified
-/// later using the `SetTrace` notification.
+/// Verbosity of `LogTrace` reporting; set at initialization, changed later via `SetTrace`.
 #[derive(Debug, Eq, PartialEq, Clone, Copy, Deserialize, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum TraceValue {

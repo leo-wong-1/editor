@@ -1,7 +1,5 @@
-//! Protocol between a running `ed` and the `edctl` automation CLI.
-//!
-//! The app listens on a Unix socket when started with [`ENABLE_ENV`] or
-//! [`SOCKET_ENV`]. Each request and response is one line of JSON.
+//! Protocol between a running `ed` and the `edctl` automation CLI: a Unix socket,
+//! enabled by [`ENABLE_ENV`] or [`SOCKET_ENV`], one line of JSON per message.
 
 use std::env;
 use std::fs;

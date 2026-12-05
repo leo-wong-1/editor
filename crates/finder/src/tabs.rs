@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use editor::items::entry_git_aware_label_color;
 use fuzzy::StringMatchCandidate;
+use git::status::FileStatus;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Context;
@@ -58,11 +59,8 @@ impl TabMatch {
         let git_status_color = self.item.project_path(cx).and_then(|path| {
             let project = project.read(cx);
             let entry = project.entry_for_path(&path, cx)?;
-            let git_status = project
-                .git_store()
-                .read(cx)
-                .status_for_project_path(&path, cx)
-                .map_or_default(|status| status.summary());
+            let git_status =
+                project.git_store().read(cx).status_for_project_path(&path, cx).map_or_default(FileStatus::summary);
             Some(entry_git_aware_label_color(git_status, entry.is_ignored, selected))
         });
         Some(icon.color(git_status_color.unwrap_or_default()))
@@ -117,7 +115,6 @@ impl TabsDelegate {
     }
 }
 
-/// The index to select after the tab list was rebuilt for an empty query.
 /// `previous` is where the previously selected tab ended up, `None` if it is
 /// gone or (`had_selection` false) nothing was listed before.
 fn reselect(previous: Option<usize>, had_selection: bool, old_index: usize, len: usize) -> usize {
@@ -231,7 +228,7 @@ impl PickerDelegate for TabsDelegate {
         let label = tab_match.item.tab_content(params, window, cx);
         let icon = tab_match.icon(&self.project, selected, window, cx);
 
-        let indicator = render_item_indicator(tab_match.item.boxed_clone(), cx);
+        let indicator = render_item_indicator(&*tab_match.item, cx);
         let indicator_color = indicator.as_ref().map_or_else(Color::default, |indicator| indicator.color);
         let indicator = h_flex().flex_shrink_0().children(indicator).child(div().w_2()).into_any_element();
         let close_button = div()

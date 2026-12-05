@@ -887,9 +887,7 @@ impl Editor {
         self.go_to_singleton_buffer_range_impl(range, true, window, cx);
     }
 
-    /// Like `go_to_singleton_buffer_point`, but does not push a navigation
-    /// history entry. Useful when the caller already recorded one (e.g. when
-    /// a file was just opened and we only need to move the cursor).
+    /// Pushes no navigation history entry, for callers that already recorded one.
     pub(crate) fn go_to_singleton_buffer_point_silently(
         &mut self,
         point: Point,
@@ -1036,7 +1034,7 @@ impl Editor {
                     })?
                     .await?;
 
-                file_target.navigate_item_to_position(item, cx);
+                file_target.navigate_item_to_position(&*item, cx);
             }
             anyhow::Ok(())
         })
@@ -1079,9 +1077,7 @@ impl Editor {
                         Some(start..end)
                     })
                     .collect::<Vec<_>>();
-                // There is an O(n) implementation, but given this list will be
-                // small (usually <100 items), the extra O(log(n)) factor isn't
-                // worth the (surprisingly large amount of) extra complexity.
+                // An O(n) version exists, but the list is small and it isn't worth the complexity.
                 locations.sort_unstable_by(|l, r| l.start.cmp(&r.start, &multi_buffer_snapshot));
 
                 let head_offset = head.to_offset(&multi_buffer_snapshot);
@@ -1108,9 +1104,7 @@ impl Editor {
                 }
             };
 
-            // TODO(cameron): is this needed?
-            // the thinking is to avoid "jumping to the current location" (avoid
-            // polluting "jumplist" in vim terms)
+            // Avoid jumping to the current location, which would pollute the jumplist.
             if current_location_index == destination_location_index {
                 return Ok(());
             }
@@ -1130,10 +1124,8 @@ impl Editor {
         }))
     }
 
-    /// Runs the LSP go-to query for `kind` (definition / declaration / type /
-    /// implementation) against the symbol under the cursor and returns the raw
-    /// target [`Location`]s. The go-to counterpart to
-    /// [`Self::find_all_references_locations`]; used by the LSP location pickers.
+    /// Raw target locations for the LSP location pickers; the go-to counterpart of
+    /// [`Self::find_all_references_locations`].
     pub fn definition_locations_of_kind(
         &mut self,
         kind: GotoDefinitionKind,
@@ -1145,9 +1137,7 @@ impl Editor {
         let definitions = provider.definitions(&buffer, head, kind, cx)?;
         Some(cx.spawn(async move |editor, cx| {
             let definitions = definitions.await?.unwrap_or_default();
-            // Drop a result that points back at the cursor, matching
-            // `go_to_definition_of_kind` (otherwise the picker lists the symbol
-            // you invoked it on).
+            // Drop results pointing back at the cursor, as `go_to_definition_of_kind` does.
             editor.update(cx, |_, cx| {
                 definitions
                     .into_iter()
@@ -1158,9 +1148,7 @@ impl Editor {
         }))
     }
 
-    /// Runs an LSP "find all references" query for the symbol under the cursor
-    /// and returns the raw [`Location`]s. Unlike [`Self::find_all_references`],
-    /// this does not group the results or open any UI.
+    /// Unlike [`Self::find_all_references`], doesn't group results or open UI.
     pub fn find_all_references_locations(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<Vec<Location>>>> {
         let provider = self.semantics_provider.clone()?;
         let selection = self.selections.newest_anchor();
@@ -1399,7 +1387,7 @@ impl Editor {
     }
 
     pub(super) fn go_to_next_change(&mut self, _: &GoToNextChange, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(selections) = self.change_list.next_change(1, Direction::Next).map(|s| s.to_vec()) {
+        if let Some(selections) = self.change_list.next_change(1, Direction::Next).map(<[Anchor]>::to_vec) {
             self.change_selections(SelectionEffects::default(), window, cx, |s| {
                 let map = s.display_snapshot();
                 s.select_display_ranges(selections.iter().map(|a| {
@@ -1416,7 +1404,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(selections) = self.change_list.next_change(1, Direction::Prev).map(|s| s.to_vec()) {
+        if let Some(selections) = self.change_list.next_change(1, Direction::Prev).map(<[Anchor]>::to_vec) {
             self.change_selections(SelectionEffects::default(), window, cx, |s| {
                 let map = s.display_snapshot();
                 s.select_display_ranges(selections.iter().map(|a| {
@@ -1463,7 +1451,7 @@ impl Editor {
             let locations: Vec<Location> = future::join_all(definitions)
                 .await
                 .into_iter()
-                .filter_map(|location| location.transpose())
+                .filter_map(Result::transpose)
                 .collect::<Result<_>>()
                 .context("location tasks")?;
             let mut locations = cx.update(|_, cx| {
@@ -1479,10 +1467,7 @@ impl Editor {
             for ranges in locations.values_mut() {
                 ranges.sort_unstable_by_key(|range| (range.start, Reverse(range.end)));
                 ranges.dedup();
-                // Merge overlapping or contained ranges. After sorting by
-                // (start, Reverse(end)), we can merge in a single pass:
-                // if the next range starts before the current one ends,
-                // extend the current range's end if needed.
+                // Sorted by (start, Reverse(end)), so overlapping ranges merge in one pass.
                 let mut i = 0;
                 while i + 1 < ranges.len() {
                     if ranges[i + 1].start <= ranges[i].end {
@@ -1537,10 +1522,7 @@ impl Editor {
                             window,
                             cx,
                         ) {
-                            // We create our own nav history instead of using
-                            // `target_editor.nav_history` because `nav_history`
-                            // seems to be populated asynchronously when an item
-                            // is added to a pane
+                            // `target_editor.nav_history` seems to be populated asynchronously when added to a pane.
                             let mut nav_history =
                                 target_pane.update(cx, |pane, _| pane.nav_history_for_item(&target_editor));
                             target_editor.update(cx, |editor, cx| {
@@ -1576,7 +1558,7 @@ impl Editor {
                             })?
                             .await?;
 
-                        file_target.navigate_item_to_position(item, cx);
+                        file_target.navigate_item_to_position(&*item, cx);
 
                         Ok(Navigated::Yes)
                     }
@@ -1647,10 +1629,7 @@ impl Editor {
                                         workspace.pane_for_item_id(editor.entity_id()).unwrap_or(requested_pane);
                                     (editor, target_pane)
                                 });
-                            // We create our own nav history instead of using
-                            // `target_editor.nav_history` because `nav_history`
-                            // seems to be populated asynchronously when an item
-                            // is added to a pane
+                            // `target_editor.nav_history` seems to be populated asynchronously when added to a pane.
                             let mut nav_history =
                                 target_pane.update(cx, |pane, _| pane.nav_history_for_item(&target_editor));
                             target_editor.update(cx, |target_editor, cx| {
@@ -1761,9 +1740,7 @@ impl Editor {
 
                         let source_range_contains_cursor = source_range.contains(&cursor_offset);
 
-                        // To pick the next outline to jump to, we should jump in the direction of the offset, and
-                        // we should not already be within the outline's source range. We then pick the closest outline
-                        // item.
+                        // Jump towards the offset to the closest outline whose source range doesn't contain the cursor.
                         (item_towards_offset && !source_range_contains_cursor)
                             .then_some((distance_to_closest_endpoint, idx))
                     })
@@ -1808,10 +1785,7 @@ impl Editor {
         self.go_to_symbol_by_offset(window, cx, -1).detach();
     }
 
-    /// Opens `location` and jumps to it through the same path as
-    /// go-to-definition, so selection, autoscroll, and jumplist tagging all
-    /// match. `split` opens it in the adjacent pane. Called on the editor the
-    /// jump originates from.
+    /// Same path as go-to-definition so selection, autoscroll and jumplist match; call on the source editor.
     pub fn open_location(
         &mut self,
         location: Location,
@@ -1860,7 +1834,7 @@ impl Editor {
                     reference_files.push(ReferenceFile::new(buffer.clone(), path_key.clone(), &ranges_for_buffer, cx));
                 }
                 multibuffer.set_excerpts_for_path(
-                    path_key,
+                    &path_key,
                     buffer.clone(),
                     ranges_for_buffer.clone(),
                     EXCERPT_CONTEXT_LINES,
@@ -1976,9 +1950,7 @@ impl Editor {
         self.buffer.update(cx, |buffer, cx| buffer.expand_excerpts(excerpt_anchors, lines, direction, cx));
     }
 
-    /// The buffer position that definitions and references are asked for at
-    /// `position`, or `None` on a deleted diff line: its text isn't in the
-    /// buffer, whose position there belongs to the line after the hunk.
+    /// `None` on a deleted diff line: its text isn't in the buffer, where that position is the next line.
     pub(crate) fn semantics_position<T: ToOffset + Copy>(
         &self,
         position: T,

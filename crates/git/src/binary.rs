@@ -9,14 +9,14 @@ use rustc_hash::FxHashMap;
 use thiserror::Error;
 
 pub(crate) struct GitBinary {
-    git_binary_path: PathBuf,
+    path: PathBuf,
     working_directory: PathBuf,
     envs: FxHashMap<String, String>,
 }
 
 impl GitBinary {
     pub(crate) fn new(git_binary_path: PathBuf, working_directory: PathBuf) -> Self {
-        Self { git_binary_path, working_directory, envs: FxHashMap::default() }
+        Self { path: git_binary_path, working_directory, envs: FxHashMap::default() }
     }
 
     pub(crate) fn envs(mut self, envs: FxHashMap<String, String>) -> Self {
@@ -57,7 +57,7 @@ impl GitBinary {
     where
         S: AsRef<OsStr>,
     {
-        let mut command = new_command(&self.git_binary_path);
+        let mut command = new_command(&self.path);
         command.current_dir(&self.working_directory);
         // Disabled to stop malicious actors from running arbitrary commands via fsmonitor hooks
         command.args(["-c", "core.fsmonitor=false"]);

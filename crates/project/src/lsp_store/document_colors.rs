@@ -111,7 +111,7 @@ impl LspStore {
                     cx.background_executor().timer(Duration::from_millis(30)).await;
                     let fetched_colors = lsp_store
                         .update(cx, |lsp_store, cx| {
-                            lsp_store.fetch_document_colors_for_buffer(&buffer, servers_to_query, cx)
+                            lsp_store.fetch_document_colors_for_buffer(&buffer, servers_to_query.as_ref(), cx)
                         })?
                         .await
                         .context("fetching document colors")
@@ -174,11 +174,10 @@ impl LspStore {
     fn fetch_document_colors_for_buffer(
         &self,
         buffer: &Entity<Buffer>,
-        for_servers: Option<FxHashSet<LanguageServerId>>,
+        for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, FxHashSet<DocumentColor>>>>> {
-        let document_colors_task =
-            self.request_filtered_lsp_locally(buffer, GetDocumentColor, for_servers.as_ref(), cx);
+        let document_colors_task = self.request_filtered_lsp_locally(buffer, &GetDocumentColor, for_servers, cx);
         cx.background_spawn(async move {
             Ok(Some(
                 document_colors_task

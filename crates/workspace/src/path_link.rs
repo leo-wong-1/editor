@@ -19,9 +19,9 @@ use crate::Workspace;
 /// How a path-like string gets matched against files by [`resolve_open_target`].
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum PathMatching {
-    /// Only exact matches (absolute, `cwd`-relative, or worktree-root-relative), so broken document links resolve to `None`.
+    /// Absolute, `cwd`- or worktree-root-relative only, so broken document links resolve to `None`.
     Exact,
-    /// Additionally guess terminal-output paths: strip git diff `a/`/`b/` prefixes and scan worktrees for trailing path matches.
+    /// Also guess terminal-output paths: strip git diff `a/`/`b/` prefixes, match path suffixes.
     Heuristic,
 }
 
@@ -48,8 +48,7 @@ impl OpenTarget {
 
     pub const fn path(&self) -> &PathWithPosition {
         match self {
-            OpenTarget::Worktree(path, ..) => path,
-            OpenTarget::Path(path, ..) => path,
+            OpenTarget::Worktree(path, ..) | OpenTarget::Path(path, ..) => path,
         }
     }
 }
@@ -153,7 +152,7 @@ pub fn resolve_open_target(
                 relative_cwd.as_ref().and_then(|relative_cwd| {
                     let joined = relative_cwd.as_ref().as_std_path().join(&path_to_check.path);
                     let path = normalize_lexically(&joined).ok()?;
-                    RelPath::new(&path).ok().map(|x| x.into_owned())
+                    RelPath::new(&path).ok().map(std::borrow::Cow::into_owned)
                 })
             } else {
                 None

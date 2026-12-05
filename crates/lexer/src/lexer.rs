@@ -1,6 +1,5 @@
-//! A syntax lexer driven by grammar files (`grammars/*.toml`, format in
-//! `spec/lexer.md`). A grammar is a stack of modes; each mode is an ordered
-//! list of rules, and the first rule matching at an offset wins.
+//! A syntax lexer driven by grammar files (`grammars/*.toml`, format in `spec/lexer.md`): a stack
+//! of modes, each an ordered rule list where the first match wins.
 
 mod compile;
 mod scan;
@@ -134,10 +133,8 @@ impl Grammar {
         self.name.eq_ignore_ascii_case(name) || self.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(name))
     }
 
-    /// Calls `sink` with the tokens of `source` in order, and `regions` with
-    /// the start, end and grammar of each part another grammar lexed, after
-    /// that part's tokens. Code without a capture (whitespace, unknown
-    /// characters) is left out, so a gap between tokens is plain code.
+    /// `regions` gets each part another grammar lexed, after its tokens. Uncaptured code
+    /// (whitespace, unknown characters) is left out, so a gap between tokens is plain code.
     pub fn lex_regions(
         &self,
         source: &str,

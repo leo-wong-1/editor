@@ -1,8 +1,5 @@
-//! Per-language settings and the editor-wide language constants.
-//!
-//! Each language's settings are hardcoded next to its language support (in the
-//! `languages` crate) and registered with [`AllLanguageSettings::register`]. There is
-//! no merging: a language's [`LanguageSettings`] is used as is.
+//! Per-language settings, hardcoded next to each language's support in `languages` and registered
+//! with [`AllLanguageSettings::register`]; no merging, a [`LanguageSettings`] is used as is.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -153,10 +150,7 @@ pub struct InlayHintSettings {
     show_parameter_hints: bool,
     /// Whether other hints should be shown.
     show_other_hints: bool,
-    /// Whether to show a background for inlay hints.
-    ///
-    /// If set to `true`, the background will use the `hint.background` color
-    /// from the current theme.
+    /// Uses the theme's `hint.background` color.
     pub show_background: bool,
     /// Whether or not to debounce inlay hints updates after buffer edits.
     /// 0 disables debouncing.

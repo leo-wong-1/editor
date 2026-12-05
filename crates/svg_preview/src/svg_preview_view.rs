@@ -93,11 +93,12 @@ pub struct SvgPreviewView {
     zoom: u16,
     background: Appearance,
     viewport: Size<Pixels>,
-    _refresh: Task<()>,
+    refresh: Task<()>,
     _buffer_subscription: Option<Subscription>,
 }
 
 impl SvgPreviewView {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(active_buffer: Entity<MultiBuffer>, window: &Window, cx: &mut Context<Workspace>) -> Entity<Self> {
         cx.new(|cx| {
             let buffer = active_buffer.read_with(cx, |buffer, _cx| buffer.as_singleton());
@@ -106,7 +107,7 @@ impl SvgPreviewView {
 
             cx.on_release_in(window, |this: &mut Self, window, _| {
                 if let Some(Ok(image)) = this.current_svg.take() {
-                    window.drop_image(image.raster).ok();
+                    window.drop_image(&image.raster).ok();
                 }
             })
             .detach();
@@ -119,7 +120,7 @@ impl SvgPreviewView {
                 background: Appearance::Light,
                 viewport: Size::default(),
                 _buffer_subscription: subscription,
-                _refresh: Task::ready(()),
+                refresh: Task::ready(()),
             }
         })
     }
@@ -156,7 +157,7 @@ impl SvgPreviewView {
             renderer.render_parsed(&svg, scale).map(|raster| PreviewImage { raster, svg, version, scale })
         });
 
-        self._refresh = cx.spawn_in(window, async move |this, cx| {
+        self.refresh = cx.spawn_in(window, async move |this, cx| {
             let result = background_task.await;
 
             this.update_in(cx, |view, window, cx| {
@@ -218,7 +219,7 @@ impl SvgPreviewView {
         cx: &mut Context<Self>,
     ) {
         if let Some(Ok(image)) = mem::replace(&mut self.current_svg, image) {
-            window.drop_image(image.raster).ok();
+            window.drop_image(&image.raster).ok();
         }
         cx.notify();
     }
@@ -262,6 +263,7 @@ impl SvgPreviewView {
         Self::activate_or_add_preview(buffer, pane, true, window, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn open_preview_to_the_side_of_pane(
         workspace: &mut Workspace,
         buffer: Entity<MultiBuffer>,
@@ -273,6 +275,7 @@ impl SvgPreviewView {
         Self::activate_or_add_preview(buffer, target_pane, false, window, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn activate_or_add_preview(
         buffer: Entity<MultiBuffer>,
         pane: Entity<Pane>,

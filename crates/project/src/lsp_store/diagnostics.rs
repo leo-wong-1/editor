@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
 use std::cmp::Ordering;
+use std::path::Path;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
@@ -93,11 +94,11 @@ struct DocumentDiagnostics {
 
 pub(super) fn lsp_workspace_diagnostics_refresh(
     registration_id: Option<String>,
-    options: DiagnosticServerCapabilities,
+    options: &DiagnosticServerCapabilities,
     server: Arc<LanguageServer>,
     cx: &Context<'_, LspStore>,
 ) -> Option<WorkspaceRefreshTask> {
-    let identifier = workspace_diagnostic_options(&options)?.identifier.clone();
+    let identifier = workspace_diagnostic_options(options)?.identifier.clone();
     let registration_id_shared = registration_id.as_ref().map(SharedString::from);
 
     let (progress_tx, mut progress_rx) = mpsc::channel(1);
@@ -201,10 +202,8 @@ pub(super) fn lsp_workspace_diagnostics_refresh(
                                 None => return,
                             },
                             _ = inactivity_timer => {
-                                // Release everyone waiting on this refresh, including waiters
-                                // that queued up while the request was in flight, so they can
-                                // fall back to cached diagnostics instead of waiting through
-                                // every retry.
+                                // Release all waiters, including ones queued during the request, so they
+                                // fall back to cached diagnostics instead of waiting through every retry.
                                 for tx in completion_txs
                                     .drain(..)
                                     .chain(queued_completion_txs.drain(..))
@@ -225,8 +224,7 @@ pub(super) fn lsp_workspace_diagnostics_refresh(
                     return;
                 }
 
-                // https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#diagnostic_refresh
-                // >  If a server closes a workspace diagnostic pull request the client should re-trigger the request.
+                // Per spec, the client re-triggers a workspace diagnostic pull the server closed.
                 match response_result {
                     ConnectionResult::Timeout => {
                         log::error!("Unexpected workspace diagnostics pull timeout without a request timer");
@@ -261,7 +259,7 @@ pub(super) fn lsp_workspace_diagnostics_refresh(
                                 lsp_store.apply_workspace_diagnostic_report(
                                     server.server_id(),
                                     pulled_diagnostics,
-                                    registration_id_shared.clone(),
+                                    registration_id_shared.as_ref(),
                                     cx,
                                 );
                             })
@@ -365,9 +363,8 @@ impl DiagnosticSummary {
     }
 }
 
-/// Converts the related information of a published diagnostic, putting the locations
-/// of the document it was published for into that document's coordinates so that they
-/// are converted and followed like the diagnostic's own range.
+/// Locations in the published document are put into its coordinates, so they convert and follow
+/// like the diagnostic's own range.
 fn related_information_from_lsp(
     diagnostic: &lsp_types::Diagnostic,
     document_uri: &lsp_types::Uri,
@@ -439,11 +436,8 @@ impl LocalLspStore {
         let mut sanitized_diagnostics = Vec::with_capacity(diagnostics.len());
 
         for (new_diagnostic, entry) in diagnostics {
-            // Some diagnostics are based on files on disk instead of buffers'
-            // current contents. Adjust these diagnostics' ranges to reflect
-            // any unsaved edits.
-            // Do not alter the reused ones though, as their coordinates were stored as anchors
-            // and were properly adjusted on reuse.
+            // Disk-based diagnostics are adjusted for unsaved edits; reused ones are already anchored and
+            // adjusted on reuse.
             let is_disk_based = new_diagnostic && entry.diagnostic.is_disk_based;
             let mut entry = entry.map_coordinates(|range| {
                 let range = if is_disk_based {
@@ -466,14 +460,8 @@ impl LocalLspStore {
                     entry.range.start = snapshot.clip_point_utf16(Unclipped(entry.range.start), Bias::Left);
                 }
             } else if entry.range.end == PointUtf16::new(entry.range.start.row + 1, 0) {
-                // Some language servers (e.g. Python parsers reporting a missing `:`)
-                // report a diagnostic whose range starts at the end of a line and ends
-                // at the start of the next one. That range contains nothing but the
-                // line terminator itself, so there is no glyph left to underline and
-                // the diagnostic renders invisibly even though it's real. Only collapse
-                // ranges that are exactly the terminator (checked via the precise end
-                // position above) so genuinely multi-line diagnostics that merely start
-                // at an end-of-line are left untouched.
+                // A range covering only the line terminator (e.g. Python's missing `:`) has no glyph to underline;
+                // collapse exactly those, leaving real multi-line ranges that merely start at an end-of-line.
                 let line_end =
                     snapshot.clip_point_utf16(Unclipped(PointUtf16::new(entry.range.start.row, u32::MAX)), Bias::Left);
                 if entry.range.start == line_end {
@@ -507,12 +495,12 @@ impl LspStore {
             if local.buffers_to_refresh_hash_set.insert(buffer) {
                 local.buffers_to_refresh_queue.push_back(buffer);
                 if local.buffers_to_refresh_queue.len() == 1 {
-                    local._background_diagnostics_worker = Self::background_diagnostics_worker(cx).shared();
+                    local.background_diagnostics_worker = Self::background_diagnostics_worker(cx).shared();
                 }
             }
         }
 
-        local._background_diagnostics_worker.clone()
+        local.background_diagnostics_worker.clone()
     }
 
     fn refresh_next_buffer(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<()>>> {
@@ -531,7 +519,7 @@ impl LspStore {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(CROSS_BUFFER_DIAGNOSTICS_PULL_DELAY).await;
-                let Ok(Some(task)) = this.update(cx, |this, cx| this.refresh_next_buffer(cx)) else {
+                let Ok(Some(task)) = this.update(cx, LspStore::refresh_next_buffer) else {
                     return;
                 };
                 task.await.log_err();
@@ -539,6 +527,7 @@ impl LspStore {
         })
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn pull_diagnostics(
         &self,
         buffer: Entity<Buffer>,
@@ -632,7 +621,6 @@ impl LspStore {
             let diagnostics = loop {
                 match diagnostics_task.await {
                     Ok(Some(diagnostics)) => break diagnostics,
-                    Ok(None) => return Ok(()),
                     Err(error) if retriggers_left > 0 && lsp_pull_cancelled_with_retrigger(&error) => {
                         retriggers_left -= 1;
                         cx.background_executor().timer(DOCUMENT_DIAGNOSTICS_RETRIGGER_DELAY).await;
@@ -642,7 +630,7 @@ impl LspStore {
                     Err(error) if should_log_lsp_response_error(&error) => {
                         return Err(error).context("pulling diagnostics");
                     }
-                    Err(_) => return Ok(()),
+                    Ok(None) | Err(_) => return Ok(()),
                 }
             };
             lsp_store.update(cx, |lsp_store, cx| {
@@ -772,9 +760,7 @@ impl LspStore {
         changes: &UpdatedEntriesSet,
         cx: &mut Context<Self>,
     ) {
-        // A removed path takes its stored diagnostics with it, or reopening a file
-        // recreated at the same path replays them from the worktree store via
-        // initialize_buffer, showing verdicts about content that no longer exists.
+        // Otherwise reopening a file recreated at the same path replays stale diagnostics via initialize_buffer.
         if let Some(diagnostics_for_tree) = self.local.diagnostics.get_mut(&worktree_id) {
             for (path, _, _) in changes.iter().filter(|(_, _, change)| *change == PathChange::Removed) {
                 diagnostics_for_tree.remove(path);
@@ -804,12 +790,11 @@ impl LspStore {
         }
     }
 
-    // A path's diagnostics are dropped per server, through the same merge machinery that
-    // applies them: buffer sets, worktree diagnostics, summaries and the DiagnosticsUpdated
-    // event all follow from one call.
+    // Goes through the same merge path that applies diagnostics, so buffer sets, worktree diagnostics,
+    // summaries and the DiagnosticsUpdated event all follow from one call.
     pub(super) fn clear_path_diagnostics_for_servers(
         &mut self,
-        abs_path: PathBuf,
+        abs_path: &Path,
         server_ids: Vec<LanguageServerId>,
         retain_diagnostic: impl Fn(&lsp_types::Uri, &Diagnostic, &App) -> bool + Clone,
         cx: &mut Context<Self>,
@@ -821,7 +806,7 @@ impl LspStore {
             .into_iter()
             .map(|server_id| DocumentDiagnosticsUpdate {
                 diagnostics: DocumentDiagnostics {
-                    document_abs_path: abs_path.clone(),
+                    document_abs_path: abs_path.to_path_buf(),
                     version: None,
                     diagnostics: Vec::new(),
                 },
@@ -913,7 +898,7 @@ impl LspStore {
                 self.update_worktree_diagnostics(
                     worktree.id(),
                     server_id,
-                    Arc::clone(&project_path.path),
+                    &project_path.path,
                     update.diagnostics.diagnostics,
                     cx,
                 )
@@ -933,7 +918,7 @@ impl LspStore {
         &mut self,
         worktree_id: WorktreeId,
         server_id: LanguageServerId,
-        path_in_worktree: Arc<RelPath>,
+        path_in_worktree: &Arc<RelPath>,
         diagnostics: Vec<DiagnosticEntry<Unclipped<PointUtf16>>>,
         _: &mut Context<Worktree>,
     ) -> bool {
@@ -941,23 +926,23 @@ impl LspStore {
 
         let summaries_for_tree = self.diagnostic_summaries.entry(worktree_id).or_default();
         let diagnostics_for_tree = local.diagnostics.entry(worktree_id).or_default();
-        let summaries_by_server_id = summaries_for_tree.entry(Arc::clone(&path_in_worktree)).or_default();
+        let summaries_by_server_id = summaries_for_tree.entry(Arc::clone(path_in_worktree)).or_default();
 
         let old_summary = summaries_by_server_id.remove(&server_id).unwrap_or_default();
 
         let new_summary = DiagnosticSummary::new(&diagnostics);
         if diagnostics.is_empty() {
-            if let Some(diagnostics_by_server_id) = diagnostics_for_tree.get_mut(&path_in_worktree) {
+            if let Some(diagnostics_by_server_id) = diagnostics_for_tree.get_mut(path_in_worktree) {
                 if let Ok(ix) = diagnostics_by_server_id.binary_search_by_key(&server_id, |e| e.0) {
                     diagnostics_by_server_id.remove(ix);
                 }
                 if diagnostics_by_server_id.is_empty() {
-                    diagnostics_for_tree.remove(&path_in_worktree);
+                    diagnostics_for_tree.remove(path_in_worktree);
                 }
             }
         } else {
             summaries_by_server_id.insert(server_id, new_summary);
-            let diagnostics_by_server_id = diagnostics_for_tree.entry(Arc::clone(&path_in_worktree)).or_default();
+            let diagnostics_by_server_id = diagnostics_for_tree.entry(Arc::clone(path_in_worktree)).or_default();
             match diagnostics_by_server_id.binary_search_by_key(&server_id, |e| e.0) {
                 Ok(ix) => {
                     diagnostics_by_server_id[ix] = (server_id, diagnostics);
@@ -995,11 +980,8 @@ impl LspStore {
         cx.emit(LspStoreEvent::DiskBasedDiagnosticsFinished { language_server_id });
     }
 
-    // After saving a buffer using a language server that doesn't provide a disk-based progress token,
-    // kick off a timer that will reset every time the buffer is saved. If the timer eventually fires,
-    // simulate disk-based diagnostics being finished so that other pieces of UI (e.g., project
-    // diagnostics view, diagnostic status bar) can update. We don't emit an event right away because
-    // the language server might take some time to publish diagnostics.
+    // For servers without a disk-based progress token: a save-debounced timer simulates diagnostics
+    // finishing so UI updates, since the server may take a while to publish.
     pub(super) fn simulate_disk_based_diagnostics_events_if_needed(
         &mut self,
         language_server_id: LanguageServerId,
@@ -1055,7 +1037,7 @@ impl LspStore {
                         update.server_id,
                         update.diagnostics,
                         &update.disk_based_sources,
-                        update.registration_id.clone(),
+                        update.registration_id.as_ref(),
                     ),
                     result_id: update.result_id,
                     server_id: update.server_id,
@@ -1075,7 +1057,7 @@ impl LspStore {
         server_id: LanguageServerId,
         mut lsp_diagnostics: lsp_types::PublishDiagnosticsParams,
         disk_based_sources: &[String],
-        registration_id: Option<SharedString>,
+        registration_id: Option<&SharedString>,
     ) -> DocumentDiagnostics {
         let mut diagnostics = Vec::default();
         let mut primary_diagnostic_group_ids = FxHashMap::default();
@@ -1145,7 +1127,7 @@ impl LspStore {
                         is_unnecessary,
                         underline: true,
                         data: diagnostic.data.clone(),
-                        registration_id: registration_id.clone(),
+                        registration_id: registration_id.cloned(),
                     },
                 });
                 if let Some(infos) = &diagnostic.related_information {
@@ -1174,7 +1156,7 @@ impl LspStore {
                                     is_unnecessary: false,
                                     underline: true,
                                     data: diagnostic.data.clone(),
-                                    registration_id: registration_id.clone(),
+                                    registration_id: registration_id.cloned(),
                                 },
                             });
                         }
@@ -1219,9 +1201,7 @@ impl LspStore {
         self.local.buffer_pull_diagnostics_result_ids.get(&server_id)?.get(registration_id)?.get(&abs_path)?.clone()
     }
 
-    /// Gets all result_ids for a workspace diagnostics pull request.
-    /// First, it tries to find buffer's result_id retrieved via the diagnostics pull; if it fails, it falls back to the workspace disagnostics pull result_id.
-    /// The latter is supposed to be of lower priority as we keep on pulling diagnostics for open buffers eagerly.
+    /// Buffer pull result_ids win over the workspace pull's, since open buffers are pulled eagerly.
     // The map is keyed by `Option<String>`; taking `Option<&String>` would force a clone for the lookup.
     #[allow(clippy::ref_option)]
     fn set_workspace_refresh_token(
@@ -1279,9 +1259,7 @@ impl LspStore {
         }
     }
 
-    /// Refreshes `textDocument/diagnostic` for all open buffers associated with the given server.
-    /// This is called in response to `workspace/diagnostic/refresh` to comply with the LSP spec,
-    /// which requires refreshing both workspace and document diagnostics.
+    /// Spec: `workspace/diagnostic/refresh` requires refreshing document diagnostics too.
     pub(crate) fn pull_document_diagnostics_for_server(
         &mut self,
         server_id: LanguageServerId,
@@ -1330,7 +1308,7 @@ impl LspStore {
         &mut self,
         server_id: LanguageServerId,
         report: lsp_types::WorkspaceDiagnosticReportResult,
-        registration_id: Option<SharedString>,
+        registration_id: Option<&SharedString>,
         cx: &mut Context<Self>,
     ) {
         let mut workspace_diagnostics =
@@ -1388,8 +1366,7 @@ impl LspStore {
                         .or_default()
                         .insert(abs_path, result_id.clone());
                 }
-                // The LSP spec recommends that "diagnostics from a document pull should win over diagnostics from a workspace pull."
-                // Since we actively pull diagnostics for documents with open buffers, we ignore contents of workspace pulls for these documents.
+                // Per spec document pulls win over workspace pulls, and open buffers are pulled, so skip them here.
                 if self.buffer_store.read(cx).get_by_path(&project_path).is_none() {
                     acc.entry(server_id)
                         .or_insert_with(FxHashMap::default)
@@ -1430,7 +1407,7 @@ impl LspStore {
     pub(super) fn clear_unregistered_diagnostics(
         &mut self,
         server_id: LanguageServerId,
-        cleared_registration_id: SharedString,
+        cleared_registration_id: &SharedString,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let mut affected_abs_paths: FxHashSet<PathBuf> = FxHashSet::default();
@@ -1457,7 +1434,7 @@ impl LspStore {
                     let has_matching_registration = diagnostics_by_server_id[ix]
                         .1
                         .iter()
-                        .any(|entry| entry.diagnostic.registration_id.as_ref() == Some(&cleared_registration_id));
+                        .any(|entry| entry.diagnostic.registration_id.as_ref() == Some(cleared_registration_id));
                     if has_matching_registration {
                         let abs_path = worktree.read(cx).absolutize(rel_path);
                         affected_abs_paths.insert(abs_path);

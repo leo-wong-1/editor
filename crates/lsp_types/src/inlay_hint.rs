@@ -22,9 +22,6 @@ pub enum InlayHintServerCapabilities {
     RegistrationOptions(InlayHintRegistrationOptions),
 }
 
-/// Inlay hint client capabilities.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintClientCapabilities {
@@ -38,9 +35,6 @@ pub struct InlayHintClientCapabilities {
     pub resolve_support: Option<InlayHintResolveClientCapabilities>,
 }
 
-/// Inlay hint options used during static registration.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintOptions {
@@ -53,9 +47,7 @@ pub struct InlayHintOptions {
     pub resolve_provider: Option<bool>,
 }
 
-/// Inlay hint options used during static or dynamic registration.
-///
-/// @since 3.17.0.
+#[expect(clippy::struct_field_names, reason = "LSP spec names")]
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintRegistrationOptions {
@@ -69,9 +61,6 @@ pub struct InlayHintRegistrationOptions {
     static_registration_options: StaticRegistrationOptions,
 }
 
-/// A parameter literal used in inlay hint requests.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintParams {
@@ -85,19 +74,13 @@ pub struct InlayHintParams {
     pub range: Range,
 }
 
-/// Inlay hint information.
-///
-/// @since 3.17.0.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHint {
     /// The position of this hint.
     pub position: Position,
 
-    /// The label of this hint. A human readable string or an array of
-    /// InlayHintLabelPart label parts.
-    ///
-    /// *Note* that neither the string nor the label part can be empty.
+    /// Neither the string nor a label part can be empty.
     pub label: InlayHintLabel,
 
     /// The kind of this hint. Can be omitted in which case the client
@@ -105,37 +88,19 @@ pub struct InlayHint {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<InlayHintKind>,
 
-    /// Optional text edits that are performed when accepting this inlay hint.
-    ///
-    /// *Note* that edits are expected to change the document so that the inlay
-    /// hint (or its nearest variant) is now part of the document and the inlay
-    /// hint itself is now obsolete.
-    ///
-    /// Depending on the client capability `inlayHint.resolveSupport` clients
-    /// might resolve this property late using the resolve request.
+    /// Edits should make the hint (or its nearest variant) part of the document, making it obsolete.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_edits: Option<Vec<TextEdit>>,
 
-    /// The tooltip text when you hover over this item.
-    ///
-    /// Depending on the client capability `inlayHint.resolveSupport` clients
-    /// might resolve this property late using the resolve request.
+    /// May be resolved late, depending on `inlayHint.resolveSupport`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<InlayHintTooltip>,
 
-    /// Render padding before the hint.
-    ///
-    /// Note: Padding should use the editor's background color, not the
-    /// background color of the hint itself. That means padding can be used
-    /// to visually align/separate an inlay hint.
+    /// Padding uses the editor's background color, not the hint's, so it can align/separate hints.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub padding_left: Option<bool>,
 
-    /// Render padding after the hint.
-    ///
-    /// Note: Padding should use the editor's background color, not the
-    /// background color of the hint itself. That means padding can be used
-    /// to visually align/separate an inlay hint.
+    /// Padding uses the editor's background color, not the hint's, so it can align/separate hints.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub padding_right: Option<bool>,
 
@@ -195,30 +160,16 @@ pub struct InlayHintLabelPart {
     /// The value of this label part.
     pub value: String,
 
-    /// The tooltip text when you hover over this label part. Depending on
-    /// the client capability `inlayHint.resolveSupport` clients might resolve
-    /// this property late using the resolve request.
+    /// May be resolved late, depending on `inlayHint.resolveSupport`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<InlayHintLabelPartTooltip>,
 
-    /// An optional source code location that represents this
-    /// label part.
-    ///
-    /// The editor will use this location for the hover and for code navigation
-    /// features: This part will become a clickable link that resolves to the
-    /// definition of the symbol at the given location (not necessarily the
-    /// location itself), it shows the hover that shows at the given location,
-    /// and it shows a context menu with further code navigation commands.
-    ///
-    /// Depending on the client capability `inlayHint.resolveSupport` clients
-    /// might resolve this property late using the resolve request.
+    /// Makes the part a clickable link to the symbol's definition, with hover and navigation menu.
+    /// May be resolved late, depending on `inlayHint.resolveSupport`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
 
-    /// An optional command for this label part.
-    ///
-    /// Depending on the client capability `inlayHint.resolveSupport` clients
-    /// might resolve this property late using the resolve request.
+    /// May be resolved late, depending on `inlayHint.resolveSupport`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<Command>,
 }
@@ -244,9 +195,6 @@ impl From<MarkupContent> for InlayHintLabelPartTooltip {
     }
 }
 
-/// Inlay hint kinds.
-///
-/// @since 3.17.0.
 #[derive(Eq, PartialEq, Copy, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct InlayHintKind(i32);
@@ -260,9 +208,6 @@ impl InlayHintKind {
 }
 }
 
-/// Inlay hint client capabilities.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintResolveClientCapabilities {
@@ -270,19 +215,10 @@ pub struct InlayHintResolveClientCapabilities {
     pub properties: Vec<String>,
 }
 
-/// Client workspace capabilities specific to inlay hints.
-///
-/// @since 3.17.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintWorkspaceClientCapabilities {
-    /// Whether the client implementation supports a refresh request sent from
-    /// the server to the client.
-    ///
-    /// Note that this event is global and will force the client to refresh all
-    /// inlay hints currently shown. It should be used with absolute care and
-    /// is useful for situation where a server for example detects a project wide
-    /// change that requires such a calculation.
+    /// Forces the client to refresh all inlay hints currently shown, so use it sparingly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refresh_support: Option<bool>,
 }

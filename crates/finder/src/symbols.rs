@@ -182,10 +182,7 @@ impl PickerDelegate for SymbolsDelegate {
     }
 
     fn update_matches(&mut self, query: String, window: &mut Window, cx: &mut Context<Picker<Self>>) -> Task<()> {
-        // Try to support rust-analyzer's path based symbols feature which
-        // allows to search by rust path syntax, in that case we only want to
-        // filter names by the last segment
-        // Ideally this was a first class LSP feature (rich queries)
+        // Filter by the last `::` segment to support rust-analyzer's path based symbol queries.
         let query_filter = query.rsplit_once("::").map_or(&*query, |(_, suffix)| suffix).to_owned();
         self.filter(&query_filter, window, cx);
         self.show_worktree_root_name = self.project.read(cx).visible_worktrees(cx).count() > 1;

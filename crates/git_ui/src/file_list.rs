@@ -38,7 +38,7 @@ pub(crate) struct GitStatusEntry {
 
 impl GitStatusEntry {
     pub(crate) fn display_name(&self) -> String {
-        self.repo_path.file_name().map_or_else(|| self.repo_path.display().to_owned(), |name| name.to_owned())
+        self.repo_path.file_name().map_or_else(|| self.repo_path.display().to_owned(), ToOwned::to_owned)
     }
 
     pub(crate) fn parent_dir(&self) -> Option<String> {

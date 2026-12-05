@@ -62,10 +62,8 @@ fn digits(src: &[u8], at: usize) -> usize {
     end
 }
 
-/// The `NUMBER` pattern `(?:[0-9]+\.[0-9]+(?!\.))|(?:0|[1-9][0-9]*(?!\.))` without its
-/// backtracking. As a regular expression it reads to the end of a run of digits from every
-/// position in the run, which is quadratic for a long run of zeros, so `memo[0]` and `memo[1]`
-/// keep the run's start and end.
+/// The `NUMBER` regex without backtracking, which rescans a digit run from every position
+/// (quadratic for long zero runs); `memo` keeps the run's start and end.
 fn number(src: &str, at: usize, memo: &mut Memo) -> Option<usize> {
     let bytes = src.as_bytes();
     if at < memo[0] || at >= memo[1] {
@@ -339,11 +337,7 @@ fn is_option(r: &Reader<'_>) -> bool {
     matches!(r.kind(), t::SHOW_LEGEND | t::TICKS | t::MAX | t::MIN | t::GRATICULE)
 }
 
-/// Parses radar `src` as Pele's `parseRadar` does.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// As Pele's `parseRadar`.
 pub(crate) fn parse_radar(src: &str) -> Result<RadarAst, Error> {
     let mut r = Reader::new(tokenize(src, RADAR_TOKENS, "radar")?, RADAR_TOKENS, "radar");
     let mut ast = RadarAst::default();

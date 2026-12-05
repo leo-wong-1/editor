@@ -4,10 +4,8 @@ use std::sync::Arc;
 use gpui::SharedString;
 use path::rel_path::RelPath;
 
-/// Represents a manifest query; given a path to a file, the manifest provider is tasked with finding a path to the directory containing the manifest for that file.
-///
-/// Since parts of the path might have already been explored, there's an additional `depth` parameter that indicates to what ancestry level a given path should be explored.
-/// For example, given a path like `foo/bar/baz`, a depth of 2 would explore `foo/bar/baz` and `foo/bar`, but not `foo`.
+/// The provider finds the directory holding the manifest for `path`; `depth` limits how many
+/// ancestors are explored (2 on `foo/bar/baz` explores `foo/bar/baz` and `foo/bar`).
 pub struct ManifestQuery {
     /// Path to the file, relative to worktree root.
     pub path: Arc<RelPath>,

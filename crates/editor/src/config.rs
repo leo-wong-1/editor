@@ -41,9 +41,7 @@ impl Editor {
 
     /// called by the Element so we know what style we were most recently rendered with.
     pub(crate) fn set_style(&mut self, style: EditorStyle, window: &Window, cx: &mut Context<Self>) {
-        // We intentionally do not inform the display map about the minimap style
-        // so that wrapping is not recalculated and stays consistent for the editor
-        // and its linked minimap.
+        // The display map ignores the minimap style so wrapping stays consistent between editor and minimap.
         if !self.mode.is_minimap() {
             let font = style.text.font();
             let font_size = style.text.font_size.to_pixels(window.rem_size());

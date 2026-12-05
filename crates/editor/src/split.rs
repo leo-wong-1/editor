@@ -72,6 +72,7 @@ use workspace::searchable::SeedQuery;
 use crate::Autoscroll;
 use crate::DefaultDiffHunkRenderer;
 use crate::DiffHunkRenderer;
+use crate::DisplayMap;
 use crate::Editor;
 use crate::EditorEvent;
 use crate::display_map::Companion;
@@ -240,14 +241,13 @@ impl DiffStyleControls {
     }
 }
 
-/// The left of the toolbar row of any pane item that acts as a [`SplittableEditor`]: what the
-/// diff shows ([`DiffStyleControls`], then the file count and changed lines). What can be done
-/// with it is the item's own toolbar, on the right.
+/// Shows what the diff shows (style controls, file count, changed lines); actions belong to the item's
+/// own toolbar on the right.
 #[derive(Default)]
 pub struct DiffStyleToolbar {
     splittable_editor: Option<WeakEntity<SplittableEditor>>,
     /// The editor, and its multibuffer so the counts follow files loading in.
-    _subscriptions: Option<[Subscription; 2]>,
+    subscriptions: Option<[Subscription; 2]>,
 }
 
 fn files_label(count: usize) -> String {
@@ -266,7 +266,7 @@ impl workspace::ToolbarItemView for DiffStyleToolbar {
         let splittable_editor = active_pane_item
             .and_then(|item| item.act_as_type(TypeId::of::<SplittableEditor>(), cx))
             .and_then(|entity| entity.downcast::<SplittableEditor>().ok());
-        self._subscriptions = splittable_editor.as_ref().map(|editor| {
+        self.subscriptions = splittable_editor.as_ref().map(|editor| {
             let multibuffer = editor.read(cx).rhs_multibuffer.clone();
             [cx.observe(editor, |_, _, cx| cx.notify()), cx.observe(&multibuffer, |_, _, cx| cx.notify())]
         });
@@ -389,10 +389,8 @@ impl SplittableEditor {
         self.lhs.as_ref().map(|s| &s.editor)
     }
 
-    /// Scrolls `path`'s first excerpt to the top, header included. In split
-    /// style the scroll anchors on the side with no spacer above the excerpt
-    /// (the left for lines deleted at its start), since a spacer's height
-    /// changes once soft wrap settles but the header's does not.
+    /// In split style, anchors on the side with no spacer above the excerpt, since spacer heights change once
+    /// soft wrap settles.
     pub fn scroll_to_path(&self, path: &PathKey, window: &mut Window, cx: &mut App) {
         let target = std::iter::once(&self.rhs_editor)
             .chain(self.lhs_editor())
@@ -458,6 +456,7 @@ impl SplittableEditor {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn new(
         style: DiffViewStyle,
         rhs_multibuffer: Entity<MultiBuffer>,
@@ -822,13 +821,13 @@ impl SplittableEditor {
         // Detach the stale lhs editor from the shared scroll anchor while the split companion still exists,
         // so its anchor can be converted to lhs native before rhs tears down split specific state.
         lhs.editor.update(cx, |editor, cx| {
-            let lhs_snapshot = editor.display_map.update(cx, |dm, cx| dm.snapshot(cx));
+            let lhs_snapshot = editor.display_map.update(cx, DisplayMap::snapshot);
             editor.scroll_manager.unshare_scroll_anchor(&lhs_snapshot, cx);
             editor.set_on_local_selections_changed(None);
         });
 
         self.rhs_editor.update(cx, |rhs, cx| {
-            let rhs_snapshot = rhs.display_map.update(cx, |dm, cx| dm.snapshot(cx));
+            let rhs_snapshot = rhs.display_map.update(cx, DisplayMap::snapshot);
             let native_anchor = rhs.scroll_manager.native_anchor(&rhs_snapshot, cx);
             let rhs_display_map_id = rhs_snapshot.display_map_id;
             rhs.scroll_manager.scroll_anchor_entity().update(cx, |shared, _| {
@@ -850,6 +849,7 @@ impl SplittableEditor {
         cx.notify();
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn update_excerpts_for_path(
         &mut self,
         path: PathKey,
@@ -863,7 +863,7 @@ impl SplittableEditor {
         if self.lhs.is_none() {
             return self.rhs_multibuffer.update(cx, |rhs_multibuffer, cx| {
                 let added_a_new_excerpt =
-                    rhs_multibuffer.update_excerpts_for_path(path, buffer.clone(), ranges, context_line_count, cx);
+                    rhs_multibuffer.update_excerpts_for_path(&path, buffer.clone(), ranges, context_line_count, cx);
                 if has_ranges
                     && rhs_multibuffer
                         .diff_for(buffer.read(cx).buffer_id())
@@ -877,7 +877,7 @@ impl SplittableEditor {
 
         let result = self.rhs_multibuffer.update(cx, |rhs_multibuffer, cx| {
             let added_a_new_excerpt =
-                rhs_multibuffer.update_excerpts_for_path(path.clone(), buffer.clone(), ranges, context_line_count, cx);
+                rhs_multibuffer.update_excerpts_for_path(&path, buffer.clone(), ranges, context_line_count, cx);
             if has_ranges
                 && rhs_multibuffer
                     .diff_for(buffer.read(cx).buffer_id())
@@ -926,9 +926,9 @@ impl SplittableEditor {
         self.sync_lhs_for_paths(paths, cx);
     }
 
-    pub fn remove_excerpts_for_path(&mut self, path: PathKey, cx: &mut Context<Self>) {
+    pub fn remove_excerpts_for_path(&mut self, path: &PathKey, cx: &mut Context<Self>) {
         self.rhs_multibuffer.update(cx, |rhs_multibuffer, cx| {
-            rhs_multibuffer.remove_excerpts(path.clone(), cx);
+            rhs_multibuffer.remove_excerpts(path, cx);
         });
 
         if let Some(lhs) = &self.lhs {
@@ -974,7 +974,7 @@ impl SplittableEditor {
                 let main_buffer_id = diff.read(cx).buffer_id;
                 let Some(main_buffer) = rhs_multibuffer.buffer(diff.read(cx).buffer_id) else {
                     lhs.multibuffer.update(cx, |lhs_multibuffer, lhs_cx| {
-                        lhs_multibuffer.remove_excerpts(path, lhs_cx);
+                        lhs_multibuffer.remove_excerpts(&path, lhs_cx);
                     });
                     continue;
                 };
@@ -1015,7 +1015,7 @@ impl SplittableEditor {
 
                 lhs.multibuffer.update(cx, |lhs_multibuffer, lhs_cx| {
                     lhs_multibuffer.update_path_excerpts(
-                        path.clone(),
+                        &path,
                         base_text_buffer,
                         &base_text_buffer_snapshot,
                         &lhs_ranges,
@@ -1031,7 +1031,7 @@ impl SplittableEditor {
                 });
 
                 if did_merge {
-                    rhs_multibuffer.update_path_excerpts(path, main_buffer, &main_buffer_snapshot, &rhs_ranges, cx);
+                    rhs_multibuffer.update_path_excerpts(&path, main_buffer, &main_buffer_snapshot, &rhs_ranges, cx);
                 }
             }
         });

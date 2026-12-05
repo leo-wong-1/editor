@@ -28,12 +28,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed railroad diagram: Pele's `RailroadDb`.
 pub(crate) use types::RailroadModel as Model;
 
-/// Parses preprocessed railroad `source`, as Pele's `railroad.parse` does. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `railroad.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     db::parse_railroad(source, title)
 }

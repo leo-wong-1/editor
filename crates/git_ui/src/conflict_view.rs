@@ -60,6 +60,7 @@ impl editor::Addon for ConflictAddon {
     }
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 pub(crate) fn register_editor(editor: &mut Editor, buffer: Entity<MultiBuffer>, cx: &Context<Editor>) {
     let is_singleton = editor.buffer().read(cx).is_singleton();
     if !editor.mode().is_full()
@@ -79,6 +80,7 @@ pub(crate) fn register_editor(editor: &mut Editor, buffer: Entity<MultiBuffer>, 
     }
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 fn open_conflict_set_for_buffer(_editor: &mut Editor, buffer: Entity<Buffer>, cx: &Context<Editor>) {
     let buffer = buffer.downgrade();
 
@@ -112,6 +114,7 @@ fn open_conflict_set_for_buffer(_editor: &mut Editor, buffer: Entity<Buffer>, cx
     .detach();
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 pub(crate) fn buffer_ranges_updated(editor: &mut Editor, conflict_set: Entity<ConflictSet>, cx: &mut Context<Editor>) {
     let buffer_id = conflict_set.read(cx).snapshot.buffer_id;
     if editor.buffer().read(cx).buffer(buffer_id).is_none() {
@@ -150,9 +153,10 @@ pub(crate) fn buffers_removed(editor: &mut Editor, removed_buffer_ids: &[BufferI
             true
         }
     });
-    editor.remove_blocks(removed_block_ids, None, cx);
+    editor.remove_blocks(&removed_block_ids, None, cx);
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 fn conflicts_updated(
     editor: &mut Editor,
     conflict_set: Entity<ConflictSet>,
@@ -201,14 +205,14 @@ fn conflicts_updated(
             removed_block_ids.insert(block_id);
         }
 
-        editor.remove_gutter_highlights::<ConflictsOuter>(removed_highlighted_ranges.clone(), cx);
+        editor.remove_gutter_highlights::<ConflictsOuter>(&removed_highlighted_ranges, cx);
 
-        editor.remove_highlighted_rows::<ConflictsOuter>(removed_highlighted_ranges.clone(), cx);
-        editor.remove_highlighted_rows::<ConflictsOurs>(removed_highlighted_ranges.clone(), cx);
-        editor.remove_highlighted_rows::<ConflictsOursMarker>(removed_highlighted_ranges.clone(), cx);
-        editor.remove_highlighted_rows::<ConflictsTheirs>(removed_highlighted_ranges.clone(), cx);
-        editor.remove_highlighted_rows::<ConflictsTheirsMarker>(removed_highlighted_ranges.clone(), cx);
-        editor.remove_blocks(removed_block_ids, None, cx);
+        editor.remove_highlighted_rows::<ConflictsOuter>(&removed_highlighted_ranges, cx);
+        editor.remove_highlighted_rows::<ConflictsOurs>(&removed_highlighted_ranges, cx);
+        editor.remove_highlighted_rows::<ConflictsOursMarker>(&removed_highlighted_ranges, cx);
+        editor.remove_highlighted_rows::<ConflictsTheirs>(&removed_highlighted_ranges, cx);
+        editor.remove_highlighted_rows::<ConflictsTheirsMarker>(&removed_highlighted_ranges, cx);
+        editor.remove_blocks(&removed_block_ids, None, cx);
     }
 
     // Add new highlights and blocks
@@ -355,14 +359,14 @@ fn resolve_conflict(
                 let &(_, block_id) = &state.block_ids[ix];
                 let range = snapshot.buffer_anchor_range_to_anchor_range(resolved_conflict.range)?;
 
-                editor.remove_gutter_highlights::<ConflictsOuter>(vec![range.clone()], cx);
+                editor.remove_gutter_highlights::<ConflictsOuter>(std::slice::from_ref(&range), cx);
 
-                editor.remove_highlighted_rows::<ConflictsOuter>(vec![range.clone()], cx);
-                editor.remove_highlighted_rows::<ConflictsOurs>(vec![range.clone()], cx);
-                editor.remove_highlighted_rows::<ConflictsTheirs>(vec![range.clone()], cx);
-                editor.remove_highlighted_rows::<ConflictsOursMarker>(vec![range.clone()], cx);
-                editor.remove_highlighted_rows::<ConflictsTheirsMarker>(vec![range], cx);
-                editor.remove_blocks(FxHashSet::from_iter([block_id]), None, cx);
+                editor.remove_highlighted_rows::<ConflictsOuter>(std::slice::from_ref(&range), cx);
+                editor.remove_highlighted_rows::<ConflictsOurs>(std::slice::from_ref(&range), cx);
+                editor.remove_highlighted_rows::<ConflictsTheirs>(std::slice::from_ref(&range), cx);
+                editor.remove_highlighted_rows::<ConflictsOursMarker>(std::slice::from_ref(&range), cx);
+                editor.remove_highlighted_rows::<ConflictsTheirsMarker>(std::slice::from_ref(&range), cx);
+                editor.remove_blocks(&FxHashSet::from_iter([block_id]), None, cx);
                 Some(())
             })
             .ok();

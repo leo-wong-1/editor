@@ -56,6 +56,7 @@ impl SemanticTokenConfig {
 }
 
 impl LspStore {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn semantic_tokens(&mut self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> SemanticTokensTask {
         let version_queried_for = buffer.read(cx).version();
         let capability_probe = SemanticTokensFull;
@@ -109,9 +110,7 @@ impl LspStore {
         let for_server = if servers_to_fetch.len() == 1 {
             servers_to_fetch.iter().next().copied()
         } else {
-            // With multiple servers refreshed, query all of them instead of fanning out
-            // filtered queries — the non-refreshed ones kept their tokens and answer
-            // with cheap deltas.
+            // With several servers refreshed, query all: the others kept their tokens and answer with cheap deltas.
             None
         };
         if !rebuild_from_cache_only {
@@ -183,9 +182,8 @@ impl LspStore {
                             } else if for_server.is_none() || semantic_tokens.raw_tokens.servers.is_empty() {
                                 semantic_tokens.evict_all();
                             } else {
-                                // A targeted fetch that sent no requests (e.g. the server
-                                // lost the capability or does not serve this buffer) must
-                                // not drop the other servers' cached tokens.
+                                // A targeted fetch that sent nothing (server lost the capability or doesn't serve this
+                                // buffer) must not drop other servers' cached tokens.
                                 let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
                                 remaining_tokens = Some((semantic_tokens.raw_tokens.clone(), buffer_snapshot));
                             }
@@ -371,8 +369,6 @@ pub struct TokenType(u32);
 
 #[derive(Debug, Clone)]
 pub struct BufferSemanticToken {
-    /// The range of the token in the buffer.
-    ///
     /// Guaranteed to contain a buffer id.
     pub range: Range<Anchor>,
     pub token_type: TokenType,
@@ -430,6 +426,10 @@ async fn raw_to_buffer_semantic_tokens(
     raw_tokens: RawSemanticTokens,
     buffer_snapshot: text::BufferSnapshot,
 ) -> FxHashMap<LanguageServerId, Arc<[BufferSemanticToken]>> {
+    // Profiled at about 1ms per chunk to avoid long main-thread blocks on big files; can grow if the
+    // per-token rope queries (6 now) shrink.
+    const CHUNK_LEN: usize = 5000;
+
     let mut res = FxHashMap::default();
     for (&server_id, server_tokens) in &raw_tokens.servers {
         let mut last = 0;
@@ -437,10 +437,6 @@ async fn raw_to_buffer_semantic_tokens(
         // we'd rather over allocate here than not since we have to re-allocate into an arc slice anyways
         let mut buffer_tokens = Vec::with_capacity(server_tokens.data.len() / 5);
         let mut tokens = server_tokens.tokens();
-        // 5000 was chosen by profiling, on a decent machine this will take about 1ms per chunk
-        // This is to avoid blocking the main thread for hundreds of milliseconds at a time for very big files
-        // If we every change the below code to not query the underlying rope 6 times per token we can bump this up
-        const CHUNK_LEN: usize = 5000;
         loop {
             let mut changed = false;
             let chunk = tokens.by_ref().take(CHUNK_LEN).inspect(|_| changed = true).filter_map(|token| {
@@ -508,10 +504,7 @@ impl SemanticTokensData {
     }
 }
 
-/// All the semantic token tokens for a buffer.
-///
-/// This aggregates semantic tokens from multiple language servers in a specific order.
-/// Semantic tokens later in the list will override earlier ones in case of overlap.
+/// Tokens from multiple servers in order; later ones override earlier ones on overlap.
 #[derive(Default, Debug, Clone)]
 struct RawSemanticTokens {
     servers: FxHashMap<LanguageServerId, Arc<ServerSemanticTokens>>,
@@ -520,14 +513,7 @@ struct RawSemanticTokens {
 /// All the semantic tokens for a buffer, from a single language server.
 #[derive(Debug, Clone)]
 struct ServerSemanticTokens {
-    /// Each value is:
-    /// data[5*i] - deltaLine: token line number, relative to the start of the previous token
-    /// data[5*i+1] - deltaStart: token start character, relative to the start of the previous token (relative to 0 or the previous token’s start if they are on the same line)
-    /// data[5*i+2] - length: the length of the token.
-    /// data[5*i+3] - tokenType: will be looked up in SemanticTokensLegend.tokenTypes. We currently ask that tokenType < 65536.
-    /// data[5*i+4] - tokenModifiers: each set bit will be looked up in SemanticTokensLegend.tokenModifiers.
-    ///
-    /// See https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/ for more.
+    /// LSP relative encoding, five per token: deltaLine, deltaStart, length, tokenType, tokenModifiers.
     data: Vec<u32>,
 
     result_id: Option<SharedString>,

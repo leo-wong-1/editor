@@ -17,11 +17,8 @@ use crate::EntityId;
 use crate::GlobalElementId;
 use crate::SharedString;
 
-/// The ids of the elements being drawn, root first, with the hash of every
-/// prefix alongside: a [`GlobalElementId`] for the current element is then
-/// the ids cloned out and the hash on top of the stack, without walking the
-/// path — the ids of every ancestor, string names byte by byte — for each
-/// element on every frame.
+/// Element ids root first, with each prefix's hash alongside, so a [`GlobalElementId`] needn't
+/// rehash the whole ancestor path (string names byte by byte) for every element every frame.
 #[derive(Clone, Default)]
 pub(crate) struct ElementIdStack {
     ids: SmallVec<[ElementId; 32]>,
@@ -66,10 +63,6 @@ impl ops::Deref for ElementIdStack {
     }
 }
 
-/// An identifier for an [`Element`].
-///
-/// Can be constructed with a string, a number, or both, as well
-/// as other internal representations.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum ElementId {
     /// The ID of a View element.

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use futures::future::join_all;
 use gpui::Context;
+use gpui::Entity;
 use gpui::FontStyle;
 use gpui::FontWeight;
 use gpui::HighlightStyle;
@@ -80,7 +81,7 @@ impl Editor {
                 .extend(self.semantic_token_state.fetched_for_buffers.drain().map(|(buffer_id, _)| buffer_id));
         }
 
-        let Some((sema, project)) = self.semantics_provider.clone().zip(self.project.as_ref().map(|p| p.downgrade()))
+        let Some((sema, project)) = self.semantics_provider.clone().zip(self.project.as_ref().map(Entity::downgrade))
         else {
             return;
         };
@@ -251,9 +252,7 @@ fn server_precedences(
 ) -> FxHashMap<LanguageServerId, u32> {
     let ordered_adapters = language_name.map_or_default(|language_name| languages.lsp_adapters(language_name));
 
-    // We base this on the ids that are present rather than the adapter count,
-    // otherwise a server we can't resolve an adapter for outranks the
-    // configured ones and overrides them
+    // Based on present ids, not adapter count, so a server without an adapter can't outrank configured ones.
     let configured_base = tokens.keys().map(|id| id.0).max().map_or(0, |max| max + 1);
 
     tokens

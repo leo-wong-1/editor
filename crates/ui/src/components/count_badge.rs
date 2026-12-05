@@ -12,8 +12,6 @@ use crate::LabelSize;
 use crate::h_flex;
 use crate::styles::rems_from_px;
 
-/// A small, pill-shaped badge that displays a numeric count.
-///
 /// The count is capped at 99 and displayed as "99+" beyond that.
 #[derive(IntoElement)]
 pub struct CountBadge {

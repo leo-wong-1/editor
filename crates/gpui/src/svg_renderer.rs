@@ -76,12 +76,8 @@ pub struct SvgRenderer {
     usvg_options: Arc<usvg::Options<'static>>,
 }
 
-/// A parsed SVG document that can be rasterized at any scale.
-///
-/// Produced by [`SvgRenderer::parse_svg`] and rasterized by
-/// [`SvgRenderer::render_parsed`]. Parsing resolves fonts and converts text
-/// to paths, so callers that need to rasterize the same SVG at multiple
-/// scales should retain this value to avoid re-paying the parse cost.
+/// Retain this to rasterize at several scales: parsing resolves fonts and converts text to paths,
+/// which is costly.
 pub struct ParsedSvg(usvg::Tree);
 
 impl ParsedSvg {

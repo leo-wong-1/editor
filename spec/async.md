@@ -41,6 +41,8 @@ No `postage`. Pick by shape:
 - `changed()` returns `Err` once the sender is dropped, but a final unseen
   value is still delivered first. Waiters must treat `Err` as "give up"
   instead of looping.
+- A live `borrow()` guard holds the lock and blocks `send`; don't hold it
+  across an await or a send.
 - `send` with no live receiver returns `Err` but still stores the value;
   callers ignore it (`.ok()`).
 - `Receiver::borrow` can clash with `std::borrow::Borrow`; call

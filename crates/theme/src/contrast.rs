@@ -4,9 +4,7 @@ use gpui::Hsla;
 /// background, recolouring the text when a pairing falls below it.
 pub const MINIMUM_CONTRAST: f32 = 45.0;
 
-/// APCA (Accessible Perceptual Contrast Algorithm) constants
-/// Based on APCA 0.0.98G-4g W3 compatible constants
-/// https://github.com/Myndex/apca-w3.
+/// APCA 0.0.98G-4g W3 compatible constants, https://github.com/Myndex/apca-w3.
 struct APCAConstants {
     // Main TRC exponent for monitor perception
     main_trc: f32,
@@ -37,9 +35,9 @@ impl Default for APCAConstants {
     fn default() -> Self {
         Self {
             main_trc: 2.4,
-            s_rco: 0.2126729,
-            s_gco: 0.7151522,
-            s_bco: 0.0721750,
+            s_rco: 0.212_672_9,
+            s_gco: 0.715_152_2,
+            s_bco: 0.072_175_0,
             norm_bg: 0.56,
             norm_txt: 0.57,
             rev_txt: 0.62,
@@ -56,27 +54,8 @@ impl Default for APCAConstants {
     }
 }
 
-/// Calculates the perceptual lightness contrast using APCA.
-/// Returns a value between approximately -108 and 106.
-/// Negative values indicate light text on dark background.
-/// Positive values indicate dark text on light background.
-///
-/// The APCA algorithm is more perceptually accurate than WCAG 2.x,
-/// especially for dark mode interfaces. Key improvements include:
-/// - Better accuracy for dark backgrounds
-/// - Polarity-aware (direction matters)
-/// - Perceptually uniform across the range
-///
-/// Common APCA Lc thresholds per ARC Bronze Simple Mode:
-/// https://readtech.org/ARC/tests/bronze-simple-mode/
-/// - Lc 45: Minimum for large fluent text (36px+)
-/// - Lc 60: Minimum for other content text
-/// - Lc 75: Minimum for body text
-/// - Lc 90: Preferred for body text
-///
-/// Most terminal themes use colors with APCA values of 40-70.
-///
-/// https://github.com/Myndex/apca-w3.
+/// APCA Lc, about -108..106; negative is light text on dark. Thresholds per ARC Bronze:
+/// 45 large text, 60 content, 75 body, 90 preferred body; https://github.com/Myndex/apca-w3.
 pub fn apca_contrast(text_color: Hsla, background_color: Hsla) -> f32 {
     let constants = APCAConstants::default();
 
@@ -129,11 +108,8 @@ fn srgb_to_y(color: Hsla, constants: &APCAConstants) -> f32 {
     constants.s_rco * r_linear + constants.s_gco * g_linear + constants.s_bco * b_linear
 }
 
-/// Adjusts the foreground color to meet the minimum APCA contrast against the background.
-/// The minimum_apca_contrast should be an absolute value (e.g., 75 for Lc 75).
-///
-/// This implementation gradually adjusts the lightness while preserving the hue and
-/// saturation as much as possible, only falling back to black/white when necessary.
+/// `minimum_apca_contrast` is absolute (75 for Lc 75). Adjusts lightness keeping hue and
+/// saturation where possible, falling back to black/white only when necessary.
 pub fn ensure_minimum_contrast(foreground: Hsla, background: Hsla, minimum_apca_contrast: f32) -> Hsla {
     if minimum_apca_contrast <= 0.0 {
         return foreground;

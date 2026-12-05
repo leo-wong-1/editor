@@ -1,10 +1,5 @@
-//! Tokenizer for the diagram types Mermaid defines with Langium grammars. Port of Pele's
-//! `src/diagrams/common/tokens.ts`.
-//!
-//! Token types are tried in order and the first match wins, as in Chevrotain. Pele's sticky
-//! regular expressions become [`Pattern`] values: literal text, a keyword, or a hand-written
-//! matcher that each diagram supplies. Positions are UTF-8 offsets of the source.
-//! [`Error::syntax`] reports them in UTF-16 columns, as Pele does.
+//! Tokenizer for Mermaid's Langium-grammar diagrams; first match wins, as in Chevrotain. Positions
+//! are UTF-8 offsets, reported in UTF-16 columns as Pele (`common/tokens.ts`) does.
 
 use std::borrow::Cow;
 
@@ -45,9 +40,8 @@ pub(crate) enum Pattern {
 /// A token type, as Pele's `TokenType` describes one.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TokenType {
-    /// Every ASCII character a [`Pattern::Match`] or [`Pattern::Scan`] match can start with,
-    /// when that is known. The type is then tried only at those characters and at characters
-    /// outside ASCII. Literals and keywords derive it from their text.
+    /// ASCII characters a match can start with, if known; the type is then tried only at those
+    /// and at non-ASCII characters.
     pub(crate) first: Option<&'static str>,
     /// Whether matched text is dropped instead of becoming a token.
     pub(crate) hidden: bool,
@@ -56,9 +50,8 @@ pub(crate) struct TokenType {
     pub(crate) longer: &'static [u16],
     /// The name messages print.
     pub(crate) name: &'static str,
-    /// Start of a construct that needs a closer, for a [`Pattern::Match`]. When this matches but
-    /// the pattern does not, no closer exists in the rest of the text, so the pattern is not
-    /// tried again.
+    /// When this matches but the pattern does not, no closer exists in the rest of the text, so
+    /// the pattern is not tried again.
     pub(crate) opener: Option<fn(&str, usize) -> bool>,
     /// What the type matches.
     pub(crate) pattern: Pattern,
@@ -164,12 +157,7 @@ pub(crate) const SINGLE_LINE_COMMENT: TokenType = TokenType {
     ..literal("")
 };
 
-/// Splits `src` into tokens of `types`. At each place the types that can start there are tried in
-/// order and the first match wins.
-///
-/// # Errors
-///
-/// Returns a lexical syntax error for `diagram` where no type matches.
+/// At each place, the types that can start there are tried in order; the first match wins.
 pub(crate) fn tokenize<'a>(src: &'a str, types: &[TokenType], diagram: &'static str) -> Result<Tokens<'a>, Error> {
     let n = src.len();
     let mut dead = vec![false; types.len()];
@@ -524,9 +512,8 @@ pub(crate) fn acc_title_value(text: &str) -> String {
     String::new()
 }
 
-/// The value of an `accDescr` token: Pele's `accDescrValue`. The braced form keeps its lines,
-/// without their indentation, trailing whitespace, or blank lines between them. Empty when
-/// `text` has none.
+/// Pele's `accDescrValue`: the braced form keeps its lines, without indentation, trailing
+/// whitespace, or blank lines between them.
 pub(crate) fn acc_descr_value(text: &str) -> String {
     for (at, _) in text.match_indices("accDescr") {
         let r = at + 8;
@@ -698,10 +685,6 @@ impl<'a> Reader<'a> {
     }
 
     /// The current token's text when it is of `kind`, moving past it.
-    ///
-    /// # Errors
-    ///
-    /// Returns a syntax error naming `kind` otherwise.
     pub(crate) fn expect(&mut self, kind: u16) -> Result<&'a str, Error> {
         if self.kind() != kind {
             let name = self.types.get(usize::from(kind)).map_or("", |ty| ty.name);

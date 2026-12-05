@@ -87,7 +87,7 @@ async fn load_entries(
 
 fn register_entry(
     multibuffer: &Entity<MultiBuffer>,
-    entry: Entry,
+    entry: &Entry,
     common_root: Option<&PathBuf>,
     context_lines: u32,
     cx: &mut Context<Workspace>,
@@ -131,7 +131,7 @@ fn register_entry(
     let path_key = PathKey::with_sort_prefix(entry.index as u64, display_rel);
 
     multibuffer.update(cx, |multibuffer, cx| {
-        multibuffer.set_excerpts_for_path(path_key, entry.new_buffer.clone(), ranges, context_lines, cx);
+        multibuffer.set_excerpts_for_path(&path_key, entry.new_buffer.clone(), ranges, context_lines, cx);
         multibuffer.add_diff(entry.diff.clone(), cx);
     });
 }
@@ -173,7 +173,7 @@ impl MultiDiffView {
                 });
 
                 let file_count = entries.len();
-                for entry in entries {
+                for entry in &entries {
                     register_entry(&multibuffer, entry, common_root.as_ref(), context_lines, cx);
                 }
 
@@ -197,6 +197,7 @@ impl MultiDiffView {
         })
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         multibuffer: Entity<MultiBuffer>,
         project: Entity<Project>,
@@ -224,9 +225,8 @@ impl MultiDiffView {
             }
         });
 
-        // The buffers' languages may load after the diff was built, e.g. when
-        // opening the view on startup via `ed --diff`. Propagate them from rhs
-        // to the corresponding lhs buffers when they change.
+        // Languages may load after the diff was built (e.g. `ed --diff` on startup),
+        // so propagate them from rhs to lhs buffers.
         let buffer_language_subscription = cx.subscribe(&multibuffer, |_, multibuffer, event, cx| {
             let &multi_buffer::Event::LanguageChanged(buffer_id, _) = event else {
                 return;

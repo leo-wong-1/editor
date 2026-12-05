@@ -1,9 +1,5 @@
-//! The sequence parser: a port of Mermaid's sequence grammar. Port of Pele's
-//! `src/diagrams/sequence/parser.ts`.
-//!
-//! Pele builds Mermaid's nested statement lists and walks them once the document has parsed.
-//! The walk visits statements in document order, and the texts Pele reads at the end of a block
-//! are pure functions of the source, so this port lists the statements flat as it reads them.
+//! Port of Pele's `sequence/parser.ts`. Pele walks nested statement lists after parsing; the walk
+//! is in document order and its inputs are pure, so statements are listed flat while reading.
 
 use super::db::Declare;
 use super::db::SeqDb;
@@ -342,11 +338,6 @@ fn js_number(text: &str) -> f64 {
     text.parse().unwrap_or(f64::NAN)
 }
 
-/// Parses preprocessed sequence diagram `src` into `db`.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and the errors of [`SeqDb::apply`].
 pub(crate) fn parse_sequence(src: &str, db: &mut SeqDb) -> Result<(), Error> {
     let mut p = Parser { i: 0, out: Vec::new(), src, tokens: tokenize(src) };
 

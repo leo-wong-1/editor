@@ -622,9 +622,8 @@ pub(crate) fn preprocess(source: &str) -> Result<Preprocessed, Error> {
     Ok(Preprocessed { config, line_offset, text: cleanup_comments(&with_comments), title, with_comments })
 }
 
-// Does what Mermaid's `text.replace(/keyword.*:\S*#.*;/g, drop the last character)` does: on a
-// line where the keyword is followed by a colon, a color-like `#`, and later a semicolon, the last
-// semicolon goes. Mermaid's regex backtracks without bound; this is one pass.
+// Mermaid's `text.replace(/keyword.*:\S*#.*;/g, ...)` drops the last semicolon on such lines;
+// its regex backtracks without bound, this is one pass.
 fn drop_color_semicolons<'a>(text: &'a str, keyword: &str) -> Cow<'a, str> {
     let Some(mut from) = text.find(keyword) else {
         return Cow::Borrowed(text);

@@ -122,11 +122,11 @@ pub struct SuppressEvent;
 impl Workspace {
     pub fn show_notification<V: Notification>(
         &mut self,
-        id: NotificationId,
+        id: &NotificationId,
         cx: &mut Context<Self>,
         build_notification: impl FnOnce(&mut Context<Self>) -> Entity<V>,
     ) {
-        self.show_notification_without_handling_dismiss_events(&id, cx, |cx| {
+        self.show_notification_without_handling_dismiss_events(id, cx, |cx| {
             let notification = build_notification(cx);
             cx.subscribe(&notification, {
                 let id = id.clone();
@@ -147,11 +147,8 @@ impl Workspace {
         });
     }
 
-    /// Shows a notification in this workspace's window. Caller must handle dismiss.
-    ///
-    /// This exists so that the `build_notification` closures stored for app notifications can
-    /// return `AnyView`. Subscribing to events from an `AnyView` is not supported, so instead that
-    /// responsibility is pushed to the caller where the `V` type is known.
+    /// Caller must handle dismiss: stored `build_notification` closures return `AnyView`, which
+    /// can't be subscribed to.
     fn show_notification_without_handling_dismiss_events(
         &mut self,
         id: &NotificationId,
@@ -181,13 +178,13 @@ impl Workspace {
             return;
         }
 
-        self.show_notification(NotificationId::composite::<LanguageServerPrompt>(request.id), cx, |cx| {
+        self.show_notification(&NotificationId::composite::<LanguageServerPrompt>(request.id), cx, |cx| {
             cx.new(|cx| LanguageServerPrompt::new(request.clone(), cx))
         });
     }
 
-    pub fn show_error<E: WorkspaceError + 'static>(&mut self, err: E, cx: &mut Context<Self>) {
-        self.show_notification(NotificationId::unique::<E>(), cx, |cx| {
+    pub fn show_error<E: WorkspaceError + 'static>(&mut self, err: &E, cx: &mut Context<Self>) {
+        self.show_notification(&NotificationId::unique::<E>(), cx, |cx| {
             cx.new(|cx| simple_message_notification::MessageNotification::from_workspace_error(err, cx))
         });
     }
@@ -205,7 +202,7 @@ impl Workspace {
 
     pub fn show_toast(&mut self, toast: Toast, cx: &mut Context<Self>) {
         self.dismiss_notification(&toast.id, cx);
-        self.show_notification(toast.id.clone(), cx, |cx| {
+        self.show_notification(&toast.id, cx, |cx| {
             cx.new(|cx| {
                 simple_message_notification::MessageNotification::new(toast.message, cx).when_some(
                     toast.on_click,
@@ -271,7 +268,7 @@ impl LanguageServerPrompt {
         let dismiss_task = request.actions.is_empty().then(|| {
             cx.spawn(async move |prompt, cx| {
                 cx.background_executor().timer(LSP_PROMPT_DISMISS_TIMEOUT).await;
-                prompt.update(cx, |prompt, cx| prompt.dismiss_notification(cx)).ok();
+                prompt.update(cx, LanguageServerPrompt::dismiss_notification).ok();
             })
         });
 
@@ -769,7 +766,7 @@ pub mod simple_message_notification {
             self
         }
 
-        pub(crate) fn from_workspace_error<E: WorkspaceError>(error: E, cx: &mut Context<Self>) -> Self {
+        pub(crate) fn from_workspace_error<E: WorkspaceError>(error: &E, cx: &mut Context<Self>) -> Self {
             let primary_message = error.primary_message();
             let severity = error.severity();
             Self::new(primary_message.clone(), cx)
@@ -874,10 +871,8 @@ pub mod simple_message_notification {
                     }),
                 ));
 
-            // Wrap the icon to vertically align with the first line of the primary
-            // message (mirrors `ui::Callout`'s alignment pattern). The body, secondary
-            // text and suffix all share a single column to the right of the icon so
-            // they line up under one another even when an icon is present.
+            // The icon aligns with the primary message's first line (like `ui::Callout`); body,
+            // secondary text and suffix share one column right of it.
             let body = h_flex()
                 .gap_2()
                 .items_start()
@@ -995,7 +990,7 @@ where
             Err(err) => {
                 log::error!("{err:?}");
                 let message = format!("Error: {err}");
-                workspace.update(cx, |workspace, cx| workspace.show_error(message, cx)).ok();
+                workspace.update(cx, |workspace, cx| workspace.show_error(&message, cx)).ok();
                 None
             }
         }

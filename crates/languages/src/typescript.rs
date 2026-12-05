@@ -90,7 +90,7 @@ impl TypeScriptContextProvider {
     /// `package.json` data merged from the file's folder up to the worktree root; the nearest wins.
     fn combined_package_json_data(
         &self,
-        fs: Arc<Fs>,
+        fs: &Arc<Fs>,
         file: &Path,
         worktree_root: &Path,
         cx: &App,
@@ -99,7 +99,7 @@ impl TypeScriptContextProvider {
             .ancestors()
             .skip(1)
             .take_while(|dir| dir.starts_with(worktree_root))
-            .map(|dir| self.package_json_data(dir, self.last_package_json.clone(), Arc::clone(&fs), cx))
+            .map(|dir| self.package_json_data(dir, self.last_package_json.clone(), Arc::clone(fs), cx))
             .collect::<Vec<_>>();
 
         cx.background_spawn(async move {
@@ -143,7 +143,7 @@ impl TypeScriptContextProvider {
                     .with_context(|| format!("loading package.json from {package_json_path:?}"))?;
                 let package_json: FxHashMap<String, serde_json::Value> = serde_json::from_str(&package_json_string)
                     .with_context(|| format!("parsing package.json from {package_json_path:?}"))?;
-                let new_data = PackageJsonData::new(package_json_path.as_path().into(), package_json);
+                let new_data = PackageJsonData::new(&package_json_path, &package_json);
                 {
                     let mut contents = existing_package_json.0.write().await;
                     contents.insert(package_json_path, PackageJson { mtime, data: new_data.clone() });
@@ -173,9 +173,8 @@ async fn detect_package_manager(
     "npm"
 }
 
-/// Calls of `it`, `test`, `describe`, `context`, `suite` and `Deno.test`,
-/// with modifiers (`.only`, `.each(...)`), whose first argument is a string
-/// or a name: that name is the runnable's symbol.
+/// `it`/`test`/`describe`/`context`/`suite`/`Deno.test` calls with modifiers, whose first
+/// argument, a string or name, is the runnable's symbol.
 pub fn js_test_runnables(source: &str) -> Vec<FoundRunnable> {
     static TEST: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(concat!(
@@ -211,7 +210,7 @@ impl ContextProvider for TypeScriptContextProvider {
             return Task::ready(Vec::new());
         };
         let fs = Arc::clone(&self.fs);
-        let data = self.combined_package_json_data(Arc::clone(&fs), &cx.file, &worktree_root, app);
+        let data = self.combined_package_json_data(&fs, &cx.file, &worktree_root, app);
         app.background_spawn(async move {
             let data = data.await;
             let runner = detect_package_manager(worktree_root, fs, Some(data.clone())).await;

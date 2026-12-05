@@ -15,14 +15,14 @@ use gpui::IntoElement;
 use gpui::Length;
 use gpui::ListHorizontalSizingBehavior;
 use gpui::ListSizingBehavior;
-use gpui::ParentElement as _;
+use gpui::ParentElement;
 use gpui::Pixels;
 use gpui::Point;
 use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::Stateful;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::UniformListScrollHandle;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -196,10 +196,7 @@ impl Table {
         }
     }
 
-    /// Enables uniform list rendering.
-    /// The provided function will be passed directly to the `uniform_list` element.
-    /// Therefore, if this method is called, any calls to [`Table::row`] before or after
-    /// this method is called will be ignored.
+    /// Any [`Table::row`] calls, before or after, are ignored once this is set.
     pub fn uniform_list(
         mut self,
         id: impl Into<ElementId>,
@@ -226,12 +223,8 @@ impl Table {
         self
     }
 
-    /// Enables interaction (primarily scrolling) with the table.
-    ///
-    /// Vertical scrolling will be enabled by default if the table is taller than its container.
-    ///
-    /// Horizontal scrolling will only be enabled if a table width is set via [`ColumnWidthConfig`],
-    /// otherwise the list will always shrink the table columns to fit their contents.
+    /// Horizontal scrolling needs a table width via [`ColumnWidthConfig`]; otherwise columns shrink
+    /// to fit their contents.
     pub fn interactable(mut self, interaction_state: &Entity<TableInteractionState>) -> Self {
         self.interaction_state = Some(interaction_state.downgrade());
         self
@@ -256,8 +249,8 @@ impl Table {
 fn base_cell_style(width: Option<Length>) -> Div {
     div()
         .px_1p5()
-        .when_some(width, |this, width| this.w(width))
-        .when(width.is_none(), |this| this.flex_1())
+        .when_some(width, Styled::w)
+        .when(width.is_none(), Styled::flex_1)
         .whitespace_nowrap()
         .text_ellipsis()
         .overflow_hidden()
@@ -320,15 +313,13 @@ fn render_table_row(
         .flex_row()
         .id(("table_row", row_index))
         .size_full()
-        .when_some(bg, |row, bg| row.bg(bg))
+        .when_some(bg, Styled::bg)
         .when(table_context.show_row_hover, |row| {
             row.hover(|s| s.bg(theme::theme().colors().element_hover.opacity(0.6)))
         });
 
-    // Only absolute pixel widths should leave the wrapper
-    // hugging their combined width so the row border stops at the last column. Percentage
-    // widths (`Redistributable`) need a full-size ancestor for their fractions to resolve
-    // against, and `flex_1`/auto cells are meant to stretch across the whole row anyway.
+    // Only absolute widths hug the wrapper so the row border stops at the last column; percentage
+    // widths need a full-size ancestor to resolve against, and flex/auto cells stretch anyway.
     let is_absolute_width_table = table_context.column_widths.as_ref().is_some_and(|widths| {
         widths.as_slice().iter().all(|width| matches!(width, Length::Definite(DefiniteLength::Absolute(_))))
     });
@@ -354,7 +345,7 @@ fn render_table_row(
                 })
             })
             .children(cells)
-            .when(!is_absolute_width_table, |this| this.size_full()),
+            .when(!is_absolute_width_table, Styled::size_full),
     );
 
     let row = if let Some(map_row) = table_context.map_row {
@@ -368,14 +359,16 @@ fn render_table_row(
 
 pub fn render_table_header(
     headers: TableRow<impl IntoElement>,
-    table_context: TableRenderContext,
-    resize_info: Option<HeaderResizeInfo>,
+    table_context: &TableRenderContext,
+    resize_info: Option<&HeaderResizeInfo>,
     entity_id: Option<EntityId>,
     cx: &mut App,
 ) -> AnyElement {
     let cols = headers.cols();
-    let column_widths =
-        table_context.column_widths.map_or_else(|| vec![None; cols].into_table_row(cols), |widths| widths.map(Some));
+    let column_widths = table_context
+        .column_widths
+        .as_ref()
+        .map_or_else(|| vec![None; cols].into_table_row(cols), |widths| widths.map_ref(|width| Some(*width)));
 
     let element_id = entity_id.map_or_default(|entity| entity.to_string());
 
@@ -383,7 +376,6 @@ pub fn render_table_header(
     let outer = h_flex().py_1().w_full().border_b_1().border_color(theme::theme().colors().border_variant);
 
     let use_ui_font = table_context.use_ui_font;
-    let resize_info_ref = resize_info.as_ref();
 
     outer
         .children(headers.into_vec().into_iter().enumerate().zip(column_widths.into_vec()).map(
@@ -393,7 +385,7 @@ pub fn render_table_header(
                     width,
                     header_idx,
                     &shared_element_id,
-                    resize_info_ref,
+                    resize_info,
                     use_ui_font,
                     cx,
                 )
@@ -465,14 +457,14 @@ impl RenderOnce for Table {
         };
 
         let table = div()
-            .when_some(table_width, |this, width| this.w(width))
+            .when_some(table_width, Styled::w)
             .h_full()
             .v_flex()
             .when_some(self.headers.take(), |this, headers| {
                 this.child(render_table_header(
                     headers,
-                    table_context.clone(),
-                    header_resize_info,
+                    &table_context,
+                    header_resize_info.as_ref(),
                     interaction_state.as_ref().map(Entity::entity_id),
                     cx,
                 ))
@@ -516,7 +508,7 @@ impl RenderOnce for Table {
                             }),
                         ),
                     })
-                    .when_some(body_resize_handles, |parent, handles| parent.child(handles));
+                    .when_some(body_resize_handles, ParentElement::child);
 
                 content.into_any_element()
             })

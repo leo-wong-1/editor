@@ -1,8 +1,5 @@
-//! The window has no title bar row. The window header (room for the macOS
-//! traffic lights, the project name, worktree and branch, the Editor / Git
-//! History switch, and Go Back / Go Forward) sits above the sidebar when one is shown, otherwise at
-//! the start of the top-left tab bar. Above a sidebar narrower than the header,
-//! the header overhangs it and the top-left tab bar starts after the header.
+//! No title bar row: the window header sits above the sidebar when shown, else at the start of
+//! the top-left tab bar; over a narrower sidebar it overhangs and the tab bar starts after it.
 
 use gpui::AnyElement;
 use gpui::App;
@@ -53,9 +50,7 @@ use crate::mode::GitHistory;
 use crate::mode::Terminal;
 use crate::pane::top_row_icon_button;
 
-/// Where tab bar start content begins, from the window's left edge, when the
-/// pane is not after a sidebar: `CARD_GAP`, the folder tab bar's 10px inset,
-/// then the start slot's 6px padding.
+/// `CARD_GAP`, the folder tab bar's 10px inset, then the start slot's 6px padding.
 const TAB_BAR_START_OFFSET: Pixels = px(24.);
 
 /// Width of the empty room left for the traffic lights by an element that
@@ -67,18 +62,13 @@ fn traffic_light_room(offset: Pixels, fullscreen: bool) -> Pixels {
 /// The folder tab bar's inset before its first tab or start content.
 const TAB_BAR_FOLDER_INSET: Pixels = px(10.);
 
-/// Room the tab bar after a `sidebar_width` sidebar keeps before its tabs for
-/// a `header_width` window header above that sidebar, so the tabs start where
-/// they do with the sidebar hidden: right after the header and the tab bar
-/// start slot's `start_padding`. Header and sidebar both start `CARD_GAP` in,
-/// and the tabs beside a sidebar start the folder inset after it.
+/// Room kept before the tabs beside a sidebar so they start where they would with it hidden:
+/// right after the overhanging header and the start slot's padding.
 fn sidebar_header_overhang(header_width: Pixels, sidebar_width: Pixels, start_padding: Pixels) -> Pixels {
     (header_width + start_padding - TAB_BAR_FOLDER_INSET - sidebar_width).max(px(0.))
 }
 
-/// The window header, drawn above the sidebar or at the start of the header
-/// pane's tab bar. Redraws only when what it shows changes, since redrawing it
-/// in a tab bar redraws the pane holding it.
+/// Redraws only when what it shows changes, since redrawing it in a tab bar redraws the pane.
 pub(crate) struct WindowHeader {
     workspace: WeakEntity<Workspace>,
     project: Entity<Project>,
@@ -237,9 +227,7 @@ const fn tab_bars_are_titlebar(mode: WorkspaceMode) -> bool {
 /// Inset of the mode switch's buttons within its track.
 const MODE_SWITCH_PADDING: Pixels = px(2.);
 
-/// Height of the mode switch's buttons: shorter than a top-row button by the
-/// track's inset, so the track is as high as the row's other controls. They
-/// keep the top-row width and icon.
+/// Shorter than a top-row button by the track's inset, so the track matches the row's controls.
 const MODE_SWITCH_BUTTON_HEIGHT: Pixels = px(22.);
 
 /// The modes the switch offers, in key order (`cmd-1`, `cmd-2`, `cmd-3`):
@@ -261,9 +249,8 @@ fn mode_indicator(mode: WorkspaceMode, terminal_running: bool) -> Option<Color> 
     (mode == WorkspaceMode::Terminal && terminal_running).then_some(Color::Error)
 }
 
-/// Icon-only mode switch (Editor / Git History / Terminal): top-row icon
-/// buttons grouped on a faint track, so the modes read as one control, with
-/// the shown mode's button filled and its icon in the accent colour.
+/// Top-row icon buttons on a faint track so the modes read as one control; the shown mode is
+/// filled with an accent icon.
 fn render_mode_switch(state: WindowHeaderState, modes: &[WorkspaceMode]) -> impl IntoElement {
     let segment = |mode: WorkspaceMode| {
         let (id, icon, label, action): (&'static str, SvgIcon, &'static str, Box<dyn gpui::Action>) = match mode {
@@ -296,9 +283,7 @@ fn render_mode_switch(state: WindowHeaderState, modes: &[WorkspaceMode]) -> impl
 }
 
 impl Workspace {
-    /// Whether the window header sits in the tab bar because no sidebar is
-    /// shown to hold it. Terminal mode never puts it there: its pill tabs sit
-    /// inside the cards, so it has a header row of its own.
+    /// Never in Terminal mode: its pill tabs sit inside the cards, so it has its own header row.
     pub(crate) fn window_header_in_tab_bar(&self, cx: &App) -> bool {
         match self.mode {
             WorkspaceMode::Editor => {
@@ -309,16 +294,14 @@ impl Workspace {
         }
     }
 
-    /// The strip above a sidebar (left dock or Git History sidebar), or above
-    /// terminal mode's panes, that the window header sits on: it moves the window and is as high as a top-row
-    /// tab bar with its gap, so the sidebar content lines up with the cards.
+    /// Moves the window and is as high as a top-row tab bar with its gap, so sidebar content
+    /// lines up with the cards.
     pub(crate) fn render_sidebar_header(&self, cx: &App) -> impl IntoElement {
         window_drag_area(div().id("sidebar-header")).flex_none().w_full().h(CARD_GAP + Tab::container_height(cx))
     }
 
-    /// The window header over the sidebar's header strip. It's drawn over the
-    /// mode's content rather than inside the sidebar, so a narrow sidebar
-    /// doesn't clip it and the top-left tab bar beside it doesn't cover it.
+    /// Drawn over the mode's content rather than inside the sidebar, so a narrow sidebar doesn't
+    /// clip it and the adjacent tab bar doesn't cover it.
     pub(crate) fn render_sidebar_header_overlay(&self, cx: &App) -> gpui::Div {
         div()
             .absolute()
@@ -349,10 +332,8 @@ impl Workspace {
         }
     }
 
-    /// The title bar item (project, worktree and branch) inside its focus region.
-    /// The region is a toolbar so region navigation (FocusNextPart) can reach
-    /// its controls: it lands on the first control, Tab steps through them,
-    /// and arrow keys move between them once focus is inside.
+    /// A toolbar region so FocusNextPart reaches its controls: Tab steps through them, arrows move
+    /// between them once inside.
     fn render_titlebar_region(&self) -> Option<AnyElement> {
         let item = self.titlebar_item.clone()?;
         let workspace = self.weak_self.clone();
@@ -382,9 +363,7 @@ impl Workspace {
         )
     }
 
-    /// The pane whose tab bar starts the window's top row in `mode`, which
-    /// holds the [`WindowHeader`] when no sidebar does, or `None` while a
-    /// zoomed dock covers the panes.
+    /// Holds the [`WindowHeader`] when no sidebar does; `None` while a zoomed dock covers the panes.
     fn tab_bar_header_pane(&self, mode: WorkspaceMode, cx: &App) -> Option<Entity<Pane>> {
         match mode {
             WorkspaceMode::Editor => {
@@ -404,10 +383,8 @@ impl Workspace {
         }
     }
 
-    /// Puts the [`WindowHeader`] on `mode`'s header pane when no sidebar holds it, and marks the panes
-    /// whose tab bars form the window's top row, so their empty space moves
-    /// the window. Panes only redraw when this changes for them.
-    /// The pane after the sidebar keeps room for a header overhanging it.
+    /// Top-row tab bars' empty space moves the window; panes redraw only when this changes for
+    /// them, and the pane after the sidebar keeps room for an overhanging header.
     pub(crate) fn assign_tab_bar_chrome(&self, mode: WorkspaceMode, window: &Window, cx: &mut Context<Self>) {
         let group = match mode {
             WorkspaceMode::Editor => &self.center,

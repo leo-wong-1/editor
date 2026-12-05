@@ -529,14 +529,14 @@ impl Element for SplitBufferHeadersElement {
         &mut self,
         _id: Option<&GlobalElementId>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = gpui::Style { position: gpui::Position::Absolute, ..Default::default() };
         style.inset.top = DefiniteLength::Fraction(0.0).into();
         style.inset.left = DefiniteLength::Fraction(0.0).into();
         style.size.width = Length::Definite(DefiniteLength::Fraction(1.0));
         style.size.height = Length::Definite(DefiniteLength::Fraction(1.0));
-        let layout_id = window.request_layout(style, [], _cx);
+        let layout_id = window.request_layout(&style, [], cx);
         (layout_id, ())
     }
 

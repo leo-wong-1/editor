@@ -23,12 +23,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed event model: Pele's `EventModelingModel`.
 pub(crate) use model::EventModelingModel as Model;
 
-/// Parses preprocessed event modeling `source`, as Pele's `eventmodeling.parse` does. `title`
-/// comes from front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and a semantic error for a repeated frame ID.
+/// As Pele's `eventmodeling.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     model::build_event_model(&parser::parse_event_model(source)?, source, title)
 }

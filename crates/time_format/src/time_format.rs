@@ -90,9 +90,8 @@ fn format_relative_date(timestamp: OffsetDateTime, reference: OffsetDateTime) ->
                     match month_diff {
                         0..=1 => "1 month ago".to_owned(),
                         2..=11 => format!("{month_diff} months ago"),
-                        // Match git's `show_date_relative` behavior: for dates under 5 years old,
-                        // include both years and months so, for example, 22 months is shown as
-                        // "1 year, 10 months ago" instead of being collapsed to "1 year ago".
+                        // Like git's `show_date_relative`: under 5 years show years and months,
+                        // e.g. "1 year, 10 months ago".
                         12..60 => format_compound_year_month(month_diff),
                         // Beyond 5 years, round to the nearest year.
                         months => {

@@ -50,19 +50,12 @@ impl LengthPenalty {
     }
 }
 
-// Matching is always case-insensitive at the nucleo level — using
-// `CaseMatching::Smart` there would *reject* candidates whose capitalization
-// doesn't match the query, breaking pickers like the command palette
-// (`"Editor: Backspace"` against the action named `"editor: backspace"`).
-// `Case::Smart` is honored as a *scoring hint* instead: when the query
-// contains uppercase, candidates whose matched characters disagree in case
-// are downranked by a per-mismatch penalty rather than dropped.
+// Nucleo matches case-insensitively, as `CaseMatching::Smart` would reject candidates;
+// `Case::Smart` instead downranks each case mismatch when the query has uppercase.
 pub(crate) struct Query {
     pub(crate) pattern: Pattern,
-    /// Non-whitespace query chars in input order, populated only when a smart-case
-    /// penalty will actually be charged. Aligns 1:1 with the indices appended by
-    /// `Pattern::indices` (atom-order, needle-order within each atom).
-    pub(crate) query_chars: Option<Vec<char>>,
+    /// Set only when a smart-case penalty applies; aligns 1:1 with `Pattern::indices`.
+    pub(crate) chars: Option<Vec<char>>,
     pub(crate) char_bag: CharBag,
 }
 
@@ -75,7 +68,7 @@ impl Query {
         let pattern = Pattern::new(&normalized, CaseMatching::Ignore, Normalization::Smart, AtomKind::Fuzzy);
         let wants_case_penalty = case.is_smart() && query.chars().any(char::is_uppercase);
         let query_chars = wants_case_penalty.then(|| query.chars().filter(|c| !c.is_whitespace()).collect());
-        Some(Query { pattern, query_chars, char_bag: CharBag::from(query) })
+        Some(Query { pattern, chars: query_chars, char_bag: CharBag::from(query) })
     }
 }
 
@@ -140,12 +133,6 @@ where
         items.sort_by(compare);
         return;
     }
-    // When limit is near to items.len() it may be more efficient to sort the whole list and
-    // truncate, rather than always doing selection first as is done below. It's hard to analyze
-    // where the threshold for this should be since the quickselect style algorithm used by
-    // `select_nth_unstable_by` makes the prefix partially sorted, and so its work is not wasted -
-    // the expected number of comparisons needed by `sort_by` is less than it is for some arbitrary
-    // unsorted input.
     items.select_nth_unstable_by(limit, compare);
     items.truncate(limit);
     items.sort_by(compare);

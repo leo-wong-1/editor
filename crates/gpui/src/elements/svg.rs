@@ -55,11 +55,8 @@ impl Svg {
         self
     }
 
-    /// Rotate the SVG clockwise continuously, one full turn per `period`, starting from
-    /// [`Self::with_transformation`] and phase-locked to the app's shared animation clock.
-    ///
-    /// The SVG is painted once; the window turns it in the scene it already has and
-    /// presents that again, so no view re-renders to advance it.
+    /// Phase-locked to the shared animation clock; painted once and turned by the window in its existing scene, so
+    /// no view re-renders to advance it.
     pub const fn with_rotation_period(mut self, period: Duration) -> Self {
         self.rotation_period = Some(period);
         self
@@ -82,7 +79,7 @@ impl Element for Svg {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let layout_id = self
             .interactivity
-            .request_layout(global_id, window, cx, |style, window, cx| window.request_layout(style, None, cx));
+            .request_layout(global_id, window, cx, |style, window, cx| window.request_layout(&style, None, cx));
         (layout_id, ())
     }
 

@@ -21,9 +21,7 @@ pub struct Deferred {
 }
 
 impl Deferred {
-    /// Sets the `priority` value of the `deferred` element, which
-    /// determines the drawing order relative to other deferred elements,
-    /// with higher values being drawn on top.
+    /// Higher priorities are drawn on top of other deferred elements.
     pub const fn with_priority(mut self, priority: usize) -> Self {
         self.priority = priority;
         self

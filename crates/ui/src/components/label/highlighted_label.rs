@@ -44,7 +44,7 @@ impl HighlightedLabel {
 
     /// Constructs a label with the given byte ranges highlighted.
     /// Assumes that the highlight ranges are valid UTF-8 byte positions.
-    pub fn from_ranges(label: impl Into<SharedString>, highlight_ranges: Vec<Range<usize>>) -> Self {
+    pub fn from_ranges(label: impl Into<SharedString>, highlight_ranges: &[Range<usize>]) -> Self {
         let label = label.into();
         let highlight_indices = highlight_ranges
             .iter()
@@ -53,7 +53,7 @@ impl HighlightedLabel {
                 let mut index = range.start;
                 while index < range.end {
                     indices.push(index);
-                    index += label[index..].chars().next().map_or(0, |c| c.len_utf8());
+                    index += label[index..].chars().next().map_or(0, char::len_utf8);
                 }
                 indices
             })
@@ -139,11 +139,8 @@ impl LabelCommon for HighlightedLabel {
     }
 
     fn single_line(mut self) -> Self {
-        // The highlight indices are byte offsets into the label, and every
-        // stand-in is wider in bytes than the character it replaces, so they
-        // have to move with the text. Left alone they would index into the
-        // middle of a character, which panics when the highlight ranges are
-        // built — in release builds too.
+        // Highlight indices are byte offsets and stand-ins are wider than what they replace, so the
+        // indices must move with the text or they'd split a character and panic, even in release.
         if let Some(replaced) = replace_control_characters_remapping_offsets(&self.label, &mut self.highlight_indices) {
             self.label = SharedString::from(replaced);
         }
@@ -170,7 +167,7 @@ fn highlight_ranges(text: &str, indices: &[usize], style: HighlightStyle) -> Vec
         let mut end_ix = start_ix;
 
         loop {
-            end_ix += text[end_ix..].chars().next().map_or(0, |c| c.len_utf8());
+            end_ix += text[end_ix..].chars().next().map_or(0, char::len_utf8);
             if highlight_indices.next_if(|&ix| ix == end_ix).is_none() {
                 break;
             }

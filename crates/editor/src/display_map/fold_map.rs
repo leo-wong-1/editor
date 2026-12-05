@@ -83,9 +83,7 @@ impl Default for FoldPlaceholder {
 }
 
 impl FoldPlaceholder {
-    /// Returns a styled `Div` container with the standard fold‐placeholder
-    /// look (background, hover, active, rounded corners, full size).
-    /// Callers add children and event handlers on top.
+    /// Standard fold-placeholder look; callers add children and event handlers.
     pub(crate) fn fold_element(fold_id: FoldId) -> Stateful<gpui::Div> {
         use gpui::InteractiveElement as _;
         use gpui::StatefulInteractiveElement as _;
@@ -331,9 +329,6 @@ impl FoldMapWriter<'_> {
     }
 }
 
-/// Decides where the fold indicators should be; also tracks parts of a source file that are currently folded.
-///
-/// See the [`display_map` module documentation](crate::display_map) for more information.
 pub(crate) struct FoldMap {
     snapshot: FoldSnapshot,
     next_fold_id: FoldId,
@@ -563,12 +558,12 @@ impl FoldMap {
                         loop {
                             old_transforms.seek(&edit.old.start, Bias::Left);
                             new_transforms.seek(&edit.new.start, Bias::Left);
-                            let old_pull = if old_transforms.item().is_some_and(|t| t.is_fold()) {
+                            let old_pull = if old_transforms.item().is_some_and(Transform::is_fold) {
                                 edit.old.start - old_transforms.start().0
                             } else {
                                 0
                             };
-                            let new_pull = if new_transforms.item().is_some_and(|t| t.is_fold()) {
+                            let new_pull = if new_transforms.item().is_some_and(Transform::is_fold) {
                                 edit.new.start - new_transforms.start().0
                             } else {
                                 0
@@ -591,12 +586,12 @@ impl FoldMap {
                     loop {
                         old_transforms.seek_forward(&edit.old.end, Bias::Right);
                         new_transforms.seek_forward(&edit.new.end, Bias::Right);
-                        let old_extension = if old_transforms.item().is_some_and(|t| t.is_fold()) {
+                        let old_extension = if old_transforms.item().is_some_and(Transform::is_fold) {
                             old_transforms.end().0 - edit.old.end
                         } else {
                             0
                         };
-                        let new_extension = if new_transforms.item().is_some_and(|t| t.is_fold()) {
+                        let new_extension = if new_transforms.item().is_some_and(Transform::is_fold) {
                             new_transforms.end().0 - edit.new.end
                         } else {
                             0
@@ -723,7 +718,7 @@ impl FoldSnapshot {
 
     pub(crate) fn to_fold_point(&self, point: InlayPoint, bias: Bias) -> FoldPoint {
         let (start, end, item) = self.transforms.find::<Dimensions<InlayPoint, FoldPoint>, _>((), &point, Bias::Right);
-        if item.is_some_and(|t| t.is_fold()) {
+        if item.is_some_and(Transform::is_fold) {
             if bias == Bias::Left || point == start.0 { start.1 } else { end.1 }
         } else {
             let overshoot = point.0 - start.0.0;
@@ -835,7 +830,7 @@ impl FoldSnapshot {
 
         let transform_end = transform_cursor.end();
 
-        let inlay_end = if transform_cursor.item().is_none_or(|transform| transform.is_fold()) {
+        let inlay_end = if transform_cursor.item().is_none_or(Transform::is_fold) {
             inlay_start
         } else if range.end < transform_end.0 {
             let overshoot = range.end - transform_cursor.start().0;
@@ -901,7 +896,7 @@ impl FoldPointCursor<'_> {
         } else {
             cursor.seek(&point, Bias::Right);
         }
-        if cursor.item().is_some_and(|t| t.is_fold()) {
+        if cursor.item().is_some_and(Transform::is_fold) {
             if bias == Bias::Left || point == cursor.start().0 { cursor.start().1 } else { cursor.end().1 }
         } else {
             let overshoot = point.0 - cursor.start().0.0;
@@ -1218,7 +1213,7 @@ impl FoldChunks<'_> {
 
         let transform_end = self.transform_cursor.end();
 
-        let inlay_end = if self.transform_cursor.item().is_none_or(|transform| transform.is_fold()) {
+        let inlay_end = if self.transform_cursor.item().is_none_or(Transform::is_fold) {
             inlay_start
         } else if range.end < transform_end.0 {
             let overshoot = range.end - self.transform_cursor.start().0;
@@ -1338,7 +1333,7 @@ impl FoldOffset {
     pub(crate) fn to_point(self, snapshot: &FoldSnapshot) -> FoldPoint {
         let (start, _, item) =
             snapshot.transforms.find::<Dimensions<FoldOffset, TransformSummary>, _>((), &self, Bias::Right);
-        let overshoot = if item.is_none_or(|t| t.is_fold()) {
+        let overshoot = if item.is_none_or(Transform::is_fold) {
             Point::new(0, (self.0 - start.0.0) as u32)
         } else {
             let inlay_offset = start.1.input.len + (self - start.0);

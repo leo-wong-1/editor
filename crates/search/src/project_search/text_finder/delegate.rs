@@ -1,27 +1,5 @@
-//! The text_finder is a minimal modal interface to the project_search. It is
-//! targeted towards search for exploration. It can also be used as a filter
-//! step to the project_search.
-//!
-//! Basic interaction:
-//!
-//! ```txt
-//! Open text finder --- Open file ---> File tab
-//!
-//!                     (text_finder action)
-//! Open text finder --- ToProjectSearch ---> Project search tab
-//!
-//! Can also have a little loop where the user uses the ProjectSearch filters etc
-//! to refine the search:
-//!
-//!                     (project search tab)
-//!                  (removes tab, opens modal)
-//! Project search tab --- ToTextFinder ---> Text finder modal
-//!                             ^                  |
-//!                             |             ToProjectSearch (adds tab,
-//!                             |                  |          closes modal)
-//!                             |                  V
-//!                             . --------  Project search tab
-//! ```
+//! A minimal modal over project search, for exploration; `ToProjectSearch` and
+//! `ToTextFinder` hand the results back and forth with the project search tab.
 use std::mem;
 use std::ops::ControlFlow;
 use std::ops::Range;
@@ -67,6 +45,7 @@ use language::LanguageAwareStyling;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::PathKey;
+use path::rel_path::RelPath;
 use picker::Picker;
 use picker::PickerDelegate;
 use picker::parts;
@@ -115,14 +94,11 @@ use crate::project_search::ProjectSearch;
 pub(super) struct Delegate {
     pub(crate) project_search_view: Entity<ProjectSearchView>,
     pub(crate) focus_handle: FocusHandle,
-    /// Flat list of every match, in result order. This is the canonical list
-    /// handed off to the project search; [`Self::entries`] is a grouped view
+    /// The canonical list handed off to project search; [`Self::entries`] is
     /// derived from it for rendering.
     pub(crate) matches: Vec<SearchMatch>,
-    /// Display rows derived from [`Self::matches`]: a non-selectable header per
-    /// file, its matches, and separators between groups. Rebuilt via
-    /// [`Delegate::rebuild_entries`] whenever `matches` changes. `selected_index`
-    /// indexes into this list.
+    /// A header per file, its matches, and separators; rebuilt from [`Self::matches`]
+    /// by [`Delegate::rebuild_entries`]. `selected_index` indexes into it.
     entries: Vec<Entry>,
     selected_index: usize,
     cancel_flag: Arc<AtomicBool>,
@@ -136,9 +112,7 @@ pub(super) struct Delegate {
     /// When `is_ready` there is not a search in progress.
     pub(crate) in_progress_search: InProgressSearch,
     unique_files: FxHashSet<ProjectPath>,
-    /// Largest line number across [`Self::matches`], used to size the line-number
-    /// column so every row's number right-aligns to the widest one. Recomputed in
-    /// [`Delegate::rebuild_entries`].
+    /// Sizes the line-number column so every number right-aligns to the widest.
     max_line_number: u32,
     selected_matches: Vec<SelectedMatch>,
     collapsed_paths: FxHashSet<ProjectPath>,
@@ -176,7 +150,7 @@ async fn get_ongoing_search(
     let ongoing_search = project_search_view.update(cx, |view, cx| {
         view.entity.update(cx, |search, _| {
             search.pending_search.take().inspect(|_| {
-                search.project_search_turning_into_text_finder.store(true, Ordering::Relaxed);
+                search.turning_into_text_finder.store(true, Ordering::Relaxed);
             })
         })
     })?;
@@ -387,13 +361,8 @@ impl Delegate {
         &self.project_search_view.read(cx).entity.read(cx).project
     }
 
-    /// Rebuilds the grouped [`Self::entries`] display list from the flat
-    /// [`Self::matches`]. Matches arrive grouped per file (one search result
-    /// per buffer), so consecutive matches share a path; we emit one header per
-    /// group and a separator before every group after the first.
-    ///
-    /// Selection is preserved across rebuilds: if a match was selected it stays
-    /// selected at its new row, otherwise we snap to the first selectable row.
+    /// Matches arrive grouped per file, so one header per run of a path. A selected
+    /// match stays selected at its new row, else the first selectable row is.
     fn rebuild_entries(&mut self) {
         let previously_selected_match = match self.entries.get(self.selected_index) {
             Some(Entry::Match(match_index)) => Some(*match_index),
@@ -528,9 +497,8 @@ impl Delegate {
         .detach();
     }
 
-    /// Opens the selected match in a new split in `direction`, then dismisses.
-    /// With a multi-selection, every selected match opens as a tab in a
-    /// single new split.
+    /// With a multi-selection, every selected match opens as a tab in a single
+    /// new split.
     pub(crate) fn open_in_split(
         &mut self,
         direction: SplitDirection,
@@ -596,10 +564,8 @@ impl Delegate {
         // search view so the text finder respects them too.
         let (files_to_include, files_to_exclude) = self.project_search_view.read(cx).file_path_filters(cx);
 
-        // If the project contains multiple visible worktrees, we match the
-        // include/exclude patterns against full paths to allow them to be
-        // disambiguated. For single worktree projects we use worktree relative
-        // paths for convenience.
+        // With several visible worktrees, match patterns against full paths so they
+        // can be disambiguated; otherwise worktree-relative paths are simpler.
         let match_full_paths = self.project(cx).read(cx).visible_worktrees(cx).count() > 1;
         let open_buffers = None;
 
@@ -652,7 +618,7 @@ impl Delegate {
             }
             Entry::Header(path) => {
                 let file_name = path.path.file_name().map_or_default(str::to_owned);
-                let directory = path.path.parent().map(|x| x.display()).map_or_default(SharedString::new);
+                let directory = path.path.parent().map(RelPath::display).map_or_default(SharedString::new);
                 let file_icon =
                     Icon::new(FileIcons::get_icon(path.path.as_std_path())).color(Color::Muted).size(IconSize::Small);
                 let is_collapsed = self.collapsed_paths.contains(path);
@@ -792,9 +758,8 @@ pub(crate) async fn matches_to_multibuffer(
     let excerpts = project_search_view.read_with(cx, |view, cx| view.entity.read(cx).excerpts.clone());
     excerpts.update(cx, multi_buffer::MultiBuffer::clear);
 
-    // Every await point is a place where the user could type a search
-    // query in which case we gotta abort. Store the search id so we
-    // can check if that happened.
+    // The user may type a new query at any await point, so keep the search id to
+    // detect that and abort.
     let search_id = project_search_view.update(cx, |view, cx| {
         view.entity.update(cx, |search, _| {
             search.match_ranges.clear();
@@ -927,10 +892,8 @@ impl PickerDelegate for Delegate {
         let cancel_flag = Arc::clone(&self.cancel_flag);
         let text_finder_turning_into_project_search = Arc::clone(&self.text_finder_turning_into_project_search);
 
-        // The picker runs `update_matches("")` once on open. When the text
-        // finder was opened from an existing project search, the query editor is
-        // empty but we have already plundered that search's matches. Preserve
-        // them on that first call, otherwise the modal would show up empty.
+        // The picker runs `update_matches("")` once on open; keep matches imported from
+        // a project search on that call, or the modal would show up empty.
         let imported_from_project_search = mem::take(&mut self.imported_from_project_search);
 
         let Some(search_query) = self.build_search_query(&query, cx) else {
@@ -971,12 +934,8 @@ impl PickerDelegate for Delegate {
             )
             .await;
 
-            // We must own the search task so we can take out the search
-            // result stream in case we are transforming into project
-            // search. The picker relies on the task returned
-            // `PickerDelegate::update_matches` to detect when we are done
-            // updating. So we have a placeholder task that completes when
-            // this signal is send.
+            // We own the search task to take out its result stream when turning into project
+            // search; this placeholder task tells the picker when updating is done.
             signal_done.send(()).ok();
             res
         }));
@@ -1159,9 +1118,8 @@ async fn stream_results_to_picker(
             break;
         }
 
-        // Note the difference with the cancel flag. We need the results to be
-        // processed before taking out the search result stream. The cancel flag
-        // just needs to stop the search.
+        // Unlike the cancel flag, the results must be processed before the stream is
+        // taken out.
         if text_finder_turning_into_project_search.load(Ordering::Relaxed) {
             return Some(search_results);
         }
@@ -1185,7 +1143,7 @@ async fn stream_results_to_picker(
     None
 }
 
-/// Byte range around the match to render: a bounded slice of the matched line so rendering never scales with line length.
+/// A bounded slice of the matched line, so rendering never scales with line length.
 fn matched_line_window(snapshot: &language::BufferSnapshot, match_range: &Range<usize>, column: u32) -> Range<usize> {
     let line_start = match_range.start.saturating_sub(column as usize);
     let row = snapshot.offset_to_point(match_range.start).row;

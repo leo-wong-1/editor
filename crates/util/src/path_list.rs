@@ -8,19 +8,13 @@ use itertools::Itertools as _;
 
 use crate::paths::SanitizedPath;
 
-/// A list of absolute paths, with an associated display order.
-///
-/// Two `PathList` values are considered equal if they contain the same paths,
-/// regardless of the order in which those paths were originally provided.
-///
-/// The paths can be retrieved in the original order using `ordered_paths()`.
+/// Equal when containing the same paths regardless of order; `ordered_paths()` returns
+/// them in the original order.
 #[derive(Default, Debug, Clone)]
 pub struct PathList {
     /// The paths, in lexicographic order.
     paths: Arc<[PathBuf]>,
     /// The order in which the paths were provided.
-    ///
-    /// See `ordered_paths()` for a way to get the paths in the original order.
     order: Arc<[usize]>,
 }
 

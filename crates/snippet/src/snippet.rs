@@ -58,9 +58,7 @@ fn parse_snippet<'a>(
                 source = parse_tabstop(&source[1..], text, tabstops)?;
             }
             Some('\\') => {
-                // As specified in the LSP spec (`Grammar` section),
-                // backslashes can escape some characters:
-                // https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#snippet_syntax
+                // Backslash escapes some characters, per the LSP spec's snippet `Grammar` section.
                 source = &source[1..];
                 if let Some(c) = source.chars().next() {
                     if c == '$' || c == '\\' || c == '}' {

@@ -29,10 +29,8 @@ use crate::bounds_tree::BoundsTree;
 
 pub(crate) type DrawOrder = u32;
 
-/// A boolean stored as a `u32` so that GPU-facing structs contain no
-/// compiler-inserted padding bytes, which would be undefined behavior to
-/// reinterpret as `&[u8]` when writing instance buffers. Guaranteed to be
-/// `0` or `1` by construction; shaders read it as a `u32`/`uint`.
+/// A `u32` boolean (always 0 or 1) so GPU structs have no padding bytes, which would be UB to
+/// reinterpret as `&[u8]` when writing instance buffers.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub(crate) struct PaddedBool32(u32);
@@ -58,9 +56,8 @@ pub struct Scene {
     pinned: Pinned,
 }
 
-/// Primitives so far that were clipped away where a move along an axis could
-/// bring them into view. A stretch of the scene with any can't be recorded
-/// and replayed moved along that axis.
+/// Clipped primitives a move along an axis could bring into view; a scene stretch with any
+/// can't be replayed moved along that axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pinned {
     pub(crate) x: usize,
@@ -68,9 +65,8 @@ pub(crate) struct Pinned {
 }
 
 impl Pinned {
-    /// Counts a primitive at `bounds` that `mask` clips away. One that the mask
-    /// misses along x stays clipped however far it moves along y, and likewise
-    /// for y; an empty one is never visible.
+    /// One the mask misses along x stays clipped however far it moves along y, and vice versa;
+    /// an empty one is never visible.
     fn clip<T>(&mut self, bounds: &Bounds<T>, mask: &Bounds<T>)
     where
         T: PartialOrd + Add<T, Output = T> + Sub<Output = T> + Clone + Debug + Default + PartialEq,
@@ -169,7 +165,7 @@ impl Scene {
     }
 
     pub(crate) fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
-        let order = self.primitive_bounds.insert(bounds);
+        let order = self.primitive_bounds.insert(&bounds);
         self.layer_stack.push(order);
         self.paint_operations.push(PaintOperation::StartLayer(bounds));
     }
@@ -190,7 +186,7 @@ impl Scene {
             return;
         }
 
-        let order = self.layer_stack.last().copied().unwrap_or_else(|| self.primitive_bounds.insert(clipped_bounds));
+        let order = self.layer_stack.last().copied().unwrap_or_else(|| self.primitive_bounds.insert(&clipped_bounds));
         match &mut primitive {
             Primitive::Shadow(shadow) => {
                 shadow.order = order;
@@ -240,8 +236,7 @@ impl Scene {
         }
     }
 
-    /// A copy of the operations from `start` on, for [`Self::replay_moved`].
-    /// `None` when one of them is an animated sprite, which only its own scene
+    /// `None` when an operation from `start` on is an animated sprite, which only its own scene
     /// can replay.
     pub(crate) fn record(&self, start: usize) -> Option<SceneRecording> {
         let operations = &self.paint_operations[start..];
@@ -629,9 +624,7 @@ impl TransformationMatrix {
         self.compose(Self { rotation_scale: [[size.width, 0.0], [0.0, size.height]], translation: [0.0, 0.0] })
     }
 
-    /// Perform matrix multiplication with another transformation
-    /// to produce a new transformation that is the result of
-    /// applying both transformations: first, `other`, then `self`.
+    /// Applies `other` first, then `self`.
     #[inline]
     fn compose(self, other: TransformationMatrix) -> TransformationMatrix {
         if other == Self::unit() {
@@ -840,10 +833,8 @@ impl PathVertex<Pixels> {
     }
 }
 
-/// Sorts small `(key, index)` pairs instead of the primitives themselves, then moves each
-/// primitive into place once. Primitives are large, so a comparison sort that shuffles them
-/// directly spends most of its time copying. Ties keep insertion order, as `sort_by_key`
-/// does, because the index is part of what is sorted.
+/// Sorts small `(key, index)` pairs then moves each primitive once, since shuffling large
+/// primitives directly is copy-bound. The index keeps ties in insertion order.
 fn sort_in_place<T: Copy>(primitives: &mut [T], keys: &mut Vec<(u64, u32)>, key: impl Fn(&T) -> (u32, u32)) {
     if primitives.is_sorted_by_key(&key) {
         return;

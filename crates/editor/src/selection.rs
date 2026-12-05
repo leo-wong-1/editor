@@ -83,21 +83,16 @@ use super::hide_hover;
 use super::refresh_linked_ranges;
 use crate::columnar_selection::ColumnarSelectionRows;
 
-/// How a [`crate::actions::SelectNext`] or [`crate::actions::SelectPrevious`]
-/// action originated.
-///
-/// When started from a caret, whole-word matching is always enabled, compared
-/// to when started from a selection, where the configured whole-word option is
-/// used instead.
+/// From a caret whole-word matching is always on; from a selection the configured option applies.
+#[derive(Clone, Copy)]
 enum SelectNextOrigin {
     Caret,
     Selection,
 }
 
 impl Editor {
-    /// Changes selections using the provided mutation function. Changes to `self.selections` occur
-    /// immediately, but when run within `transact` or `with_selection_effects_deferred` other
-    /// effects of selection change occur at the end of the transaction.
+    /// Selections change immediately; inside `transact` or `with_selection_effects_deferred` other effects
+    /// wait for the end.
     pub fn change_selections<R>(
         &mut self,
         effects: SelectionEffects,
@@ -108,10 +103,7 @@ impl Editor {
         self.change_selections_with_history(effects, None, window, cx, change)
     }
 
-    /// Defers the effects of selection change, so that the effects of multiple calls to
-    /// `change_selections` are applied at the end. This way these intermediate states aren't added
-    /// to selection history and the state of popovers based on selection position aren't
-    /// erroneously updated.
+    /// Intermediate states then don't enter selection history or move selection-based popovers.
     pub(crate) fn with_selection_effects_deferred<R>(
         &mut self,
         window: &mut Window,
@@ -313,12 +305,8 @@ impl Editor {
             }
         }
 
-        // Ensure that the initial range is the last selection, as
-        // `MutableSelectionsCollection::select_ranges` makes the last selection
-        // the newest selection, which the editor then relies on as the primary
-        // cursor for scroll targeting. Without this, the last match would then
-        // be automatically focused when the user started editing the selected
-        // matches.
+        // `select_ranges` makes the last selection the newest, which drives scroll targeting; keep the initial
+        // range last so editing doesn't focus the last match.
         let initial_directed_range = if reversed {
             initial_selection.end..initial_selection.start
         } else {
@@ -366,7 +354,7 @@ impl Editor {
                     .max_by_key(|selection| selection.id)
                     .context("missing selection for select previous action")?;
                 let mut next_selected_range = None;
-                // When we're iterating matches backwards, the oldest match will actually be the furthest one in the buffer.
+                // Iterating backwards, the oldest match is the furthest in the buffer.
                 let bytes_before_last_selection =
                     buffer.reversed_bytes_in_range(MultiBufferOffset(0)..last_selection.start);
                 let bytes_after_first_selection = buffer.reversed_bytes_in_range(first_selection.end..buffer.len());
@@ -453,15 +441,18 @@ impl Editor {
                     let selection = selections.last().expect("ensured that there's only one selection");
                     let query = buffer.text_for_range(selection.start..selection.end).collect::<String>();
                     let is_empty = query.is_empty();
-                    let select_state =
-                        self.build_select_state(query.chars().rev().collect(), SelectNextOrigin::Caret, is_empty)?;
+                    let select_state = self.build_select_state(
+                        &query.chars().rev().collect::<String>(),
+                        SelectNextOrigin::Caret,
+                        is_empty,
+                    )?;
                     self.select_prev_state = Some(select_state);
                 } else {
                     self.select_prev_state = None;
                 }
             } else if let Some(selected_text) = selected_text {
                 self.select_prev_state = Some(self.build_select_state(
-                    selected_text.chars().rev().collect(),
+                    &selected_text.chars().rev().collect::<String>(),
                     SelectNextOrigin::Selection,
                     false,
                 )?);
@@ -513,10 +504,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let snapshot = self.display_snapshot(cx);
-        let buffer = snapshot.buffer_snapshot();
-        let old_selections = self.selections.all::<MultiBufferOffset>(&snapshot).into_boxed_slice();
-
         fn update_selection(
             selection: &Selection<MultiBufferOffset>,
             buffer_snap: &MultiBufferSnapshot,
@@ -539,6 +526,10 @@ impl Editor {
             }
             None
         }
+
+        let snapshot = self.display_snapshot(cx);
+        let buffer = snapshot.buffer_snapshot();
+        let old_selections = self.selections.all::<MultiBufferOffset>(&snapshot).into_boxed_slice();
 
         let mut selected_larger_symbol = false;
         let new_selections = old_selections
@@ -750,9 +741,7 @@ impl Editor {
                 for (open, close) in enclosing_bracket_ranges {
                     let range = if include_brackets { open.start..close.end } else { open.end..close.start };
 
-                    // Skip any bracket pair that is already covered by the
-                    // selection so repeated uses of delimiters selection only
-                    // evere expands outwards to the next pair.
+                    // Skip pairs already covered so repeated use only expands outward.
                     if (selection.start..selection.end).contains_inclusive(&range) {
                         continue;
                     }
@@ -1100,10 +1089,8 @@ impl Editor {
         self.columnar_selection_state.take();
         if let Some(pending_mode) = self.selections.pending_mode() {
             let selections = self.selections.all::<MultiBufferOffset>(&self.display_snapshot(cx));
-            // `select` below resets the selections' granularity to `Character`, since it's the
-            // funnel every wholesale selection replacement goes through. When extending, the
-            // granularity established by the selection gesture that started the extension must
-            // survive that reset instead of being overwritten by `pending_mode`.
+            // `select` resets granularity to `Character`; when extending, the gesture's granularity must survive
+            // instead of `pending_mode`.
             let select_mode =
                 if self.selections.is_extending() { self.selections.select_mode().clone() } else { pending_mode };
             self.change_selections(SelectionEffects::no_scroll(), window, cx, |s| {
@@ -1236,9 +1223,7 @@ impl Editor {
                         buffer.char_kind_before(start_offset, Some(CharScopeContext::Completion))
                             == Some(CharKind::Word)
                     } else {
-                        // Snippet choices can be shown even when the cursor is in whitespace.
-                        // Dismissing the menu with actions like backspace is handled by
-                        // invalidation regions.
+                        // Snippet choices can show in whitespace; invalidation regions handle dismissal.
                         true
                     }
                 } else {
@@ -1340,7 +1325,7 @@ impl Editor {
             let ranges = self
                 .selections
                 .disjoint_anchor_ranges()
-                .chain(self.selections.pending_anchor().map(|selection| selection.range()))
+                .chain(self.selections.pending_anchor().map(Selection::range))
                 .collect::<Vec<_>>();
             self.unfold_ranges(&ranges, false, false, cx);
         }
@@ -1388,11 +1373,8 @@ impl Editor {
         // rows with multi-byte characters (e.g. diacritics) stay visually aligned.
         let text_layout_details = self.text_layout_details(window, cx);
 
-        // The mouse handlers encode drags past a line's end as extra columns
-        // beyond the line length, in em layout widths (see
-        // `PositionMap::point_for_position`). `x_for_display_point` clamps at
-        // the line's width, so convert that overshoot back to pixels with the
-        // same unit to keep the rectangle tracking the mouse past short lines.
+        // Drags past a line end are encoded as extra em-width columns and `x_for_display_point` clamps, so
+        // convert the overshoot back to pixels to keep tracking the mouse past short lines.
         let font_id = text_layout_details.text_system.resolve_font(&text_layout_details.editor_style.text.font());
         let font_size = text_layout_details.editor_style.text.font_size.to_pixels(text_layout_details.rem_size);
         let em_layout_width = text_layout_details.text_system.em_layout_width(font_id, font_size);
@@ -2019,14 +2001,14 @@ impl Editor {
                     let selection = selections.last().expect("ensured that there's only one selection");
                     let query = buffer.text_for_range(selection.start..selection.end).collect::<String>();
                     let is_empty = query.is_empty();
-                    let select_state = self.build_select_state(query, SelectNextOrigin::Caret, is_empty)?;
+                    let select_state = self.build_select_state(&query, SelectNextOrigin::Caret, is_empty)?;
                     self.select_next_state = Some(select_state);
                 } else {
                     self.select_next_state = None;
                 }
             } else if let Some(selected_text) = selected_text {
                 self.select_next_state =
-                    Some(self.build_select_state(selected_text, SelectNextOrigin::Selection, false)?);
+                    Some(self.build_select_state(&selected_text, SelectNextOrigin::Selection, false)?);
                 self.select_next_match_internal(display_map, replace_newest, autoscroll, window, cx)?;
             }
         }
@@ -2045,14 +2027,14 @@ impl Editor {
 
     fn build_select_state(
         &self,
-        query: String,
+        query: &str,
         origin: SelectNextOrigin,
         done: bool,
     ) -> Result<SelectNextState, BuildError> {
         let search_options =
             self.select_next_options.unwrap_or(SelectSearchOptions { case_sensitive: false, whole_word: false });
         Ok(SelectNextState {
-            query: Self::build_query(&[query], search_options.case_sensitive)?,
+            query: Self::build_query([query], search_options.case_sensitive)?,
             wordwise: matches!(origin, SelectNextOrigin::Caret) || search_options.whole_word,
             done,
         })

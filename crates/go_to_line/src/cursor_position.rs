@@ -46,13 +46,10 @@ pub struct CursorPosition {
     context: Option<FocusHandle>,
     workspace: WeakEntity<Workspace>,
     update_position: Task<()>,
-    _observe_active_editor: Option<Subscription>,
+    observe_active_editor: Option<Subscription>,
 }
 
-/// A position in the editor, where user's caret is located at.
-/// Lines are never zero as there is always at least one line in the editor.
-/// Characters may start with zero as the caret may be at the beginning of a line, but all editors start counting characters from 1,
-/// where "1" will mean "before the first character".
+/// 1-based: a character of 1 means before the first character, as in other editors.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UserCaretPosition {
     pub(crate) line: NonZeroU32,
@@ -91,7 +88,7 @@ impl CursorPosition {
             selected_count: SelectionStats::default(),
             workspace: workspace.weak_handle(),
             update_position: Task::ready(()),
-            _observe_active_editor: None,
+            observe_active_editor: None,
         }
     }
 
@@ -214,7 +211,7 @@ impl StatusItemView for CursorPosition {
         cx: &mut Context<Self>,
     ) {
         if let Some(editor) = active_pane_item.and_then(|item| item.act_as::<Editor>(cx)) {
-            self._observe_active_editor =
+            self.observe_active_editor =
                 Some(cx.subscribe_in(&editor, window, |cursor_position, editor, event, window, cx| {
                     if let EditorEvent::SelectionsChanged { .. } = event {
                         Self::update_position(cursor_position, editor, Some(UPDATE_DEBOUNCE), window, cx);
@@ -223,7 +220,7 @@ impl StatusItemView for CursorPosition {
             self.update_position(&editor, None, window, cx);
         } else {
             self.position = None;
-            self._observe_active_editor = None;
+            self.observe_active_editor = None;
         }
 
         cx.notify();

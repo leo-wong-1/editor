@@ -102,9 +102,6 @@ impl FocusHandle {
         self
     }
 
-    /// Sets whether the element associated with this handle is a tab stop.
-    ///
-    /// When `false`, the element will not be included in the tab order.
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.tab_stop = tab_stop;
         if let Some(focus) = self.handles.write().handles.get_mut(self.id) {
@@ -228,5 +225,5 @@ pub trait ManagedView: Focusable + EventEmitter<DismissEvent> + Render {}
 // lint: expect(module_cycle)
 impl<M: Focusable + EventEmitter<DismissEvent> + Render> ManagedView for M {}
 
-/// Emitted by implementers of [`ManagedView`] to indicate the view should be dismissed, such as when a view is presented as a modal.
+/// Emitted by a [`ManagedView`] to ask to be dismissed, e.g. when presented as a modal.
 pub struct DismissEvent;

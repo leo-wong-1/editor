@@ -128,6 +128,9 @@ use crate::revision_semantics::project_file_path;
 use crate::solo_diff_view::CommitFileSource;
 use crate::solo_diff_view::SoloDiffView;
 
+// Yield between excerpt batches so a file with many hunks doesn't block the main thread.
+const EXCERPT_BATCH_SIZE: usize = 10;
+
 actions!(
     git,
     [
@@ -166,7 +169,7 @@ pub(crate) struct CommitView {
     /// Dropped once their file is built, or building has ended: see `file_ready`.
     file_waiters: Vec<(RepoPath, oneshot::Sender<()>)>,
     /// Scrolls to the selected file once it is built: see `follow_selection`.
-    _follow_selection_task: Option<Task<()>>,
+    follow_selection_task: Option<Task<()>>,
     _load_diff_task: Task<Result<()>>,
     _details_subscription: Subscription,
 }
@@ -209,6 +212,7 @@ pub(crate) struct OpenAtCommit {
 }
 gpui::action!(git_graph, OpenAtCommit, no_build);
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 pub(crate) fn fetch_unshallow(
     repository: Entity<Repository>,
     workspace: WeakEntity<Workspace>,
@@ -218,7 +222,7 @@ pub(crate) fn fetch_unshallow(
     if repository.read(cx).unshallow_state() != UnshallowState::Idle {
         return Task::ready(Ok(()));
     }
-    let fetch = repository.update(cx, |repository, cx| repository.fetch_unshallow(cx));
+    let fetch = repository.update(cx, Repository::fetch_unshallow);
     window.refresh();
     window.spawn(cx, async move |cx| {
         let result = match fetch.await {
@@ -241,7 +245,7 @@ pub(crate) fn fetch_unshallow(
                     Ok(())
                 }
                 Err(error) => {
-                    show_error_toast(workspace, "fetch --unshallow", error, cx);
+                    show_error_toast(workspace, "fetch --unshallow", &error, cx);
                     Err(anyhow::anyhow!("git fetch --unshallow failed"))
                 }
             }
@@ -309,12 +313,8 @@ pub(crate) fn activate_revision_tab(
     true
 }
 
-/// Opens `repo_path` of commit `sha` on its own, building only that file: its
-/// revision tab at the first change, or its file diff for `file_diff`. Nothing
-/// opens for a path the commit doesn't change, nor for a binary file's
-/// revision. `commit_diff` is the commit's loaded diff.
-/// Tabs are opened from a spawned task, as the caller may be a pane's item
-/// being updated (the graph).
+/// Builds only that file; nothing opens for a path the commit doesn't change or a binary revision.
+/// Tabs open from a spawned task, as the caller may be a pane's item being updated (the graph).
 pub(crate) fn open_commit_file(
     sha: SharedString,
     repository: Entity<Repository>,
@@ -546,9 +546,8 @@ impl CommitView {
         }
     }
 
-    /// Opens the commit view and scrolls to `repo_path` as soon as its diff is
-    /// built, then focuses the diff, or the sidebar for `focus_sidebar`.
-    /// `commit_diff` is the commit's already loaded diff, if any.
+    /// Scrolls to `repo_path` as soon as its diff is built, then focuses the diff,
+    /// or the sidebar for `focus_sidebar`.
     pub(crate) fn open_at_file(
         commit_sha: String,
         repo: WeakEntity<Repository>,
@@ -678,9 +677,8 @@ impl CommitView {
         })
     }
 
-    /// Brings the view's tab forward. A view without a tab gets one: in place
-    /// of another view of the same commit (e.g. its diff up to a shallow
-    /// boundary), else in the active history pane.
+    /// A view without a tab gets one in place of another view of the same commit
+    /// (e.g. its diff up to a shallow boundary), else in the active history pane.
     fn show_tab(this: &Entity<Self>, workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
         if let Some(pane) = workspace.pane_for_item_id(this.entity_id()) {
             workspace.set_active_git_history_pane(&pane, window, cx);
@@ -709,6 +707,7 @@ impl CommitView {
         });
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         commit: CommitDetails,
         commit_diff: Arc<CommitDiff>,
@@ -772,9 +771,8 @@ impl CommitView {
         let project_clone = project.clone();
         let file_filter_clone = file_filter.clone();
 
-        // Files are built concurrently, the requested file first, and each is
-        // shown as soon as it is ready so that file does not wait for the
-        // rest of the commit.
+        // Build files concurrently, the requested one first, showing each when ready
+        // so it does not wait for the rest of the commit.
         let load_diff_task = cx.spawn_in(window, async move |this, cx| {
             let result = async {
                 let order = file_load_order(&commit_diff.files, file_filter_clone.as_ref(), first_file.as_ref());
@@ -805,8 +803,6 @@ impl CommitView {
                         });
                     })?;
 
-                    // Batch the insertion of excerpts and yield between batches, to avoid blocking the main thread when a single file has many hunks.
-                    const EXCERPT_BATCH_SIZE: usize = 10;
                     let total = file.excerpt_ranges.len();
                     let mut batch_end = 0;
                     while batch_end < total {
@@ -866,7 +862,7 @@ impl CommitView {
             semantics_provider,
             loaded: false,
             file_waiters: Vec::new(),
-            _follow_selection_task: None,
+            follow_selection_task: None,
             _load_diff_task: load_diff_task,
             _details_subscription: details_subscription,
         }
@@ -1002,9 +998,8 @@ impl CommitView {
         ready
     }
 
-    // The functions below open and activate tabs, which reads this view and
-    // updates the workspace. So they take the view's handle and run with
-    // neither being updated, instead of deferring the tab work.
+    // These open tabs, which reads this view and updates the workspace, so they take
+    // the view's handle and run with neither being updated instead of deferring.
 
     fn handle_details_event(this: &Entity<Self>, event: &CommitDetailsEvent, window: &mut Window, cx: &mut App) {
         let reveal = |repo_path: &RepoPath, cx: &mut App| {
@@ -1041,9 +1036,8 @@ impl CommitView {
         }
     }
 
-    /// Scrolls the diff to `repo_path` as it is selected in the sidebar. A
-    /// file not built yet is scrolled to once it is, if it is still the
-    /// selection of the focused sidebar; a newer selection replaces the wait.
+    /// A file not built yet is scrolled to once it is, if still selected in the
+    /// focused sidebar; a newer selection replaces the wait.
     fn follow_selection(this: &Entity<Self>, repo_path: &RepoPath, window: &mut Window, cx: &mut App) {
         let view = this.read(cx);
         let task = if view.loaded || view.file_buffer(repo_path, cx).is_some() {
@@ -1066,12 +1060,10 @@ impl CommitView {
                 .ok();
             }))
         };
-        this.update(cx, |view, _| view._follow_selection_task = task);
+        this.update(cx, |view, _| view.follow_selection_task = task);
     }
 
-    /// Opens `repo_path` at this commit as a solo diff against its parent,
-    /// showing the whole file, in the pane holding this commit view. Reuses
-    /// the file's buffer and diff once built, else builds that file alone.
+    /// Reuses the file's buffer and diff once built, else builds that file alone.
     fn open_file_diff(this: &Entity<Self>, repo_path: &RepoPath, window: &mut Window, cx: &mut App) {
         let view = this.read(cx);
         let Some(buffer) = view.file_buffer(repo_path, cx) else {
@@ -1112,11 +1104,8 @@ impl CommitView {
         window.focus(&file_diff.focus_handle(cx), cx);
     }
 
-    /// Moves the diff's cursor to `repo_path`, scrolls its header to the top
-    /// and brings the commit view's tab forward.
-    /// The scroll is anchored inside the file, so files inserted above it
-    /// while the diff is still loading don't push it out of view. Focus goes
-    /// to the diff, or stays in the sidebar for `focus_sidebar`.
+    /// The scroll is anchored inside the file, so files inserted above it while the
+    /// diff is still loading don't push it out of view.
     fn scroll_to_file(
         this: &Entity<Self>,
         repo_path: &RepoPath,
@@ -1150,10 +1139,8 @@ impl CommitView {
         window.focus(&focus_handle, cx);
     }
 
-    /// Opens `repo_path`'s revision tab at its first change, or brings forward
-    /// the one already open for this commit's file, moving the diff's cursor
-    /// to that file too. Nothing opens for a binary file. A file not built yet
-    /// is built alone. Focus goes to the revision.
+    /// Reuses the revision tab already open for this commit's file; nothing opens
+    /// for a binary file, and a file not built yet is built alone.
     fn open_file_revision(this: &Entity<Self>, repo_path: &RepoPath, window: &mut Window, cx: &mut App) {
         let view = this.read(cx);
         let Some(buffer) = view.file_buffer(repo_path, cx) else {
@@ -1452,7 +1439,7 @@ async fn load_commit_file(
         (worktree_id_for_repo_path(repository, project.read(cx), &file.path, cx), repository.id)
     });
     let worktree_id = worktree_id.context("project has no worktrees")?;
-    let file_name = file.path.file_name().map_or_else(|| file.path.display().to_owned(), |name| name.to_owned());
+    let file_name = file.path.file_name().map_or_else(|| file.path.display().to_owned(), ToOwned::to_owned);
     let short_sha = sha.get(0..git::SHORT_SHA_LENGTH).unwrap_or(sha);
     let blob = Arc::new(GitBlob {
         path: file.path.clone(),
@@ -1702,7 +1689,7 @@ impl EventEmitter<ToolbarItemEvent> for CommitViewToolbar {}
 
 impl Render for CommitViewToolbar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(commit_view) = self.commit_view.as_ref().and_then(|w| w.upgrade()) else {
+        let Some(commit_view) = self.commit_view.as_ref().and_then(WeakEntity::upgrade) else {
             return div();
         };
 
@@ -1796,18 +1783,6 @@ mod tests {
         use path::rel_path::RelPath;
         use project::git_store::RepositoryId;
 
-        let blob = GitBlob {
-            path: RepoPath::new("src/lib.rs").unwrap(),
-            repository_id: RepositoryId(7),
-            sha: "abc123".into(),
-            blame: false,
-            worktree_id: WorktreeId::from_usize(1),
-            is_deleted: false,
-            is_binary: false,
-            display_name: "lib.rs".to_owned(),
-        };
-        assert_eq!(GitBlob::of(&blob).map(|blob| blob.repository_id), Some(RepositoryId(7)));
-
         struct OtherFile(RepoPath);
         impl File for OtherFile {
             fn as_local(&self) -> Option<&dyn language::LocalFile> {
@@ -1829,6 +1804,18 @@ mod tests {
                 WorktreeId::from_usize(1)
             }
         }
+
+        let blob = GitBlob {
+            path: RepoPath::new("src/lib.rs").unwrap(),
+            repository_id: RepositoryId(7),
+            sha: "abc123".into(),
+            blame: false,
+            worktree_id: WorktreeId::from_usize(1),
+            is_deleted: false,
+            is_binary: false,
+            display_name: "lib.rs".to_owned(),
+        };
+        assert_eq!(GitBlob::of(&blob).map(|blob| blob.repository_id), Some(RepositoryId(7)));
         assert!(GitBlob::of(&OtherFile(RepoPath::new("a").unwrap())).is_none());
     }
 

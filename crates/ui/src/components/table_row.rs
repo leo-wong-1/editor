@@ -1,8 +1,5 @@
-//! A newtype for a table row that enforces a fixed column count at runtime.
-//!
-//! This type ensures that all rows in a table have the same width, preventing accidental creation or mutation of rows with inconsistent lengths.
-//! It is especially useful for CSV or tabular data where rectangular invariants must be maintained, but the number of columns is only known at runtime.
-//! By using `TableRow`, we gain stronger guarantees and safer APIs compared to a bare `Vec<T>`, without requiring const generics.
+//! A row whose fixed column count is only known at runtime, keeping table data rectangular
+//! without const generics.
 
 use std::any::type_name;
 use std::ops::Index;
@@ -18,12 +15,6 @@ use std::ops::RangeToInclusive;
 pub struct TableRow<T>(Vec<T>);
 
 impl<T> TableRow<T> {
-    /// Constructs a `TableRow` from a `Vec<T>`, panicking if the length does not match `expected_length`.
-    ///
-    /// Use this when you want to ensure at construction time that the row has the correct number of columns.
-    /// This enforces the rectangular invariant for table data, preventing accidental creation of malformed rows.
-    ///
-    /// # Panics
     /// Panics if `data.len() != expected_length`.
     pub fn from_vec(data: Vec<T>, expected_length: usize) -> Self {
         Self::try_from_vec(data, expected_length).unwrap_or_else(|e| {
@@ -32,10 +23,6 @@ impl<T> TableRow<T> {
         })
     }
 
-    /// Attempts to construct a `TableRow` from a `Vec<T>`, returning an error if the length does not match `expected_len`.
-    ///
-    /// This is a fallible alternative to `from_vec`, allowing you to handle inconsistent row lengths gracefully.
-    /// Returns `Ok(TableRow)` if the length matches, or an `Err` with a descriptive message otherwise.
     fn try_from_vec(data: Vec<T>, expected_len: usize) -> Result<Self, String> {
         if data.len() == expected_len {
             Ok(Self(data))
@@ -53,14 +40,6 @@ impl<T> TableRow<T> {
     }
 
     /// Like [`map`], but borrows the row and clones each element before mapping.
-    ///
-    /// This is useful when you want to map over a borrowed row without consuming it,
-    /// but your mapping function requires ownership of each element.
-    ///
-    /// # Difference
-    /// - `map_cloned` takes `&self`, clones each element, and applies `f(T) -> U`.
-    /// - [`map`] takes `self` by value and applies `f(T) -> U` directly, consuming the row.
-    /// - [`map_ref`] takes `&self` and applies `f(&T) -> U` to references of each element.
     pub(crate) fn map_cloned<F, U>(&self, f: F) -> TableRow<U>
     where
         F: FnMut(T) -> U,
@@ -69,12 +48,6 @@ impl<T> TableRow<T> {
         self.clone().map(f)
     }
 
-    /// Consumes the row and transforms all elements within it in a length-safe way.
-    ///
-    /// # Difference
-    /// - `map` takes ownership of the row (`self`) and applies `f(T) -> U` to each element.
-    /// - Use this when you want to transform and consume the row in one step.
-    /// - See also [`map_cloned`] (for mapping over a borrowed row with cloning) and [`map_ref`] (for mapping over references).
     pub(crate) fn map<F, U>(self, f: F) -> TableRow<U>
     where
         F: FnMut(T) -> U,
@@ -82,12 +55,6 @@ impl<T> TableRow<T> {
         TableRow(self.0.into_iter().map(f).collect())
     }
 
-    /// Borrows the row and transforms all elements by reference in a length-safe way.
-    ///
-    /// # Difference
-    /// - `map_ref` takes `&self` and applies `f(&T) -> U` to each element by reference.
-    /// - Use this when you want to map over a borrowed row without cloning or consuming it.
-    /// - See also [`map`] (for consuming the row) and [`map_cloned`] (for mapping with cloning).
     pub(crate) fn map_ref<F, U>(&self, f: F) -> TableRow<U>
     where
         F: FnMut(&T) -> U,

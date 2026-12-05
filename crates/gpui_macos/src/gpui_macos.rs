@@ -1,10 +1,5 @@
-//! macOS platform implementation for GPUI.
-//!
-//! macOS screens have a y axis that goes up from the bottom of the screen and
-//! an origin at the bottom left of the main display.
-//!
-//! Scenes are rendered directly with Metal, and text is shaped and rasterized
-//! with Core Text.
+//! macOS platform for GPUI: screens have y going up with the origin at the main display's bottom
+//! left. Scenes render with Metal; text is shaped and rasterized with Core Text.
 
 mod carbon;
 mod dispatcher;

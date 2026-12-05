@@ -66,10 +66,7 @@ impl DocumentLinksData {
     }
 }
 
-/// Mirror of [`crate::lsp_store::ResolvedHint`] for document links: callers
-/// either get the resolved entry directly, an in-flight `Shared` task to await
-/// (deduplicated across editors), or `None` when the cache no longer contains
-/// a matching link.
+/// Resolved, an in-flight `Shared` task deduplicated across editors, or `None` when the cache lost the link.
 pub enum ResolvedDocumentLink {
     Resolved(LspDocumentLink),
     Resolving(DocumentLinkResolveTask),
@@ -86,9 +83,7 @@ impl LspStore {
         cx.emit(LspStoreEvent::RefreshDocumentLinks { server_id: for_server });
     }
 
-    /// `Some(..)` means the underlying state was actually refreshed; `None`
-    /// means the fetch was skipped or failed, and the caller should keep its
-    /// previous data.
+    /// `None` means skipped or failed; the caller should keep its previous data.
     pub fn fetch_document_links(
         &mut self,
         buffer: &Entity<Buffer>,
@@ -132,7 +127,7 @@ impl LspStore {
 
                     let fetched = lsp_store
                         .update(cx, |lsp_store, cx| {
-                            lsp_store.fetch_document_links_for_buffer(&buffer, servers_to_query, cx)
+                            lsp_store.fetch_document_links_for_buffer(&buffer, servers_to_query.as_ref(), cx)
                         })
                         .map_err(Arc::new)?
                         .await
@@ -182,9 +177,7 @@ impl LspStore {
                                     links_data.links.insert(*server_id, new_links.clone());
                                 }
                                 links_data.fetched_servers.extend(queried_servers);
-                                // The newly inserted links are unresolved by definition; drop any
-                                // pending resolves that were keyed against the prior entries for
-                                // those servers so callers re-issue against the fresh ids.
+                                // New links are unresolved, so drop resolves keyed to the prior ids.
                                 links_data.link_resolves.clear();
                                 Some(links_data.links.clone())
                             } else if !lsp_data.buffer_version.changed_since(&query_version) {
@@ -216,21 +209,15 @@ impl LspStore {
     fn fetch_document_links_for_buffer(
         &self,
         buffer: &Entity<Buffer>,
-        for_servers: Option<FxHashSet<LanguageServerId>>,
+        for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, Vec<LspDocumentLink>>>>> {
-        let links_task = self.request_filtered_lsp_locally(buffer, GetDocumentLinks, for_servers.as_ref(), cx);
+        let links_task = self.request_filtered_lsp_locally(buffer, &GetDocumentLinks, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(links_task.await.into_iter().collect())) })
     }
 
-    /// Returns the resolved state for a cached document link, deduplicating
-    /// in-flight `documentLink/resolve` requests across editors via a `Shared`
-    /// task stored on `DocumentLinksData`.
-    ///
-    /// `link_id` is the [`DocumentLinkId`] stamped on the cached link by
-    /// [`Self::fetch_document_links`]; sibling links sharing the same buffer
-    /// range are disambiguated by it. `None` is returned when the cache no
-    /// longer holds a matching link (likely a version bump in between).
+    /// Dedupes in-flight resolves across editors via a `Shared` task; `None` when the cache no longer
+    /// holds the link (likely a version bump).
     pub fn resolved_document_link(
         &mut self,
         buffer: &Entity<Buffer>,
@@ -268,10 +255,7 @@ impl LspStore {
                         let updated = if let Some(resolved) = resolved {
                             lsp_store.cache_resolved_link(buffer_id, server_id, link_id, &resolved)?
                         } else {
-                            // No further resolution is possible (no capability,
-                            // missing server, or LSP error); mark as resolved so we
-                            // do not keep retrying on every hover, and yield the
-                            // entry as-is so awaiters can still surface it.
+                            // No resolution possible: mark resolved so hovers don't retry, and yield the entry as-is.
                             let links_data = lsp_data.document_links.as_mut()?;
                             let link = links_data.links.get_mut(&server_id)?.get_mut(&link_id)?;
                             link.resolved = true;
@@ -289,9 +273,7 @@ impl LspStore {
         Some(ResolvedDocumentLink::Resolving(resolve_task))
     }
 
-    /// Builds the LSP request task for a single unresolved link. Returns a task that
-    /// yields `None` when the resolve request cannot be issued (no local server or no
-    /// `resolveProvider`).
+    /// The task yields `None` without a local server or `resolveProvider`.
     fn resolve_document_link_request(
         &self,
         buffer: &Entity<Buffer>,

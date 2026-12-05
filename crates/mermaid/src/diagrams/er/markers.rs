@@ -11,9 +11,8 @@ const FOOT_LENGTH: f64 = 10.0;
 /// Radius of a ring.
 const RING: f64 = 3.5;
 
-/// Draws a crow's foot cardinality marker over the end of a line that meets a box at
-/// (`x`, `y`) while travelling along the unit vector (`dx`, `dy`). Types are Mermaid's
-/// lower-cased cardinalities.
+/// Crow's foot marker for a line meeting a box at (`x`, `y`) along unit vector (`dx`, `dy`).
+/// Types are Mermaid's lower-cased cardinalities.
 pub(crate) fn er_marker(r#type: &str, x: f64, y: f64, dx: f64, dy: f64) -> String {
     let at = |out: &mut String, back: f64, side: f64| {
         push_num(out, x - dx * back - dy * side);

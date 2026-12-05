@@ -66,6 +66,7 @@ pub enum BranchDiffEvent {
 impl EventEmitter<BranchDiffEvent> for DiffBufferList {}
 
 impl DiffBufferList {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn new(
         source: DiffBase,
         git_store: Entity<GitStore>,
@@ -267,7 +268,7 @@ impl DiffBufferList {
                     )
                     .then_some(item.status),
                 };
-                let Some(status) = status.filter(|x| x.has_changes()) else {
+                let Some(status) = status.filter(FileStatus::has_changes) else {
                     continue;
                 };
                 seen.insert(item.repo_path.clone());

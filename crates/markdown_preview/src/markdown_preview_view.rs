@@ -124,9 +124,8 @@ pub struct MarkdownPreviewView {
     markdown: Entity<Markdown>,
     mermaid_diagrams: Entity<MermaidDiagrams>,
     _markdown_subscription: Subscription,
-    /// The diagrams entity isn't a view, so its notifications (a raster
-    /// finished rendering) must re-render this view, or the cached pane keeps
-    /// replaying a frame that paints the old, already-freed raster.
+    /// The diagrams entity isn't a view, so its notifications must re-render this view, or the
+    /// cached pane keeps replaying a frame that paints an already-freed raster.
     _mermaid_subscription: Subscription,
     active_source_index: Option<usize>,
     list_state: MarkdownListState,
@@ -167,6 +166,7 @@ impl MarkdownPreviewView {
         Self::activate_or_add_preview(workspace, editor, pane, true, window, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn open_preview_to_the_side_of_pane(
         workspace: &mut Workspace,
         editor: Entity<Editor>,
@@ -179,6 +179,7 @@ impl MarkdownPreviewView {
         editor.focus_handle(cx).focus(window, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn activate_or_add_preview(
         workspace: &Workspace,
         editor: Entity<Editor>,
@@ -199,10 +200,8 @@ impl MarkdownPreviewView {
     fn find_existing_independent_preview_item_idx(pane: &Pane, editor: &Entity<Editor>, cx: &App) -> Option<usize> {
         let target_buffer = editor.read(cx).buffer().read(cx).as_singleton()?;
         let view = pane.items_of_type::<MarkdownPreviewView>().find(|view| {
-            // Match by buffer entity rather than editor entity so the lookup survives
-            // workspace restoration, where the preview's bound editor may differ from
-            // the editor the user is currently invoking the action on even though both
-            // wrap the same source buffer.
+            // Match by buffer, not editor: after workspace restoration the bound editor may differ
+            // from the invoking one even though both wrap the same buffer.
             view.read(cx).is_previewing(&target_buffer, cx)
         })?;
         pane.index_for_item(&view)
@@ -225,6 +224,7 @@ impl MarkdownPreviewView {
         MarkdownPreviewView::new(editor, workspace_handle, language_registry, window, cx)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         active_editor: Entity<Editor>,
         workspace: WeakEntity<Workspace>,
@@ -271,15 +271,8 @@ impl MarkdownPreviewView {
 
             this.set_editor(active_editor, window, cx);
 
-            // After workspace restoration the bound editor may be an orphan that
-            // wraps the right buffer but isn't the canonical Editor instance in
-            // any pane. Re-binding to the workspace's editor for our buffer is
-            // what restores cursor-driven scroll sync — `SelectionsChanged` only
-            // fires from the editor the user actually interacts with.
-            //
-            // Subscribing to `workspace::Event` (rather than `observe`) keeps the
-            // rebind check off the cursor-move hot path; `observe` would fire on
-            // every workspace `cx.notify`.
+            // After restoration the bound editor may be an orphan; rebinding to the pane's editor
+            // restores scroll sync. Subscribe rather than observe to stay off the cursor-move hot path.
             if let Some(workspace) = &workspace.upgrade() {
                 cx.subscribe_in(workspace, window, Self::on_workspace_event).detach();
             }
@@ -414,7 +407,7 @@ impl MarkdownPreviewView {
         cx: &Context<Self>,
     ) {
         if let Some(state) = &self.active_editor {
-            // if there is already a task to update the ui and the current task is also debounced (not high priority), do nothing
+            // A debounced update yields to an already pending task.
             if wait_for_debounce && self.pending_update_task.is_some() {
                 return;
             }
@@ -717,7 +710,7 @@ impl MarkdownPreviewView {
                 let workspace = self.workspace.clone();
                 let base_directory = self.base_directory.clone();
                 move |url, window, cx| {
-                    handle_url_click(url, &view_handle, base_directory.clone(), &workspace, window, cx);
+                    handle_url_click(&url, &view_handle, base_directory.clone(), &workspace, window, cx);
                 }
             })
             .on_url_hover({
@@ -767,6 +760,7 @@ impl MarkdownPreviewView {
         });
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn refresh_preview(view_handle: WeakEntity<Self>, window: &Window, cx: &mut App) {
         if let Some(view) = view_handle.upgrade() {
             let preview_is_focused = view.read(cx).focus_handle.contains_focused(window, cx);
@@ -782,14 +776,14 @@ impl MarkdownPreviewView {
 }
 
 fn handle_url_click(
-    url: SharedString,
+    url: &str,
     view: &WeakEntity<MarkdownPreviewView>,
     base_directory: Option<PathBuf>,
     workspace: &WeakEntity<Workspace>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (path_part, fragment) = split_local_url_fragment(url.as_ref());
+    let (path_part, fragment) = split_local_url_fragment(url);
 
     if path_part.is_empty() {
         if let Some(fragment) = fragment {
@@ -812,7 +806,7 @@ fn handle_url_click(
         }
     } else {
         open_preview_url(
-            SharedString::from(path_part),
+            path_part,
             fragment.map(SharedString::from),
             base_directory,
             Some(view.clone()),
@@ -824,7 +818,7 @@ fn handle_url_click(
 }
 
 fn open_preview_url(
-    url: SharedString,
+    url: &str,
     fragment: Option<SharedString>,
     base_directory: Option<PathBuf>,
     source_view: Option<WeakEntity<MarkdownPreviewView>>,
@@ -832,9 +826,10 @@ fn open_preview_url(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let decoded_path = percent_encoding::percent_decode_str(&url).decode_utf8().unwrap_or_else(|_| Cow::Borrowed(&url));
+    let decoded_path = percent_encoding::percent_decode_str(url).decode_utf8().unwrap_or(Cow::Borrowed(url));
 
-    // Only `://` URLs skip local handling (a scheme check would misclassify `main.rs:2`); ambiguous links like `tel:123` are tried as files first, then fall back to the URL handler.
+    // Only `://` URLs skip local handling (a scheme check would misclassify `main.rs:2`);
+    // ambiguous links like `tel:123` are tried as files first, then fall back to the URL handler.
     if !decoded_path.contains("://") {
         let parsed_path = PathWithPosition::parse_str(&decoded_path);
         let fragment_position =
@@ -858,7 +853,7 @@ fn open_preview_url(
                 fragment.map(PreviewLinkTarget::Heading)
             };
             open_markdown_link_in_preview(
-                parsed_path.path.to_string_lossy().into_owned(),
+                &parsed_path.path.to_string_lossy(),
                 link_target,
                 decoded_path.into_owned(),
                 base_directory,
@@ -884,7 +879,7 @@ fn open_preview_url(
 
         if let Some(path_with_position) = path_with_position {
             open_preview_path_with_position(
-                path_with_position,
+                &path_with_position,
                 decoded_path.into_owned(),
                 base_directory,
                 workspace,
@@ -900,7 +895,7 @@ fn open_preview_url(
             workspace.open_url_or_file(&decoded_path, base_directory.as_deref(), window, cx);
         });
     } else {
-        cx.open_url(url.as_ref());
+        cx.open_url(url);
     }
 }
 
@@ -913,7 +908,7 @@ fn find_preview_for_buffer(
 }
 
 fn open_markdown_link_in_preview(
-    path: String,
+    path: &str,
     link_target: Option<PreviewLinkTarget>,
     fallback_url: String,
     base_directory: Option<PathBuf>,
@@ -922,11 +917,14 @@ fn open_markdown_link_in_preview(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let open_target = resolve_open_target(workspace, PathMatching::Exact, &path, base_directory.as_deref(), cx);
+    let open_target = resolve_open_target(workspace, PathMatching::Exact, path, base_directory.as_deref(), cx);
     let workspace = workspace.clone();
     let workspace_for_error = workspace.clone();
     let task = window.spawn(cx, async move |cx| {
-        let target_path = open_target.await.filter(|x| x.is_file()).map(|open_target| open_target.path().path.clone());
+        let target_path = open_target
+            .await
+            .filter(workspace::path_link::OpenTarget::is_file)
+            .map(|open_target| open_target.path().path.clone());
         let Some(abs_path) = target_path else {
             workspace.update_in(cx, |workspace, window, cx| {
                 workspace.open_url_or_file(&fallback_url, base_directory.as_deref(), window, cx);
@@ -983,7 +981,7 @@ fn open_markdown_link_in_preview(
 }
 
 fn open_preview_path_with_position(
-    path_with_position: String,
+    path_with_position: &str,
     fallback_path: String,
     base_directory: Option<PathBuf>,
     workspace: &WeakEntity<Workspace>,
@@ -991,7 +989,7 @@ fn open_preview_path_with_position(
     cx: &mut App,
 ) {
     let open_target =
-        resolve_open_target(workspace, PathMatching::Exact, &path_with_position, base_directory.as_deref(), cx);
+        resolve_open_target(workspace, PathMatching::Exact, path_with_position, base_directory.as_deref(), cx);
     let workspace = workspace.clone();
     let workspace_for_error = workspace.clone();
     let task = window.spawn(cx, async move |cx| {
@@ -1027,7 +1025,7 @@ fn resolve_preview_image(
 
     let decoded = percent_encoding::percent_decode_str(dest_url)
         .decode_utf8()
-        .map_or_else(|_| dest_url.to_owned(), |x| x.into_owned());
+        .map_or_else(|_| dest_url.to_owned(), Cow::into_owned);
     let workspace_relative_path = ['/', '\\'].iter().find_map(|prefix| decoded.strip_prefix(*prefix));
 
     if let (Some(project), Some(source_project_path)) = (project, source_project_path) {
@@ -1109,9 +1107,8 @@ impl Item for MarkdownPreviewView {
         let editor = self.active_editor.as_ref().map(|editor_state| editor_state.editor.read(cx));
         let max_title_len = params.max_title_len.unwrap_or(MAX_TAB_TITLE_LEN);
 
-        // Like editor tabs, the title is only the file name, since `tab_content_text` can be a
-        // full path for files outside the project. The directories needed to tell apart files
-        // with the same name are shown in the description.
+        // Like editor tabs, the title is only the file name (`tab_content_text` can be a full
+        // path outside the project); disambiguating directories go in the description.
         let title = match editor {
             Some(editor) if params.truncate_title_middle => format!("Preview {}", editor.title(cx)),
             Some(editor) => format!("Preview {}", util::truncate_and_trailoff(&editor.title(cx), max_title_len)),
@@ -1210,7 +1207,7 @@ impl Item for MarkdownPreviewView {
     }
 
     fn reload(&mut self, _project: Entity<Project>, _window: &mut Window, _cx: &mut Context<Self>) -> Task<Result<()>> {
-        // The preview is not the owner of the source editor's buffer, so force-closing it should not discard editor changes.
+        // The preview doesn't own the source buffer, so force-closing must not discard its changes.
         Task::ready(Ok(()))
     }
 

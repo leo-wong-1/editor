@@ -1,7 +1,4 @@
-/// A trait for elements that can be toggled.
-///
-/// Implement this for elements that are visually distinct
-/// when in two opposing states, like checkboxes or switches.
+/// For elements visually distinct in two opposing states, like checkboxes or switches.
 pub trait Toggleable {
     /// Sets whether the element is selected.
     fn toggle_state(self, selected: bool) -> Self;
@@ -20,9 +17,7 @@ pub enum ToggleState {
 }
 
 impl ToggleState {
-    /// Returns the inverse of the current selection status.
-    ///
-    /// Indeterminate states become selected if inverted.
+    /// Indeterminate becomes selected.
     pub(crate) const fn inverse(self) -> Self {
         match self {
             Self::Unselected | Self::Indeterminate => Self::Selected,

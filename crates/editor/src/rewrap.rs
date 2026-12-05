@@ -23,13 +23,6 @@ use super::text_diff_with_options;
 
 impl Editor {
     pub fn rewrap(&mut self, options: RewrapOptions, cx: &mut Context<Self>) {
-        if self.read_only(cx) || self.mode.is_single_line() {
-            return;
-        }
-        let snapshot = self.display_snapshot(cx);
-        let buffer = snapshot.buffer_snapshot();
-        let selections = self.selections.all::<Point>(&snapshot);
-
         #[derive(Clone, Debug, PartialEq)]
         enum CommentFormat {
             /// single line comment, with prefix for line.
@@ -41,6 +34,13 @@ impl Editor {
             /// a single line of a block comment that includes the ending delimiter.
             BlockCommentWithEnd(BlockCommentConfig),
         }
+
+        if self.read_only(cx) || self.mode.is_single_line() {
+            return;
+        }
+        let snapshot = self.display_snapshot(cx);
+        let buffer = snapshot.buffer_snapshot();
+        let selections = self.selections.all::<Point>(&snapshot);
 
         // Split selections to respect paragraph, indent, and comment prefix boundaries.
         let wrap_ranges = selections.into_iter().flat_map(|selection| {
@@ -316,8 +316,8 @@ impl Editor {
             let wrapped_text = {
                 let mut wrapped_text = wrap_with_prefix(
                     line_prefix,
-                    subsequent_lines_prefix,
-                    lines_without_prefixes.join("\n"),
+                    &subsequent_lines_prefix,
+                    &lines_without_prefixes.join("\n"),
                     wrap_column,
                     tab_size,
                     options.preserve_existing_whitespace,
@@ -344,7 +344,7 @@ impl Editor {
                 diff_options.max_word_diff_line_count = usize::MAX;
             }
 
-            for (old_range, new_text) in text_diff_with_options(&selection_text, &wrapped_text, diff_options) {
+            for (old_range, new_text) in text_diff_with_options(&selection_text, &wrapped_text, &diff_options) {
                 let edit_start = buffer.anchor_after(start_offset + old_range.start);
                 let edit_end = buffer.anchor_after(start_offset + old_range.end);
                 edits.push((edit_start..edit_end, new_text));
@@ -471,19 +471,19 @@ impl<'a> Iterator for WordBreakingTokenizer<'a> {
 
 fn wrap_with_prefix(
     first_line_prefix: String,
-    subsequent_lines_prefix: String,
-    unwrapped_text: String,
+    subsequent_lines_prefix: &str,
+    unwrapped_text: &str,
     wrap_column: usize,
     tab_size: NonZeroU32,
     preserve_existing_whitespace: bool,
 ) -> String {
     let first_line_prefix_len = char_len_with_expanded_tabs(0, &first_line_prefix, tab_size);
-    let subsequent_lines_prefix_len = char_len_with_expanded_tabs(0, &subsequent_lines_prefix, tab_size);
+    let subsequent_lines_prefix_len = char_len_with_expanded_tabs(0, subsequent_lines_prefix, tab_size);
     let mut wrapped_text = String::new();
     let mut current_line = first_line_prefix;
     let mut is_first_line = true;
 
-    let tokenizer = WordBreakingTokenizer::new(&unwrapped_text);
+    let tokenizer = WordBreakingTokenizer::new(unwrapped_text);
     let mut current_line_len = first_line_prefix_len;
     let mut in_whitespace = false;
     for token in tokenizer {
@@ -497,7 +497,7 @@ fn wrap_with_prefix(
                     wrapped_text.push_str(current_line.trim_end());
                     wrapped_text.push('\n');
                     is_first_line = false;
-                    current_line.clone_from(&subsequent_lines_prefix);
+                    subsequent_lines_prefix.clone_into(&mut current_line);
                     current_line_len = subsequent_lines_prefix_len;
                 }
                 current_line.push_str(token);
@@ -523,7 +523,7 @@ fn wrap_with_prefix(
                     wrapped_text.push_str(current_line.trim_end());
                     wrapped_text.push('\n');
                     is_first_line = false;
-                    current_line.clone_from(&subsequent_lines_prefix);
+                    subsequent_lines_prefix.clone_into(&mut current_line);
                     current_line_len = subsequent_lines_prefix_len;
                 } else if current_line_len != current_prefix_len || preserve_existing_whitespace {
                     current_line.push_str(token);
@@ -538,14 +538,14 @@ fn wrap_with_prefix(
                     wrapped_text.push_str(current_line.trim_end());
                     wrapped_text.push('\n');
                     is_first_line = false;
-                    current_line.clone_from(&subsequent_lines_prefix);
+                    subsequent_lines_prefix.clone_into(&mut current_line);
                     current_line_len = subsequent_lines_prefix_len;
                 } else if !have_preceding_whitespace {
                     if current_line_len + 1 > wrap_column && current_line_len != current_prefix_len {
                         wrapped_text.push_str(current_line.trim_end());
                         wrapped_text.push('\n');
                         is_first_line = false;
-                        current_line.clone_from(&subsequent_lines_prefix);
+                        subsequent_lines_prefix.clone_into(&mut current_line);
                         current_line_len = subsequent_lines_prefix_len;
                     } else if current_line_len != current_prefix_len {
                         current_line.push(' ');

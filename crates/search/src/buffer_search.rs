@@ -261,14 +261,14 @@ impl Render for BufferSearchBar {
                 this.child(SearchOption::CaseSensitive.as_button(
                     self.search_options,
                     SearchSource::BufferSearchBar(cx),
-                    focus_handle.clone(),
+                    &focus_handle,
                 ))
             })
             .when(regex, |this| {
                 this.child(SearchOption::Regex.as_button(
                     self.search_options,
                     SearchSource::BufferSearchBar(cx),
-                    focus_handle.clone(),
+                    &focus_handle,
                 ))
             })
             .when_some(match_text, |this, match_text| {
@@ -1258,13 +1258,8 @@ impl BufferSearchBar {
         highlight_query_as_regex(&self.query_editor, is_regex, cx);
     }
 
-    /// Updates the searchable item's search options to match the
-    /// search bar's current settings. This ensures that
-    /// editor's `select_next`/ `select_previous` operations respect the buffer
-    /// search bar's search options.
-    ///
-    /// Clears them when the search bar is dismissed so that
-    /// only the editor's settings are respected.
+    /// Makes the editor's `select_next`/`select_previous` respect the search bar's
+    /// options, and only the editor's own once the bar is dismissed.
     fn sync_select_search_options(&self, cx: &mut Context<Self>) {
         let search_options = if self.dismissed {
             None

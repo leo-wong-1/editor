@@ -1,6 +1,5 @@
-//! Outlines for the icon names Mermaid's architecture diagrams know without an icon pack, drawn
-//! on a 24 by 24 grid. Any other name is left to the host's icon resolver. Port of Pele's
-//! `src/diagrams/architecture/icons.ts`.
+//! Icons Mermaid's architecture diagrams know without an icon pack, on a 24 by 24 grid; other names
+//! go to the host's icon resolver. Port of Pele's `src/diagrams/architecture/icons.ts`.
 
 /// The path data of each built-in icon.
 const GLYPHS: &[(&str, &str)] = &[

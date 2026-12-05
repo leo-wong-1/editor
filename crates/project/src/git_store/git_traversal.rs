@@ -39,13 +39,7 @@ impl<'a> GitTraversal<'a> {
     }
 
     fn repo_root_for_path(&self, path: &Path) -> Option<(&'a RepositorySnapshot, RepoPath)> {
-        // We might need to perform a range search multiple times, as there may be a nested repository inbetween
-        // the target and our path. E.g:
-        // /our_root_repo/
-        //   .git/
-        //   other_repo/
-        //     .git/
-        //   our_query.txt
+        // Search each ancestor in turn: a nested repository may sit between the target and our path.
         let query = path.ancestors();
         for query in query {
             let (_, snapshot) = self.repo_root_to_snapshot.range(Path::new("")..=query).last()?;

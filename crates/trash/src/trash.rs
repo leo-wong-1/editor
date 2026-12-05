@@ -1,8 +1,5 @@
-//! Moves files and directories to the system trash and restores them.
-//!
-//! Vendored from <https://github.com/Byron/trash-rs> (MIT, see `LICENSE-MIT`),
-//! merged with Zed's fork (<https://github.com/zed-industries/trash-rs>) for
-//! returning the trashed item and restoring, and trimmed to macOS.
+//! Vendored from trash-rs (MIT, see `LICENSE-MIT`) merged with Zed's fork for returning and restoring
+//! trashed items, trimmed to macOS.
 
 use std::os::unix;
 use std::path;
@@ -54,12 +51,12 @@ pub enum TrashError {
 /// Moves `path` to the trash. Symlinks are trashed themselves, not their
 /// targets.
 pub fn delete_with_info(path: impl AsRef<Path>) -> Result<TrashItem, TrashError> {
-    platform::delete(canonicalize_parent(path.as_ref())?)
+    platform::delete(&canonicalize_parent(path.as_ref())?)
 }
 
 /// Moves `item` back to its original path, failing with
 /// [`TrashError::RestoreCollision`] if something exists there.
-pub fn restore(item: TrashItem) -> Result<(), TrashError> {
+pub fn restore(item: &TrashItem) -> Result<(), TrashError> {
     platform::restore(item)
 }
 
@@ -100,11 +97,8 @@ fn restore_from(file_in_trash: &Path, item: &TrashItem) -> Result<(), TrashError
     })
 }
 
-/// Moves `src` to `dst` without replacing anything at `dst`.
-///
-/// `rename` overwrites silently, so `dst` is first claimed with an empty
-/// placeholder; an existing `dst` fails with `AlreadyExists` on `dst`. Falls
-/// back to copy + remove across filesystems.
+/// `rename` overwrites silently, so `dst` is first claimed with an empty placeholder; falls back to
+/// copy + remove across filesystems.
 fn move_no_replace(src: &Path, dst: &Path) -> Result<(), FsError> {
     let is_dir = fs::symlink_metadata(src).map_err(|error| (src.to_owned(), error))?.is_dir();
     #[expect(clippy::create_dir, reason = "must fail when dst exists")]
@@ -216,20 +210,20 @@ mod tests {
         let link_item = delete_with_info(&link).unwrap();
         assert!(!file.exists() && !folder.exists() && link.symlink_metadata().is_err());
 
-        restore(link_item).unwrap();
-        restore(folder_item).unwrap();
+        restore(&link_item).unwrap();
+        restore(&folder_item).unwrap();
         assert_eq!(fs::read_link(&link).unwrap(), file);
         assert_eq!(fs::read_to_string(folder.join("nested")).unwrap(), "nested");
 
         fs::write(&file, "replacement").unwrap();
-        let error = restore(file_item.clone()).unwrap_err();
+        let error = restore(&file_item).unwrap_err();
         assert!(matches!(error, TrashError::RestoreCollision { ref path } if *path == file), "{error:?}");
         assert_eq!(fs::read_to_string(&file).unwrap(), "replacement");
 
         fs::remove_file(&file).unwrap();
-        restore(file_item.clone()).unwrap();
+        restore(&file_item).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "content");
-        assert!(matches!(restore(file_item), Err(TrashError::NoLongerInTrash { .. })));
+        assert!(matches!(restore(&file_item), Err(TrashError::NoLongerInTrash { .. })));
         fs::remove_dir_all(dir).unwrap();
     }
 }

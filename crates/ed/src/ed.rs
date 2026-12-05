@@ -114,9 +114,7 @@ pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(quit);
 
-    // When ed logs to stdout rather than the log file, avoid registering
-    // a handler for `OpenLog`, as the log file does not exist in that scenario
-    // and the action would error.
+    // Logging to stdout means there is no log file for `OpenLog` to open.
     if !crate::stdout_is_a_pty() {
         cx.on_action(|_: &OpenLog, cx| {
             with_active_or_new_workspace(cx, |_, window, cx| {
@@ -297,7 +295,7 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
     });
     workspace_actions.register_action({
         move |_, _: &NewWindow, _, cx| {
-            open_new(workspace::OpenOptions::default(), cx, |_, _, cx| {
+            open_new(&workspace::OpenOptions::default(), cx, |_, _, cx| {
                 cx.activate(true);
             })
             .detach();
@@ -515,7 +513,7 @@ fn open_log_file(window: &Window, cx: &Context<Workspace>) {
 
                 workspace
                     .update(cx, |workspace, cx| {
-                        workspace.show_notification(NotificationId::unique::<OpenLogError>(), cx, |cx| {
+                        workspace.show_notification(&NotificationId::unique::<OpenLogError>(), cx, |cx| {
                             cx.new(|cx| {
                                 MessageNotification::new(
                                     format!(

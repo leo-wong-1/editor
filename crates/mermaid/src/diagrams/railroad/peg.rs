@@ -195,12 +195,7 @@ fn definition(r: &mut Reader<'_>, ast: &mut Vec<AstNode<Peg>>) -> Result<usize, 
     }
 }
 
-/// Parses `railroad-peg-beta` `src` as Pele's `parsePeg` does, returning the statements and each
-/// rule's name and definition in `ast`.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// As Pele's `parsePeg`, returning each rule's name and definition in `ast`.
 pub(crate) fn parse_peg(src: &str, ast: &mut Vec<AstNode<Peg>>) -> Result<Grammar<(String, usize)>, Error> {
     parse_grammar(src, PEG_TOKENS, t::TITLE, unescape, |r| {
         let name = r.expect(t::ID)?.to_owned();

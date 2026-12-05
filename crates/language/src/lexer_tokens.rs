@@ -1,6 +1,5 @@
-//! What the in-tree lexer knows about a buffer, from one pass per buffer
-//! version: its highlights, where its strings and comments are and which
-//! brackets pair up.
+//! What the in-tree lexer knows about a buffer, from one pass per version: highlights, strings
+//! and comments, and bracket pairs.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -50,9 +49,8 @@ fn leading_comment_keyword(comment: &[u8]) -> Option<usize> {
     Some(start)
 }
 
-/// Turns tokens into highlight runs: adjacent tokens with one highlight are
-/// joined, so a comment made of several tokens is read for its keyword as a
-/// whole, and the keyword opening a comment run gets its own highlight.
+/// Adjacent same-highlight tokens are joined, so a multi-token comment is scanned for its keyword
+/// as a whole, and a keyword opening a comment run gets its own highlight.
 struct Runs<'a, F> {
     source: &'a [u8],
     /// The theme's `comment` highlight: doc comments (`comment.doc`) have another and are left alone.
@@ -332,9 +330,8 @@ impl Tokens {
         self.headings.iter().map(|&(start, end)| start as usize..end as usize)
     }
 
-    /// The smallest of what holds `range` and is larger than it: a
-    /// highlighted token, a string or comment, or a bracket pair, first
-    /// without and then with its brackets.
+    /// The smallest larger range among: a highlighted token, a string or comment, or a bracket pair
+    /// without then with its brackets.
     pub(crate) fn enclosing_range(&self, range: Range<usize>) -> Option<Range<usize>> {
         let holds = |candidate: &Range<usize>| {
             candidate.start <= range.start && range.end <= candidate.end && candidate.len() > range.len()
@@ -436,8 +433,7 @@ impl Tokens {
         unclosed
     }
 
-    /// The offsets of each bracket pair whose span, brackets included,
-    /// overlaps `range`, ordered by the opening bracket: the pairs around
+    /// Pairs whose span, brackets included, overlaps `range`, by opening bracket: those around
     /// `range.start`, then those opening in the range.
     pub(crate) fn bracket_pairs(&self, range: Range<usize>) -> impl Iterator<Item = (usize, usize)> {
         let first = self.pairs.partition_point(|(open, _)| (*open as usize) < range.start);
@@ -849,12 +845,40 @@ mod tests {
 
     #[test]
     fn attributed_items_run_from_the_attribute_to_the_item_end() {
-        let source = "fn prod() {\n    helper_prod();\n}\n\n#[cfg(not(test))]\nfn not_test() {\n    helper_not_test();\n}\n\n\
-            #[cfg(any(test, feature = \"test-support\"))]\npub fn support() {\n    helper_support();\n}\n\n\
-            #[cfg(test)]\nuse a::b;\nfn after_use() { helper_after_use(); }\n\n\
-            #[cfg(test)]\nmod tests {\n    use super::*;\n\n    fn fixture() {\n        helper_fixture();\n    }\n\n\
-            #[test]\n    // A comment between the attributes and the item; with a brace {.\n    #[should_panic]\n\
-            fn case(a: [u8; 2]) {\n        assert_eq!(helper_macro(), 1);\n    }\n}\n";
+        let source = r#"fn prod() {
+    helper_prod();
+}
+
+#[cfg(not(test))]
+fn not_test() {
+    helper_not_test();
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn support() {
+    helper_support();
+}
+
+#[cfg(test)]
+use a::b;
+fn after_use() { helper_after_use(); }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() {
+        helper_fixture();
+    }
+
+#[test]
+    // A comment between the attributes and the item; with a brace {.
+    #[should_panic]
+fn case(a: [u8; 2]) {
+        assert_eq!(helper_macro(), 1);
+    }
+}
+"#;
         let items = tokens(source).attributed_items(source, crate::test_code::is_test_attribute);
         let in_test = |name: &str| {
             let start = source.find(name).unwrap();

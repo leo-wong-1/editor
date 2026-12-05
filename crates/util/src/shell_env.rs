@@ -42,11 +42,8 @@ pub async fn capture(
     return capture_unix(shell_path.as_ref(), args, directory.as_ref()).await;
 }
 
-/// Try to parse the environment output before checking the exit status.
-/// The user's shell rc files may contain commands that fail (e.g. editor
-/// integrations that call posix_spawnp outside a real PTY), causing a
-/// non-zero exit status even though `ed --printenv` ran successfully and
-/// produced valid output on its separate fd.
+/// Parsed before checking the exit status: rc files may run failing commands (e.g. outside a
+/// real PTY) even though `ed --printenv` produced valid output on its own fd.
 fn parse_env_output(
     env_output: &str,
     status: process::ExitStatus,
@@ -76,16 +73,16 @@ fn parse_env_output(
 async fn capture_unix(shell_path: &Path, args: &[String], directory: &Path) -> Result<FxHashMap<String, String>> {
     use gpui_util::new_std_command;
 
+    // Some shells (zsh, old bash) can't use fds above 2 in interactive mode, so use stdin.
+    // See: https://github.com/zed-industries/zed/pull/32136#issuecomment-2999645482
+    const FD_STDIN: RawFd = 0;
+
     let shell_kind = ShellKind::new(shell_path);
     let quoted_ed_path = super::get_shell_safe_ed_path(shell_kind)?;
 
     let mut command_string = String::new();
     let mut command = new_std_command(shell_path);
     command.args(args);
-    // In some shells, file descriptors greater than 2 cannot be used in interactive mode,
-    // so file descriptor 0 (stdin) is used instead. This impacts zsh, old bash; perhaps others.
-    // See: https://github.com/zed-industries/zed/pull/32136#issuecomment-2999645482
-    const FD_STDIN: RawFd = 0;
 
     if shell_kind == ShellKind::Fish {
         // in fish, asdf, direnv attach to the `fish_prompt` event

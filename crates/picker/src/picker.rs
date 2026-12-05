@@ -93,15 +93,13 @@ actions!(
         /// Toggles multi-select mode, in which clicking items adds them to
         /// the selection instead of opening them
         pub ToggleMultiSelect,
-        /// Toggles the current item in the multi-selection and advances to
-        /// the next item, starting multi-select mode if it isn't already
-        /// active
+        /// Toggles the current item in the multi-selection and advances to the
+        /// next, starting multi-select mode if needed.
         pub MultiSelectNext,
     ]
 );
 
-/// ConfirmInput is an alternative editor action which - instead of selecting active picker entry - treats pickers editor input literally,
-/// performing some kind of action on it.
+/// Acts on the editor's input literally instead of selecting the active entry.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct ConfirmInput {
     pub secondary: bool,
@@ -137,7 +135,7 @@ pub struct Picker<D: PickerDelegate> {
     /// How the picker is presented, which controls its chrome and behavior.
     presentation: Presentation,
     /// Bounds tracking for the picker container (for aside positioning).
-    picker_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    container_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Bounds tracking for items (for aside positioning) - maps item index to bounds.
     item_bounds: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
     reopenable: bool,
@@ -201,10 +199,8 @@ pub trait PickerDelegate: Sized + 'static {
     }
     fn update_matches(&mut self, query: String, window: &mut Window, cx: &mut Context<Picker<Self>>) -> Task<()>;
 
-    // Delegates that support this method (e.g. the CommandPalette) can chose to block on any background
-    // work for up to `duration` to try and get a result synchronously.
-    // This avoids a flash of an empty command-palette on cmd-shift-p, and lets workspace::SendKeystrokes
-    // mostly work when dismissing a palette.
+    // Delegates may block on background work for up to `duration`, avoiding a flash of an
+    // empty palette and letting `workspace::SendKeystrokes` mostly work when dismissing it.
     fn finalize_update_matches(
         &mut self,
         _query: String,
@@ -220,8 +216,7 @@ pub trait PickerDelegate: Sized + 'static {
         None
     }
     fn confirm(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<Picker<Self>>);
-    /// Whether this delegate supports selecting multiple items at once. When
-    /// `true`, the delegate owns the multi-selection state; the picker only
+    /// When `true`, the delegate owns the multi-selection state; the picker only
     /// drives the generic UX (toggle action, indicator, click routing).
     fn supports_multi_select(&self) -> bool {
         false
@@ -230,9 +225,8 @@ pub trait PickerDelegate: Sized + 'static {
     fn is_item_selected(&self, _ix: usize) -> bool {
         false
     }
-    /// Toggle whether the item at `ix` is part of the multi-selection. Items
-    /// that cannot participate in multi-selection (e.g. non-file entries)
-    /// should leave the selection unchanged.
+    /// Items that cannot be multi-selected (e.g. non-file entries) should leave
+    /// the selection unchanged.
     fn toggle_item_selected(&mut self, _ix: usize, _window: &mut Window, _cx: &mut Context<Picker<Self>>) {}
     /// Number of items currently in the multi-selection.
     fn selected_item_count(&self) -> usize {
@@ -258,16 +252,14 @@ pub trait PickerDelegate: Sized + 'static {
     ) -> Option<String> {
         None
     }
-    /// Called when `SelectChild` fires (e.g. shift-right-arrow). Return `Some(query)`
-    /// to step into the currently selected item (e.g. a directory); the picker
-    /// will set the query and refresh matches.
+    /// Return `Some(query)` to step into the selected item (e.g. a directory);
+    /// the picker sets the query and refreshes matches.
     fn select_child(&mut self, _window: &mut Window, _cx: &mut Context<Picker<Self>>) -> Option<String> {
         None
     }
 
-    /// Called when `SelectParent` fires (e.g. shift-left-arrow). Return `Some(query)`
-    /// to step back to the parent; the picker will set the query and refresh
-    /// matches.
+    /// Return `Some(query)` to step back to the parent; the picker sets the query
+    /// and refreshes matches.
     fn select_parent(&mut self, _window: &mut Window, _cx: &mut Context<Picker<Self>>) -> Option<String> {
         None
     }
@@ -282,17 +274,14 @@ pub trait PickerDelegate: Sized + 'static {
         false
     }
 
-    /// An optional control rendered at the trailing edge of the search bar, e.g.
-    /// a filter toggle. Returning `Some` is the easy way to add such a control;
-    /// for full control over the search bar, override [`Self::render_editor`].
+    /// A control at the trailing edge of the search bar, e.g. a filter toggle; for
+    /// full control override [`Self::render_editor`].
     fn searchbar_trailer(&self, _window: &mut Window, _cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {
         None
     }
 
-    /// Overrides the search bar entirely. Most delegates should return `None`
-    /// to get the picker-rendered default (which includes
-    /// [`Self::searchbar_trailer`] and the multi-select toggle); override for
-    /// full control over the search bar.
+    /// `None` keeps the default search bar, which includes [`Self::searchbar_trailer`]
+    /// and the multi-select toggle.
     fn render_editor(
         &self,
         _editor: &Entity<Editor>,
@@ -334,9 +323,8 @@ pub trait PickerDelegate: Sized + 'static {
         None
     }
 
-    /// Returns the index of the item whose documentation aside should be shown.
-    /// This is used to position the aside relative to that item.
-    /// Typically this is the hovered item, not necessarily the selected item.
+    /// The item the documentation aside is positioned next to, typically the
+    /// hovered rather than the selected one.
     fn documentation_aside_index(&self) -> Option<usize> {
         None
     }
@@ -358,11 +346,9 @@ enum ContainerKind {
 }
 
 impl<D: PickerDelegate> Picker<D> {
-    /// A picker, which displays its matches using `gpui::uniform_list`, all matches should have the same height.
-    /// The picker allows the user to perform search items by text.
-    /// If `PickerDelegate::render_match` can return items with different heights, use `Picker::list`.
+    /// All matches must have the same height; otherwise use `Picker::list`.
     pub fn uniform_list(delegate: D, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let head = Head::editor(delegate.placeholder_text(window, cx), Self::on_input_editor_event, window, cx);
+        let head = Head::editor(&delegate.placeholder_text(window, cx), Self::on_input_editor_event, window, cx);
 
         Self::new(delegate, ContainerKind::UniformList, head, window, cx)
     }
@@ -377,7 +363,7 @@ impl<D: PickerDelegate> Picker<D> {
     ) -> Self {
         let head = Head::with_editor(
             query_editor,
-            delegate.placeholder_text(window, cx),
+            &delegate.placeholder_text(window, cx),
             Self::on_input_editor_event,
             window,
             cx,
@@ -394,11 +380,10 @@ impl<D: PickerDelegate> Picker<D> {
         Self::new(delegate, ContainerKind::UniformList, head, window, cx)
     }
 
-    /// A picker, which displays its matches using `gpui::list`, matches can have different heights.
-    /// The picker allows the user to perform search items by text.
-    /// If `PickerDelegate::render_match` only returns items with the same height, use `Picker::uniform_list` as its implementation is optimized for that.
+    /// Matches can have different heights; prefer the faster `Picker::uniform_list`
+    /// when they don't.
     pub fn list(delegate: D, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let head = Head::editor(delegate.placeholder_text(window, cx), Self::on_input_editor_event, window, cx);
+        let head = Head::editor(&delegate.placeholder_text(window, cx), Self::on_input_editor_event, window, cx);
 
         Self::new(delegate, ContainerKind::List, head, window, cx)
     }
@@ -415,7 +400,7 @@ impl<D: PickerDelegate> Picker<D> {
             shape: shape::Shape::default(),
             show_scrollbar: false,
             presentation: Presentation::Modal,
-            picker_bounds: Rc::new(Cell::new(None)),
+            container_bounds: Rc::new(Cell::new(None)),
             actions: Self::actions(),
             item_bounds: Rc::new(RefCell::new(HashMap::default())),
             reopenable: true,
@@ -437,9 +422,8 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 
-    /// Overrides the picker's width. Pickers default to [`DEFAULT_MODAL_WIDTH`];
-    /// only call this for pickers that need a different width (e.g. narrow
-    /// popover selectors). The width is also the picker's minimum.
+    /// Pickers default to [`DEFAULT_MODAL_WIDTH`]; the width is also the
+    /// picker's minimum.
     pub const fn initial_width(mut self, width: Rems) -> Self {
         self.shape.width = width;
         self
@@ -457,10 +441,8 @@ impl<D: PickerDelegate> Picker<D> {
         self
     }
 
-    /// Controls whether a modal hosting this picker can be revealed again with
-    /// `workspace::ReopenLastPicker` after it's dismissed. Defaults to `true`;
-    /// pass `false` to exclude this picker. As a builder, this only takes effect
-    /// while constructing the picker, before it's opened.
+    /// Whether `workspace::ReopenLastPicker` can reveal it again after dismissal.
+    /// Takes effect only while constructing the picker, before it's opened.
     pub fn reopenable(mut self, reopenable: bool, cx: &mut App) -> Self {
         if reopenable == self.reopenable {
             return self;
@@ -475,9 +457,8 @@ impl<D: PickerDelegate> Picker<D> {
         self
     }
 
-    /// Presents the picker as embedded inside a larger container that provides
-    /// its own chrome and dismissal, rather than the default self-contained
-    /// modal. Use [`popover`](Self::popover) instead for menu-attached pickers.
+    /// The container provides its own chrome and dismissal. Use
+    /// [`popover`](Self::popover) for menu-attached pickers.
     pub const fn embedded(mut self) -> Self {
         self.presentation = Presentation::Embedded;
         self
@@ -521,17 +502,8 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 
-    /// Handles the selecting an index, and passing the change to the delegate.
-    /// If `fallback_direction` is set to `None`, the index will not be selected
-    /// if the element at that index cannot be selected.
-    /// If `fallback_direction` is set to
-    /// `Some(..)`, the next selectable element will be selected in the
-    /// specified direction (Down or Up), cycling through all elements until
-    /// finding one that can be selected or returning if there are no selectable elements.
-    /// If `scroll_to_index` is true, the new selected index will be scrolled into
-    /// view.
-    ///
-    /// If some effect is bound to `selected_index_changed`, it will be executed.
+    /// With `fallback_direction`, an unselectable index cycles to the next selectable
+    /// one in that direction; without it, the selection is left unchanged.
     pub fn set_selected_index(
         &mut self,
         mut ix: usize,
@@ -826,12 +798,8 @@ impl<D: PickerDelegate> Picker<D> {
         let delegate_pending_update_matches = self.delegate.update_matches(query, window, cx);
 
         self.matches_updated(scroll_behavior, cx);
-        // This struct ensures that we can synchronously drop the task returned by the
-        // delegate's `update_matches` method and the task that the picker is spawning.
-        // If we simply capture the delegate's task into the picker's task, when the picker's
-        // task gets synchronously dropped, the delegate's task would keep running until
-        // the picker's task has a chance of being scheduled, because dropping a task happens
-        // asynchronously.
+        // Dropping a task is asynchronous, so the delegate's task is held separately to
+        // drop it synchronously along with the picker's own task.
         self.pending_update_matches = Some(PendingUpdateMatches {
             delegate_update_matches: Some(delegate_pending_update_matches),
             _task: cx.spawn_in(window, async move |this, cx| {
@@ -985,10 +953,8 @@ impl<D: PickerDelegate> Picker<D> {
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.handle_click(ix, event.modifiers().secondary(), window, cx);
             }))
-            // As of this writing, GPUI intercepts `ctrl-[mouse-event]`s on macOS
-            // and produces right mouse button events. This matches platforms norms
-            // but means that UIs which depend on holding ctrl down (such as the tab
-            // switcher) can't be clicked on. Hence, this handler.
+            // GPUI turns ctrl-clicks into right clicks on macOS, so UIs held with ctrl
+            // (such as the tab switcher) need this handler to stay clickable.
             .on_mouse_up(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseUpEvent, window, cx| {

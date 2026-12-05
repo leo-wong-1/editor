@@ -434,7 +434,7 @@ impl LspStore {
         kinds: Option<Vec<CodeActionKind>>,
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<Vec<CodeAction>>>> {
-        let all_actions_task = self.request_multiple_lsp_locally(buffer, GetCodeActions { range, kinds }, cx);
+        let all_actions_task = self.request_multiple_lsp_locally(buffer, &GetCodeActions { range, kinds }, cx);
         cx.background_spawn(async move {
             Ok(Some(all_actions_task.await.into_iter().flat_map(|(_, actions)| actions).collect()))
         })

@@ -80,16 +80,12 @@ impl SelectionsCollection {
         count
     }
 
-    /// The non-pending, non-overlapping selections. There could be a pending selection that
-    /// overlaps these if the mouse is being dragged, etc. This could also be empty if there is a
-    /// pending selection. Returned as selections over Anchors.
+    /// May overlap a pending selection, or be empty while one exists.
     pub(crate) fn disjoint_anchors_arc(&self) -> Arc<[Selection<Anchor>]> {
         Arc::clone(&self.disjoint)
     }
 
-    /// The non-pending, non-overlapping selections. There could be a pending selection that
-    /// overlaps these if the mouse is being dragged, etc. This could also be empty if there is a
-    /// pending selection. Returned as selections over Anchors.
+    /// May overlap a pending selection, or be empty while one exists.
     pub fn disjoint_anchors(&self) -> &[Selection<Anchor>] {
         &self.disjoint
     }
@@ -338,11 +334,7 @@ impl SelectionsCollection {
         self.all_iter(snapshot, true).last().expect("selections are never empty")
     }
 
-    /// Attempts to build a selection in the provided `DisplayRow` within the
-    /// same range as the provided range of `Pixels`.
-    /// Returns `None` if the range is not empty but it starts past the line's
-    /// length, meaning that the line isn't long enough to be contained within
-    /// part of the provided range.
+    /// `None` when a non-empty range starts past the line's length.
     pub(crate) fn build_columnar_selection(
         &mut self,
         display_map: &DisplaySnapshot,
@@ -750,10 +742,10 @@ impl MutableSelectionsCollection<'_, '_> {
         self.selections_changed = true;
     }
 
-    pub(crate) fn select_anchors(&mut self, selections: Vec<Selection<Anchor>>) {
+    pub(crate) fn select_anchors(&mut self, selections: &[Selection<Anchor>]) {
         let map = self.display_snapshot();
         let resolved_selections =
-            resolve_selections::<MultiBufferOffset, _>(&selections, &map, !self.preserve_buffer_positions)
+            resolve_selections::<MultiBufferOffset, _>(selections, &map, !self.preserve_buffer_positions)
                 .collect::<Vec<_>>();
         self.select(resolved_selections);
     }
@@ -820,7 +812,7 @@ impl MutableSelectionsCollection<'_, '_> {
                 }
             })
             .collect::<Vec<_>>();
-        self.select_anchors(selections);
+        self.select_anchors(&selections);
     }
 
     pub(crate) fn select_display_ranges<T>(&mut self, ranges: T)
@@ -1005,12 +997,7 @@ fn resolve_selections_display<'a>(
     coalesce_selections(selections)
 }
 
-/// Resolves the passed in anchors to [`MultiBufferDimension`]s `D`
-/// wrapping around blocks inbetween.
-///
-/// # Panics
-///
-/// Panics if passed selections are not in order.
+/// Panics if selections are not in order.
 pub(crate) fn resolve_selections_wrapping_blocks<'a, D, I>(
     selections: I,
     map: &'a DisplaySnapshot,
@@ -1116,16 +1103,8 @@ fn coalesce_selections<D: Ord + fmt::Debug + Copy>(
     })
 }
 
-/// Determines whether two selections should be merged into one.
-///
-/// Two selections should be merged when:
-/// 1. They overlap: the selections share at least one position
-/// 2. They have the same start position: one contains or equals the other
-/// 3. A cursor touches a selection boundary: a zero-width selection (cursor) at the
-///    start or end of another selection should be absorbed into it
-///
-/// Note: two selections that merely touch (one ends exactly where the other begins)
-/// but don't share any positions remain separate, see: https://github.com/zed-industries/zed/issues/24748.
+/// Merge on overlap, same start, or a cursor at another's boundary; selections that merely touch stay
+/// separate (zed-industries/zed#24748).
 fn should_merge<T: Ord + Copy>(a_start: T, a_end: T, b_start: T, b_end: T, sorted: bool) -> bool {
     let is_overlapping = if sorted {
         // When sorted, `a` starts before or at `b`, so overlap means `b` starts before `a` ends
@@ -1137,9 +1116,6 @@ fn should_merge<T: Ord + Copy>(a_start: T, a_end: T, b_start: T, b_end: T, sorte
     // Selections starting at the same position should always merge (one contains the other)
     let same_start = a_start == b_start;
 
-    // A cursor (zero-width selection) touching another selection's boundary should merge.
-    // This handles cases like a cursor at position X merging with a selection that
-    // starts or ends at X.
     let is_cursor_a = a_start == a_end;
     let is_cursor_b = b_start == b_end;
     let cursor_at_boundary = (is_cursor_a && (a_start == b_start || a_end == b_end))

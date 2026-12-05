@@ -11,7 +11,7 @@ use gpui::Modifiers;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
 use gpui::SharedString;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 use gpui::relative;
@@ -114,10 +114,6 @@ impl KeyBinding {
     }
 }
 
-/// Capitalizes the first character of a string.
-///
-/// This function takes a string slice as input and returns a new `String` with the first character
-/// capitalized.
 fn capitalize(str: &str) -> String {
     let mut chars = str.chars();
     match chars.next() {
@@ -167,7 +163,7 @@ impl RenderOnce for KeyBinding {
                 .children(keystrokes.iter().map(|keystroke| {
                     h_flex()
                         .flex_none()
-                        .when(self.style == KeyBindingStyle::Default, |this| this.py_0p5())
+                        .when(self.style == KeyBindingStyle::Default, Styled::py_0p5)
                         .rounded_xs()
                         .text_color(color.unwrap_or(Color::Muted).color())
                         .children(render_keybinding_keystroke_with_style(
@@ -220,17 +216,15 @@ fn icon_for_key(key: &str, platform_style: PlatformStyle) -> Option<SvgIcon> {
         "down" => Some(icons::ARROW_DOWN),
         "backspace" => Some(icons::BACKSPACE),
         "delete" => Some(icons::DELETE),
-        "return" => Some(icons::RETURN),
-        "enter" => Some(icons::RETURN),
+        "return" | "enter" => Some(icons::RETURN),
         "tab" => Some(icons::TAB),
         "space" => Some(icons::SPACE),
         "escape" => Some(icons::ESCAPE),
         "pagedown" => Some(icons::PAGE_DOWN),
         "pageup" => Some(icons::PAGE_UP),
         "shift" if platform_style == PlatformStyle::Mac => Some(icons::SHIFT),
-        "control" if platform_style == PlatformStyle::Mac => Some(icons::CONTROL),
+        "control" | "function" if platform_style == PlatformStyle::Mac => Some(icons::CONTROL),
         "platform" if platform_style == PlatformStyle::Mac => Some(icons::COMMAND),
-        "function" if platform_style == PlatformStyle::Mac => Some(icons::CONTROL),
         "alt" if platform_style == PlatformStyle::Mac => Some(icons::OPTION),
         _ => None,
     }
@@ -294,14 +288,14 @@ fn render_modifiers_with_style(
 
 #[derive(IntoElement)]
 struct Key {
-    key: SharedString,
+    text: SharedString,
     color: Option<Color>,
     size: Option<AbsoluteLength>,
 }
 
 impl RenderOnce for Key {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let single_char = self.key.len() == 1;
+        let single_char = self.text.len() == 1;
         let size = self.size.unwrap_or_else(|| TextSize::default().rems(cx).into());
 
         div()
@@ -311,13 +305,13 @@ impl RenderOnce for Key {
             .text_size(size)
             .line_height(relative(1.))
             .text_color(self.color.unwrap_or(Color::Muted).color())
-            .child(self.key)
+            .child(self.text)
     }
 }
 
 impl Key {
     fn new(key: impl Into<SharedString>, color: Option<Color>) -> Self {
-        Self { key: key.into(), color, size: None }
+        Self { text: key.into(), color, size: None }
     }
 
     fn size(mut self, size: impl Into<Option<AbsoluteLength>>) -> Self {

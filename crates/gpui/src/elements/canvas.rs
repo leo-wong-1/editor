@@ -53,7 +53,7 @@ impl<T: 'static> Element for Canvas<T> {
     ) -> (crate::LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
         style.refine(&self.style);
-        let layout_id = window.request_layout(style.clone(), [], cx);
+        let layout_id = window.request_layout(&style, [], cx);
         (layout_id, style)
     }
 

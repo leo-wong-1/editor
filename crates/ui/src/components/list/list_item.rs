@@ -7,7 +7,7 @@ use gpui::ClickEvent;
 use gpui::DefiniteLength;
 use gpui::ElementId;
 use gpui::FluentBuilder as _;
-use gpui::InteractiveElement as _;
+use gpui::InteractiveElement;
 use gpui::IntoElement;
 use gpui::MouseButton;
 use gpui::MouseDownEvent;
@@ -16,7 +16,7 @@ use gpui::Pixels;
 use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
@@ -218,9 +218,9 @@ impl RenderOnce for ListItem {
     fn render(self, _window: &mut Window, _: &mut App) -> impl IntoElement {
         h_flex()
             .id(self.id)
-            .when_some(self.group_name, |this, group| this.group(group))
+            .when_some(self.group_name, InteractiveElement::group)
             .w_full()
-            .when_some(self.height, |this, height| this.h(height))
+            .when_some(self.height, Styled::h)
             .relative()
             // When an item is inset draw the indent spacing outside of the item
             .when(self.inset, |this| {
@@ -235,11 +235,11 @@ impl RenderOnce for ListItem {
                 .when(self.selectable && !self.disabled, |this| {
                     this.hover(|style| style.bg(theme::theme().colors().ghost_element_hover))
                         .active(|style| style.bg(theme::theme().colors().ghost_element_active))
-                        .when(self.outlined, |this| this.rounded_sm())
+                        .when(self.outlined, Styled::rounded_sm)
                         .when(self.selected, |this| this.bg(theme::theme().colors().ghost_element_selected))
                 })
             })
-            .when(self.rounded, |this| this.rounded_sm())
+            .when(self.rounded, Styled::rounded_sm)
             .when_some(self.on_hover, |this, on_hover| this.on_hover(on_hover))
             .child(
                 h_flex()
@@ -310,7 +310,7 @@ impl RenderOnce for ListItem {
                             .children(self.start_slot)
                             .children(self.children),
                     )
-                    .when(self.end_slot.is_some(), |this| this.justify_between())
+                    .when(self.end_slot.is_some(), Styled::justify_between)
                     .map(|this| match self.end_slot_visibility {
                         EndSlotVisibility::Always if let Some(end_slot) = self.end_slot => {
                             this.child(h_flex().flex_shrink_1().overflow_hidden().child(end_slot))
@@ -330,7 +330,7 @@ impl RenderOnce for ListItem {
                                             .inset_0()
                                             .justify_end()
                                             .overflow_hidden()
-                                            .group_hover("list_item", |this| this.invisible())
+                                            .group_hover("list_item", Styled::invisible)
                                             .child(end_slot),
                                     )
                                 }),

@@ -337,9 +337,7 @@ impl BufferDiffSnapshot {
         self.hunks_intersecting_range_impl(filter, buffer, unstaged_counterpart)
     }
 
-    /// Like [`hunks_intersecting_range`], but ignores optimistic pending hunks
-    /// (both secondary-status overrides and suppressions) and does not compute a
-    /// secondary status.
+    /// Ignores optimistic pending hunks and does not compute a secondary status.
     pub fn raw_hunks_intersecting_range<'a>(
         &'a self,
         range: Range<Anchor>,
@@ -363,13 +361,8 @@ impl BufferDiffSnapshot {
         })
     }
 
-    /// Maps a range in this diff's main buffer to the range it covers in the
-    /// base text, expanding to whole hunks wherever the range endpoints fall
-    /// inside or touch a hunk (`edit_for_old_position` is inclusive on both
-    /// boundaries, matching `raw_hunks_intersecting_range`). Used by the
-    /// index-write path to compute the index-coordinate footprint of a staging
-    /// operation; like the raw hunks, the mapping ignores optimistic pending
-    /// hunks.
+    /// Expands to whole hunks wherever the range endpoints touch one; used to find the index footprint of staging.
+    /// Like the raw hunks, ignores optimistic pending hunks.
     pub fn base_text_range_for_buffer_range(
         &self,
         range: Range<Anchor>,
@@ -450,21 +443,6 @@ impl BufferDiffSnapshot {
         &self.base_text
     }
 
-    /// If this function returns `true`, the base texts are equal. If this
-    /// function returns `false`, they might be equal, but might not. This
-    /// result is used to avoid recalculating diffs in situations where we know
-    /// nothing has changed.
-    pub fn base_texts_definitely_eq(&self, other: &Self) -> bool {
-        if self.base_text_exists != other.base_text_exists {
-            return false;
-        }
-        let left = &self.base_text;
-        let right = &other.base_text;
-        let (old_id, old_version, old_empty) = (left.buffer_id(), left.version(), left.is_empty());
-        let (new_id, new_version, new_empty) = (right.buffer_id(), right.version(), right.is_empty());
-        (new_id == old_id && new_version == old_version) || (new_empty && old_empty)
-    }
-
     /// Returns the last hunk whose start is less than or equal to the given position.
     fn hunk_before_base_text_offset<'a>(
         &self,
@@ -491,10 +469,7 @@ impl BufferDiffSnapshot {
         cursor.item().filter(|hunk| target.cmp(&hunk.buffer_range.start, buffer).is_ge())
     }
 
-    /// Returns a patch mapping the provided main buffer snapshot to the base text of this diff.
-    ///
-    /// The returned patch is guaranteed to be accurate for all main buffer points in the provided range,
-    /// but not necessarily for points outside that range.
+    /// Only accurate for main buffer points inside `range`.
     pub fn patch_for_buffer_range<'a>(
         &'a self,
         range: RangeInclusive<Point>,
@@ -555,10 +530,7 @@ impl BufferDiffSnapshot {
         edits_since_diff.compose(hunk_iter)
     }
 
-    /// Returns a patch mapping the base text of this diff to the provided main buffer snapshot.
-    ///
-    /// The returned patch is guaranteed to be accurate for all base text points in the provided range,
-    /// but not necessarily for points outside that range.
+    /// Only accurate for base text points inside `range`.
     pub fn patch_for_base_text_range<'a>(
         &'a self,
         range: RangeInclusive<Point>,
@@ -743,13 +715,8 @@ impl BufferDiffSnapshot {
             let end_overshoot = buffer_offset_range.end.saturating_sub(prev_unstaged_hunk_buffer_end);
             let index_end = prev_unstaged_hunk_base_text_end + end_overshoot;
 
-            // Clamp to the index text bounds. The overshoot mapping assumes that
-            // text between unstaged hunks is identical in the buffer and index.
-            // When the buffer has been edited since the diff was computed, anchor
-            // positions shift while diff_base_byte_range values don't, which can
-            // cause index_end to exceed index_text.len().
-            // See `test_stage_all_with_stale_buffer` which would hit an assert
-            // without these min calls
+            // The buffer may have been edited since the diff was computed, so the overshoot mapping can exceed
+            // the index text (see `test_stage_all_with_stale_buffer`).
             let index_end = index_end.min(index_text.len());
             let index_start = index_start.min(index_end);
             let index_byte_range = index_start..index_end;
@@ -762,11 +729,8 @@ impl BufferDiffSnapshot {
                 Arc::from(head_text.chunks_in_range(diff_base_byte_range).collect::<String>())
             };
 
-            // Distinct worktree hunks can project to touching index ranges
-            // (e.g. a staged deletion ending exactly where the next hunk's
-            // index position starts). Merge them so the edit list stays
-            // strictly disjoint, which the pending-edit eviction logic relies
-            // on to not evict one of these edits when the other is inserted.
+            // Distinct worktree hunks can project to touching index ranges; merge them so the edit list stays
+            // strictly disjoint, which pending-edit eviction relies on.
             if let Some((last_range, last_text)) = edits.last_mut()
                 && index_byte_range.start <= last_range.end
             {
@@ -918,16 +882,14 @@ impl BufferDiffSnapshot {
 fn compute_hunks(
     diff_base: Option<(Arc<str>, Rope)>,
     buffer: &text::BufferSnapshot,
-    diff_options: Option<DiffOptions>,
+    diff_options: Option<&DiffOptions>,
 ) -> SumTree<InternalDiffHunk> {
     let mut tree = SumTree::new(buffer);
 
     if let Some((diff_base, diff_base_rope)) = diff_base {
         let buffer_text = buffer.as_rope().to_string();
 
-        // A common case in ed is that the empty buffer is represented as just a newline,
-        // but if we just compute a naive diff you get a "preserved" line in the middle,
-        // which is a bit odd.
+        // An empty buffer is often just a newline; a naive diff would show an odd "preserved" line in the middle.
         if buffer_text == "\n" && diff_base.ends_with('\n') && diff_base.len() > 1 {
             tree.push(
                 InternalDiffHunk {
@@ -944,14 +906,10 @@ fn compute_hunks(
 
         let input = InternedInput::new(lines(diff_base.as_ref()), lines(buffer_text.as_str()));
         let mut diff = Diff::compute(Algorithm::Histogram, &input);
-        // Canonicalize the placement of ambiguous hunks (git's slider/indent
-        // heuristic). Without this, diffs of the same buffer against different
-        // base texts (e.g. HEAD vs index) can anchor the same logical change at
-        // different rows, and code that correlates hunks across those diffs
-        // misbehaves: hunks render as staged when they aren't, and staging or
-        // unstaging them corrupts the index.
+        // Canonicalize ambiguous hunk placement so diffs against HEAD and index anchor the same change at the
+        // same rows; otherwise cross-diff hunk correlation misreports staging and corrupts the index.
         diff.postprocess_lines(&input);
-        let mut sink = HunkSink::new(&diff_base, &diff_base_rope, buffer, diff_options.as_ref());
+        let mut sink = HunkSink::new(&diff_base, &diff_base_rope, buffer, diff_options);
         for hunk in diff.hunks() {
             sink.process_change(hunk.before, hunk.after);
         }
@@ -1363,16 +1321,8 @@ impl BufferDiff {
         }));
     }
 
-    /// Installs optimistic pending hunks in this diff, merging them with any
-    /// existing pending hunks (newest wins on overlap) and emitting a
-    /// `DiffChanged` covering both the new hunks and any existing pending hunks
-    /// they replace. `hunks` must be sorted by `buffer_range.start` and
-    /// non-overlapping.
-    ///
-    /// `buffer` must be a current snapshot of this diff's main buffer: the
-    /// incoming hunks carry anchors minted from the current buffer, which this
-    /// diff's internal snapshot (from the last settled recalculation) may not
-    /// have observed yet.
+    /// `hunks` must be sorted and non-overlapping; newest wins over existing pending hunks on overlap.
+    /// `buffer` must be current: incoming anchors may be newer than this diff's internal snapshot.
     pub fn set_pending_hunks(&mut self, hunks: &[PendingHunk], buffer: &text::BufferSnapshot, cx: &mut Context<Self>) {
         if hunks.is_empty() {
             return;
@@ -1398,9 +1348,7 @@ impl BufferDiff {
             let preceding = old.slice(&hunk.buffer_range.start, Bias::Left);
             new_pending.append(preceding, buffer);
 
-            // Drop any overlapping or adjacent existing pending hunks, folding
-            // them into the changed range so that views repaint their full
-            // extent (a replaced hunk can be wider than its replacement).
+            // Fold replaced pending hunks into the changed range so views repaint their full extent.
             while let Some(old_hunk) = old.item() {
                 if old_hunk.buffer_range.start.cmp(&hunk.buffer_range.end, buffer).is_gt() {
                     break;
@@ -1427,10 +1375,8 @@ impl BufferDiff {
         }
     }
 
-    /// Optimistically marks every stageable (resp. unstageable) hunk in this diff
-    /// as staging (resp. unstaging). Used by whole-file staging from the git
-    /// panel, where the actual index change is performed by `git add`/`reset`
-    /// rather than the optimistic index patch.
+    /// For whole-file staging, where the index change is done by `git add`/`reset` rather than the optimistic
+    /// index patch.
     pub fn mark_all_hunks_pending(&mut self, stage: bool, buffer: &text::BufferSnapshot, cx: &mut Context<Self>) {
         let sense = PendingSense::SetSecondaryStatus { stage };
         let version = buffer.version().clone();
@@ -1487,9 +1433,9 @@ impl BufferDiff {
             let hunks = if let Some(unchanged_hunks) = unchanged_hunks {
                 unchanged_hunks
             } else if let Some(base_text) = base_text {
-                compute_hunks(Some((base_text, base_text_snapshot.as_rope().clone())), &buffer, diff_options)
+                compute_hunks(Some((base_text, base_text_snapshot.as_rope().clone())), &buffer, diff_options.as_ref())
             } else {
-                compute_hunks(None, &buffer, diff_options)
+                compute_hunks(None, &buffer, diff_options.as_ref())
             };
 
             BufferDiffUpdate { hunks, base_text: base_text_snapshot, base_text_exists, buffer_snapshot }
@@ -1648,12 +1594,8 @@ impl BufferDiff {
         snapshot
     }
 
-    /// Used in cases where the change set isn't derived from git.
-    ///
-    /// Dropping the returned task cancels the update, leaving the diff
-    /// unchanged. Calls must not overlap; to re-run this when the buffer or
-    /// base text changes, store the task somewhere that the next call will
-    /// overwrite, so that the previous call is cancelled.
+    /// For diffs not derived from git. Dropping the task cancels the update; calls must not overlap, so store
+    /// the task where the next call overwrites (and cancels) it.
     pub fn set_base_text(
         &mut self,
         base_text: Option<Arc<str>>,

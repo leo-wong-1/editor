@@ -27,10 +27,7 @@ pub struct ExcerptAnchor {
     pub(crate) diff_base_anchor: Option<text::Anchor>,
 }
 
-/// A stable reference to a position within a [`MultiBuffer`](super::MultiBuffer).
-///
-/// Unlike simple offsets, anchors remain valid as the text is edited, automatically
-/// adjusting to reflect insertions and deletions around them.
+/// Remains valid as the text is edited.
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
 pub enum Anchor {
     /// An anchor that always resolves to the start of the multibuffer.
@@ -107,9 +104,7 @@ impl ExcerptAnchor {
             ordering => return ordering,
         }
 
-        // in the case that you removed the buffer containing self,
-        // and added the buffer containing other with the same path key
-        // (ordering is arbitrary but consistent)
+        // A removed buffer replaced by another with the same path key; ordering is arbitrary but consistent.
         if self.text_anchor.buffer_id != other.text_anchor.buffer_id {
             return self.text_anchor.buffer_id.cmp(&other.text_anchor.buffer_id);
         }
@@ -287,12 +282,9 @@ impl Anchor {
 
     pub fn cmp(&self, other: &Anchor, snapshot: &MultiBufferSnapshot) -> Ordering {
         match (self, other) {
-            (Anchor::Min, Anchor::Min) => Ordering::Equal,
-            (Anchor::Max, Anchor::Max) => Ordering::Equal,
-            (Anchor::Min, _) => Ordering::Less,
-            (Anchor::Max, _) => Ordering::Greater,
-            (_, Anchor::Max) => Ordering::Less,
-            (_, Anchor::Min) => Ordering::Greater,
+            (Anchor::Min, Anchor::Min) | (Anchor::Max, Anchor::Max) => Ordering::Equal,
+            (Anchor::Min, _) | (_, Anchor::Max) => Ordering::Less,
+            (Anchor::Max, _) | (_, Anchor::Min) => Ordering::Greater,
             (Anchor::Excerpt(self_excerpt_anchor), Anchor::Excerpt(other_excerpt_anchor)) => {
                 self_excerpt_anchor.cmp(other_excerpt_anchor, snapshot)
             }

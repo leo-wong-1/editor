@@ -1,8 +1,5 @@
-//! The sequence lexer, a state machine over Mermaid's lexer rules. Port of Pele's
-//! `src/diagrams/sequence/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes: every delimiter is ASCII, and a
-//! non-ASCII character is decoded whole wherever a rule looks at it, so token boundaries match.
+//! Port of Pele's `src/diagrams/sequence/lexer.ts`, on UTF-8 bytes instead of UTF-16 units:
+//! delimiters are ASCII and non-ASCII decodes whole, so token boundaries match.
 
 use super::tokens::T;
 use crate::text::label::trim;

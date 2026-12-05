@@ -1,11 +1,5 @@
-//! Grid placement of architecture nodes and groups. Port of Pele's
-//! `src/diagrams/architecture/layout.ts`.
-//!
-//! Mermaid hands the edge sides to a force-directed solver as relative placement constraints.
-//! Pele applies them directly: every service and junction takes a cell, an edge `a:R -- L:b` puts
-//! b in the cell to the right of a, and a group is a solid rectangle of cells, so a group never
-//! encloses a node that is not in it. Each container (the diagram, then every group) is laid out
-//! on its own, innermost first, and a finished group is placed in its parent as one block.
+//! Unlike Mermaid's force-directed solver, edge sides place nodes directly on a grid, and a group is
+//! a solid rectangle of cells, so it never encloses a foreign node. Port of Pele's `layout.ts`.
 
 use std::collections::BTreeMap;
 
@@ -159,9 +153,8 @@ impl Placer {
         self.large.iter().copied().find(|&item| self.overlaps(item, rx, ry, rw, rh))
     }
 
-    /// How far a block must slide along (`sx`, `sy`) to be clear. Each step jumps past what it
-    /// hit, and the result is kept, because a later block starting from the same place cannot
-    /// stop sooner.
+    /// Each step jumps past what it hit; the result is memoized, since a later block starting from
+    /// the same place cannot stop sooner.
     fn slide(&mut self, rx: i64, ry: i64, rw: i64, rh: i64, sx: i64, sy: i64) -> i64 {
         let key = [rx, ry, rw, rh, sx, sy];
         let mut k = self.reach.get(&key).copied().unwrap_or(0);
@@ -426,9 +419,8 @@ pub(crate) fn place_on_grid(
         }
     }
 
-    // A link asks for one node to sit beside another. It belongs to the innermost container
-    // that holds both ends, and there it relates the two children of that container the ends
-    // are in.
+    // A link belongs to the innermost container holding both ends, relating the two children of
+    // that container the ends are in.
     let mut links = Links::default();
     let mut hint_links: Vec<Vec<usize>> = vec![Vec::new(); n + g_count];
     let mut edge_links: Vec<Vec<usize>> = vec![Vec::new(); n + g_count];

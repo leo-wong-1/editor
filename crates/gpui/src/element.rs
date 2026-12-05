@@ -1,35 +1,5 @@
-//! Elements are the workhorses of GPUI. They are responsible for laying out and painting all of
-//! the contents of a window. Elements form a tree and are laid out according to the web layout
-//! standards as implemented by [taffy](https://github.com/DioxusLabs/taffy). Most of the time,
-//! you won't need to interact with this module or these APIs directly. Elements provide their
-//! own APIs and GPUI, or other element implementation, uses the APIs in this module to convert
-//! that element tree into the pixels you see on the screen.
-//!
-//! # Element Basics
-//!
-//! Elements are constructed by calling [`Render::render()`] on the root view of the window,
-//! which recursively constructs the element tree from the current state of the application,.
-//! These elements are then laid out by Taffy, and painted to the screen according to their own
-//! implementation of [`Element::paint()`]. Before the start of the next frame, the entire element
-//! tree and any callbacks they have registered with GPUI are dropped and the process repeats.
-//!
-//! But some state is too simple and voluminous to store in every view that needs it, e.g.
-//! whether a hover has been started or not. For this, GPUI provides the [`Element::PrepaintState`], associated type.
-//!
-//! # Implementing your own elements
-//!
-//! Elements are intended to be the low level, imperative API to GPUI. They are responsible for upholding,
-//! or breaking, GPUI's features as they deem necessary. As an example, most GPUI elements are expected
-//! to stay in the bounds that their parent element gives them. But with [`Window::with_content_mask`],
-//! you can ignore this restriction and paint anywhere inside of the window's bounds. This is useful for overlays
-//! and popups and anything else that shows up 'on top' of other elements.
-//! With great power, comes great responsibility.
-//!
-//! However, most of the time, you won't need to implement your own elements. GPUI provides a number of
-//! elements that should cover most common use cases out of the box and it's recommended that you use those
-//! to construct `components`, using the [`RenderOnce`] trait and the `#[derive(IntoElement)]` macro. Only implement
-//! elements when you need to take manual control of the layout and painting process, such as when using
-//! your own custom layout algorithm or rendering a code editor.
+//! Elements lay out (via Taffy, web layout rules) and paint a window's contents; the tree is rebuilt each frame from
+//! [`Render::render()`] and dropped with its callbacks before the next.
 
 use std::any::Any;
 use std::fmt;
@@ -61,9 +31,6 @@ use crate::util::FluentBuilder;
 use crate::window::with_element_arena;
 
 /// Implemented by types that participate in laying out and painting the contents of a window.
-/// Elements form a tree and are laid out according to web-based layout rules, as implemented by Taffy.
-/// You can create custom elements by implementing this trait, see the module-level documentation
-/// for more details.
 pub trait Element: 'static + IntoElement {
     /// The type of state returned from [`Element::request_layout`]. A mutable reference to this state is subsequently
     /// provided to [`Element::prepaint`] and [`Element::paint`].
@@ -73,11 +40,8 @@ pub trait Element: 'static + IntoElement {
     /// provided to [`Element::paint`].
     type PrepaintState: 'static;
 
-    /// If this element has a unique identifier, return it here. This is used to track elements across frames, and
-    /// will cause a GlobalElementId to be passed to the request_layout, prepaint, and paint methods.
-    ///
-    /// The global id can in turn be used to access state that's connected to an element with the same id across
-    /// frames. This id must be unique among children of the first containing element with an id.
+    /// An id makes a GlobalElementId get passed to the layout/paint methods, keying state that persists across
+    /// frames; it must be unique among the children of the nearest ancestor with an id.
     fn id(&self) -> Option<ElementId>;
 
     /// Before an element can be painted, we need to know where it's going to be and how big it is.
@@ -148,15 +112,9 @@ impl Render for Empty {
     }
 }
 
-/// You can derive [`IntoElement`] on any type that implements this trait.
-/// It is used to construct reusable `components` out of plain data. Think of
-/// components as a recipe for a certain pattern of elements. RenderOnce allows
-/// you to invoke this pattern, without breaking the fluent builder pattern of
-/// the element APIs.
+/// A reusable component built from plain data; derive [`IntoElement`] on it to keep the fluent builder pattern.
 pub trait RenderOnce: 'static {
-    /// Render this component into an element tree. Note that this method
-    /// takes ownership of self, as compared to [`Render::render()`] method
-    /// which takes a mutable reference.
+    /// Takes ownership of self, unlike [`Render::render()`].
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement;
 }
 
@@ -185,22 +143,16 @@ pub trait ParentElement {
     }
 }
 
-/// A globally unique identifier for an element, used to track state across frames.
-///
-/// The hash of the id path is computed once, when the id is built. Every
-/// element with an id is looked up in the element-state maps of two frames
-/// and recorded as accessed on every frame it is drawn, and each of those
-/// hashes the whole path — every ancestor's id, string names byte by byte —
-/// so on a deep tree the hashing alone was a visible share of a frame.
+/// The path hash is computed once at build: each id is looked up in two frames' state maps and recorded per draw,
+/// and re-hashing the whole path every time was a visible share of a frame on deep trees.
 #[derive(Clone, Debug)]
 pub struct GlobalElementId {
     ids: Arc<[ElementId]>,
     hash: u64,
 }
 
-/// The hash of an empty id path; every path hash is folded from it with
-/// [`extend_path_hash`], one id at a time, so the window can keep the hash
-/// of each prefix of its id stack and never re-hash a path.
+/// Path hashes are folded from this with [`extend_path_hash`], so the window keeps each id-stack prefix's hash
+/// and never re-hashes a path.
 pub(crate) const EMPTY_PATH_HASH: u64 = 0;
 
 /// The hash of the path `prefix` + `id`, given the hash of `prefix`.
@@ -603,7 +555,7 @@ impl Element for Empty {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        (window.request_layout(Style { display: crate::Display::None, ..Default::default() }, None, cx), ())
+        (window.request_layout(&Style { display: crate::Display::None, ..Default::default() }, None, cx), ())
     }
 
     fn prepaint(

@@ -41,9 +41,8 @@ impl LspAdapter for TerraformLspAdapter {
         FxHashMap::from_iter([(LanguageName::new_static("Terraform Vars"), "terraform-vars".to_owned())])
     }
 
-    // terraform-ls has no definition for indexed references such as
-    // `module.x["key"].out`, but its workspace symbols name each block by its
-    // labels (`module "x"`, `resource "type" "x"`).
+    // terraform-ls has no definition for indexed references like `module.x["key"].out`, but its
+    // workspace symbols name blocks by their labels (`module "x"`).
     fn definition_symbol_label(&self, word: &str) -> Option<String> {
         Some(format!("\"{word}\""))
     }

@@ -15,12 +15,8 @@ use crate::Divider;
 use crate::ElevationIndex;
 use crate::h_flex;
 
-/// A button with two parts: a primary action on the left and a secondary action on the right.
-///
-/// The left side is a [`ButtonLike`] with the main action, while the right side can contain
-/// any element (typically a dropdown trigger or similar).
-///
-/// The two sections are visually separated by a divider, but presented as a unified control.
+/// A primary [`ButtonLike`] action on the left and any element (typically a dropdown trigger) on
+/// the right, separated by a divider.
 #[derive(IntoElement)]
 pub struct SplitButton {
     left: ButtonLike,

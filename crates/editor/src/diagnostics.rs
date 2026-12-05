@@ -150,12 +150,7 @@ impl Editor {
             .filter(|entry| !entry.diagnostic.is_unnecessary)
     }
 
-    /// Attempts to expand the diagnostic at the current cursor position,
-    /// updating the cursor position to the diagnostic's start point.
-    ///
-    /// In case there's no diagnostic at the current cursor position, this will
-    /// fallback to finding the next or previous diagnostic instead, depending
-    /// on the provided `direction`.
+    /// Falls back to the next or previous diagnostic, per `direction`, when none is at the cursor.
     pub fn go_to_diagnostic_at_cursor(
         &mut self,
         direction: Direction,
@@ -193,7 +188,7 @@ impl Editor {
         }
 
         match (target, cursor_on_active) {
-            (Some(diagnostic), false) => self.activate_diagnostic(buffer, diagnostic, window, cx),
+            (Some(diagnostic), false) => self.activate_diagnostic(buffer, &diagnostic, window, cx),
             _ => self.go_to_diagnostic_in_direction(buffer, &selection, direction, severity, window, cx),
         }
     }
@@ -201,7 +196,7 @@ impl Editor {
     fn activate_diagnostic(
         &mut self,
         buffer: &MultiBufferSnapshot,
-        diagnostic: DiagnosticEntryRef<MultiBufferOffset>,
+        diagnostic: &DiagnosticEntryRef<MultiBufferOffset>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -270,7 +265,7 @@ impl Editor {
             return;
         };
 
-        self.activate_diagnostic(buffer, next_diagnostic, window, cx);
+        self.activate_diagnostic(buffer, &next_diagnostic, window, cx);
     }
 
     pub fn set_all_diagnostics_active(&mut self, cx: &mut Context<Self>) {
@@ -369,7 +364,7 @@ impl Editor {
     fn activate_diagnostics(
         &mut self,
         buffer_id: BufferId,
-        diagnostic: DiagnosticEntryRef<'_, MultiBufferOffset>,
+        diagnostic: &DiagnosticEntryRef<'_, MultiBufferOffset>,
         cx: &mut Context<Self>,
     ) {
         if !self.diagnostics_enabled() || matches!(self.active_diagnostics, ActiveDiagnostic::All) {
@@ -390,9 +385,7 @@ impl Editor {
 
             self.display_map.update(cx, |display_map, cx| display_map.insert_blocks(blocks, cx).into_iter().collect())
         } else {
-            // Ensure that, even if there's no global renderer set, we still use
-            // an empty set of blocks, such that we can record the active group
-            // below instead of bailing out.
+            // Without a global renderer, still record the active group below with an empty block set.
             FxHashSet::default()
         };
 
@@ -413,7 +406,7 @@ impl Editor {
         let prev = mem::replace(&mut self.active_diagnostics, ActiveDiagnostic::None);
         if let ActiveDiagnostic::Group(group) = prev {
             self.display_map.update(cx, |display_map, cx| {
-                display_map.remove_blocks(group.blocks, cx);
+                display_map.remove_blocks(&group.blocks, cx);
             });
             cx.notify();
         }
@@ -556,8 +549,7 @@ impl Editor {
     pub const fn any_active_diagnostics(&self) -> bool {
         match &self.active_diagnostics {
             ActiveDiagnostic::None => false,
-            ActiveDiagnostic::All => true,
-            ActiveDiagnostic::Group(_) => true,
+            ActiveDiagnostic::All | ActiveDiagnostic::Group(_) => true,
         }
     }
 }

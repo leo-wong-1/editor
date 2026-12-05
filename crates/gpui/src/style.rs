@@ -86,35 +86,12 @@ pub struct Style {
     /// How children overflowing their container should affect layout.
     #[refineable]
     pub overflow: Point<Overflow>,
-    /// How much space (in points) should be reserved for the scrollbars of `Overflow::Scroll` and `Overflow::Auto` nodes.
+    /// Space reserved for the scrollbars of `Overflow::Scroll` and `Overflow::Auto` nodes.
     pub scrollbar_width: AbsoluteLength,
     /// Whether both x and y axis should be scrollable at the same time.
     pub allow_concurrent_scroll: bool,
-    /// Whether scrolling should be restricted to the input gesture's axis.
-    ///
-    /// Pixel-based scroll gestures are locked to their initially dominant axis. The lock may be
-    /// released when the gesture changes direction strongly. Touch phases delimit gestures when
-    /// available, with a timeout fallback for platforms that only emit moved events.
-    ///
-    /// This also prevents input from being remapped to another axis. For example, horizontal input
-    /// will not scroll a container that only has vertical overflow enabled. Mouse wheel platforms
-    /// typically report ordinary wheel input on the Y axis and Shift-modified input on the X axis.
-    ///
-    /// ## Motivation
-    ///
-    /// On the web when scrolling with the mouse wheel, scrolling up and down will always scroll the Y axis, even when
-    /// the mouse is over a horizontally-scrollable element.
-    ///
-    /// The only way to scroll horizontally is to hold down `Shift` while scrolling, which then changes the scroll axis
-    /// to the X axis.
-    ///
-    /// Currently, GPUI operates differently from the web in that it will scroll an element in either the X or Y axis
-    /// when scrolling with just the mouse wheel. This causes problems when scrolling in a vertical list that contains
-    /// horizontally-scrollable elements, as when you get to the horizontally-scrollable elements the scroll will be
-    /// hijacked.
-    ///
-    /// Ideally we would match the web's behavior and not have a need for this, but right now we're adding this opt-in
-    /// style property to limit the potential blast radius.
+    /// Lock pixel scroll gestures to their dominant axis and never remap input to another axis, so a horizontally
+    /// scrollable child inside a vertical list does not hijack the scroll (web behaviour, opt-in).
     pub restrict_scroll_to_axis: bool,
 
     // Position properties
@@ -168,9 +145,9 @@ pub struct Style {
     pub flex_wrap: FlexWrap,
     /// Sets the initial main axis size of the item.
     pub flex_basis: Length,
-    /// The relative rate at which this item grows when it is expanding to fill space, 0.0 is the default value, and this value must be positive.
+    /// Relative grow rate when expanding to fill space; default 0.0, must be positive.
     pub flex_grow: f32,
-    /// The relative rate at which this item shrinks when it is contracting to fit into space, 1.0 is the default value, and this value must be positive.
+    /// Relative shrink rate when contracting to fit; default 1.0, must be positive.
     pub flex_shrink: f32,
 
     /// The fill color of this element.
@@ -244,9 +221,7 @@ pub struct BoxShadow {
 }
 
 impl BoxShadow {
-    /// Creates a new [`BoxShadow`] with the given offset and color, matching the order
-    /// of the CSS `box-shadow` property. Use the builder methods to set blur radius,
-    /// spread radius, and inset.
+    /// Argument order matches CSS `box-shadow`; blur, spread and inset are set by builder methods.
     pub const fn new(offset_x: Pixels, offset_y: Pixels, color: Hsla) -> Self {
         Self { color, offset: point(offset_x, offset_y), blur_radius: px(0.), spread_radius: px(0.), inset: false }
     }
@@ -286,13 +261,9 @@ pub enum TextOverflow {
     /// Truncate the text at the end when it doesn't fit, and represent this truncation by
     /// displaying the provided string (e.g., "very long te…").
     Truncate(SharedString),
-    /// Truncate the text at the start when it doesn't fit, and represent this truncation by
-    /// displaying the provided string at the beginning (e.g., "…ong text here").
-    /// Typically more adequate for file paths where the end is more important than the beginning.
+    /// Truncate at the start, prefixing the given string (e.g., "…ong text here"); suits file paths.
     TruncateStart(SharedString),
-    /// Truncate the text in the middle when it doesn't fit, preserving both the start and end
-    /// of the string (e.g., "long fi…name.rs"). Useful for filenames where both the prefix
-    /// and the extension are important context.
+    /// Truncate in the middle, keeping start and end (e.g., "long fi…name.rs"); suits filenames.
     TruncateMiddle(SharedString),
 }
 
@@ -816,10 +787,7 @@ pub fn combine_highlights(
     })
 }
 
-/// Used to control how child nodes are aligned.
-/// For Flexbox it controls alignment in the cross axis
-/// For Grid it controls alignment in the block axis.
-///
+/// Child alignment: cross axis for Flexbox, block axis for Grid.
 /// [MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/align-items).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 // Copy of taffy::style type of the same name, to derive serde traits.
@@ -828,15 +796,9 @@ pub enum AlignItems {
     Start,
     /// Items are packed toward the end of the axis.
     End,
-    /// Items are packed towards the flex-relative start of the axis.
-    ///
-    /// For flex containers with flex_direction RowReverse or ColumnReverse this is equivalent
-    /// to End. In all other cases it is equivalent to Start.
+    /// Packed towards the flex-relative start: End for RowReverse/ColumnReverse, Start otherwise.
     FlexStart,
-    /// Items are packed towards the flex-relative end of the axis.
-    ///
-    /// For flex containers with flex_direction RowReverse or ColumnReverse this is equivalent
-    /// to Start. In all other cases it is equivalent to End.
+    /// Packed towards the flex-relative end: Start for RowReverse/ColumnReverse, End otherwise.
     FlexEnd,
     /// Items are packed along the center of the cross axis.
     Center,
@@ -845,18 +807,11 @@ pub enum AlignItems {
     /// Stretch to fill the container.
     Stretch,
 }
-/// Used to control how the specified nodes is aligned.
-/// Overrides the parent Node's `AlignItems` property.
-/// For Flexbox it controls alignment in the cross axis
-/// For Grid it controls alignment in the block axis.
-///
+/// Overrides the parent's `AlignItems` for this node.
 /// [MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/align-self).
 pub type AlignSelf = AlignItems;
 
-/// Sets the distribution of space between and around content items
-/// For Flexbox it controls alignment in the cross axis
-/// For Grid it controls alignment in the block axis.
-///
+/// Space distribution between content items: cross axis for Flexbox, block axis for Grid.
 /// [MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/align-content).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 // Copy of taffy::style type of the same name, to derive serde traits.
@@ -865,15 +820,9 @@ pub enum AlignContent {
     Start,
     /// Items are packed toward the end of the axis.
     End,
-    /// Items are packed towards the flex-relative start of the axis.
-    ///
-    /// For flex containers with flex_direction RowReverse or ColumnReverse this is equivalent
-    /// to End. In all other cases it is equivalent to Start.
+    /// Packed towards the flex-relative start: End for RowReverse/ColumnReverse, Start otherwise.
     FlexStart,
-    /// Items are packed towards the flex-relative end of the axis.
-    ///
-    /// For flex containers with flex_direction RowReverse or ColumnReverse this is equivalent
-    /// to Start. In all other cases it is equivalent to End.
+    /// Packed towards the flex-relative end: Start for RowReverse/ColumnReverse, End otherwise.
     FlexEnd,
     /// Items are centered around the middle of the axis.
     Center,
@@ -890,16 +839,11 @@ pub enum AlignContent {
     SpaceAround,
 }
 
-/// Sets the distribution of space between and around content items
-/// For Flexbox it controls alignment in the main axis
-/// For Grid it controls alignment in the inline axis.
-///
+/// Space distribution between content items: main axis for Flexbox, inline axis for Grid.
 /// [MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/justify-content).
 pub type JustifyContent = AlignContent;
 
-/// Sets the layout used for the children of this node.
-///
-/// The default values depends on on which feature flags are enabled. The order of precedence is: Flex, Grid, Block, None.
+/// Layout used for the children of this node.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 // Copy of taffy::style type of the same name, to derive serde traits.
 pub enum Display {
@@ -914,10 +858,7 @@ pub enum Display {
     None,
 }
 
-/// Controls whether flex items are forced onto one line or can wrap onto multiple lines.
-///
-/// Defaults to [`FlexWrap::NoWrap`].
-///
+/// Whether flex items wrap onto multiple lines.
 /// [Specification](https://www.w3.org/TR/css-flexbox-1/#flex-wrap-property).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 // Copy of taffy::style type of the same name, to derive serde traits.
@@ -931,52 +872,24 @@ pub enum FlexWrap {
     WrapReverse,
 }
 
-/// The direction of the flexbox layout main axis.
-///
-/// There are always two perpendicular layout axes: main (or primary) and cross (or secondary).
-/// Adding items will cause them to be positioned adjacent to each other along the main axis.
-/// By varying this value throughout your tree, you can create complex axis-aligned layouts.
-///
-/// Items are always aligned relative to the cross axis, and justified relative to the main axis.
-///
-/// The default behavior is [`FlexDirection::Row`].
-///
+/// Direction of the flexbox main axis; items are justified along it and aligned on the cross axis.
 /// [Specification](https://www.w3.org/TR/css-flexbox-1/#flex-direction-property).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 // Copy of taffy::style type of the same name, to derive serde traits.
 pub enum FlexDirection {
-    /// Defines +x as the main axis.
-    ///
-    /// Items will be added from left to right in a row.
+    /// Left to right.
     #[default]
     Row,
-    /// Defines +y as the main axis.
-    ///
-    /// Items will be added from top to bottom in a column.
+    /// Top to bottom.
     Column,
-    /// Defines -x as the main axis.
-    ///
-    /// Items will be added from right to left in a row.
+    /// Right to left.
     RowReverse,
-    /// Defines -y as the main axis.
-    ///
-    /// Items will be added from bottom to top in a column.
+    /// Bottom to top.
     ColumnReverse,
 }
 
-/// How children overflowing their container should affect layout.
-///
-/// In CSS the primary effect of this property is to control whether contents of a parent container that overflow that container should
-/// be displayed anyway, be clipped, or trigger the container to become a scroll container. However it also has secondary effects on layout,
-/// the main ones being:
-///
-///   - The automatic minimum size Flexbox/CSS Grid items with non-`Visible` overflow is `0` rather than being content based
-///   - `Overflow::Scroll` nodes have space in the layout reserved for a scrollbar (width controlled by the `scrollbar_width` property)
-///
-/// In Taffy, we only implement the layout related secondary effects as we are not concerned with drawing/painting. The amount of space reserved for
-/// a scrollbar is controlled by the `scrollbar_width` property. If this is `0` then `Scroll` behaves identically to `Hidden`.
-///
-/// <https://developer.mozilla.org/en-US/docs/Web/CSS/overflow>.
+/// Only the layout effects of CSS overflow apply: non-`Visible` items get a `0` automatic minimum size,
+/// and `Scroll` reserves `scrollbar_width` (so with `0` it behaves like `Hidden`).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 // Copy of taffy::style type of the same name, to derive serde traits.
 pub enum Overflow {
@@ -990,33 +903,21 @@ pub enum Overflow {
     /// The automatic minimum size of this node as a flexbox/grid item should be `0`.
     /// Content that overflows this node should *not* contribute to the scroll region of its parent.
     Hidden,
-    /// The automatic minimum size of this node as a flexbox/grid item should be `0`. Additionally, space should be reserved
-    /// for a scrollbar. The amount of space reserved is controlled by the `scrollbar_width` property.
-    /// Content that overflows this node should *not* contribute to the scroll region of its parent.
+    /// Like `Hidden`, plus space reserved for a scrollbar (`scrollbar_width`).
     Scroll,
 }
 
-/// The positioning strategy for this item.
-///
-/// This controls both how the origin is determined for the [`Style::position`] field,
-/// and whether or not the item will be controlled by flexbox's layout algorithm.
-///
-/// WARNING: this enum follows the behavior of [CSS's `position` property](https://developer.mozilla.org/en-US/docs/Web/CSS/position),
-/// which can be unintuitive.
-///
-/// [`Position::Relative`] is the default value, in contrast to the default behavior in CSS.
+/// Follows [CSS `position`](https://developer.mozilla.org/en-US/docs/Web/CSS/position), except that
+/// [`Position::Relative`] is the default.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 // Copy of taffy::style type of the same name, to derive serde traits.
 pub enum Position {
     /// The offset is computed relative to the final position given by the layout algorithm.
-    /// Offsets do not affect the position of any other items; they are effectively a correction factor applied at the end.
+    /// Offsets do not affect other items; they are a correction applied at the end.
     #[default]
     Relative,
-    /// The offset is computed relative to this item's closest positioned ancestor, if any.
-    /// Otherwise, it is placed relative to the origin.
-    /// No space is created for the item in the page layout, and its size will not be altered.
-    ///
-    /// WARNING: to opt-out of layouting entirely, you must use [`Display::None`] instead on your [`Style`] object.
+    /// Relative to the closest positioned ancestor, taking no space in layout;
+    /// use [`Display::None`] to opt out of layout entirely.
     Absolute,
 }
 

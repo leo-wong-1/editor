@@ -176,9 +176,8 @@ impl PlatformTextSystem for AppleTextSystem {
     }
 
     fn glyph_dilation_for_color(&self, color: Hsla) -> u8 {
-        // When font smoothing is enabled, CoreGraphics thickens glyph strokes by an amount that
-        // depends on the foreground color's luminance. We replicate the logic used by CoreGraphics
-        // to select between the different levels of dilation.
+        // With font smoothing, CoreGraphics thickens strokes by the foreground luminance; this
+        // replicates its choice of dilation level.
         if !font_smoothing_allowed_by_user() {
             return 0;
         }
@@ -232,11 +231,8 @@ impl AppleTextSystemState {
                 continue;
             }
 
-            // Dedup is scoped to this single `load_family` call (issue #55472).
-            // The same family can be reloaded later under a different `FontKey`
-            // (different features); a global check against
-            // `font_ids_by_postscript_name` would skip every already-registered
-            // font and leave the second call's `font_ids` empty.
+            // Dedup per call, not against `font_ids_by_postscript_name`: a family reloaded under
+            // another `FontKey` would otherwise end up with empty `font_ids` (issue #55472).
             if !postscript_names_seen.insert(postscript_name.clone()) {
                 log::warn!(
                     "skipping duplicate font {display_name:?} with PostScript name {postscript_name:?} \
@@ -404,10 +400,8 @@ impl AppleTextSystemState {
 
         {
             let mut text = text;
-            // CoreText merges adjacent runs that end up in equal fonts, so every other run that
-            // inserts text is set a hair larger to keep ligatures from forming across them. The first
-            // run keeps its exact size: SF tracks by exact point size, so a nudged size draws wider
-            // or narrower than AppKit sets the same text.
+            // Alternate text runs get a hair larger size so CoreText doesn't merge them into ligatures;
+            // the first keeps its exact size, as SF tracks by exact point size.
             let mut break_ligature = false;
             for run in font_runs {
                 let text_run;
@@ -531,12 +525,8 @@ impl<'a> StringIndexConverter<'a> {
     }
 }
 
-/// A run's values, borrowed when Core Text exposes its internal buffer and copied otherwise.
-///
 /// # Safety
-///
-/// `count` must be the run's glyph count, and `ptr` and `copy` must be a matching pair of `CTRun`
-/// accessors.
+/// `count` must be the run's glyph count, and `ptr` and `copy` a matching pair of `CTRun` accessors.
 unsafe fn run_values<T: Copy + Default>(
     run: &CTRun,
     count: usize,

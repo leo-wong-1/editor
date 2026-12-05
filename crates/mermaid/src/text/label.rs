@@ -499,9 +499,8 @@ fn commit(
     *width = 0.0;
 }
 
-/// The length of the piece of Pele's `RE_PIECE` group at the start of `rest`, after its leading
-/// whitespace: an opening bracket run, one Chinese or Japanese character, and closing punctuation;
-/// or a run of other text, break hints, and closing punctuation; or a run of break hints.
+/// One `RE_PIECE` match after leading whitespace: brackets, a CJK character and closing punctuation;
+/// or other text, break hints and closing punctuation; or break hints alone.
 fn piece_body(rest: &str) -> Option<usize> {
     /// The byte offset past the run of characters from `at` that `keep` accepts.
     fn run(rest: &str, at: usize, keep: impl Fn(char) -> bool) -> usize {
@@ -532,10 +531,8 @@ fn piece_body(rest: &str) -> Option<usize> {
     (hints > 0).then_some(hints)
 }
 
-/// The pieces a line may break between, as Pele's `RE_PIECE` matches them: words with the
-/// whitespace around them, where a Chinese or Japanese character is a word of its own, a word
-/// may break after a zero-width space or a soft hyphen, and closing punctuation stays with what
-/// it follows.
+/// As Pele's `RE_PIECE`: a CJK character is a word of its own, words may break after a zero-width
+/// space or soft hyphen, and closing punctuation stays with what it follows.
 fn pieces(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
     iter::from_fn(move || {
@@ -574,9 +571,8 @@ fn wrap(line: &[Span], size: f64, max: f64, out: &mut Vec<Vec<Span>>, widths: &m
         }
 
         let pieces: Vec<&str> = pieces(&span.text).collect();
-        // A piece ending in a soft hyphen fits if its `-` does, or if the rest of the word does,
-        // which hides the hyphen. The line only grows along a word, so no later hyphen in it fits
-        // either, and the remaining width of each word makes this one check.
+        // A soft-hyphen piece fits if its `-` or the rest of the word does. The line only grows
+        // along a word, so one check against each word's remaining width suffices.
         let soft = span.text.contains(SHY);
         let n = if soft { pieces.len() } else { 0 };
         let mut own = vec![0.0; n];
@@ -717,9 +713,8 @@ fn normalize_newlines(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Lays out a label at font `size`, wrapping lines wider than `max_width`. `markdown` reads
-/// emphasis markers and dedents, `base` is the style of unmarked text, and `icons` says which
-/// `fa:` references the host can draw. An absent or empty label has no lines.
+/// `markdown` reads emphasis markers and dedents; `icons` says which `fa:` references the host can
+/// draw. An absent or empty label has no lines.
 pub(crate) fn layout_label(
     raw: Option<&str>,
     markdown: bool,

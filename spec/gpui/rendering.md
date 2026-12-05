@@ -84,6 +84,23 @@
   text state against an engine rebuilt every frame. Any change to matching,
   eviction, skipping or measure retention must keep it passing.
 
+## Pixel snapping
+
+Painted edges land on whole device pixels, otherwise output blurs. Rounding
+happens in device-pixel space (`× scale_factor`), midpoints toward zero (a
+1px line at 150% stays 1dp).
+
+- Pre-layout: authored absolute lengths (borders, padding, gaps, sizes) are
+  rounded in `to_taffy`; measured leaf sizes round up.
+- Post-layout: each outer box edge is rounded in absolute coordinates, so
+  coincident edges always land on the same pixel (closure). Border and padding
+  keep their pre-layout widths, so a box's insides don't change as it moves
+  (translation stability).
+- Chosen over parent-relative rounding (breaks closure between cousins) and
+  length rounding (neighbours derive a shared edge from different sources).
+- Trade-off: lengths resolved by layout (percentages) can leave a 1dp offset in
+  descendants' content origin.
+
 ## Font metrics
 
 - The text system keeps each font's `FontMetrics` for the life of the app.

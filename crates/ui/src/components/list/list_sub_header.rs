@@ -5,7 +5,7 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::RenderOnce;
 use gpui::SharedString;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 use icons::SvgIcon;
@@ -52,7 +52,7 @@ impl RenderOnce for ListSubHeader {
         h_flex().flex_1().w_full().relative().pb(DynamicSpacing::Base04.rems()).px(DynamicSpacing::Base02.rems()).child(
             div()
                 .h_5()
-                .when(self.inset, |this| this.px_2())
+                .when(self.inset, Styled::px_2)
                 .when(self.selected, |this| this.bg(theme::theme().colors().ghost_element_selected))
                 .flex()
                 .flex_1()

@@ -188,11 +188,8 @@ pub(crate) async fn derive_paths_with_position(
         let original_path = Path::new(path_str.as_ref());
         let mut parsed = PathWithPosition::parse_str(path_str.as_ref());
 
-        // If the unparsed path string actually points to an existing file or directory, use it
-        // instead of parsing out the line/col number. This matters for paths whose final
-        // component looks like a position suffix, e.g. a folder named `Test (3)` would
-        // otherwise be parsed as `Test ` at row 3.
-        // Colon : is not valid in NTFS file names, so skip this logic if colon on windows.
+        // Prefer an existing path over parsing a position suffix, e.g. a folder `Test (3)`;
+        // skipped on Windows for names with a colon, which NTFS does not allow.
         let has_colon = original_path.file_name().and_then(|name| name.to_str()).is_none_or(|name| name.contains(':'));
 
         if (!has_colon || !false)

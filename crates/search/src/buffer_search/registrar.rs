@@ -12,7 +12,8 @@ use workspace::WorkspaceActions;
 
 use crate::BufferSearchBar;
 
-/// Registrar inverts the dependency between search and its downstream user, allowing said downstream user to register search action without knowing exactly what those actions are.
+/// Inverts the dependency so downstream users register search actions without
+/// knowing what they are.
 pub(crate) trait SearchActionsRegistrar {
     fn register_handler<A: Action>(&mut self, callback: impl ActionExecutor<A>);
 }
@@ -43,6 +44,7 @@ impl SearchActionsRegistrar for ActionTable<Pane> {
     }
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 pub fn register_pane_search_actions(div: Div, pane: Entity<Pane>) -> Div {
     div.action_table(&pane, &PANE_ACTIONS)
 }

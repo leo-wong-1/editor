@@ -11,7 +11,7 @@ use gpui::Pixels;
 use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
@@ -41,11 +41,7 @@ enum ToggleStyle {
     ElevationBased(ElevationIndex),
 }
 
-/// # Checkbox
-///
-/// Checkboxes are used for multiple choices, not for mutually exclusive choices.
-/// Each checkbox works independently from other checkboxes in the list,
-/// therefore checking an additional box does not affect any other selections.
+/// For multiple choices: each checkbox works independently of the others.
 #[derive(IntoElement)]
 pub struct Checkbox {
     id: ElementId,
@@ -144,8 +140,7 @@ impl Checkbox {
         }
 
         match self.style.clone() {
-            ToggleStyle::Ghost => theme::theme().colors().border,
-            ToggleStyle::ElevationBased(_) => theme::theme().colors().border,
+            ToggleStyle::Ghost | ToggleStyle::ElevationBased(_) => theme::theme().colors().border,
         }
     }
 
@@ -189,7 +184,7 @@ impl RenderOnce for Checkbox {
                 .bg(bg_color)
                 .border_1()
                 .border_color(border_color)
-                .when(self.disabled, |this| this.cursor_not_allowed())
+                .when(self.disabled, Styled::cursor_not_allowed)
                 .when(self.disabled, |this| this.bg(theme::theme().colors().element_disabled.opacity(0.6)))
                 .when(!self.disabled && !self.visualization, |this| {
                     this.group_hover(group_id.clone(), |el| el.border_color(hover_border_color))

@@ -220,11 +220,7 @@ macro_rules! lsp_request {
     };
 }
 
-/// The initialize request is sent as the first request from the client to the server.
-/// If the server receives request or notification before the `initialize` request it should act as follows:
-///
-/// * for a request the respond should be errored with `code: -32001`. The message can be picked by the server.
-/// * notifications should be dropped.
+/// Must be the first request; earlier requests error with `code: -32001`, earlier notifications are dropped.
 #[derive(Debug)]
 pub struct Initialize(!);
 
@@ -234,9 +230,7 @@ impl Request for Initialize {
     const METHOD: &'static str = "initialize";
 }
 
-/// The shutdown request is sent from the client to the server. It asks the server to shut down,
-/// but to not exit (otherwise the response might not be delivered correctly to the client).
-/// There is a separate exit notification that asks the server to exit.
+/// Asks the server to shut down but not exit, so the response can still be delivered.
 #[derive(Debug)]
 pub struct Shutdown(!);
 
@@ -246,9 +240,7 @@ impl Request for Shutdown {
     const METHOD: &'static str = "shutdown";
 }
 
-/// The show message request is sent from a server to a client to ask the client to display a particular message
-/// in the user interface. In addition to the show message notification the request allows to pass actions and to
-/// wait for an answer from the client.
+/// Unlike the show message notification, it can pass actions and wait for an answer.
 #[derive(Debug)]
 pub struct ShowMessageRequest(!);
 
@@ -258,9 +250,7 @@ impl Request for ShowMessageRequest {
     const METHOD: &'static str = "window/showMessageRequest";
 }
 
-/// The client/registerCapability request is sent from the server to the client to register for a new capability
-/// on the client side. Not all clients need to support dynamic capability registration. A client opts in via the
-/// ClientCapabilities.GenericCapability property.
+/// Not all clients support dynamic registration; they opt in via `GenericCapability`.
 #[derive(Debug)]
 pub struct RegisterCapability(!);
 
@@ -281,16 +271,8 @@ impl Request for UnregisterCapability {
     const METHOD: &'static str = "client/unregisterCapability";
 }
 
-/// The Completion request is sent from the client to the server to compute completion items at a given cursor position.
-/// Completion items are presented in the IntelliSense user interface. If computing full completion items is expensive,
-/// servers can additionally provide a handler for the completion item resolve request ('completionItem/resolve').
-/// This request is sent when a completion item is selected in the user interface. A typical use case is for example:
-/// the 'textDocument/completion' request doesn’t fill in the documentation property for returned completion items
-/// since it is expensive to compute. When the item is selected in the user interface then a ‘completionItem/resolve’
-/// request is sent with the selected completion item as a param. The returned completion item should have the
-/// documentation property filled in. The request can delay the computation of the detail and documentation properties.
-/// However, properties that are needed for the initial sorting and filtering, like sortText, filterText, insertText,
-/// and textEdit must be provided in the textDocument/completion request and must not be changed during resolve.
+/// Expensive properties can be filled in by `completionItem/resolve`, but those needed for sorting and
+/// filtering (sortText, filterText, insertText, textEdit) must not change during resolve.
 #[derive(Debug)]
 pub struct Completion(!);
 
@@ -356,9 +338,6 @@ impl Request for References {
     const METHOD: &'static str = "textDocument/references";
 }
 
-/// The goto type definition request is sent from the client to the
-/// server to resolve the type definition location of a symbol at a
-/// given text document position.
 #[derive(Debug)]
 pub struct GotoTypeDefinition(!);
 
@@ -371,9 +350,6 @@ impl Request for GotoTypeDefinition {
     const METHOD: &'static str = "textDocument/typeDefinition";
 }
 
-/// The goto implementation request is sent from the client to the
-/// server to resolve the implementation location of a symbol at a
-/// given text document position.
 #[derive(Debug)]
 pub struct GotoImplementation(!);
 
@@ -386,13 +362,7 @@ impl Request for GotoImplementation {
     const METHOD: &'static str = "textDocument/implementation";
 }
 
-/// The document highlight request is sent from the client to the server to resolve a document highlights
-/// for a given text document position.
-/// For programming languages this usually highlights all references to the symbol scoped to this file.
-/// However we kept 'textDocument/documentHighlight' and 'textDocument/references' separate requests since
-/// the first one is allowed to be more fuzzy.
-/// Symbol matches usually have a DocumentHighlightKind of Read or Write whereas fuzzy or textual matches
-/// use Text as the kind.
+/// Kept separate from `textDocument/references` since it is allowed to be more fuzzy.
 #[derive(Debug)]
 pub struct DocumentHighlightRequest(!);
 
@@ -424,9 +394,7 @@ impl Request for WorkspaceSymbolRequest {
     const METHOD: &'static str = "workspace/symbol";
 }
 
-/// The workspace/executeCommand request is sent from the client to the server to trigger command execution on the server.
-/// In most cases the server creates a WorkspaceEdit structure and applies the changes to the workspace using the request
-/// workspace/applyEdit which is sent from the server to the client.
+/// The server usually applies resulting changes via `workspace/applyEdit`.
 #[derive(Debug)]
 pub struct ExecuteCommand(!);
 
@@ -447,19 +415,7 @@ impl Request for ApplyWorkspaceEdit {
     const METHOD: &'static str = "workspace/applyEdit";
 }
 
-/// The workspace/configuration request is sent from the server to the client to fetch configuration settings
-/// from the client. The request can fetch several configuration settings in one roundtrip.
-/// The order of the returned configuration settings correspond to the order of the passed ConfigurationItems
-/// (e.g. the first item in the response is the result for the first configuration item in the params).
-///
-/// A ConfigurationItem consists of the configuration section to ask for and an additional scope URI.
-/// The configuration section ask for is defined by the server and doesn’t necessarily need to correspond to
-/// the configuration store used be the client. So a server might ask for a configuration cpp.formatterOptions
-/// but the client stores the configuration in a XML store layout differently.
-/// It is up to the client to do the necessary conversion. If a scope URI is provided the client should return
-/// the setting scoped to the provided resource. If the client for example uses EditorConfig to manage its
-/// settings the configuration should be returned for the passed resource URI. If the client can’t provide a
-/// configuration setting for a given scope then null need to be present in the returned array.
+/// Results follow the order of the passed items; `null` for a setting the client can't provide.
 #[derive(Debug)]
 pub struct WorkspaceConfiguration(!);
 
@@ -469,9 +425,7 @@ impl Request for WorkspaceConfiguration {
     const METHOD: &'static str = "workspace/configuration";
 }
 
-/// The code action request is sent from the client to the server to compute commands for a given text document
-/// and range. The request is triggered when the user moves the cursor into a problem marker in the editor or
-/// presses the lightbulb associated with a marker.
+/// Triggered when the cursor enters a problem marker or the user presses its lightbulb.
 #[derive(Debug)]
 pub struct CodeActionRequest(!);
 
@@ -481,11 +435,7 @@ impl Request for CodeActionRequest {
     const METHOD: &'static str = "textDocument/codeAction";
 }
 
-/// The request is sent from the client to the server to resolve additional information for a given code action.
-/// This is usually used to compute the `edit` property of a code action to avoid its unnecessary computation
-/// during the `textDocument/codeAction` request.
-///
-/// @since 3.16.0.
+/// Usually computes `edit` lazily to avoid its cost in `textDocument/codeAction`.
 #[derive(Debug)]
 pub struct CodeActionResolveRequest(!);
 
@@ -568,11 +518,7 @@ impl Request for OnTypeFormatting {
     const METHOD: &'static str = "textDocument/onTypeFormatting";
 }
 
-/// The linked editing request is sent from the client to the server to return for a given position in a document
-/// the range of the symbol at the position and all ranges that have the same content.
-/// Optionally a word pattern can be returned to describe valid contents. A rename to one of the ranges can be applied
-/// to all other ranges if the new content is valid. If no result-specific word pattern is provided, the word pattern from
-/// the client’s language configuration is used.
+/// A rename to one range applies to all others if the new content matches the word pattern.
 #[derive(Debug)]
 pub struct LinkedEditingRange(!);
 
@@ -592,7 +538,6 @@ impl Request for Rename {
     const METHOD: &'static str = "textDocument/rename";
 }
 
-/// The document color request is sent from the client to the server to list all color references found in a given text document.
 /// Along with the range, a color value in RGB is returned.
 #[derive(Debug)]
 pub struct DocumentColor(!);
@@ -603,7 +548,6 @@ impl Request for DocumentColor {
     const METHOD: &'static str = "textDocument/documentColor";
 }
 
-/// The folding range request is sent from the client to the server to return all folding ranges found in a given text document.
 #[derive(Debug)]
 pub struct FoldingRangeRequest(!);
 
@@ -613,8 +557,6 @@ impl Request for FoldingRangeRequest {
     const METHOD: &'static str = "textDocument/foldingRange";
 }
 
-/// The prepare rename request is sent from the client to the server to setup and test the validity of a rename operation
-/// at a given location.
 #[derive(Debug)]
 pub struct PrepareRenameRequest(!);
 
@@ -624,9 +566,7 @@ impl Request for PrepareRenameRequest {
     const METHOD: &'static str = "textDocument/prepareRename";
 }
 
-/// The workspace/workspaceFolders request is sent from the server to the client to fetch the current open list of
-/// workspace folders. Returns null in the response if only a single file is open in the tool.
-/// Returns an empty array if a workspace is open but no folders are configured.
+/// Returns null if only a single file is open, an empty array if no folders are configured.
 #[derive(Debug)]
 pub struct WorkspaceFoldersRequest(!);
 
@@ -663,11 +603,7 @@ impl Request for SemanticTokensFullDeltaRequest {
     const METHOD: &'static str = "textDocument/semanticTokens/full/delta";
 }
 
-/// The `workspace/semanticTokens/refresh` request is sent from the server to the client.
-/// Servers can use it to ask clients to refresh the editors for which this server provides semantic tokens.
-/// As a result the client should ask the server to recompute the semantic tokens for these editors.
-/// This is useful if a server detects a project wide configuration change which requires a re-calculation of all semantic tokens.
-/// Note that the client still has the freedom to delay the re-calculation of the semantic tokens if for example an editor is currently not visible.
+/// Asks the client to recompute semantic tokens; it may delay this, e.g. for hidden editors.
 pub struct SemanticTokensRefresh(!);
 
 impl Request for SemanticTokensRefresh {
@@ -676,11 +612,7 @@ impl Request for SemanticTokensRefresh {
     const METHOD: &'static str = "workspace/semanticTokens/refresh";
 }
 
-/// The workspace/codeLens/refresh request is sent from the server to the client.
-/// Servers can use it to ask clients to refresh the code lenses currently shown in editors.
-/// As a result the client should ask the server to recompute the code lenses for these editors.
-/// This is useful if a server detects a configuration change which requires a re-calculation of all code lenses.
-/// Note that the client still has the freedom to delay the re-calculation of the code lenses if for example an editor is currently not visible.
+/// Asks the client to recompute code lenses; it may delay this, e.g. for hidden editors.
 pub struct CodeLensRefresh(!);
 
 impl Request for CodeLensRefresh {
@@ -689,7 +621,7 @@ impl Request for CodeLensRefresh {
     const METHOD: &'static str = "workspace/codeLens/refresh";
 }
 
-/// The will rename files request is sent from the client to the server before files are actually renamed as long as the rename is triggered from within the client. The request can return a WorkspaceEdit which will be applied to workspace before the files are renamed. Please note that clients might drop results if computing the edit took too long or if a server constantly fails on this request. This is done to keep renames fast and reliable.
+/// The returned edit is applied before renaming; clients may drop slow or failing results to keep renames fast.
 pub struct WillRenameFiles(!);
 
 impl Request for WillRenameFiles {
@@ -698,7 +630,6 @@ impl Request for WillRenameFiles {
     const METHOD: &'static str = "workspace/willRenameFiles";
 }
 
-/// The show document request is sent from a server to a client to ask the client to display a particular document in the user interface.
 pub struct ShowDocument(!);
 
 impl Request for ShowDocument {
@@ -717,10 +648,7 @@ impl Request for InlayHintRequest {
     const METHOD: &'static str = "textDocument/inlayHint";
 }
 
-/// The `inlayHint/resolve` request is sent from the client to the server to resolve additional
-/// information for a given inlay hint. This is usually used to compute the tooltip, location or
-/// command properties of a inlay hint’s label part to avoid its unnecessary computation during the
-/// `textDocument/inlayHint` request.
+/// Usually computes tooltip, location or command lazily to avoid their cost in `textDocument/inlayHint`.
 pub struct InlayHintResolveRequest(!);
 
 impl Request for InlayHintResolveRequest {
@@ -729,12 +657,7 @@ impl Request for InlayHintResolveRequest {
     const METHOD: &'static str = "inlayHint/resolve";
 }
 
-/// The `workspace/inlayHint/refresh` request is sent from the server to the client. Servers can use
-/// it to ask clients to refresh the inlay hints currently shown in editors. As a result the client
-/// should ask the server to recompute the inlay hints for these editors. This is useful if a server
-/// detects a configuration change which requires a re-calculation of all inlay hints. Note that the
-/// client still has the freedom to delay the re-calculation of the inlay hints if for example an
-/// editor is currently not visible.
+/// Asks the client to recompute inlay hints; it may delay this, e.g. for hidden editors.
 pub struct InlayHintRefreshRequest(!);
 
 impl Request for InlayHintRefreshRequest {
@@ -743,9 +666,7 @@ impl Request for InlayHintRefreshRequest {
     const METHOD: &'static str = "workspace/inlayHint/refresh";
 }
 
-/// The text document diagnostic request is sent from the client to the server to ask the server to
-/// compute the diagnostics for a given document. As with other pull requests the server is asked
-/// to compute the diagnostics for the currently synced version of the document.
+/// Computed for the currently synced version of the document.
 #[derive(Debug)]
 pub struct DocumentDiagnosticRequest(!);
 
@@ -755,12 +676,7 @@ impl Request for DocumentDiagnosticRequest {
     const METHOD: &'static str = "textDocument/diagnostic";
 }
 
-/// The workspace diagnostic request is sent from the client to the server to ask the server to
-/// compute workspace wide diagnostics which previously where pushed from the server to the client.
-/// In contrast to the document diagnostic request the workspace request can be long running and is
-/// not bound to a specific workspace or document state. If the client supports streaming for the
-/// workspace diagnostic pull it is legal to provide a document diagnostic report multiple times
-/// for the same document URI. The last one reported will win over previous reports.
+/// May be long running; with streaming, the last report for a document URI wins.
 #[derive(Debug)]
 pub struct WorkspaceDiagnosticRequest(!);
 
@@ -770,10 +686,7 @@ impl Request for WorkspaceDiagnosticRequest {
     type Result = WorkspaceDiagnosticReportResult;
 }
 
-/// The `workspace/diagnostic/refresh` request is sent from the server to the client. Servers can
-/// use it to ask clients to refresh all needed document and workspace diagnostics. This is useful
-/// if a server detects a project wide configuration change which requires a re-calculation of all
-/// diagnostics.
+/// Asks the client to refresh all needed document and workspace diagnostics.
 #[derive(Debug)]
 pub struct WorkspaceDiagnosticRefresh(!);
 

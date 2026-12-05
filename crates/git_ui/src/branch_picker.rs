@@ -26,7 +26,7 @@ use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::Modifiers;
 use gpui::ModifiersChangedEvent;
-use gpui::ParentElement as _;
+use gpui::ParentElement;
 use gpui::PromptLevel;
 use gpui::Rems;
 use gpui::Render;
@@ -88,7 +88,7 @@ actions!(
     [
         /// Deletes the selected git branch. For a remote-tracking branch, this only removes the local tracking ref.
         pub DeleteBranch,
-        /// Force deletes the selected git branch. For a remote-tracking branch, this only removes the local tracking ref.
+        /// For a remote-tracking branch, this only removes the local tracking ref.
         pub ForceDeleteBranch,
         /// Show all branches.
         pub(crate) ShowAllBranches,
@@ -171,7 +171,7 @@ enum BranchListStyle {
 pub(crate) struct BranchList {
     picker: Entity<Picker<BranchListDelegate>>,
     picker_focus_handle: FocusHandle,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
     _load_default_branch: Option<Task<()>>,
     embedded: bool,
 }
@@ -218,7 +218,7 @@ impl BranchList {
             window,
             cx,
         );
-        this._subscriptions.push(cx.subscribe(&this.picker, |this, _, _, cx| {
+        this.subscriptions.push(cx.subscribe(&this.picker, |this, _, _, cx| {
             if !this.branch_filter_menu_open(cx) {
                 cx.emit(DismissEvent);
             }
@@ -226,6 +226,7 @@ impl BranchList {
         this
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new_inner_with_behavior(
         workspace: WeakEntity<Workspace>,
         repository: Option<Entity<Repository>>,
@@ -253,7 +254,7 @@ impl BranchList {
             Picker::list(delegate, window, cx)
                 .initial_width(width)
                 .show_scrollbar(true)
-                .when(embedded, |picker| picker.embedded())
+                .when(embedded, Picker::embedded)
         });
         let picker_focus_handle = picker.focus_handle(cx);
 
@@ -299,13 +300,7 @@ impl BranchList {
             })
         });
 
-        Self {
-            picker,
-            picker_focus_handle,
-            _subscriptions: subscriptions,
-            _load_default_branch: load_default_branch,
-            embedded,
-        }
+        Self { picker, picker_focus_handle, subscriptions, _load_default_branch: load_default_branch, embedded }
     }
 
     fn new_embedded(
@@ -320,7 +315,7 @@ impl BranchList {
         this.picker.update(cx, |picker, _| {
             picker.delegate.show_footer = show_footer;
         });
-        this._subscriptions.push(cx.subscribe(&this.picker, |_, _, _, cx| {
+        this.subscriptions.push(cx.subscribe(&this.picker, |_, _, _, cx| {
             cx.emit(DismissEvent);
         }));
         this
@@ -464,8 +459,7 @@ impl Entry {
         match self {
             Entry::Branch { branch, .. } => branch.name(),
             Entry::NewUrl { url, .. } => url.as_str(),
-            Entry::NewBranch { name, .. } => name.as_str(),
-            Entry::NewRemoteName { name, .. } => name.as_str(),
+            Entry::NewBranch { name, .. } | Entry::NewRemoteName { name, .. } => name.as_str(),
         }
     }
 }
@@ -504,7 +498,7 @@ impl Global for GlobalBranchFilter {}
 
 fn branch_filter_menu(
     branch_filter: BranchFilter,
-    focus_handle: FocusHandle,
+    focus_handle: &FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ContextMenu> {
@@ -691,6 +685,7 @@ struct DeleteBranchTooltip {
 }
 
 impl DeleteBranchTooltip {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         picker: Entity<Picker<BranchListDelegate>>,
         focus_handle: FocusHandle,
@@ -741,9 +736,8 @@ fn branch_matches_ref(branch: &Branch, branch_ref: &SharedString) -> bool {
     branch.ref_name.as_ref() == branch_ref.as_ref() || branch.name() == branch_ref.as_ref()
 }
 
-// Git branch names can't contain whitespace, so we replace spaces with dashes,
-// but we need to first trim because a branch name can't start or end with a
-// dash.
+// Branch names can't contain whitespace or start/end with a dash, so trim before
+// replacing spaces with dashes.
 pub(crate) fn normalize_branch_name(query: &str) -> String {
     query.trim().replace(' ', "-")
 }
@@ -776,9 +770,8 @@ fn sort_branch_entries(matches: &mut [Entry], branch_selection_context: Option<&
     });
 }
 
-// Tracked remote branches are:
-// - collapsed when checking out to avoid detaching HEAD.
-// - kept when selecting a diff base because they may point to a different commit.
+// Tracked remotes are collapsed when checking out to avoid detaching HEAD, but kept
+// when picking a diff base since they may point to a different commit.
 fn process_branches(branches: &Arc<[Branch]>, collapse_tracked_remotes: bool) -> Vec<Branch> {
     let mut result: Vec<Branch> = if collapse_tracked_remotes {
         let remote_upstreams: FxHashSet<_> = branches
@@ -863,14 +856,14 @@ impl BranchListDelegate {
     fn create_branch(
         &self,
         from_branch: Option<SharedString>,
-        new_branch_name: SharedString,
+        new_branch_name: &str,
         window: &Window,
         cx: &mut Context<Picker<Self>>,
     ) {
         let Some(repo) = self.repo.clone() else {
             return;
         };
-        let new_branch_name = normalize_branch_name(&new_branch_name);
+        let new_branch_name = normalize_branch_name(new_branch_name);
         let base_branch = from_branch.map(|b| b.to_string());
         cx.spawn(async move |_, cx| {
             repo.update(cx, |repo, _| repo.create_branch(new_branch_name, base_branch)).await??;
@@ -961,7 +954,7 @@ impl BranchListDelegate {
                         show_error_toast(
                             workspace,
                             delete_branch_command(is_remote, entry.name(), attempted_force),
-                            error,
+                            &error,
                             cx,
                         );
                     })?;
@@ -1033,7 +1026,7 @@ impl PickerDelegate for BranchListDelegate {
                 .w_full()
                 .min_w_0()
                 .when(editor_bottom, |this| {
-                    this.child(Divider::horizontal()).when_some(warning_banner(), |this, banner| this.child(banner))
+                    this.child(Divider::horizontal()).when_some(warning_banner(), ParentElement::child)
                 })
                 .child(h_flex().h_9().px_2p5().flex_none().overflow_hidden().child(editor.clone()).map(|this| {
                     let branch_filter = self.branch_filter;
@@ -1043,9 +1036,7 @@ impl PickerDelegate for BranchListDelegate {
                         PopoverMenu::new("branch-filter-menu")
                             .with_handle(self.branch_filter_menu_handle.clone())
                             .trigger_with_tooltip(self.branch_filter_trigger(), self.branch_filter_tooltip())
-                            .menu(move |window, cx| {
-                                Some(branch_filter_menu(branch_filter, focus_handle.clone(), window, cx))
-                            })
+                            .menu(move |window, cx| Some(branch_filter_menu(branch_filter, &focus_handle, window, cx)))
                             .map(|this| {
                                 if editor_bottom {
                                     this.anchor(gpui::Anchor::BottomRight)
@@ -1060,7 +1051,7 @@ impl PickerDelegate for BranchListDelegate {
                     )
                 }))
                 .when(editor_start, |this| {
-                    this.child(Divider::horizontal()).when_some(warning_banner(), |this, banner| this.child(banner))
+                    this.child(Divider::horizontal()).when_some(warning_banner(), ParentElement::child)
                 }),
         )
     }
@@ -1275,7 +1266,7 @@ impl PickerDelegate for BranchListDelegate {
             }
             Entry::NewBranch { name } => {
                 let from_branch = if secondary { self.default_branch.clone() } else { None };
-                self.create_branch(from_branch, name.into(), window, cx);
+                self.create_branch(from_branch, name.as_str(), window, cx);
             }
         }
 
@@ -1442,7 +1433,7 @@ impl PickerDelegate for BranchListDelegate {
                                         if let Some(current_branch) = self
                                             .repo
                                             .as_ref()
-                                            .and_then(|repo| repo.read(cx).branch.as_ref().map(|b| b.name()))
+                                            .and_then(|repo| repo.read(cx).branch.as_ref().map(Branch::name))
                                         {
                                             format!("Based off {current_branch}")
                                         } else {
@@ -1528,7 +1519,7 @@ impl PickerDelegate for BranchListDelegate {
                     ),
             )
             .when(!self.is_select_only() && !is_new_items && !is_head_branch, |this| {
-                let is_remote = entry.as_branch().is_some_and(|branch| branch.is_remote());
+                let is_remote = entry.as_branch().is_some_and(Branch::is_remote);
                 this.end_slot(deleted_branch_icon(ix, is_remote)).show_end_slot_on_hover()
             })
             .when_some(
@@ -1592,7 +1583,7 @@ impl PickerDelegate for BranchListDelegate {
                     });
 
                 let selected_branch = selected_entry.and_then(|entry| entry.as_branch());
-                let delete_label = if selected_branch.is_some_and(|branch| branch.is_remote()) {
+                let delete_label = if selected_branch.is_some_and(Branch::is_remote) {
                     "Delete Local Tracking Branch"
                 } else {
                     "Delete"
@@ -1660,7 +1651,7 @@ impl PickerDelegate for BranchListDelegate {
                     footer_container()
                         .gap_1()
                         .justify_end()
-                        .when_some(branch_from_default_button, |this, button| this.child(button))
+                        .when_some(branch_from_default_button, ParentElement::child)
                         .child(
                             Button::new("create-new-branch", "Create")
                                 .key_binding(

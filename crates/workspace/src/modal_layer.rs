@@ -29,9 +29,8 @@ pub enum DismissDecision {
     Pending,
 }
 
-// A modal that hosts a picker forwards its own focus handle to the inner picker,
-// so the modal layer recognizes a reopenable picker by focus identity rather than
-// requiring each modal wrapper to implement its own opt-in.
+// Picker modals forward their focus handle to the inner picker, so a reopenable picker is
+// recognized by focus identity without per-wrapper opt-in.
 #[derive(Default)]
 struct ReopenablePickerRegistry {
     handles: Vec<WeakFocusHandle>,
@@ -118,14 +117,11 @@ struct ActiveModal {
 
 pub(crate) struct ModalLayer {
     active_modal: Option<ActiveModal>,
-    // Kept alive (hidden) rather than dropped on dismissal so `ReopenLastPicker`
-    // can reveal it again with its exact prior state. Left intact across
+    // Hidden rather than dropped so `ReopenLastPicker` restores its exact state; kept across
     // non-reopenable modals (e.g. the command palette), which may trigger the reopen.
     stashed_modal: Option<Box<dyn ModalViewHandle>>,
-    // Set when a reveal was requested while another modal was still active (e.g. one
-    // that is dismissed only after the reopen action fires). The reveal
-    // then happens once that modal closes, so it doesn't matter whether the triggering
-    // modal is dismissed before or after the action dispatches.
+    // A reveal requested while another modal was active happens once it closes, so it doesn't
+    // matter whether the triggering modal is dismissed before or after the action.
     reveal_stash_when_free: bool,
     dismiss_on_focus_lost: bool,
 }
@@ -145,13 +141,8 @@ impl ModalLayer {
         Self { active_modal: None, stashed_modal: None, reveal_stash_when_free: false, dismiss_on_focus_lost: false }
     }
 
-    /// Toggles a modal of type `V`. If a modal of the same type is currently active,
-    /// it will be hidden. If a different modal is active, it will be replaced with the new one.
-    /// If no modal is active, the new modal will be shown.
-    ///
-    /// If closing the current modal fails (e.g., due to `on_before_dismiss` returning
-    /// `DismissDecision::Dismiss(false)` or `DismissDecision::Pending`), the new modal
-    /// will not be shown.
+    /// Hides a modal of the same type, else replaces the active one; nothing is shown if the
+    /// current modal refuses or defers dismissal.
     pub(crate) fn toggle_modal<V, B>(&mut self, window: &mut Window, cx: &mut Context<Self>, build_view: B)
     where
         V: ModalView,
@@ -226,13 +217,7 @@ impl ModalLayer {
         true
     }
 
-    /// Attempts to hide the currently active modal.
-    ///
-    /// The modal's `on_before_dismiss` method is called to determine if dismissal should proceed.
-    /// If dismissal is allowed, the modal is removed and focus is restored to the previously
-    /// focused element.
-    ///
-    /// Returns `true` if the modal was successfully hidden, `false` otherwise.
+    /// Subject to the modal's `on_before_dismiss`; restores focus to the previously focused element.
     pub(crate) fn hide_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(active_modal) = self.active_modal.as_mut() else {
             self.dismiss_on_focus_lost = false;

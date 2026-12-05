@@ -92,7 +92,7 @@ pub fn underline_y_offset(line_height: Pixels, ascent: Pixels, descent: Pixels) 
 /// The GPUI text rendering sub system.
 pub struct TextSystem {
     // lint: expect(module_cycle)
-    platform_text_system: Arc<dyn PlatformTextSystem>,
+    platform: Arc<dyn PlatformTextSystem>,
     font_ids_by_font: RwLock<FxHashMap<Font, Result<FontId>>>,
     font_metrics: RwLock<FxHashMap<FontId, FontMetrics>>,
     raster_bounds: RwLock<FxHashMap<RenderGlyphParams, Bounds<DevicePixels>>>,
@@ -106,7 +106,7 @@ impl TextSystem {
     // lint: expect(module_cycle)
     pub(crate) fn new(platform_text_system: Arc<dyn PlatformTextSystem>) -> Self {
         TextSystem {
-            platform_text_system,
+            platform: platform_text_system,
             font_metrics: RwLock::default(),
             raster_bounds: RwLock::default(),
             font_ids_by_font: RwLock::default(),
@@ -130,7 +130,7 @@ impl TextSystem {
             font_id
         } else {
             // lint: expect(module_cycle)
-            let font_id = self.platform_text_system.font_id(font);
+            let font_id = self.platform.font_id(font);
             self.font_ids_by_font.write().insert(font.clone(), clone_font_id_result(&font_id));
             font_id
         }
@@ -145,12 +145,7 @@ impl TextSystem {
         })
     }
 
-    /// Resolves the specified font, falling back to the default font stack if
-    /// the font fails to load.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the font and none of the fallbacks can be resolved.
+    /// Falls back to the default font stack; panics if none of them resolve.
     pub fn resolve_font(&self, font: &Font) -> FontId {
         if let Ok(font_id) = self.font_id(font) {
             return font_id;
@@ -168,9 +163,7 @@ impl TextSystem {
         );
     }
 
-    /// Get the bounding box for the given font and font size.
-    /// A font's bounding box is the smallest rectangle that could enclose all glyphs
-    /// in the font. superimposed over one another.
+    /// Smallest rectangle enclosing all of the font's glyphs superimposed.
     fn bounding_box(&self, font_id: FontId, font_size: Pixels) -> Bounds<Pixels> {
         self.read_metrics(font_id, |metrics| metrics.bounding_box(font_size))
     }
@@ -178,12 +171,12 @@ impl TextSystem {
     /// Get the advance width for the given character, in the given font and size.
     pub fn advance(&self, font_id: FontId, font_size: Pixels, ch: char) -> Result<Size<Pixels>> {
         let glyph_id = self
-            .platform_text_system
+            .platform
             // lint: expect(module_cycle)
             .glyph_for_char(font_id, ch)
             .with_context(|| format!("glyph not found for character '{ch}'"))?;
         // lint: expect(module_cycle)
-        let result = self.platform_text_system.advance(font_id, glyph_id)? / self.units_per_em(font_id) as f32;
+        let result = self.platform.advance(font_id, glyph_id)? / self.units_per_em(font_id) as f32;
 
         Ok(result * font_size)
     }
@@ -194,40 +187,29 @@ impl TextSystem {
         let mut buffer = [0; 4];
         let buffer = ch.encode_utf8(&mut buffer);
         // lint: expect(module_cycle)
-        self.platform_text_system.layout_line(buffer, font_size, &[FontRun { len: buffer.len(), font_id }]).width
+        self.platform.layout_line(buffer, font_size, &[FontRun { len: buffer.len(), font_id }]).width
     }
 
-    /// Returns the width of an `em`.
-    ///
-    /// Uses the width of the `m` character in the given font and size.
+    /// Width of `m`.
     pub fn em_width(&self, font_id: FontId, font_size: Pixels) -> Pixels {
         self.read_metrics(font_id, |metrics| metrics.em_width(font_size))
     }
 
-    /// Returns the advance width of an `em`.
-    ///
-    /// Uses the advance width of the `m` character in the given font and size.
+    /// Advance width of `m`.
     pub fn em_advance(&self, font_id: FontId, font_size: Pixels) -> Pixels {
         self.read_metrics(font_id, |metrics| metrics.em_advance(font_size))
     }
 
-    /// Returns the width of an `ch`.
-    ///
-    /// Uses the width of the `0` character in the given font and size.
+    /// Width of `0`.
     pub fn ch_width(&self, font_id: FontId, font_size: Pixels) -> Pixels {
         self.read_metrics(font_id, |metrics| metrics.ch_width(font_size))
     }
 
-    /// Returns the advance width of an `ch`.
-    ///
-    /// Uses the advance width of the `0` character in the given font and size.
+    /// Advance width of `0`.
     pub fn ch_advance(&self, font_id: FontId, font_size: Pixels) -> Pixels {
         self.read_metrics(font_id, |metrics| metrics.ch_advance(font_size))
     }
 
-    /// Get the number of font size units per 'em square',
-    /// Per MDN: "an abstract square whose height is the intended distance between
-    /// lines of type in the same type size".
     fn units_per_em(&self, font_id: FontId) -> u32 {
         self.read_metrics(font_id, |metrics| metrics.units_per_em)
     }
@@ -251,15 +233,15 @@ impl TextSystem {
         } else {
             let mut lock = RwLockUpgradableReadGuard::upgrade(lock);
             // lint: expect(module_cycle)
-            let metrics = lock.entry(font_id).or_insert_with(|| self.platform_text_system.font_metrics(font_id));
+            let metrics = lock.entry(font_id).or_insert_with(|| self.platform.font_metrics(font_id));
             read(metrics)
         }
     }
 
     /// Returns a handle to a line wrapper, for the given font and font size.
-    pub fn line_wrapper(self: &Arc<Self>, font: Font, font_size: Pixels) -> LineWrapperHandle {
+    pub fn line_wrapper(self: &Arc<Self>, font: &Font, font_size: Pixels) -> LineWrapperHandle {
         let lock = &mut self.wrapper_pool.lock();
-        let font_id = self.resolve_font(&font);
+        let font_id = self.resolve_font(font);
         let char_widths = lock.entry(FontIdWithSize { font_id, font_size }).or_default().pop().unwrap_or_default();
         let wrapper = LineWrapper::new(font_id, font_size, Arc::clone(self), char_widths);
 
@@ -274,7 +256,7 @@ impl TextSystem {
         } else {
             let mut raster_bounds = RwLockUpgradableReadGuard::upgrade(raster_bounds);
             // lint: expect(module_cycle)
-            let bounds = self.platform_text_system.glyph_raster_bounds(params)?;
+            let bounds = self.platform.glyph_raster_bounds(params)?;
             raster_bounds.insert(params.clone(), bounds);
             Ok(bounds)
         }
@@ -283,13 +265,13 @@ impl TextSystem {
     pub(crate) fn rasterize_glyph(&self, params: &RenderGlyphParams) -> Result<(Size<DevicePixels>, Vec<u8>)> {
         let raster_bounds = self.raster_bounds(params)?;
         // lint: expect(module_cycle)
-        self.platform_text_system.rasterize_glyph(params, raster_bounds)
+        self.platform.rasterize_glyph(params, raster_bounds)
     }
 
     /// Returns the dilation level to use for a glyph painted in the given color.
     pub(crate) fn glyph_dilation_for_color(&self, color: Hsla) -> u8 {
         // lint: expect(module_cycle)
-        self.platform_text_system.glyph_dilation_for_color(color)
+        self.platform.glyph_dilation_for_color(color)
     }
 }
 
@@ -307,7 +289,7 @@ impl WindowTextSystem {
     pub(crate) fn new(text_system: Arc<TextSystem>) -> Self {
         Self {
             line_layout_cache: LineLayoutCache::new(
-                Arc::clone(&text_system.platform_text_system),
+                Arc::clone(&text_system.platform),
                 Arc::clone(&text_system.font_generation),
             ),
             font_runs_buffer: Cell::default(),
@@ -327,12 +309,7 @@ impl WindowTextSystem {
         self.line_layout_cache.truncate_layouts(index);
     }
 
-    /// Shape the given line, at the given font_size, for painting to the screen.
-    /// Subsets of the line can be styled independently with the `runs` parameter.
-    ///
-    /// Note that this method can only shape a single line of text. It will panic
-    /// if the text contains newlines. If you need to shape multiple lines of text,
-    /// use [`Self::shape_text`] instead.
+    /// Panics if the text contains newlines; use [`Self::shape_text`] for multiple lines.
     pub fn shape_line(
         &self,
         text: SharedString,
@@ -345,9 +322,8 @@ impl WindowTextSystem {
         ShapedLine { layout, text, decoration_runs }
     }
 
-    /// Lay a line out on a grid of the first run's `m` advance, one cell per
-    /// character, without shaping it. For text too small to read, painted
-    /// with [`ShapedLine::paint_blocks`].
+    /// One cell of the first run's `m` advance per character, unshaped, for text too small to read;
+    /// painted with [`ShapedLine::paint_blocks`].
     pub fn layout_monospace_line(&self, text: SharedString, font_size: Pixels, runs: &[TextRun]) -> ShapedLine {
         let font_id = runs.first().map_or(FontId(0), |run| self.resolve_font(&run.font));
         let advance = self.em_layout_width(font_id, font_size);
@@ -363,9 +339,6 @@ impl WindowTextSystem {
         ShapedLine { layout, decoration_runs: decoration_runs(runs), text }
     }
 
-    /// Shape a multi line string of text, at the given font_size, for painting to the screen.
-    /// Subsets of the text can be styled independently with the `runs` parameter.
-    /// If `wrap_width` is provided, the line breaks will be adjusted to fit within the given width.
     pub(crate) fn shape_text(
         &self,
         text: SharedString,
@@ -483,10 +456,7 @@ impl WindowTextSystem {
         self.line_layout_cache.shaped_line_count()
     }
 
-    /// Layout the given line of text, at the given font_size.
-    /// Subsets of the line can be styled independently with the `runs` parameter.
-    /// Generally, you should prefer to use [`Self::shape_line`] instead, which
-    /// can be painted directly.
+    /// Prefer [`Self::shape_line`], which can be painted directly.
     pub fn layout_line<Text>(
         &self,
         text: Text,
@@ -710,11 +680,7 @@ pub struct TextRun {
 #[repr(C)]
 pub struct GlyphId(pub u32);
 
-/// Parameters for rendering a glyph, used as cache keys for raster bounds.
-///
-/// This struct identifies a specific glyph rendering configuration including
-/// font, size, subpixel positioning, and scale factor. It's used to look up
-/// cached raster bounds and sprite atlas entries.
+/// Glyph rendering configuration, the cache key for raster bounds and sprite atlas entries.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderGlyphParams {
     pub font_id: FontId,
@@ -743,9 +709,7 @@ impl Hash for RenderGlyphParams {
 /// The configuration details for identifying a specific font.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Font {
-    /// The font family name.
-    ///
-    /// The special name ".SystemUIFont" is used to identify the system UI font, which varies based on platform.
+    /// ".SystemUIFont" names the platform's system UI font.
     pub family: SharedString,
 
     /// The font features to use.

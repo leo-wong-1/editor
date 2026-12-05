@@ -22,13 +22,13 @@ use crate::ImageView;
 
 pub struct ImageInfo {
     metadata: Option<ImageMetadata>,
-    _observe_active_image: Option<Subscription>,
+    observe_active_image: Option<Subscription>,
     observe_image_item: Option<Subscription>,
 }
 
 impl ImageInfo {
     pub const fn new(_workspace: &Workspace) -> Self {
-        Self { metadata: None, _observe_active_image: None, observe_image_item: None }
+        Self { metadata: None, observe_active_image: None, observe_image_item: None }
     }
 
     fn update_metadata(&mut self, image_view: &Entity<ImageView>, cx: &mut Context<Self>) {
@@ -85,13 +85,13 @@ impl StatusItemView for ImageInfo {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self._observe_active_image = None;
+        self.observe_active_image = None;
         self.observe_image_item = None;
 
         if let Some(image_view) = active_pane_item.and_then(|item| item.act_as::<ImageView>(cx)) {
             self.update_metadata(&image_view, cx);
 
-            self._observe_active_image = Some(cx.observe(&image_view, |this, view, cx| {
+            self.observe_active_image = Some(cx.observe(&image_view, |this, view, cx| {
                 this.update_metadata(&view, cx);
             }));
         } else {

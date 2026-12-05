@@ -1,5 +1,4 @@
-//! Shared motion math and global timing (`motion`): friction-style `Decay` for
-//! surfaces, and a closed-form spring for motion that must keep velocity across
+//! Motion math and global timing: `Decay` for surfaces, a closed-form spring where velocity must survive
 //! retargets (the cursor trail). Callers own their state and frame loop.
 
 const CRITICAL_DAMPING_TOLERANCE: f32 = 1e-4;
@@ -8,10 +7,7 @@ const DECAY_TIME_CONSTANTS_TO_95: f32 = 2.995_732_3;
 /// ω·t at which a critically damped spring released at rest is ~95% there.
 const CRITICAL_OMEGA_T_TO_95: f32 = 4.743_864_4;
 
-/// The physical parameters of a damped harmonic oscillator.
-///
-/// `stiffness` and `mass` must be finite and positive. `damping` must be finite
-/// and non-negative.
+/// `stiffness` and `mass` must be finite and positive; `damping` finite and non-negative.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringConfig {
     /// The spring stiffness, conventionally written as $k$.
@@ -44,10 +40,8 @@ impl SpringConfig {
         (natural_frequency, damping_ratio)
     }
 
-    /// Advances a spring toward a target that remains fixed for `delta_time`.
-    ///
-    /// This analytic step is independent of frame rate and preserves velocity,
-    /// allowing an interrupted spring to be retargeted without restarting it.
+    /// Analytic, frame-rate independent step that preserves velocity, so an interrupted spring can be
+    /// retargeted without restarting.
     pub fn step(&self, state: SpringState, target: f32, delta_time: f32) -> SpringState {
         let propagator = self.propagator(delta_time);
         let displacement = state.position - target;
@@ -108,8 +102,7 @@ impl SpringConfig {
     }
 }
 
-/// Friction-style deceleration: exponential decay toward the target, fastest at
-/// the start and slowing like a flung scroll, never overshooting. Frame-rate
+/// Exponential decay toward the target like a flung scroll, never overshooting. Frame-rate
 /// independent; a retarget just continues from the current position.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decay {
@@ -138,9 +131,8 @@ impl Decay {
     }
 }
 
-/// Global motion tuning, like a theme for timing. Durations are seconds for a
-/// motion to cover ~95% of its distance; every animation derives from `BASE`
-/// through a ratio, so retuning `BASE` rescales all of them together.
+/// Durations are seconds to cover ~95% of the distance; all derive from `BASE` by ratio, so retuning
+/// `BASE` rescales every animation together.
 pub mod motion {
     use super::Decay;
 

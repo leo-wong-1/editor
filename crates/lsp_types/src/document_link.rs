@@ -55,11 +55,7 @@ pub struct DocumentLink {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<Uri>,
 
-    /// The tooltip text when you hover over this link.
-    ///
-    /// If a tooltip is provided, is will be displayed in a string that includes instructions on how to
-    /// trigger the link, such as `{0} (ctrl + click)`. The specific instructions vary depending on OS,
-    /// user settings, and localization.
+    /// Displayed with OS-specific trigger instructions, such as `{0} (ctrl + click)`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<String>,
 

@@ -1,7 +1,5 @@
-//! Lexes the sources in `assets/<grammar>/` with that bundled grammar and compares
-//! each with the token dump next to it (`<source>.tokens`).
-//!
-//! `LEXER_TEST_UPDATE=1 cargo test -p lexer_test` rewrites the dumps; review the diff.
+//! Lexes `assets/<grammar>/` sources and compares each with its `<source>.tokens` dump;
+//! `LEXER_TEST_UPDATE=1 cargo test -p lexer_test` rewrites the dumps.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -22,9 +20,8 @@ fn sorted_entries(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// One line per token: its capture (`-` for none), its text, then what else
-/// it carries (a class other than code, a bracket side, a definition). The
-/// parts another grammar lexed follow, as `embed <grammar> <byte range>`.
+/// One line per token: capture (`-` for none), text, then class, bracket side or definition;
+/// parts another grammar lexed follow as `embed <grammar> <byte range>`.
 fn dump(grammar: &lexer::Grammar, source: &str) -> String {
     let captures = lexer::captures();
     let mut out = String::new();

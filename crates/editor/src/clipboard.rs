@@ -133,10 +133,7 @@ impl Editor {
                             };
 
                         let (range, to_insert) = if selection.is_empty() && handle_entire_lines && entire_line {
-                            // If the corresponding selection was empty when this slice of the
-                            // clipboard text was written, then the entire line containing the
-                            // selection was copied. If this selection is also currently empty,
-                            // then paste the line before the current line of the buffer.
+                            // An empty selection at copy time copied the whole line; paste it above the current line.
                             let column = selection.start.to_point(&snapshot).column as usize;
                             let line_start = selection.start - column;
                             (line_start..line_start, Cow::Borrowed(to_insert))
@@ -188,10 +185,8 @@ impl Editor {
 
                     let mut edits = Vec::new();
 
-                    // When pasting text without metadata (e.g. copied from an
-                    // external editor using multiple cursors) and the number of
-                    // lines matches the number of selections, distribute one
-                    // line per cursor instead of pasting the whole text at each.
+                    // Text without metadata (e.g. from another editor's multi-cursor copy) whose line count matches the
+                    // selections is distributed one line per cursor.
                     let lines: Vec<&str> = clipboard_text.split('\n').collect();
                     let distribute_lines = old_selections.len() > 1 && lines.len() == old_selections.len();
 
@@ -219,7 +214,7 @@ impl Editor {
                 });
 
                 this.change_selections(SelectionEffects::default(), window, cx, |s| {
-                    s.select_anchors(selection_anchors);
+                    s.select_anchors(&selection_anchors);
                 });
             }
 
@@ -314,7 +309,7 @@ impl Editor {
             .into_iter()
             .map(|selection| selection.start..selection.end)
             .collect();
-        self.insert_snippet(&insertion_ranges, snippet, window, cx);
+        self.insert_snippet(&insertion_ranges, &snippet, window, cx);
     }
 
     pub(super) fn cut_common(
@@ -632,9 +627,6 @@ fn edit_for_markdown_paste<'a>(
     (range, new_text)
 }
 
-/// Returns a filename of the form `image.{extension}` (or `image_{N}.{extension}`
-/// if taken) that does not collide with an existing entry in `dir_rel_path`,
-/// along with the full path of the candidate file.
 fn unused_image_path(
     dir_rel_path: &RelPath,
     extension: &str,
@@ -652,9 +644,7 @@ fn unused_image_path(
     }
 }
 
-/// Whether `text` consists solely of a single URL, as opposed to merely
-/// starting with a scheme-like prefix (e.g. a commit message like
-/// `editor: Fix ...`, which `url::Url::parse` would accept).
+/// `url::Url::parse` alone would accept scheme-like prefixes such as a commit message `editor: Fix ...`.
 fn is_standalone_url(text: &str) -> bool {
     let mut finder = linkify::LinkFinder::new();
     finder.kinds(&[linkify::LinkKind::Url]);

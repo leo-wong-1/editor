@@ -89,12 +89,7 @@ macro_rules! lsp_notification {
     };
 }
 
-/// The base protocol now offers support for request cancellation. To cancel a request,
-/// a notification message with the following properties is sent:
-///
-/// A request that got canceled still needs to return from the server and send a response back.
-/// It can not be left open / hanging. This is in line with the JSON RPC protocol that requires
-/// that every request sends a response back. In addition it allows for returning partial results on cancel.
+/// A canceled request must still send a response, possibly with partial results.
 #[derive(Debug)]
 pub struct Cancel(!);
 
@@ -113,11 +108,7 @@ impl Notification for SetTrace {
     const METHOD: &'static str = "$/setTrace";
 }
 
-/// A notification to log the trace of the server’s execution.
-/// The amount and content of these notifications depends on the current trace configuration.
-///
-/// `LogTrace` should be used for systematic trace reporting. For single debugging messages,
-/// the server should send `LogMessage` notifications.
+/// For systematic trace reporting; single debugging messages go through `LogMessage`.
 #[derive(Debug)]
 pub struct LogTrace(!);
 
@@ -126,10 +117,7 @@ impl Notification for LogTrace {
     const METHOD: &'static str = "$/logTrace";
 }
 
-/// The initialized notification is sent from the client to the server after the client received
-/// the result of the initialize request but before the client is sending any other request or
-/// notification to the server. The server can use the initialized notification for example to
-/// dynamically register capabilities.
+/// Sent after the initialize result and before any other message; servers may register capabilities here.
 #[derive(Debug)]
 pub struct Initialized(!);
 
@@ -138,9 +126,7 @@ impl Notification for Initialized {
     const METHOD: &'static str = "initialized";
 }
 
-/// A notification to ask the server to exit its process.
-/// The server should exit with success code 0 if the shutdown request has been received before;
-/// otherwise with error code 1.
+/// The server exits with code 0 if shutdown was received before, otherwise with code 1.
 #[derive(Debug)]
 pub struct Exit(!);
 
@@ -177,9 +163,7 @@ impl Notification for DidChangeConfiguration {
     const METHOD: &'static str = "workspace/didChangeConfiguration";
 }
 
-/// The document open notification is sent from the client to the server to signal newly opened text documents.
-/// The document's truth is now managed by the client and the server must not try to read the document's truth
-/// using the document's uri.
+/// The client now owns the document's truth; the server must not read it through its uri.
 #[derive(Debug)]
 pub struct DidOpenTextDocument(!);
 
@@ -198,9 +182,7 @@ impl Notification for DidChangeTextDocument {
     const METHOD: &'static str = "textDocument/didChange";
 }
 
-/// The document close notification is sent from the client to the server when the document got closed in the client.
-/// The document's truth now exists where the document's uri points to (e.g. if the document's uri is a file uri
-/// the truth now exists on disk).
+/// The document's truth now lives where its uri points to, e.g. on disk.
 #[derive(Debug)]
 pub struct DidCloseTextDocument(!);
 
@@ -218,10 +200,7 @@ impl Notification for DidSaveTextDocument {
     const METHOD: &'static str = "textDocument/didSave";
 }
 
-/// The watched files notification is sent from the client to the server when the client detects changes to files and folders
-/// watched by the language client (note although the name suggest that only file events are sent it is about file system events which include folders as well).
-/// It is recommended that servers register for these file system events using the registration mechanism.
-/// In former implementations clients pushed file events without the server actively asking for it.
+/// Covers file system events for folders as well, despite the name.
 #[derive(Debug)]
 pub struct DidChangeWatchedFiles(!);
 
@@ -288,7 +267,7 @@ impl Notification for WorkDoneProgressCancel {
     const METHOD: &'static str = "window/workDoneProgress/cancel";
 }
 
-/// The did rename files notification is sent from the client to the server when files were renamed from within the client.
+/// Sent when files were renamed from within the client.
 #[derive(Debug)]
 pub struct DidRenameFiles(!);
 

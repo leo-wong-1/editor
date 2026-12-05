@@ -13,9 +13,8 @@ pub(crate) enum IsOnlyInstance {
     No,
 }
 
-/// Takes an exclusive `flock` on `<state_dir>/ed.lock`. The lock lives under
-/// this app's own state directory, so it is per user (or per `--user-data-dir`)
-/// and never collides with an upstream ed instance.
+/// The lock lives under this app's own state directory, so it is per user
+/// (or per `--user-data-dir`) and never collides with an upstream instance.
 pub(crate) fn ensure_only_instance() -> IsOnlyInstance {
     let path = app_paths::state_dir().join(format!("{}.lock", app_paths::APP_NAME));
     let file = match fs::create_dir_all(app_paths::state_dir())

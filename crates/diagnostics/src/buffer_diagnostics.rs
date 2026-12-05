@@ -88,16 +88,12 @@ actions!(
     ]
 );
 
-/// The `BufferDiagnosticsEditor` is meant to be used when dealing specifically
-/// with diagnostics for a single buffer, as only the excerpts of the buffer
-/// where diagnostics are available are displayed.
+/// Shows only the excerpts of a single buffer where diagnostics are available.
 pub(crate) struct BufferDiagnosticsEditor {
     project: Entity<Project>,
     focus_handle: FocusHandle,
     editor: Entity<Editor>,
-    /// The current diagnostic entries in the `BufferDiagnosticsEditor`. Used to
-    /// allow quick comparison of updated diagnostics, to confirm if anything
-    /// has changed.
+    /// Kept to cheaply tell whether updated diagnostics changed anything.
     diagnostics: Vec<DiagnosticEntry<Anchor>>,
     /// The blocks used to display the diagnostics' content in the editor, next
     /// to the excerpts where the diagnostic originated.
@@ -147,10 +143,7 @@ impl BufferDiagnosticsEditor {
                     paths,
                     language_server_id,
                 }
-                    // When diagnostics have been updated, the
-                    // `BufferDiagnosticsEditor` should update its state only if
-                    // one of the paths matches its `project_path`, otherwise
-                    // the event should be ignored.
+                    // Ignore updates for paths other than ours.
                     if paths.contains(&buffer_diagnostics_editor.project_path) => {
                         buffer_diagnostics_editor.update_diagnostic_summary(cx);
 
@@ -196,9 +189,7 @@ impl BufferDiagnosticsEditor {
             cx.emit(event.clone());
 
             match event {
-                // If the user tries to focus on the editor but there's actually
-                // no excerpts for the buffer, focus back on the
-                // `BufferDiagnosticsEditor` instance.
+                // Nothing to edit in an empty multibuffer, so keep focus on the view itself.
                 EditorEvent::Focused => {
                     if buffer_diagnostics_editor.multibuffer.read(cx).is_empty() {
                         window.focus(&buffer_diagnostics_editor.focus_handle, cx);
@@ -232,16 +223,11 @@ impl BufferDiagnosticsEditor {
     }
 
     fn deploy(workspace: &mut Workspace, _: &DeployCurrentFile, window: &mut Window, cx: &mut Context<Workspace>) {
-        // Determine the currently opened path by finding the active editor and
-        // finding the project path for the buffer.
-        // If there's no active editor with a project path, avoiding deploying
-        // the buffer diagnostics view.
+        // Deploy only when the active editor has a project path.
         if let Some(editor) = workspace.active_item_as::<Editor>(cx)
             && let Some(project_path) = editor.read(cx).active_project_path(cx)
         {
-            // Check if there's already a `BufferDiagnosticsEditor` tab for this
-            // same path, and if so, focus on that one instead of creating a new
-            // one.
+            // Focus an existing tab for this path instead of opening a duplicate.
             let existing_editor = workspace
                 .items_of_type::<BufferDiagnosticsEditor>(cx)
                 .find(|editor| editor.read(cx).project_path == project_path);
@@ -317,10 +303,7 @@ impl BufferDiagnosticsEditor {
         let max_severity = lsp_types::DiagnosticSeverity::WARNING;
 
         cx.spawn_in(window, async move |buffer_diagnostics_editor, cx| {
-            // Fetch the diagnostics for the whole of the buffer
-            // (`Point::zero()..buffer_snapshot.max_point()`) so we can confirm
-            // if the diagnostics changed, if it didn't, early return as there's
-            // nothing to update.
+            // Compare the whole buffer's diagnostics and return early if unchanged.
             let diagnostics = buffer_snapshot
                 .diagnostics_in_range::<_, Anchor>(Point::zero()..buffer_snapshot_max, false)
                 .collect::<Vec<_>>();
@@ -349,9 +332,7 @@ impl BufferDiagnosticsEditor {
 
             let mut blocks: Vec<DiagnosticBlock> = Vec::new();
             for (_, group) in grouped {
-                // If the minimum severity of the group is higher than the
-                // maximum severity, or it doesn't even have severity, skip this
-                // group.
+                // Skip groups with no severity or none at or above the maximum severity.
                 if group.iter().map(|d| d.diagnostic.severity).min().is_none_or(|severity| severity > max_severity) {
                     continue;
                 }
@@ -360,22 +341,17 @@ impl BufferDiagnosticsEditor {
                     buffer_diagnostics_editor.read_with(cx, |b, cx| Arc::clone(b.project.read(cx).languages())).ok();
 
                 let diagnostic_blocks = cx.update(|_window, cx| {
+                    let diagnostics_editor: Arc<dyn DiagnosticsEditor> = Arc::new(buffer_diagnostics_editor.clone());
                     DiagnosticRenderer::diagnostic_blocks_for_group(
-                        group,
+                        &group,
                         buffer_snapshot.buffer_id(),
-                        Some(Arc::new(buffer_diagnostics_editor.clone())),
-                        languages,
+                        Some(&diagnostics_editor),
+                        languages.as_ref(),
                         cx,
                     )
                 })?;
 
-                // For each of the diagnostic blocks to be displayed in the
-                // editor, figure out its index in the list of blocks.
-                //
-                // The following rules are used to determine the order:
-                // 1. Blocks with a lower start position should come first.
-                // 2. If two blocks have the same start position, the one with
-                // the higher end position should come first.
+                // Order blocks by start ascending, then by end descending.
                 for diagnostic_block in diagnostic_blocks {
                     let index = blocks.partition_point(|probe| {
                         match probe.initial_range.start.cmp(&diagnostic_block.initial_range.start) {
@@ -389,11 +365,7 @@ impl BufferDiagnosticsEditor {
                 }
             }
 
-            // Build the excerpt ranges for this specific buffer's diagnostics,
-            // so those excerpts can later be used to update the excerpts shown
-            // in the editor.
-            // This is done by iterating over the list of diagnostic blocks and
-            // determine what range does the diagnostic block span.
+            // Excerpt ranges spanned by the diagnostic blocks, used to update the editor's excerpts.
             let mut excerpt_ranges: Vec<ExcerptRange<_>> = Vec::new();
 
             for diagnostic_block in &blocks {
@@ -425,14 +397,12 @@ impl BufferDiagnosticsEditor {
             // Finally, update the editor's content with the new excerpt ranges
             // for this editor, as well as the diagnostic blocks.
             buffer_diagnostics_editor.update_in(cx, |buffer_diagnostics_editor, window, cx| {
-                // Remove the list of `CustomBlockId` from the editor's display
-                // map, ensuring that if any diagnostics have been solved, the
-                // associated block stops being shown.
+                // Remove the previous blocks so resolved diagnostics stop showing.
                 let block_ids = buffer_diagnostics_editor.blocks.clone();
 
                 buffer_diagnostics_editor.editor.update(cx, |editor, cx| {
                     editor.display_map.update(cx, |display_map, cx| {
-                        display_map.remove_blocks(block_ids.into_iter().collect(), cx);
+                        display_map.remove_blocks(&block_ids.into_iter().collect(), cx);
                     });
                 });
 
@@ -445,10 +415,10 @@ impl BufferDiagnosticsEditor {
                     .collect();
                 buffer_diagnostics_editor.multibuffer.update(cx, |multibuffer, cx| {
                     multibuffer.set_excerpt_ranges_for_path(
-                        PathKey::for_buffer(&buffer, cx),
+                        &PathKey::for_buffer(&buffer, cx),
                         buffer.clone(),
                         &buffer_snapshot,
-                        excerpt_ranges.clone(),
+                        &excerpt_ranges,
                         cx,
                     )
                 });
@@ -479,10 +449,7 @@ impl BufferDiagnosticsEditor {
                     }
                 }
 
-                // Build new diagnostic blocks to be added to the editor's
-                // display map for the new diagnostics. Update the `blocks`
-                // property before finishing, to ensure the blocks are removed
-                // on the next execution.
+                // Store the new block ids so the next update can remove them.
                 let editor_blocks = anchor_ranges.into_iter().zip(blocks).map(|(anchor, block)| {
                     let editor = buffer_diagnostics_editor.editor.downgrade();
 
@@ -527,9 +494,7 @@ impl BufferDiagnosticsEditor {
     }
 
     fn focus_in(&self, window: &mut Window, cx: &mut Context<Self>) {
-        // If the `BufferDiagnosticsEditor` is focused and the multibuffer is
-        // not empty, focus on the editor instead, which will allow the user to
-        // start interacting and editing the buffer's contents.
+        // Forward focus to the editor when there is content to edit.
         if self.focus_handle.is_focused(window) && !self.multibuffer.read(cx).is_empty() {
             self.editor.focus_handle(cx).focus(window, cx);
         }

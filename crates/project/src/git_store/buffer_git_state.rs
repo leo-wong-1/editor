@@ -40,28 +40,15 @@ pub(super) struct BufferGitState {
     conflict_updated_futures: Vec<oneshot::Sender<()>>,
     recalculating: (watch::Sender<bool>, watch::Receiver<bool>),
 
-    /// These operation counts are used to ensure that head and index text
-    /// values read from the git repository are up-to-date with any hunk staging
-    /// operations that have been performed on the BufferDiff.
-    ///
-    /// The operation count is incremented immediately when the user initiates a
-    /// hunk stage/unstage operation. Then, upon finishing writing the new index
-    /// text do disk, the `operation count as of write` is updated to reflect
-    /// the operation count that prompted the write.
+    /// Keeps head/index text read from git consistent with hunk staging: bumped when a stage/unstage
+    /// starts, and `_as_of_write` records the count that prompted each finished index write.
     pub(super) hunk_staging_operation_count: usize,
     pub(super) hunk_staging_operation_count_as_of_write: usize,
 
     pub(super) head_text: Option<Arc<str>>,
     pub(super) index_text: Option<Arc<str>>,
-    /// The optimistic, in-flight index state: the sole input to the index write,
-    /// expressed relative to the currently-loaded index text (`I0`). Never shown
-    /// to any view (views use per-diff pending hunks). Cleared when a
-    /// recalculation settles.
-    ///
-    /// `I0` is immutable for the lifetime of any pending edit (the index text
-    /// buffer is only fast-forwarded when a recalculation settles, which clears
-    /// this state in the same update), so byte offsets stay valid for the whole
-    /// window.
+    /// Optimistic in-flight index state, the sole input to the index write, relative to the loaded index
+    /// text; that text only advances when a recalculation settles and clears this, so offsets stay valid.
     pending_index_edits: Option<Vec<(Range<usize>, Arc<str>)>>,
     pub(super) oid_texts: FxHashMap<git::Oid, Arc<str>>,
     head_text_buffer: WeakEntity<Buffer>,
@@ -74,9 +61,7 @@ pub(super) struct BufferGitState {
     language_changed: bool,
 }
 
-/// Whether a diff against the HEAD text can show deleted lines, which then need
-/// syntax highlighting. When the buffer still matches HEAD there are no hunks,
-/// so parsing HEAD would only duplicate the buffer's own syntax tree.
+/// When the buffer still matches HEAD there are no hunks, so parsing HEAD would only duplicate the buffer's tree.
 fn head_text_shows_deletions(buffer_text: &Rope, head_text: Option<&str>) -> bool {
     head_text.is_some_and(|head_text| !buffer_text.chunks().equals_str(head_text))
 }
@@ -117,12 +102,12 @@ impl DiffOperations for GitDiffOperations {
         let result = self.project.update(cx, |project, cx| match self.kind {
             DiffKind::Unstaged => {
                 let buffer = buffer.context("unstaged diff has no worktree buffer")?;
-                project.stage_hunks(buffer, diff, buffer_ranges, cx)
+                project.stage_hunks(buffer, diff, &buffer_ranges, cx)
             }
             DiffKind::Uncommitted => {
                 let buffer = buffer.context("uncommitted diff has no worktree buffer")?;
                 let secondary_diff = diff.read(cx).secondary_diff().context("diff has no unstaged secondary")?;
-                project.stage_hunks(buffer, secondary_diff, buffer_ranges, cx)
+                project.stage_hunks(buffer, secondary_diff, &buffer_ranges, cx)
             }
             DiffKind::SinceOid(..) => Ok(()),
         });
@@ -139,7 +124,7 @@ impl DiffOperations for GitDiffOperations {
         let result = self.project.update(cx, |project, cx| match self.kind {
             DiffKind::Uncommitted => {
                 let buffer = buffer.context("uncommitted diff has no worktree buffer")?;
-                project.unstage_uncommitted_hunks(buffer, diff, buffer_ranges, cx)
+                project.unstage_uncommitted_hunks(buffer, diff, &buffer_ranges, cx)
             }
             DiffKind::Unstaged | DiffKind::SinceOid(..) => Ok(()),
         });
@@ -205,6 +190,7 @@ impl BufferGitState {
         buffer
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(super) fn buffer_language_changed(&mut self, buffer: Entity<Buffer>, cx: &Context<Self>) {
         self.language = buffer.read(cx).language().cloned();
         self.language_changed = true;
@@ -267,11 +253,8 @@ impl BufferGitState {
         self.oid_diffs.get(&oid).and_then(WeakEntity::upgrade)
     }
 
-    /// Whether the index text is known to match the committed text, without
-    /// comparing their contents. Always true when both texts were set by a
-    /// single `DiffBasesChange::Both`, which shares one allocation between
-    /// them. May be false even when the contents are equal, if the texts were
-    /// loaded separately.
+    /// True when both texts came from one `DiffBasesChange::Both` (shared allocation); may be false
+    /// for equal contents loaded separately.
     fn index_matches_head(&self) -> bool {
         match (self.index_text.as_ref(), self.head_text.as_ref()) {
             (Some(index), Some(head)) => Arc::ptr_eq(index, head),
@@ -583,12 +566,8 @@ impl BufferGitState {
             }
 
             let cancel = this.update(cx, |this, _| {
-                // This checks whether all pending stage/unstage operations
-                // have quiesced (i.e. both the corresponding write and the
-                // read of that write have completed). If not, then we cancel
-                // this recalculation attempt to avoid invalidating pending
-                // state too quickly; another recalculation will come along
-                // later and clear the pending state once the state of the index has settled.
+                // Wait until pending stage/unstage writes and their re-reads finish, so pending state isn't
+                // invalidated too early; a later recalculation clears it once the index settles.
                 if this.hunk_staging_operation_count > prev_hunk_staging_operation_count {
                     this.recalculating.0.send(false).ok();
                     true

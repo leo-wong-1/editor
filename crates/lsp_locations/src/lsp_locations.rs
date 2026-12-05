@@ -45,6 +45,7 @@ use language::Buffer;
 use language::HighlightId;
 use language::LanguageAwareStyling;
 use language::Location;
+use path::rel_path::RelPath;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::LocationLink;
@@ -72,9 +73,8 @@ use workspace::Workspace;
 use workspace::notifications::NotificationId;
 use workspace::pane::NavigationEntry;
 
-/// Handles the navigation actions on full editors, ahead of the editor's own handlers. When
-/// the action resolves to [`OpenResultsIn::Picker`], we open the filterable picker; otherwise
-/// we `cx.propagate()` so the editor's own handler runs and builds a multibuffer.
+/// Runs ahead of the editor's handlers: opens the picker for [`OpenResultsIn::Picker`], otherwise
+/// propagates so the editor builds a multibuffer.
 pub fn init(editor_actions: &mut ActionTable<Editor>) {
     let is_full = |editor: &Editor, _: &App| editor.mode().is_full();
     editor_actions.add_if(is_full, |editor, action: &GoToDefinition, window, cx| {
@@ -91,9 +91,7 @@ pub fn init(editor_actions: &mut ActionTable<Editor>) {
     });
 }
 
-/// Either opens the picker for the editor, or propagates the action so the
-/// editor's built-in (multibuffer) handler runs. A `None` argument falls back to
-/// opening the multibuffer.
+/// A `None` argument falls back to the multibuffer.
 fn handle_nav_action(
     open_results_in: Option<OpenResultsIn>,
     kind: LspPickerKind,
@@ -112,10 +110,8 @@ fn handle_nav_action(
     workspace.update(cx, |_, cx| LspLocationsPicker::open(kind, editor, window, cx));
 }
 
-/// Runs the LSP query for `kind` and returns the raw locations. Returns `None`
-/// (and reports any error) when there is nothing to query, so the caller stops
-/// without an empty-results toast. Deduplication and dropping fileless results
-/// happen later in [`build_location_matches`].
+/// Returns `None` (reporting any error) when there is nothing to query, so the caller skips the
+/// empty-results toast; dedup and fileless filtering happen in [`build_location_matches`].
 async fn run_picker_query(
     kind: LspPickerKind,
     editor: &WeakEntity<Editor>,
@@ -127,7 +123,7 @@ async fn run_picker_query(
         Ok(locations) => Some(locations),
         Err(error) => {
             log::error!("LSP {kind:?} query failed: {error:#}");
-            workspace.update(cx, |workspace, cx| workspace.show_error(error, cx)).log_err();
+            workspace.update(cx, |workspace, cx| workspace.show_error(&error, cx)).log_err();
             None
         }
     }
@@ -203,9 +199,8 @@ struct LspLocationsPicker {
 }
 
 impl LspLocationsPicker {
-    /// Opens the picker for `kind`: runs a fresh LSP query and shows the
-    /// results. An empty definitions query falls back to references, matching
-    /// [`Editor::go_to_definition`].
+    /// An empty definitions query falls back to references, matching [`Editor::go_to_definition`].
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn open(kind: LspPickerKind, editor: Entity<Editor>, window: &Window, cx: &Context<Workspace>) {
         let editor = editor.downgrade();
         cx.spawn_in(window, async move |workspace, cx| {
@@ -214,10 +209,8 @@ impl LspLocationsPicker {
             let invoked_kind = kind;
             let mut kind = kind;
 
-            // Count on the built matches (not raw locations): they are deduped by
-            // range and exclude fileless results, so a single distinct result
-            // jumps directly and a fileless-only result reports "no results"
-            // instead of opening a blank picker.
+            // Count built matches, not raw locations: they're deduped and exclude fileless results, so one
+            // distinct result jumps directly and fileless-only reports "no results" instead of a blank picker.
             let Some(mut matches) = run_picker_matches(kind, &editor, &workspace, cx).await else {
                 return;
             };
@@ -355,9 +348,7 @@ impl LspLocationsDelegate {
         this
     }
 
-    /// Rebuilds the grouped [`Self::entries`] from the filtered [`Self::matches`]:
-    /// one header per file, its matches, and a separator before every group
-    /// after the first. Selection snaps to the first selectable row.
+    /// One header per file, its matches, and a separator between groups; selection snaps to the first selectable row.
     fn rebuild_entries(&mut self) {
         let mut entries = Vec::with_capacity(self.matches.len());
         let mut last_path: Option<&ProjectPath> = None;
@@ -459,10 +450,7 @@ fn build_location_matches(locations: &[Location], cx: &App) -> Vec<LocationMatch
             offset += chunk_len;
         }
 
-        // The match span, clamped into the displayed text. `clamp` bounds each
-        // endpoint to the line; `min`/`max` then keep the range well-ordered even
-        // for a malformed/inverted LSP range (clamping alone preserves bounds but
-        // not `start <= end`).
+        // `min`/`max` keep the range ordered even for an inverted LSP range; clamping alone doesn't.
         let clamped_start = start_offset.clamp(visible_start, visible_end) - visible_start;
         let clamped_end = end_offset.clamp(visible_start, visible_end) - visible_start;
         let match_range = clamped_start.min(clamped_end)..clamped_start.max(clamped_end);
@@ -567,7 +555,7 @@ impl PickerDelegate for LspLocationsDelegate {
             }
             Entry::Header(path) => {
                 let file_name = path.path.file_name().map_or_default(str::to_owned);
-                let directory = path.path.parent().map(|x| x.display()).map_or_default(SharedString::new);
+                let directory = path.path.parent().map(RelPath::display).map_or_default(SharedString::new);
                 let file_icon =
                     Icon::new(FileIcons::get_icon(path.path.as_std_path())).color(Color::Muted).size(IconSize::Small);
                 Some(
@@ -622,9 +610,7 @@ impl PickerDelegate for LspLocationsDelegate {
     }
 }
 
-/// Renders the precomputed displayed line, resolving the stored syntax highlight
-/// ids against the current theme and overlaying the match with a highlighted
-/// background and bold weight.
+/// Highlight ids are stored and resolved against the current theme at render time.
 fn render_matched_line(location_match: &LocationMatch, cx: &App) -> StyledText {
     let text_style = TextStyle {
         color: theme::theme().colors().text,

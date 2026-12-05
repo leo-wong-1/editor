@@ -98,6 +98,7 @@ const REPLACE_PLACEHOLDER: &str = "Replace in project…";
 const INCLUDE_PLACEHOLDER: &str = "Include: e.g. src/**/*.rs";
 const EXCLUDE_PLACEHOLDER: &str = "Exclude: e.g. vendor/*, *.lock";
 
+#[derive(Clone, Copy)]
 enum SearchSource<'a, 'b> {
     BufferSearchBar(&'a Context<'b, BufferSearchBar>),
     Project(&'a Context<'b, ProjectSearchBar>),
@@ -154,7 +155,7 @@ impl SearchOption {
         &self,
         active: SearchOptions,
         search_source: SearchSource,
-        focus_handle: FocusHandle,
+        focus_handle: &FocusHandle,
     ) -> impl IntoElement {
         let action = self.to_toggle_action();
         let label = self.label();
@@ -178,7 +179,10 @@ impl SearchOption {
             })
             .shape(IconButtonShape::Square)
             .toggle_state(active.contains(self.as_options()))
-            .tooltip(move |_window, cx| Tooltip::for_action_in(label, action, &focus_handle, cx))
+            .tooltip({
+                let focus_handle = focus_handle.clone();
+                move |_window, cx| Tooltip::for_action_in(label, action, &focus_handle, cx)
+            })
     }
 }
 
@@ -192,12 +196,10 @@ impl SearchOptions {
         options
     }
 
-    /// Build a [`SearchQuery`] from these options, selecting the regex or text
-    /// constructor based on [`SearchOptions::REGEX`]. Inverse of
-    /// [`SearchOptions::from_query`].
+    /// Inverse of [`SearchOptions::from_query`].
     fn build_query(
         self,
-        query: impl ToString,
+        query: impl Into<String>,
         files_to_include: PathMatcher,
         files_to_exclude: PathMatcher,
         match_full_paths: bool,

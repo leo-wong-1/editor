@@ -93,12 +93,7 @@ fn parse_stash_index(input: &str) -> Result<usize> {
     index_str.parse::<usize>().with_context(|| format!("Invalid stash index number: '{index_str}'"))
 }
 
-/// Parse stash message and extract branch information if present.
-///
-/// Handles the following formats:
-/// - "WIP on <branch>: <message>" -> (Some(branch), message)
-/// - "On <branch>: <message>" -> (Some(branch), message)
-/// - "<message>" -> (None, message)
+/// Handles "WIP on <branch>: <message>", "On <branch>: <message>" and a bare "<message>".
 fn parse_stash_message(input: &str) -> (Option<&str>, &str) {
     // Handle "WIP on <branch>: <message>" pattern
     if let Some(stripped) = input.strip_prefix("WIP on ")

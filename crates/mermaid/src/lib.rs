@@ -1,13 +1,5 @@
-//! Compiles Mermaid source to SVG drawn with a [`Theme`].
-//!
-//! The pipeline follows Pele (MIT): preprocessing removes front matter, directives, and comments,
-//! detection picks a diagram type, and each type parses into a model, lays it out, and emits SVG.
-//!
-//! The SVG is meant to be rasterized, not shown in a browser: the document always has a fixed
-//! size, and there are no links (`click`, `href`, and `link` statements parse but are ignored),
-//! tooltips, or accessibility markup (`accTitle` and `accDescr` parse but are not written). Ids
-//! that the drawing references internally (markers, gradients, clip paths) use a fixed prefix.
-//! Image nodes keep relative, `http`, and `https` addresses; what loads is up to the rasterizer.
+//! Compiles Mermaid source to SVG drawn with a [`Theme`], following Pele (MIT). The SVG is meant
+//! to be rasterized, not shown in a browser.
 #![expect(dead_code, reason = "Shared helpers are ported ahead of the diagram types that use them.")]
 
 mod detect;
@@ -87,11 +79,7 @@ pub struct Rendered {
     width: f64,
 }
 
-/// Renders Mermaid `source` to SVG drawn with `theme`.
-///
-/// # Errors
-///
-/// Returns an [`Error`] for unsupported diagram types, syntax errors, and exceeded limits.
+/// Fails for unsupported diagram types, syntax errors, and exceeded limits.
 pub fn render(source: &str, options: &Options, theme: &Theme) -> Result<Rendered, Error> {
     if exceeds(source, options.limit) {
         return Err(Error::new(

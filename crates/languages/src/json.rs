@@ -61,9 +61,8 @@ impl ContextProvider for JsonTaskProvider {
                         .await
                         .ok()
                         .and_then(|contents| serde_json::from_str::<FxHashMap<String, Value>>(&contents).ok());
-                    let package_manager = package_json.and_then(|package_json| {
-                        PackageJsonData::new(cx.file.as_path().into(), package_json).package_manager
-                    });
+                    let package_manager = package_json
+                        .and_then(|package_json| PackageJsonData::new(&cx.file, &package_json).package_manager);
                     vec![package_script_task(&cx, package_manager.unwrap_or("npm"), script)]
                 })
             }
@@ -240,8 +239,7 @@ fn schema_associations(jsonc_globs: &[SharedString]) -> Value {
     ])
 }
 
-/// json-language-server quotes `filterText` (`"status_bar"`), or the label of items
-/// without one (`"dark"`), but the completion query never includes the opening
+/// The server quotes `filterText` (or the label), but the query never includes the opening
 /// quote, which skews fuzzy match scores.
 fn unquote_filter_texts(items: &mut [lsp_types::CompletionItem]) {
     for item in items {

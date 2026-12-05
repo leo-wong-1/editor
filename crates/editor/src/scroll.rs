@@ -127,11 +127,8 @@ impl ScrollAnchor {
     }
 }
 
-/// In the split diff view, the two sides share a ScrollAnchor using this struct.
-/// Either side can set a ScrollAnchor that points to its own multibuffer, and we store the ID of the display map
-/// that the last-written anchor came from so that we know how to resolve it to a DisplayPoint.
-///
-/// For normal editors, this just acts as a wrapper around a ScrollAnchor.
+/// In split diff the sides share one anchor; the ID of the display map that last wrote it says how to
+/// resolve it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SharedScrollAnchor {
     pub(crate) scroll_anchor: ScrollAnchor,
@@ -207,16 +204,11 @@ impl ActiveScrollbarState {
 pub(crate) struct ScrollManager {
     vertical_scroll_margin: ScrollOffset,
     anchor: Entity<SharedScrollAnchor>,
-    /// Value to be used for clamping the x component of the SharedScrollAnchor's offset.
-    ///
-    /// We store this outside the SharedScrollAnchor so that the two sides of a split diff can share
-    /// a horizontal scroll offset that may be out of range for one of the editors (when one side is wider than the other).
-    /// Each side separately clamps the x component using its own scroll_max_x when reading from the SharedScrollAnchor.
+    /// Kept outside the shared anchor so split sides of different widths can share an x offset, each clamping
+    /// with its own max.
     scroll_max_x: Option<f64>,
     ongoing: OngoingScroll,
-    /// The second element indicates whether the autoscroll request is local
-    /// (true) or remote (false). Local requests are initiated by user actions,
-    /// while remote requests come from external sources.
+    /// The bool is true for local (user-initiated) requests.
     autoscroll_request: Option<(Autoscroll, bool)>,
     last_autoscroll: Option<(gpui::Point<ScrollOffset>, ScrollOffset, ScrollOffset, AutoscrollStrategy)>,
     show_scrollbars: bool,
@@ -275,12 +267,8 @@ impl ScrollManager {
         offset
     }
 
-    /// Get a ScrollAnchor whose `anchor` field is guaranteed to point into the multibuffer for the provided snapshot.
-    ///
-    /// For normal editors, this just retrieves the internal ScrollAnchor and is lossless. When the editor is part of a split diff,
-    /// we may need to translate the anchor to point to the "native" multibuffer first. That translation is lossy,
-    /// so this method should be used sparingly---if you just need a scroll position or display point, call the appropriate helper method instead,
-    /// since they can losslessly handle the case where the ScrollAnchor was last set from the other side.
+    /// Lossy in split diff (translates to the native multibuffer); prefer the scroll position or display point
+    /// helpers, which handle anchors from the other side losslessly.
     pub(crate) fn native_anchor(&self, snapshot: &DisplaySnapshot, cx: &App) -> ScrollAnchor {
         let shared = self.anchor.read(cx);
 
@@ -607,7 +595,7 @@ impl Editor {
         }
         let display_map = self.display_snapshot(cx);
         let position = self.scroll_manager.scroll_position(&display_map, cx) + delta.map(f64::from);
-        self.set_scroll_position_taking_display_map(position, true, false, display_map, window, cx);
+        self.set_scroll_position_taking_display_map(position, true, false, &display_map, window, cx);
     }
 
     pub fn set_scroll_position(
@@ -644,7 +632,7 @@ impl Editor {
     ) -> WasScrolled {
         let map = self.display_snapshot(cx);
 
-        self.set_scroll_position_taking_display_map(scroll_position, local, autoscroll, map, window, cx)
+        self.set_scroll_position_taking_display_map(scroll_position, local, autoscroll, &map, window, cx)
     }
 
     fn set_scroll_position_taking_display_map(
@@ -652,13 +640,13 @@ impl Editor {
         scroll_position: gpui::Point<ScrollOffset>,
         local: bool,
         autoscroll: bool,
-        display_map: DisplaySnapshot,
+        display_map: &DisplaySnapshot,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> WasScrolled {
         hide_hover(self, cx);
         let adjusted_position = if self.scroll_manager.forbid_vertical_scroll {
-            let current_position = self.scroll_manager.scroll_position(&display_map, cx);
+            let current_position = self.scroll_manager.scroll_position(display_map, cx);
             gpui::Point::new(scroll_position.x, current_position.y)
         } else {
             scroll_position
@@ -666,7 +654,7 @@ impl Editor {
         let scroll_beyond_last_line = self.scroll_beyond_last_line();
         self.scroll_manager.set_scroll_position(
             adjusted_position,
-            &display_map,
+            display_map,
             scroll_beyond_last_line,
             local,
             autoscroll,
@@ -705,10 +693,7 @@ impl Editor {
             return;
         };
 
-        // If the scroll position is currently at the left edge of the document
-        // (x == 0.0) and the intent is to scroll right, the gutter's margin
-        // should first be added to the current position, otherwise the cursor
-        // will end at the column position minus the margin, which looks off.
+        // At the left edge, add the gutter margin first or the cursor ends at the column minus the margin.
         if current_position.x == 0.0
             && amount.columns(visible_column_count) > 0.
             && let Some(last_position_map) = &self.last_position_map

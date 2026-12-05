@@ -4,7 +4,7 @@ use gpui::FluentBuilder as _;
 use gpui::IntoElement;
 use gpui::ParentElement;
 use gpui::RenderOnce;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 
@@ -55,7 +55,7 @@ impl RenderOnce for Banner {
             .min_w_0()
             .py_0p5()
             .gap_1p5()
-            .when(self.wrap_content, |this| this.flex_wrap())
+            .when(self.wrap_content, Styled::flex_wrap)
             .justify_between()
             .rounded_sm()
             .border_1();

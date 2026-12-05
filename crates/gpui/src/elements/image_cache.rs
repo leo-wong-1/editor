@@ -23,10 +23,8 @@ use crate::decode_static_image;
 use crate::decode_webp_image;
 use crate::hash;
 
-/// Holds every image loaded through it, and drops them from all windows when released.
-///
-/// Elements are rebuilt each frame, so a view showing images from disk owns one of these
-/// to keep the decoded images for as long as the view lives.
+/// Keeps decoded images for as long as the owning view lives (elements are rebuilt each frame), and drops them
+/// from all windows when released.
 pub struct RetainAllImageCache(HashMap<u64, CachedLoad<Result<Arc<RenderImage>, ImageCacheError>>>);
 
 impl fmt::Debug for RetainAllImageCache {
@@ -51,9 +49,7 @@ impl RetainAllImageCache {
         e
     }
 
-    /// Loads the image at `path`, returning `None` while it is loading.
-    ///
-    /// The view being rendered is redrawn once the load completes.
+    /// Returns `None` while loading; the rendering view is redrawn once the load completes.
     pub fn load(
         &mut self,
         path: &Arc<Path>,

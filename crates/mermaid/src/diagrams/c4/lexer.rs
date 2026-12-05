@@ -1,7 +1,5 @@
-//! The C4 lexer. Port of Pele's `src/diagrams/c4/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes. Every delimiter is ASCII, and a
-//! non-ASCII character is decoded whole wherever `\s` looks at it, so token boundaries match.
+//! Port of Pele's `src/diagrams/c4/lexer.ts`, on UTF-8 bytes instead of UTF-16 units: delimiters
+//! are ASCII and `\s` decodes non-ASCII characters whole, so token boundaries match.
 
 use super::tokens::T;
 use crate::util::chars::is_line_end;
@@ -61,9 +59,8 @@ fn up_to(src: &str, from: usize, needle: char) -> usize {
     src.get(from..).and_then(|rest| rest.find(needle)).map_or(src.len(), |at| from + at)
 }
 
-/// Mermaid's `/.*direction\s+XX[^\n]*/y` at `p`, where `line_end` is the first line terminator
-/// from `p`: the end of the match, or `None`. The greedy `.*` takes the last `direction` before
-/// the line ends that matches.
+/// Mermaid's `/.*direction\s+XX[^\n]*/y` at `p`; the greedy `.*` takes the last matching
+/// `direction` before `line_end`.
 fn direction(src: &str, p: usize, line_end: usize, word: &str) -> Option<usize> {
     let line = src.get(p..line_end)?;
     let mut starts: Vec<usize> = line.match_indices("direction").map(|(at, _)| p + at).collect();

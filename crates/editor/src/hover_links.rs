@@ -93,16 +93,12 @@ pub enum HoverLink {
     Url(String),
     File(ResolvedFileTarget),
     Text(LocationLink),
-    /// Navigate to an LSP-given location whose buffer may not be loaded yet.
-    /// Used by inlay-hint hover, code-lens references, and document-link
-    /// targets that point inside a workspace file (e.g. `file:///foo#9,16`).
+    /// The buffer may not be loaded yet; used by inlay-hint hover, code-lens references and document links.
     LspLocation(lsp_types::Location, LanguageServerId),
 }
 
-/// Convert a `documentLink` target URI into a [`HoverLink`], reusing the
-/// existing navigation paths: `file://` URIs go through the LSP location
-/// pipeline (so an optional `#line[,column]` fragment is honored), while
-/// any other scheme is opened as a regular URL.
+/// `file://` goes through the LSP location path so a `#line[,column]` fragment is honored; other schemes
+/// open as URLs.
 fn document_link_target_to_hover_link(target: &str, server_id: LanguageServerId) -> HoverLink {
     if let Ok(url) = url::Url::parse(target)
         && url.scheme() == "file"
@@ -239,10 +235,8 @@ impl Editor {
         };
         links.retain(|link| match link {
             HoverLink::Text(link) => exclude_link_to_position(&buffer, &anchor, link, cx),
-            // A file link resolving to the buffer we are already in is not a navigation:
-            // opening it returns `Navigated::Yes`, which suppresses the go-to-definition
-            // fallback, so the click appears to do nothing. Same rule as
-            // `exclude_link_to_position` above, one level coarser — file rather than position.
+            // A file link to the current buffer would return `Navigated::Yes` and suppress the go-to-definition
+            // fallback, so the click seems to do nothing.
             HoverLink::File(target) => match &target.resolved_path {
                 ResolvedPath::ProjectPath { project_path, .. } => {
                     let current_project_path =
@@ -384,20 +378,13 @@ pub(crate) fn show_link_definition(
     let project = editor.project.clone();
     let provider = editor.semantics_provider.clone();
 
-    // Record the requested position so a mouse move on the same point short-circuits
-    // instead of re-querying, even when the server returns no `originSelectionRange`
-    // (which would otherwise leave `symbol_range` empty).
+    // Lets a move on the same point short-circuit even when the server returns no `originSelectionRange`.
     hovered_link_state.last_trigger_point = trigger_point.clone();
 
     hovered_link_state.task = Some(cx.spawn_in(window, async move |this, cx| {
         async move {
-            // LSP document links take priority: the server explicitly
-            // declares which ranges are clickable, so they are more
-            // accurate than the heuristic-based URL/file detection.
-            //
-            // Resolution is deduplicated by `LspStore`; awaiting here only
-            // blocks until either the cached resolved entry is returned or
-            // the in-flight `Shared` task completes.
+            // LSP document links take priority since the server declares the clickable ranges. `LspStore` dedupes
+            // resolution, so this only waits for the cached entry or the in-flight task.
             let resolved_document_links =
                 this.update(cx, |editor, cx| editor.document_links_at(buffer.clone(), anchor, cx)).ok().flatten();
             let resolved_document_links = match resolved_document_links {
@@ -416,10 +403,7 @@ pub(crate) fn show_link_definition(
                     let mut links = Vec::new();
                     let mut symbol_range = None;
 
-                    // LSP-provided document link wins over heuristic URL/file
-                    // detection at the same position: the server tells us the
-                    // exact range and target, while `find_url`/`find_file` are
-                    // best-effort text matches.
+                    // The server's exact range and target beat best-effort `find_url`/`find_file` matches.
                     if let Some((_, multi_buffer_range, Some(target), server_id)) = detected_document_link.clone() {
                         symbol_range = Some(RangeInEditor::Text(multi_buffer_range));
                         links.push(document_link_target_to_hover_link(&target, server_id));
@@ -439,9 +423,7 @@ pub(crate) fn show_link_definition(
                         links.push(HoverLink::File(file_target));
                     }
 
-                    // Always also collect LSP definitions so that cmd-click
-                    // reveals every applicable target (e.g. a position that
-                    // carries both a document link and a definition).
+                    // Also collect definitions so cmd-click reveals every target (a document link and a definition).
                     if let Some(provider) = provider {
                         let task = cx.update(|_, cx| provider.definitions(&buffer, anchor, preferred_kind, cx))?;
                         if let Some(task) = task
@@ -477,10 +459,7 @@ pub(crate) fn show_link_definition(
                 hovered_link_state.preferred_kind = preferred_kind;
                 hovered_link_state.symbol_range =
                     result.as_ref().and_then(|(symbol_range, _)| symbol_range.clone()).or_else(|| {
-                        // Even if we have no click target yet (e.g. an
-                        // unresolved document link), record the link's range
-                        // so subsequent mouse moves on the same link
-                        // short-circuit in `show_link_definition`.
+                        // Record the range even without a target (unresolved link) so later moves on it short-circuit.
                         detected_document_link
                             .as_ref()
                             .map(|(_, multi_buffer_range, _, _)| RangeInEditor::Text(multi_buffer_range.clone()))
@@ -510,10 +489,7 @@ pub(crate) fn show_link_definition(
                             TriggerPoint::InlayHint(highlight, _, _) => RangeInEditor::Inlay(highlight.clone()),
                         });
 
-                        // When the server reports no `originSelectionRange`, fall back
-                        // to the highlighted word as the symbol range so that hovering
-                        // elsewhere within the same symbol reuses this result instead
-                        // of issuing another request.
+                        // Without `originSelectionRange`, use the highlighted word so hovering within it reuses this.
                         if let Some(hovered_link_state) = editor.hovered_link_state.as_mut()
                             && hovered_link_state.symbol_range.is_none()
                         {
@@ -538,10 +514,7 @@ pub(crate) fn show_link_definition(
                     };
                     editor.highlight_text(HighlightKey::HoveredLinkState, vec![multi_buffer_range.clone()], style, cx);
                 } else {
-                    // When no links are found, we don't want to completely
-                    // throw away the `HoveredLinkState`, we'll want to at least
-                    // keep the `trigger_point` around in order to avoid sending
-                    // multiple requests for the same point.
+                    // Keep `trigger_point` to avoid repeat requests for the same point.
                     hovered_link_state.links.clear();
                 }
             })?;
@@ -675,7 +648,7 @@ pub struct ResolvedFileTarget {
 
 impl ResolvedFileTarget {
     /// After opening a file, navigate the editor to the row/column position if present.
-    pub(crate) fn navigate_item_to_position(&self, item: Box<dyn crate::ItemHandle>, cx: &mut AsyncWindowContext) {
+    pub(crate) fn navigate_item_to_position(&self, item: &dyn crate::ItemHandle, cx: &mut AsyncWindowContext) {
         if let Some(row) = self.row {
             let col = self.column.unwrap_or(0);
             if let Some(active_editor) = item.downcast::<Editor>() {
@@ -697,6 +670,18 @@ impl ResolvedFileTarget {
     }
 }
 
+async fn check_path(
+    candidate_file_path: &str,
+    project: &Entity<Project>,
+    buffer: &Entity<language::Buffer>,
+    cx: &mut AsyncWindowContext,
+) -> Option<ResolvedPath> {
+    project
+        .update(cx, |project, cx| project.resolve_path_in_buffer(candidate_file_path, buffer, cx))
+        .await
+        .filter(ResolvedPath::is_file)
+}
+
 pub(crate) async fn find_file(
     buffer: &Entity<language::Buffer>,
     project: Option<Entity<Project>>,
@@ -709,18 +694,6 @@ pub(crate) async fn find_file(
     let (range, candidate_file_path) = surrounding_filename(&snapshot, position)?;
     let candidate_len = candidate_file_path.len();
 
-    async fn check_path(
-        candidate_file_path: &str,
-        project: &Entity<Project>,
-        buffer: &Entity<language::Buffer>,
-        cx: &mut AsyncWindowContext,
-    ) -> Option<ResolvedPath> {
-        project
-            .update(cx, |project, cx| project.resolve_path_in_buffer(candidate_file_path, buffer, cx))
-            .await
-            .filter(|s| s.is_file())
-    }
-
     let pattern_candidates = link_pattern_file_candidates(&candidate_file_path);
 
     // Compute the highlight range for a pattern_range within the candidate string.
@@ -731,11 +704,7 @@ pub(crate) async fn find_file(
         snapshot.anchor_before(actual_start)..snapshot.anchor_after(actual_end)
     };
 
-    // For each candidate extracted by link_pattern_file_candidates, try resolving in order:
-    // 1. The raw candidate string
-    // 2. The path portion after stripping `:row:col` suffix
-    // 3. With language-specific file extensions appended to raw candidate
-    // 4. With language-specific file extensions appended to stripped path
+    // Try in order: raw candidate, path without `:row:col`, then each with language extensions appended.
     for (pattern_candidate, pattern_range) in &pattern_candidates {
         // Try the raw candidate first.
         if let Some(existing_path) = check_path(pattern_candidate, &project, buffer, cx).await {
@@ -797,10 +766,7 @@ pub(crate) async fn find_file(
     None
 }
 
-// Generates candidate file paths by stripping common punctuation wrappers.
-// Handles markdown patterns like [title](path), `path`, (path), as well as
-// partial wrappers where punctuation only appears on one side (e.g. path) or path`).
-// Returns candidates ordered from most-specific (most trimmed) to least-specific (raw).
+// Strips markdown and punctuation wrappers, including one-sided ones; most trimmed candidates first.
 fn link_pattern_file_candidates(candidate: &str) -> Vec<(String, Range<usize>)> {
     static MD_LINK_REGEX: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"]\(([^)]*)\)").expect("Failed to create REGEX"));
@@ -887,11 +853,8 @@ fn surrounding_filename(
             found_start = true;
             break;
         }
-        // Quote characters open a quoted region that is stripped from the
-        // returned filename. Backticks and parens are NOT treated this way —
-        // they are kept as part of the token so that downstream candidate
-        // generation (link_pattern_file_candidates) can trim them and produce
-        // a tight highlight range via make_range.
+        // Quotes are stripped from the filename; backticks and parens are kept so candidate generation can trim
+        // them for a tight highlight range.
         if (ch == '"' || ch == '\'') && !inside_quotes {
             found_start = true;
             inside_quotes = true;

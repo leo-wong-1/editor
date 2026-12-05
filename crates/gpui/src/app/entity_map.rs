@@ -73,16 +73,11 @@ pub(crate) struct EntityMap {
     ref_counts: Arc<RwLock<EntityRefCounts>>,
 }
 
-/// The entities accessed during the current draw. An access is recorded only
-/// in the innermost open scope, or in `frame` outside any scope, and a scope's
-/// accesses are added to the one around it when it ends. Each scope therefore
-/// collects exactly what was accessed inside it, without copying what the
-/// draw accessed before it began, and `frame` ends up with every access.
+/// Entities accessed during the current draw. Each access goes only to the innermost open scope (or `frame`), and an
+/// ending scope merges into its parent, so scopes collect exactly their own accesses without copying.
 #[derive(Default)]
 struct AccessedEntities {
-    /// Every entity accessed during the draw: the window subscribes to exactly
-    /// this set when the draw ends. It is the innermost set only while no
-    /// scope is open, and unlike a scope it is never ended.
+    /// Every entity accessed during the draw, which the window subscribes to when the draw ends; never ended.
     frame: FxHashSet<EntityId>,
     /// The scopes currently recording, innermost last.
     scopes: Vec<FxHashSet<EntityId>>,
@@ -162,10 +157,8 @@ impl EntityMap {
         self.end_lease_inner(entity_id, lease.entity.take().expect("entity is leased"));
     }
 
-    /// Records entities accessed by a reused draw. Entities released since it
-    /// recorded them are skipped, because the window would otherwise subscribe
-    /// to them again after `App` has cleaned up their subscriptions, and
-    /// nothing would clean those up.
+    /// Skips entities released since the reused draw recorded them: re-subscribing after `App` cleaned up their
+    /// subscriptions would leak those subscriptions.
     pub(crate) fn extend_accessed(&mut self, entities: impl IntoIterator<Item = EntityId>) {
         let ref_counts = self.ref_counts.read();
         self.accessed_entities
@@ -279,6 +272,7 @@ impl Drop for LeaseInner {
 pub(crate) struct Slot<T>(Entity<T>);
 
 /// A dynamically typed reference to a entity, which can be downcast into a `Entity<T>`.
+#[expect(clippy::struct_field_names, reason = "entity_ prefix keeps the fields distinct from the entity's own")]
 pub struct AnyEntity {
     pub(crate) entity_id: EntityId,
     pub(crate) entity_type: TypeId,
@@ -453,8 +447,6 @@ impl<T: 'static> Entity<T> {
         });
     }
 
-    /// Updates the entity referenced by this handle with the given function if
-    /// the referenced entity still exists, within a visual context that has a window.
     /// Returns an error if the window has been closed.
     #[inline]
     pub fn update_in<R, C: VisualContext>(
@@ -522,6 +514,7 @@ impl<T: 'static> PartialOrd for Entity<T> {
 
 /// A type erased, weak reference to a entity.
 #[derive(Clone)]
+#[expect(clippy::struct_field_names, reason = "entity_ prefix keeps the fields distinct from the entity's own")]
 pub struct AnyWeakEntity {
     pub(crate) entity_id: EntityId,
     entity_type: TypeId,
@@ -566,22 +559,13 @@ impl AnyWeakEntity {
 
     /// Creates a weak entity that can never be upgraded.
     fn new_invalid() -> Self {
-        /// To hold the invariant that all ids are unique, and considering that slotmap
-        /// increases their IDs from `0`, we can decrease ours from `u64::MAX` so these
-        /// two will never conflict (u64 is way too large).
+        /// Counts down from `u64::MAX` so ids never collide with slotmap's, which count up from 0.
         static UNIQUE_NON_CONFLICTING_ID_GENERATOR: AtomicU64 = AtomicU64::new(u64::MAX);
         let entity_id = UNIQUE_NON_CONFLICTING_ID_GENERATOR.fetch_sub(1, SeqCst);
 
         Self {
-            // Safety:
-            //   Docs say this is safe but can be unspecified if slotmap changes the representation
-            //   after `1.0.7`, that said, providing a valid entity_id here is not necessary as long
-            //   as we guarantee that `entity_id` is never used if `entity_ref_counts` equals
-            //   to `Weak::new()` (that is, it's unable to upgrade), that is the invariant that
-            //   actually needs to be hold true.
-            //
-            //   And there is no sane reason to read an entity slot if `entity_ref_counts` can't be
-            //   read in the first place, so we're good!
+            // Safety: the id may be unspecified if slotmap changes its representation, but it is never used while
+            // `entity_ref_counts` is `Weak::new()` (can't upgrade), which is the invariant that matters.
             entity_id: entity_id.into(),
             entity_type: TypeId::of::<()>(),
             entity_ref_counts: Weak::new(),
@@ -665,9 +649,7 @@ impl<T: 'static> WeakEntity<T> {
         Some(Entity { any_entity: self.any_entity.upgrade()?, entity_type: self.entity_type })
     }
 
-    /// Updates the entity referenced by this handle with the given function if
-    /// the referenced entity still exists. Returns an error if the entity has
-    /// been released.
+    /// Returns an error if the entity has been released.
     #[inline(always)]
     // lint: expect(module_cycle) an entity is updated through its context
     pub fn update<C, R>(&self, cx: &mut C, update: impl FnOnce(&mut T, &mut Context<T>) -> R) -> Result<R>
@@ -678,8 +660,6 @@ impl<T: 'static> WeakEntity<T> {
         Ok(cx.update_entity(&entity, update))
     }
 
-    /// Updates the entity referenced by this handle with the given function if
-    /// the referenced entity still exists, within a visual context that has a window.
     /// Returns an error if the entity has been released.
     #[inline(always)]
     pub fn update_in<C, R>(
@@ -696,9 +676,7 @@ impl<T: 'static> WeakEntity<T> {
             .context("entity has no current window")
     }
 
-    /// Reads the entity referenced by this handle with the given function if
-    /// the referenced entity still exists. Returns an error if the entity has
-    /// been released.
+    /// Returns an error if the entity has been released.
     #[inline(always)]
     pub fn read_with<C, R>(&self, cx: &C, read: impl FnOnce(&T, &App) -> R) -> Result<R>
     where

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde::de::Error;
 
-/// Newtype struct around `url::Url` with serialization implementations that properly encode brackets for LSP compatibility.
+/// Wraps `url::Url` with serialization that encodes brackets for LSP compatibility.
 #[derive(Debug, Clone)]
 pub struct Uri(url::Url);
 
@@ -70,9 +70,6 @@ impl FromStr for Uri {
 }
 
 impl Uri {
-    /// Create a URI from a file path.
-    ///
-    /// This is a convenience method that converts a file path to a file:// URI.
     /// On Windows, this handles drive letters and backslashes appropriately.
     #[allow(clippy::result_unit_err, reason = "mirrors `url::Url::from_file_path`")]
     pub fn from_file_path<P: AsRef<Path>>(path: P) -> Result<Self, ()> {

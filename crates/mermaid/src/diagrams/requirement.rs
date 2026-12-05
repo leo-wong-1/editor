@@ -26,13 +26,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed requirement model: Pele's `RequirementDb`.
 pub(crate) use db::RequirementDb as Model;
 
-/// Parses preprocessed requirement `source`, as Pele's `requirement.parse` does. `title` comes
-/// from front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and a limit error when classes copy too
-/// many style declarations.
+/// As Pele's `requirement.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     if let Some(title) = title.filter(|title| !title.is_empty()) {

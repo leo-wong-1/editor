@@ -134,11 +134,11 @@ impl Editor {
             for file in changed.iter().map(|ix| &results.files[*ix]) {
                 let visible = file.visible_ranges();
                 if visible.is_empty() {
-                    multibuffer.remove_excerpts(file.path_key.clone(), cx);
+                    multibuffer.remove_excerpts(&file.path_key, cx);
                 } else {
                     let snapshot = file.buffer.read(cx).text_snapshot();
                     multibuffer.set_excerpts_for_path(
-                        file.path_key.clone(),
+                        &file.path_key,
                         file.buffer.clone(),
                         visible.iter().map(|range| range.to_point(&snapshot)),
                         EXCERPT_CONTEXT_LINES,

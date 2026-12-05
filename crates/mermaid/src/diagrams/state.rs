@@ -25,13 +25,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed state diagram model: Pele's `StateDb`.
 pub(crate) use db::StateDb as Model;
 
-/// Parses preprocessed state diagram `source`, as Pele's `state.parse` does. `title` comes from
-/// front matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and a semantic error for a composite state
-/// with a description.
+/// As Pele's `state.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     if let Some(title) = title.filter(|title| !title.is_empty()) {

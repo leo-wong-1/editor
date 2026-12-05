@@ -2,6 +2,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use buffer_diff::BufferDiffSnapshot;
 use file_icons::FileIcons;
 use git::status::FileStatus;
 use gpui::Action as _;
@@ -175,9 +176,8 @@ pub(crate) fn header_jump_data(
     JumpData::MultiBufferPoint { anchor: jump_anchor, position: jump_position, line_offset_from_top }
 }
 
-/// From the buffer header blocks on screen, as `(first row, header line)`: the header line of the
-/// block at the top edge (the sticky header's own, while it is still on screen) and the first row
-/// of the next header block below it.
+/// Returns `(first row, header line)`: the header line of the block at the top edge and the first row of
+/// the next header block below it.
 pub(crate) fn sticky_header_neighbours(
     header_blocks: impl Iterator<Item = (u32, u32)>,
     scroll_y: ScrollOffset,
@@ -239,7 +239,7 @@ pub(crate) fn render_buffer_header(
         .all_diff_hunks_expanded()
         .then(|| multibuffer_snapshot.diff_for_buffer_id(buffer_id))
         .flatten()
-        .map(|diff| diff.changed_row_counts())
+        .map(BufferDiffSnapshot::changed_row_counts)
         .filter(|(added, removed)| *added > 0 || *removed > 0);
     let indicator = multi_buffer.buffer(buffer_id).and_then(|buffer| {
         let buffer = buffer.read(cx);
@@ -259,7 +259,7 @@ pub(crate) fn render_buffer_header(
     let (parent_path, filename) = if let Some(path) = &relative_path {
         if file.is_some() {
             let (dir, file_name) = path::split(path);
-            (dir.map(|dir| dir.to_owned()), Some(file_name.to_owned()))
+            (dir.map(ToOwned::to_owned), Some(file_name.to_owned()))
         } else {
             (None, Some(path.clone()))
         }
@@ -338,9 +338,8 @@ pub(crate) fn render_buffer_header(
         )
     };
 
-    // No card: one editor line on the editor background with a rule under it, on the block's last
-    // row; the rows above it are blank. The block is opaque so a sticky header masks the code
-    // under it and the split divider stops at it.
+    // No card: one line with a rule on the block's last row. Opaque so a sticky header masks code under it
+    // and the split divider stops at it.
     let header = v_flex()
         .id(("buffer-header", buffer_id.as_u64()))
         .on_hover(move |hovered, _window, cx| {
@@ -419,7 +418,7 @@ pub(crate) fn render_buffer_header(
                                                 .single_line()
                                                 .color(file_status_label_color(file_status))
                                                 .buffer_font()
-                                                .when(file_status.is_some_and(|s| s.is_deleted()), |label| {
+                                                .when(file_status.is_some_and(FileStatus::is_deleted), |label| {
                                                     label.strikethrough()
                                                 }),
                                         )
@@ -430,7 +429,7 @@ pub(crate) fn render_buffer_header(
                                             let jump_data = jump_data.clone();
                                             move |editor, e: &ClickEvent, window, cx| {
                                                 editor.open_excerpts_common(
-                                                    jump_data.clone(),
+                                                    &jump_data,
                                                     e.modifiers().secondary(),
                                                     window,
                                                     cx,
@@ -478,12 +477,7 @@ pub(crate) fn render_buffer_header(
                             let buffer_id = for_excerpt.buffer_id();
                             move |editor, e: &ClickEvent, window, cx| {
                                 if e.modifiers().alt {
-                                    editor.open_excerpts_common(
-                                        jump_data.clone(),
-                                        e.modifiers().secondary(),
-                                        window,
-                                        cx,
-                                    );
+                                    editor.open_excerpts_common(&jump_data, e.modifiers().secondary(), window, cx);
                                     return;
                                 }
 
@@ -502,9 +496,8 @@ pub(crate) fn render_buffer_header(
         .menu(move |window, cx| build_menu(window, cx))
 }
 
-/// The header's menu, behind both a right click and its menu button: opening the file (`open`
-/// is its label and where to land, addons add their own ways before it), the file's other
-/// entries (copy, then reveal), then the ones for the whole multibuffer.
+/// Shared by right click and the menu button: open entries (addons first), file entries (copy, then
+/// reveal), then whole-multibuffer entries.
 fn build_header_menu(
     editor: &Entity<Editor>,
     file: Option<Arc<dyn File>>,
@@ -529,7 +522,7 @@ fn build_header_menu(
                 label,
                 None,
                 window.handler_for(&editor, move |editor, window, cx| {
-                    editor.open_excerpts_common(jump_data.clone(), false, window, cx);
+                    editor.open_excerpts_common(&jump_data, false, window, cx);
                 }),
             );
         }
@@ -591,7 +584,7 @@ fn build_header_menu(
                     reveal_in_project_panel.is_some()
                         || parent_abs_path.is_some()
                         || addon_reveal_entries.as_ref().is_some_and(|entries| !entries.is_empty()),
-                    |menu| menu.separator(),
+                    ContextMenu::separator,
                 )
                 .extend(addon_reveal_entries.into_iter().flatten())
                 .when_some(reveal_in_project_panel, |menu, entry_id| {
@@ -623,7 +616,7 @@ fn build_header_menu(
 
         // `None` unless the editor shows find-references results.
         let hides_tests = editor.read(cx).hides_test_references();
-        menu.when(has_file_entries, |menu| menu.separator())
+        menu.when(has_file_entries, ContextMenu::separator)
             .action("Fold All", Box::new(FoldAll))
             .action("Unfold All", Box::new(UnfoldAll))
             .when_some(hides_tests, |menu, hidden| {

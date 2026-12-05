@@ -12,9 +12,7 @@ pub(crate) use no_action::is_no_action;
 pub(crate) use no_action::is_unbind;
 use rustc_hash::FxHashMap;
 
-/// Defines and registers unit structs that can be used as actions. For a type with fields, use `action!`.
-///
-/// Each name carries its own visibility: `actions!(editor, [pub Copy, pub(crate) Fold, Private])`.
+/// Defines and registers unit-struct actions, each with its own visibility; use `action!` for types with fields.
 #[macro_export]
 macro_rules! actions {
     ($namespace:ident, [ $( $(#[$attr:meta])* $vis:vis $name:ident),* $(,)? ]) => {
@@ -27,14 +25,8 @@ macro_rules! actions {
     };
 }
 
-/// Implements `Action` for a type that is `Clone + PartialEq`, and registers its name.
-///
-/// - `action!(editor, SelectNext)` names it `editor::SelectNext`. The type must implement
-///   `Default`: the default value is what the action's name builds (command palette, menus,
-///   `edctl action`).
-/// - `no_build` marks an action that only makes sense with its fields set by the caller. It
-///   cannot be built from its name, so it is never listed as available.
-/// - `no_build, no_register` also skips registering the name.
+/// Implements `Action` for a `Clone + PartialEq` type; its `Default` value is what the action's name builds.
+/// `no_build` marks actions that need caller-set fields (never listed as available); `no_register` also skips the name.
 #[macro_export]
 macro_rules! action {
     ($namespace:ident, $type:ident) => {
@@ -81,12 +73,8 @@ macro_rules! action {
     };
 }
 
-/// Actions are used to implement keyboard-driven UI. When you declare an action, you can bind keys
-/// to the action in the keymap and listeners for that action in the element tree.
-///
-/// `actions!` declares unit struct actions; `action!` implements this trait for a type with fields.
-///
-/// Registering the actions with the same name will result in a panic during  `App` creation.
+/// Keyboard-driven UI commands, bound to keys in the keymap and handled by listeners in the element tree.
+/// Registering two actions with the same name panics during `App` creation.
 pub trait Action: Any + Send {
     /// Clone the action into a new box.
     fn boxed_clone(&self) -> Box<dyn Action>;
@@ -183,9 +171,7 @@ mod no_action {
         ]
     );
 
-    /// Action with special handling which unbinds later bindings for the same keystrokes when they
-    /// dispatch the named action, regardless of that action's context.
-    ///
+    /// Unbinds later bindings for the same keystrokes when they dispatch the named action, regardless of context.
     #[derive(Clone, PartialEq, Eq)]
     pub(crate) struct Unbind(pub(crate) crate::SharedString);
     action!(ed, Unbind, no_build);

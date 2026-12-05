@@ -313,9 +313,7 @@ impl Default for AddSelectionBelow {
 /// Inserts a snippet at the cursor.
 #[derive(PartialEq, Eq, Clone, Default)]
 pub(crate) struct InsertSnippet {
-    /// Language name if using a named snippet, or `None` for a global snippet.
-    ///
-    /// This is typically lowercase and matches the filename containing the snippet, without the `.json` extension.
+    /// `None` for a global snippet; otherwise usually the lowercase snippet filename without `.json`.
     pub(crate) language: Option<String>,
     /// Name if using a named snippet.
     pub(crate) name: Option<String>,
@@ -475,14 +473,8 @@ actions!(
         pub(crate) ToggleTestReferences,
         /// Formats the entire document.
         pub Format,
-        /// Formats only the selected text.
-        ///
-        /// This action is only available when the active formatter can format ranges.
-        /// When using a language server, this sends an LSP range formatting request for each
-        /// selection, and is hidden when the selected buffer's configured language server does
-        /// not advertise range-formatting support. When using Biome, the whole buffer is
-        /// formatted and resulting edits outside the selected ranges are discarded. External command formatters do not
-        /// support range formatting and are skipped.
+        /// Formats only the selected text; hidden when the language server lacks range formatting.
+        /// Biome formats the whole buffer and drops edits outside the selections; external commands are skipped.
         pub(crate) FormatSelections,
         /// Goes to the next diff hunk.
         pub GoToHunk,
@@ -538,16 +530,9 @@ actions!(
         pub MoveToBeginning,
         /// Moves cursor to the enclosing bracket.
         pub MoveToEnclosingBracket,
-        /// Selects the content within the nearest enclosing delimiters
-        /// (brackets, braces, parentheses, or quotes), excluding the
-        /// delimiters.
-        /// Repeating the action expands the selection to the next enclosing
-        /// pair.
+        /// Selects inside the nearest enclosing brackets or quotes; repeating expands to the next pair.
         pub(crate) SelectInsideDelimiters,
-        /// Selects the nearest enclosing delimiters (brackets, braces,
-        /// parentheses, or quotes) together with the content between them.
-        /// Repeating the action expands the selection to the next enclosing
-        /// pair.
+        /// Selects the nearest enclosing brackets or quotes with their content; repeating expands to the next pair.
         pub(crate) SelectAroundDelimiters,
         /// Moves cursor to the end of the document.
         pub MoveToEnd,

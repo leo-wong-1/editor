@@ -152,6 +152,7 @@ impl Editor {
         .detach_and_prompt_err("Failed to create buffer", window, cx, |_| None);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(super) fn open_transaction_for_hidden_buffers(
         workspace: Entity<Workspace>,
         transaction: ProjectTransaction,
@@ -194,6 +195,7 @@ impl Editor {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn open_project_transaction(
         editor: &WeakEntity<Editor>,
         workspace: WeakEntity<Workspace>,
@@ -263,7 +265,7 @@ impl Editor {
                 let edited_ranges =
                     buffer_handle.read(cx).edited_ranges_for_transaction::<Point>(transaction).collect::<Vec<_>>();
                 multibuffer.set_excerpts_for_path(
-                    PathKey::for_buffer(buffer_handle, cx),
+                    &PathKey::for_buffer(buffer_handle, cx),
                     buffer_handle.clone(),
                     edited_ranges.clone(),
                     EXCERPT_CONTEXT_LINES,
@@ -497,13 +499,13 @@ impl Editor {
     /// Opens the single buffer `jump_data` points at, with one cursor there.
     pub(crate) fn open_excerpts_common(
         &self,
-        jump_data: JumpData,
+        jump_data: &JumpData,
         split: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
         let mut new_selections_by_buffer = FxHashMap::default();
-        match jump_data {
+        match *jump_data {
             JumpData::MultiBufferPoint { anchor, position, line_offset_from_top } => {
                 if let Some(buffer) = self.buffer.read(cx).buffer(anchor.buffer_id) {
                     let buffer_snapshot = buffer.read(cx).snapshot();
@@ -588,9 +590,7 @@ impl Editor {
         window: &Window,
         cx: &mut App,
     ) {
-        // We defer the pane interaction because we ourselves are a workspace item
-        // and activating a new item causes the pane to call a method on us reentrantly,
-        // which panics if we're on the stack.
+        // Activating an item makes the pane call back into us reentrantly, which panics while we're on the stack.
         window.defer(cx, move |window, cx| {
             workspace
                 .update(cx, |workspace, cx| {
@@ -614,14 +614,8 @@ impl Editor {
         });
     }
 
-    /// Opens `buffer` in an editor tab with `ranges` selected, reusing its tab
-    /// when it has one. A buffer that is not a project file opens in the
-    /// history pane while in that mode, any other in `workspace_pane`. Such a
-    /// file (a file at a commit) has no language server of its own, so its
-    /// tab takes `semantics_provider`, the one of the view it comes from.
-    /// Activating the tab reads the pane's items, so none of them may be
-    /// being updated: `open_buffers_in_workspace` defers for those callers.
-    /// Returns the tab's editor.
+    /// Non-project files (at a commit) open in the history pane in that mode and take `semantics_provider`.
+    /// Activation reads the pane's items, so none may be updating; `open_buffers_in_workspace` defers.
     pub fn open_buffer_in_workspace(
         workspace: &mut Workspace,
         buffer: Entity<language::Buffer>,
@@ -643,14 +637,11 @@ impl Editor {
         let pane = if in_history { workspace.git_history_pane().clone() } else { workspace_pane.clone() };
         let target_pane = (split || in_history).then(|| pane.clone());
 
-        // If project file is none workspace.open_project_item will fail to open the excerpt
-        // in a pre existing workspace item if one exists, because Buffer entity_id will be None
-        // so we check if there's a tab match in that case first
+        // Without a project file `open_project_item` can't match an existing tab, so look for one first.
         let editor = (!has_file || !is_project_file)
             .then(|| {
-                // Handle file-less buffers separately: those are not really the project items, so won't have a project path or entity id,
-                // so `workspace.open_project_item` will never find them, always opening a new editor.
-                // Instead, we try to activate the existing editor first, in any history pane in that mode.
+                // File-less buffers have no project path or entity id, so activate an existing editor (in any history
+                // pane in that mode) instead of always opening a new one.
                 let panes = if in_history { workspace.git_history_panes() } else { vec![&pane] };
                 let (pane, editor, pane_item_index) = panes.into_iter().find_map(|pane| {
                     let (editor, ix) = pane.read(cx).items().enumerate().find_map(|(i, item)| {

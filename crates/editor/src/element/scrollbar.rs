@@ -83,9 +83,7 @@ impl EditorElement {
             editor.scroll_manager.scrollbars_visible()
         };
 
-        // The horizontal scrollbar is usually slightly offset to align nicely with
-        // indent guides. However, this offset is not needed if indent guides are
-        // disabled for the current editor.
+        // The offset aligns with indent guides, so drop it when they are disabled.
         let content_offset = if self.editor.read(cx).show_indent_guides.is_none_or(|should_show| should_show) {
             content_offset
         } else {
@@ -394,20 +392,8 @@ impl ScrollbarLayout {
         scroll_position: ScrollOffset,
         minimap_scroll_top: ScrollOffset,
     ) -> Self {
-        // The scrollbar thumb size is calculated as
-        // (visible_content/total_content) × scrollbar_track_length.
-        //
-        // For the minimap's thumb layout, we leverage this by setting the
-        // scrollbar track length to the entire document size (using minimap line
-        // height). This creates a thumb that exactly represents the editor
-        // viewport scaled to minimap proportions.
-        //
-        // We adjust the thumb position relative to `minimap_scroll_top` to
-        // accommodate for the deliberately oversized track.
-        //
-        // This approach ensures that the minimap thumb accurately reflects the
-        // editor's current scroll position whilst nicely synchronizing the minimap
-        // thumb and scrollbar thumb.
+        // Using the whole document (in minimap line height) as the track makes the thumb exactly the viewport at
+        // minimap scale; position is adjusted by `minimap_scroll_top` for the oversized track.
         let scroll_range = total_editor_lines * f64::from(minimap_line_height);
         let viewport_size = visible_lines * f64::from(minimap_line_height);
 

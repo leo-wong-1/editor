@@ -478,8 +478,8 @@ impl LspCommand for GetDeclarations {
     fn check_capabilities(&self, capabilities: AdapterServerCapabilities<'_>) -> bool {
         capabilities.server_capabilities.declaration_provider.as_ref().is_some_and(|capability| match capability {
             lsp_types::DeclarationCapability::Simple(supported) => *supported,
-            lsp_types::DeclarationCapability::RegistrationOptions(..) => true,
-            lsp_types::DeclarationCapability::Options(..) => true,
+            lsp_types::DeclarationCapability::RegistrationOptions(..)
+            | lsp_types::DeclarationCapability::Options(..) => true,
         })
     }
 
@@ -941,6 +941,18 @@ impl LspCommand for GetHover {
         _: LanguageServerId,
         cx: AsyncApp,
     ) -> Result<Self::Response> {
+        fn hover_blocks_from_marked_string(marked_string: lsp_types::MarkedString) -> Option<HoverBlock> {
+            let block = match marked_string {
+                lsp_types::MarkedString::String(content) => {
+                    HoverBlock { text: content, kind: HoverBlockKind::Markdown }
+                }
+                lsp_types::MarkedString::LanguageString(lsp_types::LanguageString { language, value }) => {
+                    HoverBlock { text: value, kind: HoverBlockKind::Code { language } }
+                }
+            };
+            if block.text.is_empty() { None } else { Some(block) }
+        }
+
         let Some(hover) = message else {
             return Ok(None);
         };
@@ -956,18 +968,6 @@ impl LspCommand for GetHover {
                 }),
             )
         });
-
-        fn hover_blocks_from_marked_string(marked_string: lsp_types::MarkedString) -> Option<HoverBlock> {
-            let block = match marked_string {
-                lsp_types::MarkedString::String(content) => {
-                    HoverBlock { text: content, kind: HoverBlockKind::Markdown }
-                }
-                lsp_types::MarkedString::LanguageString(lsp_types::LanguageString { language, value }) => {
-                    HoverBlock { text: value, kind: HoverBlockKind::Code { language } }
-                }
-            };
-            if block.text.is_empty() { None } else { Some(block) }
-        }
 
         let contents = match hover.contents {
             lsp_types::HoverContents::Scalar(marked_string) => {
@@ -1126,8 +1126,8 @@ impl LspCommand for GetCompletions {
                     && let Some(default_data) =
                         lsp_defaults.as_ref().and_then(|item_defaults| item_defaults.data.clone())
                 {
-                    // Servers (e.g. JDTLS) prefer unchanged completions, when resolving the items later,
-                    // so we do not insert the defaults here, but `data` is needed for resolving, so this is an exception.
+                    // Servers (e.g. JDTLS) prefer unchanged items on resolve, so defaults aren't inserted except
+                    // `data`, which resolve needs.
                     lsp_completion.data = Some(default_data);
                 }
                 CoreCompletion {
@@ -1201,12 +1201,9 @@ impl LspCommand for GetCodeActions {
 
     fn check_capabilities(&self, capabilities: AdapterServerCapabilities<'_>) -> bool {
         match &capabilities.server_capabilities.code_action_provider {
-            None => false,
-            Some(lsp_types::CodeActionProviderCapability::Simple(false)) => false,
+            None | Some(lsp_types::CodeActionProviderCapability::Simple(false)) => false,
             _ => {
-                // If we do know that we want specific code actions AND we know that
-                // the server only supports specific code actions, then we want to filter
-                // down to the ones that are supported.
+                // Filter only when both the requested and the server-supported kinds are known.
                 if let Some((requested, supported)) =
                     self.kinds.as_ref().zip(Self::supported_code_action_kinds(capabilities))
                 {
@@ -1412,15 +1409,8 @@ impl InlayHints {
         let bias = match Self::project_hint_kind(lsp_hint.kind) {
             Some(InlayHintKind::Type) => Bias::Right,
             Some(InlayHintKind::Parameter) => Bias::Left,
-            // `None`-kinded hints can go either way: rust-analyzer's `Lifetime` before `str`
-            // in `&str` is a prefix, while `ClosingBrace` after `}` is a suffix. Asymmetric
-            // padding is a reliable signal: space before the hint (`padding_left`) means it is
-            // a suffix attached to the left → Right; space after (`padding_right`) means it is
-            // a prefix attached to the right → Left. When padding is ambiguous, fall back to
-            // `surrounding_word`, which uses the greater of `prev` and `next` as the word-kind
-            // level: if the previous character's kind is greater than or equal to the next
-            // character's kind, the hint is a suffix → Right; otherwise, it is a prefix → Left.
-            // `None` covers both directions.
+            // `None` kind can be prefix or suffix: asymmetric padding decides (left pad -> suffix, Right; right
+            // pad -> prefix, Left), otherwise fall back to `surrounding_word`.
             None => match (lsp_hint.padding_left.unwrap_or(false), lsp_hint.padding_right.unwrap_or(false)) {
                 (true, false) => Bias::Right,
                 (false, true) => Bias::Left,
@@ -1692,13 +1682,8 @@ impl LspCommand for InlayHints {
         mut cx: AsyncApp,
     ) -> Result<Vec<InlayHint>> {
         let (lsp_adapter, lsp_server) = language_server_for_buffer(&lsp_store, &buffer, server_id, &mut cx)?;
-        // TypeScript servers may add padding to the left for type hints, turning
-        // `const foo: boolean` into `const foo : boolean` which looks odd.
-        // `rust-analyzer` does not have the padding for this case, and we have to accommodate both.
-        //
-        // We could trim the whole string, but being pessimistic on par with the situation above,
-        // there might be a hint with multiple whitespaces at the end(s) which we need to display properly.
-        // Hence let's use a heuristic first to handle the most awkward case and look for more.
+        // TS servers pad type hints on the left (`const foo : boolean`) while rust-analyzer doesn't; trim only
+        // that case rather than the whole string, which may carry meaningful whitespace.
         let force_no_type_left_padding = lsp_adapter.name.0.as_ref() == "tsgo";
         let can_resolve = lsp_store.update(&mut cx, |lsp_store, cx| {
             lsp_store.text_document_capability_matches_for_server(
@@ -1985,7 +1970,7 @@ impl GetDocumentDiagnostics {
     pub(crate) fn deserialize_workspace_diagnostics_report(
         report: lsp_types::WorkspaceDiagnosticReportResult,
         server_id: LanguageServerId,
-        registration_id: Option<SharedString>,
+        registration_id: Option<&SharedString>,
     ) -> Vec<WorkspaceLspPullDiagnostics> {
         let mut pulled_diagnostics = FxHashMap::default();
         match report {
@@ -1997,7 +1982,7 @@ impl GetDocumentDiagnostics {
                                 &mut pulled_diagnostics,
                                 server_id,
                                 report,
-                                registration_id.clone(),
+                                registration_id.cloned(),
                             );
                         }
                         lsp_types::WorkspaceDocumentDiagnosticReport::Unchanged(report) => {
@@ -2005,7 +1990,7 @@ impl GetDocumentDiagnostics {
                                 &mut pulled_diagnostics,
                                 server_id,
                                 report,
-                                registration_id.clone(),
+                                registration_id.cloned(),
                             );
                         }
                     }
@@ -2019,7 +2004,7 @@ impl GetDocumentDiagnostics {
                                 &mut pulled_diagnostics,
                                 server_id,
                                 report,
-                                registration_id.clone(),
+                                registration_id.cloned(),
                             );
                         }
                         lsp_types::WorkspaceDocumentDiagnosticReport::Unchanged(report) => {
@@ -2027,7 +2012,7 @@ impl GetDocumentDiagnostics {
                                 &mut pulled_diagnostics,
                                 server_id,
                                 report,
-                                registration_id.clone(),
+                                registration_id.cloned(),
                             );
                         }
                     }
@@ -2139,7 +2124,7 @@ impl LspCommand for GetDocumentDiagnostics {
                             &mut pulled_diagnostics,
                             server_id,
                             related_documents,
-                            self.registration_id.clone(),
+                            self.registration_id.as_ref(),
                         );
                     }
                     process_full_diagnostics_report(
@@ -2156,7 +2141,7 @@ impl LspCommand for GetDocumentDiagnostics {
                             &mut pulled_diagnostics,
                             server_id,
                             related_documents,
-                            self.registration_id.clone(),
+                            self.registration_id.as_ref(),
                         );
                     }
                     process_unchanged_diagnostics_report(
@@ -2174,7 +2159,7 @@ impl LspCommand for GetDocumentDiagnostics {
                         &mut pulled_diagnostics,
                         server_id,
                         related_documents,
-                        self.registration_id,
+                        self.registration_id.as_ref(),
                     );
                 }
             }
@@ -2195,8 +2180,9 @@ impl LspCommand for GetDocumentColor {
     fn check_capabilities(&self, server_capabilities: AdapterServerCapabilities<'_>) -> bool {
         server_capabilities.server_capabilities.color_provider.as_ref().is_some_and(|capability| match capability {
             lsp_types::ColorProviderCapability::Simple(supported) => *supported,
-            lsp_types::ColorProviderCapability::ColorProvider(..) => true,
-            lsp_types::ColorProviderCapability::Options(..) => true,
+            lsp_types::ColorProviderCapability::ColorProvider(..) | lsp_types::ColorProviderCapability::Options(..) => {
+                true
+            }
         })
     }
 
@@ -2363,15 +2349,15 @@ fn process_related_documents(
     diagnostics: &mut FxHashMap<lsp_types::Uri, LspPullDiagnostics>,
     server_id: LanguageServerId,
     documents: impl IntoIterator<Item = (lsp_types::Uri, lsp_types::DocumentDiagnosticReportKind)>,
-    registration_id: Option<SharedString>,
+    registration_id: Option<&SharedString>,
 ) {
     for (url, report_kind) in documents {
         match report_kind {
             lsp_types::DocumentDiagnosticReportKind::Full(report) => {
-                process_full_diagnostics_report(diagnostics, server_id, url, report, registration_id.clone());
+                process_full_diagnostics_report(diagnostics, server_id, url, report, registration_id.cloned());
             }
             lsp_types::DocumentDiagnosticReportKind::Unchanged(report) => {
-                process_unchanged_diagnostics_report(diagnostics, server_id, url, report, registration_id.clone());
+                process_unchanged_diagnostics_report(diagnostics, server_id, url, report, registration_id.cloned());
             }
         }
     }

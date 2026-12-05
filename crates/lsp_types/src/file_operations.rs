@@ -66,9 +66,6 @@ pub struct WorkspaceFileOperationsServerCapabilities {
     will_delete: Option<FileOperationRegistrationOptions>,
 }
 
-/// The options to register for file operations.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileOperationRegistrationOptions {
@@ -76,10 +73,6 @@ pub struct FileOperationRegistrationOptions {
     pub filters: Vec<FileOperationFilter>,
 }
 
-/// A filter to describe in which file operation requests or notifications
-/// the server is interested in.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileOperationFilter {
@@ -91,10 +84,6 @@ pub struct FileOperationFilter {
     pub pattern: FileOperationPattern,
 }
 
-/// A pattern kind describing if a glob pattern matches a file a folder or
-/// both.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Deserialize, Serialize, Clone)]
 #[serde(rename_all = "lowercase")]
 pub enum FileOperationPatternKind {
@@ -105,10 +94,6 @@ pub enum FileOperationPatternKind {
     Folder,
 }
 
-/// Matching options for the file operation pattern.
-///
-/// @since 3.16.0.
-///
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileOperationPatternOptions {
@@ -117,28 +102,12 @@ pub struct FileOperationPatternOptions {
     pub ignore_case: Option<bool>,
 }
 
-/// A pattern to describe in which file operation requests or notifications
-/// the server is interested in.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileOperationPattern {
-    /// The glob pattern to match. Glob patterns can have the following syntax:
-    /// - `*` to match one or more characters in a path segment
-    /// - `?` to match on one character in a path segment
-    /// - `**` to match any number of path segments, including none
-    /// - `{}` to group conditions (e.g. `**​/*.{ts,js}` matches all TypeScript
-    ///   and JavaScript files)
-    /// - `[]` to declare a range of characters to match in a path segment
-    ///   (e.g., `example.[0-9]` to match on `example.0`, `example.1`, …)
-    /// - `[!...]` to negate a range of characters to match in a path segment
-    ///   (e.g., `example.[!0-9]` to match on `example.a`, `example.b`, but
-    ///   not `example.0`)
+    /// Supports `*`, `?`, `**`, `{}` groups, `[]` ranges and `[!...]` negated ranges.
     pub glob: String,
 
-    /// Whether to match files or folders with this pattern.
-    ///
     /// Matches both if undefined.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matches: Option<FileOperationPatternKind>,
@@ -148,10 +117,6 @@ pub struct FileOperationPattern {
     pub options: Option<FileOperationPatternOptions>,
 }
 
-/// The parameters sent in notifications/requests for user-initiated renames
-/// of files.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RenameFilesParams {
@@ -160,9 +125,6 @@ pub struct RenameFilesParams {
     pub files: Vec<FileRename>,
 }
 
-/// Represents information on a file/folder rename.
-///
-/// @since 3.16.0.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileRename {

@@ -271,6 +271,7 @@ impl Workspace {
         self.notify_mode(WorkspaceMode::Editor, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn handle_pane_focused(&mut self, pane: Entity<Pane>, window: &mut Window, cx: &mut Context<Self>) {
         // Terminal panel panes come through here too, but aren't content panes.
         if self.panes.contains(&pane) {
@@ -293,10 +294,8 @@ impl Workspace {
             self.last_active_center_pane = Some(pane.downgrade());
         }
 
-        // If this pane is in a dock, preserve that dock when dismissing zoomed items.
-        // This prevents the dock from closing when focus events fire during window activation.
-        // We also preserve any dock whose active panel itself has focus — this covers
-        // panels that don't implement `pane()` but can still be zoomed.
+        // Keep this pane's dock, or one whose focused panel lacks `pane()`, open when dismissing
+        // zoomed items, as focus events fire during window activation.
         let dock_to_preserve = self.all_docks().iter().find_map(|dock| {
             let dock_read = dock.read(cx);
             if let Some(panel) = dock_read.active_panel()
@@ -365,7 +364,7 @@ impl Workspace {
                 self.join_all_panes(window, cx);
             }
             pane::Event::Remove { focus_on_pane } => {
-                self.remove_pane(pane.clone(), focus_on_pane.clone(), window, cx);
+                self.remove_pane(pane, focus_on_pane.as_ref(), window, cx);
             }
             pane::Event::ActivateItem { local, focus_changed } => {
                 window.invalidate_character_coordinates();
@@ -442,6 +441,7 @@ impl Workspace {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn split_pane(
         &mut self,
         pane_to_split: Entity<Pane>,
@@ -449,10 +449,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Pane> {
-        // History panes split within their own group, so a split started there
-        // (drag to split, open to the side) stays in Git History mode. Like an
-        // editor split, the new pane is neither activated nor focused: the
-        // caller decides where focus goes, and the focused pane becomes active.
+        // History panes split within their group to stay in Git History mode. Like editor splits,
+        // the new pane is not activated or focused; the caller decides.
         if self.git_history_center.root.contains_pane(&pane_to_split) {
             self.zoom_git_history_pane(None, cx);
             let new_pane = self.add_git_history_pane(window, cx);
@@ -469,6 +467,7 @@ impl Workspace {
         new_pane
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn split_and_move(
         &mut self,
         pane: Entity<Pane>,
@@ -503,6 +502,7 @@ impl Workspace {
         self.notify_mode(WorkspaceMode::Editor, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn join_pane_into_next(&mut self, pane: Entity<Pane>, window: &mut Window, cx: &mut Context<Self>) {
         let next_pane = self
             .find_pane_in_direction(SplitDirection::Right, cx)
@@ -518,16 +518,16 @@ impl Workspace {
 
     fn remove_pane(
         &mut self,
-        pane: Entity<Pane>,
-        focus_on: Option<Entity<Pane>>,
+        pane: &Entity<Pane>,
+        focus_on: Option<&Entity<Pane>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.center.remove(&pane).expect("pane is in the center group") {
-            if self.maximized_pane.as_ref().and_then(gpui::WeakEntity::upgrade).as_ref() == Some(&pane) {
+        if self.center.remove(pane).expect("pane is in the center group") {
+            if self.maximized_pane.as_ref().and_then(gpui::WeakEntity::upgrade).as_ref() == Some(pane) {
                 self.maximized_pane = None;
             }
-            self.force_remove_pane(&pane, focus_on.as_ref(), window, cx);
+            self.force_remove_pane(pane, focus_on, window, cx);
 
             for removed_item in pane.read(cx).items() {
                 self.panes_by_item.remove(&removed_item.item_id());

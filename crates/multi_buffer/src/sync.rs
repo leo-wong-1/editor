@@ -45,7 +45,7 @@ impl MultiBuffer {
             cx,
         );
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
     }
 
@@ -58,7 +58,7 @@ impl MultiBuffer {
         let edits = Self::sync_from_buffer_changes(snapshot, &self.buffers, &self.diffs, &changed_buffer_ids, cx);
 
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
 
         snapshot
@@ -270,9 +270,7 @@ impl MultiBuffer {
                 output_edits.push(output_edit);
             }
 
-            // If this is the last edit that intersects the current diff transform,
-            // then recreate the content up to the end of this transform, to prepare
-            // for reusing additional slices of the old transforms.
+            // On the last edit in this transform, recreate content to its end so later old slices can be reused.
             if excerpt_edits.peek().is_none_or(|next_edit| next_edit.old.start >= old_diff_transforms.end().0) {
                 let keep_next_old_transform = (old_diff_transforms.start().0 >= edit.old.end)
                     && match old_diff_transforms.item() {
@@ -445,9 +443,6 @@ impl MultiBuffer {
                         // and if it should currently be expanded.
                         let was_previously_expanded = old_expanded_hunks.contains(&hunk_info);
                         let should_expand_hunk = match &change_kind {
-                            DiffChangeKind::DiffUpdated { base_changed: true } => {
-                                was_previously_expanded || all_diff_hunks_expanded
-                            }
                             DiffChangeKind::ExpandOrCollapseHunks { expand } => {
                                 let intersects =
                                     hunk_buffer_range.is_empty() || (hunk_buffer_range.end > edit_buffer_start);
@@ -457,7 +452,7 @@ impl MultiBuffer {
                                     !intersects && (was_previously_expanded || all_diff_hunks_expanded)
                                 }
                             }
-                            DiffChangeKind::BufferEdited | DiffChangeKind::DiffUpdated { .. } => {
+                            DiffChangeKind::BufferEdited | DiffChangeKind::DiffUpdated => {
                                 was_previously_expanded || all_diff_hunks_expanded
                             }
                         };

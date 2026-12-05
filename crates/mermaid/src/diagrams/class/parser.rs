@@ -476,11 +476,7 @@ impl<'s> Parser<'s, '_> {
     }
 }
 
-/// Parses a class diagram into `db`, as Pele's `parseClassDiagram` does.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `parseClassDiagram`.
 pub(crate) fn parse_class_diagram(src: &str, db: &mut ClassDb) -> Result<(), Error> {
     let tokens = tokenize(src);
     let mut p = Parser { i: 0, src, tokens: &tokens };

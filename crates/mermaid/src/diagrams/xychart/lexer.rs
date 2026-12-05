@@ -1,8 +1,5 @@
-//! The XY chart lexer. Port of Pele's `src/diagrams/xychart/lexer.ts`.
-//!
-//! Pele reads UTF-16 code units. This port reads UTF-8 bytes. Every delimiter is ASCII, a
-//! non-ASCII character is decoded whole wherever a rule tests it, and a character outside the
-//! Basic Multilingual Plane counts as the two units a rule would see in JavaScript.
+//! Port of Pele's `xychart/lexer.ts`, on UTF-8 bytes: non-ASCII decodes whole, and a character
+//! outside the BMP counts as the two units a JavaScript rule would see.
 
 use super::tokens::T;
 use crate::util::chars::is_digit;
@@ -49,9 +46,8 @@ impl S {
     }
 }
 
-/// Mermaid's grammar means to open a markdown string at `"` followed by a backtick, but its
-/// quoting turns the rule into one that matches this text and leaves the current state. Markdown
-/// strings are never read.
+/// Mermaid's markdown-string rule is broken by its quoting: it matches this text and leaves the
+/// state, so markdown strings are never read.
 const BROKEN_RULE: &str = concat!(
     "`)",
     "                                    ",
@@ -110,9 +106,7 @@ fn up_to(src: &str, from: usize, needle: char) -> usize {
     src.get(from..).and_then(|rest| rest.find(needle)).map_or(src.len(), |at| from + at)
 }
 
-/// Whether `word`, written in lower case ASCII, is at UTF-8 offset `at` of `src`. Only ASCII
-/// letters match in either case, as with the `i` flag on a regular expression without the `u`
-/// flag.
+/// Only ASCII letters match case-insensitively, as with the `i` flag without the `u` flag.
 fn word_at(src: &str, at: usize, word: &str) -> bool {
     let bytes = src.as_bytes();
     word.bytes()
@@ -120,9 +114,8 @@ fn word_at(src: &str, at: usize, word: &str) -> bool {
         .all(|(k, w)| bytes.get(at + k).is_some_and(|&c| c == w || (w.is_ascii_lowercase() && c == w - 32)))
 }
 
-/// Produces the tokens of Mermaid's Jison lexer for XY charts. An unrecognized character ends the
-/// list with an `Error` token. Otherwise the list ends with what the last state gives for the
-/// empty rest of the input, then `End`.
+/// An unrecognized character ends the list with `Error`; otherwise it ends with what the last
+/// state gives for empty input, then `End`.
 #[expect(clippy::many_single_char_names, reason = "mirrors the names of Pele's lexer")]
 pub(crate) fn tokenize(src: &str) -> Vec<Token> {
     let n = src.len();

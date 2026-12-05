@@ -6,31 +6,16 @@ use std::sync::Arc;
 use path::rel_path::RelPath;
 use path::rel_path::RelPathBuf;
 
-/// [RootPathTrie] is a workhorse of [super::ManifestTree]. It is responsible for determining the closest known entry for a given path.
-/// It also determines how much of a given path is unexplored, thus letting callers fill in that gap if needed.
-/// Conceptually, it allows one to annotate Worktree entries with arbitrary extra metadata and run closest-ancestor searches.
-///
-/// A path is unexplored when the closest ancestor of a path is not the path itself; that means that we have not yet ran the scan on that path.
-/// For example, if there's a project root at path `python/project` and we query for a path `python/project/subdir/another_subdir/file.py`, there is
-/// a known root at `python/project` and the unexplored part is `subdir/another_subdir` - we need to run a scan on these 2 directories.
+/// Closest-ancestor search over worktree paths with labels, also returning the unexplored part
+/// (dirs between the closest known ancestor and the path) so callers can scan just that.
 pub(crate) struct RootPathTrie<Label> {
     worktree_relative_path: Arc<RelPath>,
     labels: BTreeMap<Label, LabelPresence>,
     children: BTreeMap<Arc<str>, RootPathTrie<Label>>,
 }
 
-/// Label presence is a marker that allows to optimize searches within [RootPathTrie]; node label can be:
-/// - Present; we know there's definitely a project root at this node.
-/// - Known Absent - we know there's definitely no project root at this node and none of it's ancestors are Present (descendants can be present though!).
-///   The distinction is there to optimize searching; when we encounter a node with unknown status, we don't need to look at it's full path
-///   to the root of the worktree; it's sufficient to explore only the path between last node with a KnownAbsent state and the directory of a path, since we run searches
-///   from the leaf up to the root of the worktree.
-///
-/// In practical terms, it means that by storing label presence we don't need to do a project discovery on a given folder more than once
-/// (unless the node is invalidated, which can happen when FS entries are renamed/removed).
-///
-/// Storing absent nodes allows us to recognize which paths have already been scanned for a project root unsuccessfully. This way we don't need to run
-/// such scan more than once.
+/// KnownAbsent: no root here nor at any ancestor, so searches from the leaf stop there and each folder
+/// is scanned for a root at most once (until invalidated by renames/removals).
 #[derive(Clone, Copy, Debug, PartialOrd, PartialEq, Ord, Eq)]
 pub(crate) enum LabelPresence {
     KnownAbsent,

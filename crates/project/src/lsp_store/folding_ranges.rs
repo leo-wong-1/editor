@@ -60,10 +60,7 @@ impl LspStore {
         cx.emit(LspStoreEvent::RefreshFoldingRanges { server_id: for_server });
     }
 
-    /// Returns a task that resolves to the folding ranges for the given buffer.
-    ///
-    /// Caches results per buffer version so repeated calls for the same version
-    /// return immediately. Deduplicates concurrent in-flight requests.
+    /// Cached per buffer version and deduped in flight.
     pub fn fetch_folding_ranges(
         &mut self,
         buffer: &Entity<Buffer>,
@@ -119,7 +116,7 @@ impl LspStore {
 
                     let fetched = lsp_store
                         .update(cx, |lsp_store, cx| {
-                            lsp_store.fetch_folding_ranges_for_buffer(&buffer, servers_to_query, cx)
+                            lsp_store.fetch_folding_ranges_for_buffer(&buffer, servers_to_query.as_ref(), cx)
                         })
                         .map_err(Arc::new)?
                         .await
@@ -187,10 +184,10 @@ impl LspStore {
     fn fetch_folding_ranges_for_buffer(
         &self,
         buffer: &Entity<Buffer>,
-        for_servers: Option<FxHashSet<LanguageServerId>>,
+        for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
     ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, Vec<LspFoldingRange>>>>> {
-        let folding_task = self.request_filtered_lsp_locally(buffer, GetFoldingRanges, for_servers.as_ref(), cx);
+        let folding_task = self.request_filtered_lsp_locally(buffer, &GetFoldingRanges, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(folding_task.await.into_iter().collect())) })
     }
 }

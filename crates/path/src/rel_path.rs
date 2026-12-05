@@ -11,19 +11,12 @@ use anyhow::Context as _;
 use anyhow::Result;
 use anyhow::anyhow;
 
-/// A file system path that is guaranteed to be relative and normalized.
-///
-/// Paths are stored in POSIX ('/'-delimited) format.
-///
-/// Relative paths are also guaranteed to be valid unicode.
+/// Guaranteed relative, normalized, valid unicode, and stored `/`-delimited.
 #[repr(transparent)]
 #[derive(PartialEq, Eq, Hash)]
 pub struct RelPath(str);
 
-/// An owned representation of a file system path that is guaranteed to be
-/// relative and normalized.
-///
-/// This type is to [`RelPath`] as [`std::path::PathBuf`] is to [`std::path::Path`].
+/// Owned [`RelPath`], as [`std::path::PathBuf`] is to [`std::path::Path`].
 #[derive(PartialEq, Eq, Clone, Hash)]
 pub struct RelPathBuf(String);
 
@@ -39,13 +32,8 @@ impl RelPath {
         Arc::clone(EMPTY.get_or_init(|| Arc::from(Self::empty())))
     }
 
-    /// Converts a path into a [`RelPath`].
-    ///
-    /// Returns an error if the path is absolute, or is not valid unicode.
-    ///
-    /// This method will normalize the path by removing `.` components,
-    /// processing `..` components, and removing trailing separators. It does
-    /// not allocate unless it's necessary to reformat the path.
+    /// Errors on absolute or non-unicode paths. Normalizes `.`, `..` and trailing separators,
+    /// allocating only when reformatting is needed.
     #[track_caller]
     pub fn new(path: &Path) -> Result<Cow<'_, Self>> {
         let mut path = path.to_str().context("non utf-8 path")?;
@@ -69,8 +57,7 @@ impl RelPath {
             let mut normalized = RelPathBuf::new();
             for component in result.components() {
                 match component {
-                    "" => {}
-                    "." => {}
+                    "" | "." => {}
                     ".." => {
                         if !normalized.pop() {
                             return Err(anyhow!("path is not relative: {result:?}"));
@@ -85,10 +72,7 @@ impl RelPath {
         Ok(result)
     }
 
-    /// Converts a path that is already normalized and uses '/' separators
-    /// into a [`RelPath`] .
-    ///
-    /// Returns an error if the path is not already in the correct format.
+    /// Errors unless the path is already normalized with '/' separators.
     #[track_caller]
     pub fn from_unix_str<S: AsRef<Path> + ?Sized>(path: &S) -> Result<&Self> {
         let path = path.as_ref();
@@ -203,16 +187,12 @@ impl RelPath {
         &self.0
     }
 
-    /// Get the internal unix-style representation of the path.
-    ///
-    /// This should not be shown to the user.
+    /// Not for display to the user.
     pub const fn as_unix_str(&self) -> &str {
         &self.0
     }
 
-    /// Interprets the path as a [`std::path::Path`], suitable for file system calls.
-    ///
-    /// This should not be shown to the user.
+    /// Not for display to the user.
     pub fn as_std_path(&self) -> &Path {
         Path::new(&self.0)
     }
@@ -416,7 +396,7 @@ impl TryFrom<&str> for RelPathBuf {
     type Error = anyhow::Error;
 
     fn try_from(s: &str) -> Result<Self> {
-        RelPath::new(Path::new(s)).map(|x| x.into_owned())
+        RelPath::new(Path::new(s)).map(Cow::into_owned)
     }
 }
 

@@ -26,11 +26,11 @@ where
         subscription
     }
 
-    pub fn publish(&self, edits: impl Clone + IntoIterator<Item = Edit<T>>) {
+    pub fn publish(&self, edits: &[Edit<T>]) {
         publish(&mut self.0.lock(), edits);
     }
 
-    pub(crate) fn publish_mut(&mut self, edits: impl Clone + IntoIterator<Item = Edit<T>>) {
+    pub(crate) fn publish_mut(&mut self, edits: &[Edit<T>]) {
         publish(self.0.get_mut(), edits);
     }
 }
@@ -41,7 +41,7 @@ impl<T: Default> Subscription<T> {
     }
 }
 
-fn publish<T, TDelta>(subscriptions: &mut Vec<Weak<Mutex<Patch<T>>>>, edits: impl Clone + IntoIterator<Item = Edit<T>>)
+fn publish<T, TDelta>(subscriptions: &mut Vec<Weak<Mutex<Patch<T>>>>, edits: &[Edit<T>])
 where
     T: 'static + Copy + Ord + Sub<T, Output = TDelta> + Add<TDelta, Output = T> + AddAssign<TDelta> + Default,
     TDelta: Ord + Copy,
@@ -49,7 +49,7 @@ where
     subscriptions.retain(|subscription| {
         if let Some(subscription) = subscription.upgrade() {
             let mut patch = subscription.lock();
-            *patch = patch.compose(edits.clone());
+            *patch = patch.compose(edits.iter().cloned());
             true
         } else {
             false

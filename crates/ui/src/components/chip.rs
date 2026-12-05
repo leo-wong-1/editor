@@ -9,7 +9,7 @@ use gpui::Pixels;
 use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use icons::SvgIcon;
 
@@ -109,9 +109,9 @@ impl RenderOnce for Chip {
         let border_color = self.border_color.unwrap_or_else(|| theme::theme().colors().border);
 
         h_flex()
-            .when_some(self.height, |this, h| this.h(h))
-            .when(self.truncate, |this| this.min_w_0())
-            .when(!self.truncate, |this| this.flex_none())
+            .when_some(self.height, Styled::h)
+            .when(self.truncate, Styled::min_w_0)
+            .when(!self.truncate, Styled::flex_none)
             .gap_0p5()
             .px_1()
             .border_1()

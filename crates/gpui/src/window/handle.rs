@@ -71,9 +71,7 @@ impl<V: 'static + Render> WindowHandle<V> {
         }
     }
 
-    /// Updates the root view of this window.
-    ///
-    /// This will fail if the window has been closed or if the root view's type does not match.
+    /// Fails if the window has been closed or the root view's type does not match.
     pub fn update<C, R>(&self, cx: &mut C, update: impl FnOnce(&mut V, &mut Window, &mut Context<V>) -> R) -> Result<R>
     where
         C: AppContext,
@@ -88,9 +86,7 @@ impl<V: 'static + Render> WindowHandle<V> {
         })?
     }
 
-    /// Read the root view pointer off of this window.
-    ///
-    /// This will fail if the window is closed or if the root view's type does not match `V`.
+    /// Fails if the window is closed or the root view's type does not match `V`.
     pub fn entity<C>(&self, cx: &C) -> Result<Entity<V>>
     where
         C: AppContext,
@@ -98,10 +94,7 @@ impl<V: 'static + Render> WindowHandle<V> {
         cx.read_window(self, |root_view, _cx| root_view)
     }
 
-    /// Check if this window is 'active'.
-    ///
-    /// Will return `None` if the window is closed or currently
-    /// borrowed.
+    /// `None` if the window is closed or currently borrowed.
     pub fn is_active(&self, cx: &mut App) -> Option<bool> {
         cx.update_window(self.any_handle, |_, window, _| window.is_window_active()).ok()
     }
@@ -155,9 +148,7 @@ impl AnyWindowHandle {
         (TypeId::of::<T>() == self.state_type).then_some(WindowHandle { any_handle: *self, state_type: PhantomData })
     }
 
-    /// Updates the state of the root view of this window.
-    ///
-    /// This will fail if the window has been closed.
+    /// Fails if the window has been closed.
     // lint: expect(module_cycle)
     pub fn update<C, R>(self, cx: &mut C, update: impl FnOnce(AnyView, &mut Window, &mut App) -> R) -> Result<R>
     where

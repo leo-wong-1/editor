@@ -91,7 +91,6 @@ impl EditorElement {
         }
 
         let severity_to_color = |sev: &lsp_types::DiagnosticSeverity| match *sev {
-            lsp_types::DiagnosticSeverity::ERROR => Color::Error,
             lsp_types::DiagnosticSeverity::WARNING => Color::Warning,
             lsp_types::DiagnosticSeverity::INFORMATION => Color::Info,
             lsp_types::DiagnosticSeverity::HINT => Color::Hint,

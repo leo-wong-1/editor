@@ -210,7 +210,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         self.update(cx, |project, cx| {
             project
                 .lsp_store()
-                .update(cx, |lsp_store, cx| lsp_store.inlay_hints(invalidate, buffer, ranges, known_chunks, cx))
+                .update(cx, |lsp_store, cx| lsp_store.inlay_hints(invalidate, buffer, &ranges, known_chunks, cx))
         })
         .ok()
     }

@@ -93,6 +93,7 @@ pub struct ImageColorInfo {
 }
 
 impl ImageColorInfo {
+    #[expect(clippy::match_same_arms, reason = "lookup table")]
     fn from_color_type(color_type: impl Into<ExtendedColorType>) -> Option<Self> {
         let (channels, bits_per_channel) = match color_type.into() {
             ExtendedColorType::L8 => (1, 8),
@@ -335,7 +336,7 @@ impl ImageStore {
                 let (mut tx, rx) = watch::channel(None);
                 entry.insert(rx.clone());
 
-                let load_image = LocalImageStore::open_image(&self.state, Arc::clone(&project_path.path), worktree, cx);
+                let load_image = LocalImageStore::open_image(&self.state, &project_path.path, worktree, cx);
 
                 cx.spawn(async move |this, cx| {
                     let load_result = load_image.await;
@@ -402,15 +403,16 @@ impl ImageStore {
     }
 }
 impl LocalImageStore {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn open_image(
         this: &Entity<Self>,
-        path: Arc<RelPath>,
+        path: &RelPath,
         worktree: Entity<Worktree>,
         cx: &mut Context<ImageStore>,
     ) -> Task<Result<Entity<ImageItem>>> {
         let this = this.clone();
 
-        let load_file = worktree.update(cx, |worktree, cx| worktree.load_binary_file(path.as_ref(), cx));
+        let load_file = worktree.update(cx, |worktree, cx| worktree.load_binary_file(path, cx));
         cx.spawn(async move |image_store, cx| {
             let LoadedBinaryFile { file, content } = load_file.await?;
             let image = create_gpui_image(content)?;
@@ -562,6 +564,7 @@ impl LocalImageStore {
         None
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn image_changed_file(&mut self, image: Entity<ImageItem>, cx: &App) -> Option<()> {
         let image = image.read(cx);
         let file = &image.file;

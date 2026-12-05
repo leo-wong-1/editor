@@ -169,14 +169,8 @@ fn snap_to_char_boundaries(source: &str, selection: Range<usize>) -> Option<Rang
     Some(start..end)
 }
 
-/// Shrinks selection boundaries that fall inside delimiter syntax (`**`,
-/// etc.) so no delimiter is left half-selected:
-///
-/// - an end in `**bold*|*` snaps back to `**bold|**`
-/// - a start in `*|*bold**` snaps forward to `**|bold**`
-///
-/// This repeats until stable, since snapping can land inside a nested span's
-/// delimiter. Returns `None` if the selection becomes empty.
+/// Snaps boundaries inside delimiter syntax out of it, repeating until stable since snapping can
+/// land inside a nested span's delimiter. Returns `None` if the selection becomes empty.
 fn snap_out_of_delimiters(spans: &[InlineSpan], selection: Range<usize>) -> Option<Range<usize>> {
     let mut start = selection.start;
     let mut end = selection.end;
@@ -210,12 +204,8 @@ fn selection_is_only_inside_code_spans(spans: &[InlineSpan], selection: &Range<u
     spans.iter().any(|span| span.is_code && contains(span)) && !spans.iter().any(|span| !span.is_code && contains(span))
 }
 
-/// Re-adds delimiters cut off by the selection so the result is well-formed
-/// markdown:
-///
-/// - selecting `old te` in `**bold text**` yields `**old te**`
-/// - nested spans are reopened outermost first: selecting `alic` in
-///   `**bold _italic_**` yields `**_alic_**`
+/// Re-adds delimiters cut off by the selection, reopening nested spans outermost first
+/// (`alic` in `**bold _italic_**` yields `**_alic_**`).
 fn rebalance_delimiters(source: &str, spans: &[InlineSpan], selection: &Range<usize>) -> String {
     let nesting_order =
         |a: &&InlineSpan, b: &&InlineSpan| a.range.start.cmp(&b.range.start).then(b.range.end.cmp(&a.range.end));

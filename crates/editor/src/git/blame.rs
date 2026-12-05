@@ -90,16 +90,10 @@ struct GitBlameBuffer {
 
 /// Determines where the blame data comes from and whether it is kept up to date.
 enum GitBlameKind {
-    /// Blame of the working copy of every buffer in the multibuffer, computed
-    /// through the project's git state and regenerated on edits, saves, and
-    /// repository changes. The repository is resolved per buffer through the
-    /// project.
+    /// Working copy of every buffer, regenerated on edits, saves and repository changes.
     Live,
-    /// Precomputed per-buffer blames at a fixed revision, created via
-    /// [`GitBlame::new_static`]. They are never regenerated. The annotated
-    /// buffers are synthetic read-only buffers that do not belong to the
-    /// project, so the repository cannot be resolved through them and is
-    /// stored explicitly; all buffers must belong to the same repository.
+    /// Fixed-revision blames from [`GitBlame::new_static`], never regenerated. Buffers are synthetic, so the
+    /// repository is stored explicitly; all buffers must share it.
     Static {
         repository: Entity<Repository>,
         /// The revision being viewed; gutter entries introduced by this commit
@@ -202,6 +196,7 @@ pub(crate) struct GlobalBlameRenderer(pub(crate) Arc<dyn BlameRenderer>);
 impl gpui::Global for GlobalBlameRenderer {}
 
 impl GitBlame {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub(crate) fn new(
         multi_buffer: Entity<MultiBuffer>,
         project: Entity<Project>,
@@ -267,6 +262,7 @@ impl GitBlame {
         this
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn new_static(
         multi_buffer: Entity<MultiBuffer>,
         project: Entity<Project>,
@@ -361,8 +357,7 @@ impl GitBlame {
 
         for buffer in self.buffers.values() {
             for entry in buffer.entries.iter() {
-                let author_len =
-                    entry.blame.as_ref().and_then(|entry| entry.author.as_ref()).map(|author| author.len());
+                let author_len = entry.blame.as_ref().and_then(|entry| entry.author.as_ref()).map(String::len);
                 if let Some(author_len) = author_len
                     && author_len > max_author_length
                 {
@@ -611,8 +606,7 @@ impl GitBlame {
                                 link: None,
                             });
                         } else {
-                            // If we weren't triggered by a user, we just log errors in the background, instead of sending
-                            // notifications.
+                            // Not user-triggered: log instead of notifying.
                             log::debug!("failed to get git blame data: {all_errors}");
                         }
                     });

@@ -303,12 +303,12 @@ impl AddAssign<MultiBufferOffset> for MultiBufferOffset {
     }
 }
 
-pub trait ToOffset: 'static + fmt::Debug {
+pub trait ToOffset: fmt::Debug {
     fn to_offset(&self, snapshot: &MultiBufferSnapshot) -> MultiBufferOffset;
     fn to_offset_utf16(&self, snapshot: &MultiBufferSnapshot) -> MultiBufferOffsetUtf16;
 }
 
-pub trait ToPoint: 'static + fmt::Debug {
+pub trait ToPoint: fmt::Debug {
     fn to_point(&self, snapshot: &MultiBufferSnapshot) -> Point;
     fn to_point_utf16(&self, snapshot: &MultiBufferSnapshot) -> PointUtf16;
 }
@@ -322,10 +322,7 @@ pub struct MBTextSummary {
     pub chars: usize,
     /// Length in UTF-16 code units.
     len_utf16: OffsetUtf16,
-    /// A point representing the number of lines and the length of the last line.
-    ///
-    /// In other words, it marks the point after the last byte in the text, (if
-    /// EOF was a character, this would be its position).
+    /// Line count and last line length: the point after the last byte.
     pub lines: Point,
     /// How many `char`s are in the first line.
     pub first_line_chars: u32,
@@ -616,6 +613,25 @@ impl ToOffset for PointUtf16 {
     }
     fn to_offset_utf16(&self, snapshot: &MultiBufferSnapshot) -> MultiBufferOffsetUtf16 {
         snapshot.point_utf16_to_offset_utf16(*self)
+    }
+}
+
+impl<T: ToOffset> ToOffset for &T {
+    #[track_caller]
+    fn to_offset(&self, snapshot: &MultiBufferSnapshot) -> MultiBufferOffset {
+        (*self).to_offset(snapshot)
+    }
+    fn to_offset_utf16(&self, snapshot: &MultiBufferSnapshot) -> MultiBufferOffsetUtf16 {
+        (*self).to_offset_utf16(snapshot)
+    }
+}
+
+impl<T: ToPoint> ToPoint for &T {
+    fn to_point(&self, snapshot: &MultiBufferSnapshot) -> Point {
+        (*self).to_point(snapshot)
+    }
+    fn to_point_utf16(&self, snapshot: &MultiBufferSnapshot) -> PointUtf16 {
+        (*self).to_point_utf16(snapshot)
     }
 }
 

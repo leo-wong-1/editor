@@ -627,13 +627,13 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     .detach();
 
     cx.on_action(move |_: &workspace::NewFile, cx| {
-        workspace::open_new(workspace::OpenOptions::default(), cx, |workspace, window, cx| {
+        workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
             Editor::new_file(workspace, &workspace::NewFile, window, cx);
         })
         .detach_and_log_err(cx);
     })
     .on_action(move |_: &workspace::NewWindow, cx| {
-        workspace::open_new(workspace::OpenOptions::default(), cx, |workspace, window, cx| {
+        workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
             cx.activate(true);
             Editor::new_file(workspace, &workspace::NewFile, window, cx);
         })
@@ -641,7 +641,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     });
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SelectPhase {
     Begin { position: DisplayPoint, add: bool, click_count: usize },
     BeginColumnar { position: DisplayPoint, reset: bool, mode: ColumnarMode, goal_column: u32 },
@@ -650,7 +650,7 @@ pub(crate) enum SelectPhase {
     End,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ColumnarMode {
     FromMouse,
     FromSelection,
@@ -881,9 +881,7 @@ pub trait Addon: 'static {
         None
     }
 
-    /// Replaces the buffer header menu's project tree entries ("Reveal In
-    /// Project Panel", "Open in Terminal") when `Some`, for excerpts from
-    /// another revision, such as a commit diff.
+    /// `Some` replaces the header menu's project tree entries, for excerpts from another revision.
     fn buffer_header_reveal_entries(&self, _: &BufferSnapshot, _: &mut App) -> Option<Vec<ContextMenuEntry>> {
         None
     }
@@ -917,8 +915,8 @@ impl ChangeList {
         Self { changes: Vec::new(), position: None }
     }
 
-    /// Moves to the next change in the list (based on the direction given) and returns the caret positions for the next change.
-    /// If reaches the end of the list in the direction, returns the corresponding change until called for a different direction.
+    /// Returns the caret positions of the next change in `direction`; at the end of the list it keeps
+    /// returning that change until the direction flips.
     fn next_change(&mut self, count: usize, direction: Direction) -> Option<&[Anchor]> {
         if self.changes.is_empty() {
             return None;
@@ -931,7 +929,7 @@ impl ChangeList {
             (prev + count).min(self.changes.len() - 1)
         };
         self.position = Some(next);
-        self.changes.get(next).map(|change| change.locations())
+        self.changes.get(next).map(ChangeLocation::locations)
     }
 
     /// Adds a new change to the list, resetting the change list position.
@@ -947,7 +945,7 @@ impl ChangeList {
     }
 
     fn last(&self) -> Option<&[Anchor]> {
-        self.changes.last().map(|change| change.locations())
+        self.changes.last().map(ChangeLocation::locations)
     }
 }
 
@@ -1012,9 +1010,6 @@ struct SettledScrollRange {
     editor_bounds_size: Size<Pixels>,
 }
 
-/// ed's primary implementation of text input, allowing users to edit a [`MultiBuffer`].
-///
-/// See the [module level documentation](self) for more information.
 pub struct Editor {
     focus_handle: FocusHandle,
     last_focused_descendant: Option<WeakFocusHandle>,
@@ -1025,11 +1020,7 @@ pub struct Editor {
     pub display_map: Entity<DisplayMap>,
     placeholder_display_map: Option<Entity<DisplayMap>>,
     pub selections: SelectionsCollection,
-    /// Manages the scroll position for the given editor.
-    ///
-    /// Whenever you want to modify the scroll position of the editor, you should
-    /// usually use the existing available APIs as opposed to directly interacting
-    /// with the scroll manager.
+    /// Prefer the existing scroll APIs over touching the scroll manager directly.
     scroll_manager: ScrollManager,
     columnar_selection_state: Option<ColumnarSelectionState>,
     add_selections_state: Option<AddSelectionsState>,
@@ -1105,9 +1096,7 @@ pub struct Editor {
     /// Whether the cursor is offset one character to the left when something is
     /// selected (needed for vim visual mode).
     cursor_offset_on_selection: bool,
-    /// Whether to collapse search match ranges to just their start position.
-    /// When true, navigating to a match positions the cursor at the match
-    /// without selecting the matched text.
+    /// Navigating to a match places the cursor at its start without selecting it.
     collapse_matches: bool,
     autoindent_mode: Option<AutoindentMode>,
     workspace: Option<WeakEntity<Workspace>>,
@@ -1129,7 +1118,7 @@ pub struct Editor {
 
     in_leading_whitespace: bool,
     next_color_inlay_id: usize,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
     pixel_position_of_newest_cursor: Option<gpui::Point<Pixels>>,
     gutter_dimensions: GutterDimensions,
     style: Option<EditorStyle>,
@@ -1151,15 +1140,9 @@ pub struct Editor {
     /// As last laid out; zero without a minimap.
     minimap_width: Pixels,
     last_position_map: Option<Rc<PositionMap>>,
-    /// The right margin (vertical scrollbar + minimap width) the editor was
-    /// last laid out with, updated on every prepaint.
-    /// Used later in the frame by `SplitBufferHeadersElement` to shrink the
-    /// width available to buffer headers.
+    /// Vertical scrollbar + minimap width from the last prepaint; buffer headers shrink by it.
     last_right_margin: Pixels,
-    /// Whether the horizontal scrollbar was laid out as visible during the last
-    /// prepaint.
-    /// Used by `SplitBufferHeadersElement` to clip buffer headers so they don't
-    /// paint over the scrollbar.
+    /// From the last prepaint; buffer headers clip to it so they don't paint over the scrollbar.
     last_horizontal_scrollbar_visible: bool,
     expect_bounds_change: Option<Bounds<Pixels>>,
     runnables: RunnableData,
@@ -1181,7 +1164,7 @@ pub struct Editor {
     diff_hunk_action_target: Option<WeakEntity<Editor>>,
     selection_mark_mode: bool,
     toggle_fold_multiple_buffers: Task<()>,
-    _scroll_cursor_center_top_bottom_task: Task<()>,
+    scroll_cursor_center_top_bottom_task: Task<()>,
     minimap: Option<Entity<Self>>,
     /// Rows this editor laid out, reused across frames.
     line_cache: LineCache,
@@ -1323,20 +1306,9 @@ enum SelectionHistoryMode {
 }
 
 #[derive(Debug)]
-/// SelectionEffects controls the side-effects of updating the selection.
-///
-/// The default behaviour does "what you mostly want":
-/// - it pushes to the nav history if the cursor moved by >10 lines
-/// - it re-triggers completion requests
-/// - it scrolls to fit
-///
-/// You might want to modify these behaviours. For example when doing a "jump"
-/// like go to definition, we always want to add to nav history; but when scrolling
-/// in vim mode we never do.
-///
-/// Similarly, you might want to disable scrolling if you don't want the viewport to
-/// move. Explicit jumps can opt into revealing folded destinations with [`Self::unfold`].
-#[derive(Clone)]
+/// Defaults: nav history if the cursor moved >10 lines, re-trigger completions, scroll to fit.
+/// Jumps always record history; vim scrolling never does. Jumps opt into unfolding with [`Self::unfold`].
+#[derive(Clone, Copy)]
 pub struct SelectionEffects {
     nav_history: Option<bool>,
     completions: bool,
@@ -1620,6 +1592,7 @@ pub(crate) enum JumpData {
     MultiBufferPoint { anchor: text::Anchor, position: Point, line_offset_from_top: u32 },
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum MultibufferSelectionMode {
     First,
     All,
@@ -1687,6 +1660,7 @@ impl Editor {
         Editor::new_internal(mode, buffer, project, None, window, cx)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new_internal(
         mode: EditorMode,
         multi_buffer: Entity<MultiBuffer>,
@@ -1769,7 +1743,7 @@ impl Editor {
                     editor.refresh_document_symbols(None, cx);
                 }
                 project::Event::RefreshInlayHints { server_id } => {
-                    editor.refresh_inlay_hints(InlayHintRefreshReason::RefreshRequested { server_id: *server_id }, cx);
+                    editor.refresh_inlay_hints(&InlayHintRefreshReason::RefreshRequested { server_id: *server_id }, cx);
                     // A server asks for this once it has loaded the project, which is
                     // when its runnables become available.
                     editor.refresh_lsp_runnables(window, cx);
@@ -1783,7 +1757,7 @@ impl Editor {
                     editor.invalidate_semantic_tokens(None);
                     editor.refresh_runnables(None, window, cx);
                     editor.update_lsp_data(None, window, cx);
-                    editor.refresh_inlay_hints(InlayHintRefreshReason::ServerRemoved, cx);
+                    editor.refresh_inlay_hints(&InlayHintRefreshReason::ServerRemoved, cx);
                     editor.refresh_document_highlights(cx);
                 }
                 project::Event::SnippetEdit(id, snippet_edits) => {
@@ -1805,7 +1779,7 @@ impl Editor {
                         for (start, snippet) in snippet_edits {
                             editor.activate_snippet(
                                 &[MultiBufferOffset(text::ToOffset::to_offset(start, &snapshot))],
-                                snippet.clone(),
+                                snippet,
                                 window,
                                 cx,
                             );
@@ -1827,7 +1801,7 @@ impl Editor {
                         editor.refresh_runnables(Some(buffer_id), window, cx);
                         editor.invalidate_semantic_tokens(Some(buffer_id));
                         editor.update_lsp_data(Some(buffer_id), window, cx);
-                        editor.refresh_inlay_hints(InlayHintRefreshReason::LanguageServerRegistered, cx);
+                        editor.refresh_inlay_hints(&InlayHintRefreshReason::LanguageServerRegistered, cx);
                         refresh_linked_ranges(editor, window, cx);
                         editor.refresh_code_actions_for_selection(window, cx);
                         editor.refresh_document_highlights(cx);
@@ -2046,7 +2020,7 @@ impl Editor {
             gutter_hover_button: (None, None),
             gutter_copied_row: (None, None),
             hovered_diff_hunk_row: None,
-            _subscriptions: if is_minimap {
+            subscriptions: if is_minimap {
                 Vec::default()
             } else {
                 {
@@ -2073,7 +2047,7 @@ impl Editor {
             next_scroll_position: NextScrollCursorCenterTopBottom::default(),
             addons: HashMap::default(),
             registered_buffers: FxHashMap::default(),
-            _scroll_cursor_center_top_bottom_task: Task::ready(()),
+            scroll_cursor_center_top_bottom_task: Task::ready(()),
             selection_mark_mode: false,
             toggle_fold_multiple_buffers: Task::ready(()),
             text_style_refinement: None,
@@ -2114,9 +2088,9 @@ impl Editor {
 
         editor.applicable_language_settings = editor.fetch_applicable_language_settings(cx);
 
-        editor._subscriptions.extend(project_subscriptions);
+        editor.subscriptions.extend(project_subscriptions);
 
-        editor._subscriptions.push(cx.subscribe_in(&cx.entity(), window, |editor, _, e: &EditorEvent, window, cx| {
+        editor.subscriptions.push(cx.subscribe_in(&cx.entity(), window, |editor, _, e: &EditorEvent, window, cx| {
             match e {
                 EditorEvent::ScrollPositionChanged { local, .. } => {
                     if *local {
@@ -2175,7 +2149,7 @@ impl Editor {
     }
 
     pub fn display_snapshot(&self, cx: &mut App) -> DisplaySnapshot {
-        self.display_map.update(cx, |map, cx| map.snapshot(cx))
+        self.display_map.update(cx, DisplayMap::snapshot)
     }
 
     pub fn deploy_mouse_context_menu(
@@ -2365,9 +2339,7 @@ impl Editor {
         }
     }
 
-    /// Shrinks the sticky gutter width down to fit the current content and keeps latching from
-    /// there, so a settled search snaps to its real width instead of staying stuck at the widest
-    /// line number seen mid-typing.
+    /// Lets a settled search snap to its real width instead of the widest line number seen mid-typing.
     fn fit_gutter_line_number_width(&mut self, allow_shrink: bool, cx: &mut Context<Self>) {
         let Some(hold) = &mut self.search_results_hold else {
             return;
@@ -2422,9 +2394,7 @@ impl Editor {
     }
 
     pub fn placeholder_text(&self, cx: &mut App) -> Option<String> {
-        self.placeholder_display_map
-            .as_ref()
-            .map(|display_map| display_map.update(cx, |map, cx| map.snapshot(cx)).text())
+        self.placeholder_display_map.as_ref().map(|display_map| display_map.update(cx, DisplayMap::snapshot).text())
     }
 
     pub fn set_placeholder_text(&mut self, placeholder_text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -2511,6 +2481,10 @@ impl Editor {
         self.buffer.update(cx, |buffer, cx| buffer.edit(edits, self.autoindent_mode.clone(), cx));
     }
 
+    #[expect(
+        clippy::redundant_closure_for_method_calls,
+        reason = "the path form fails the higher-ranked closure bound"
+    )]
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         self.selection_mark_mode = false;
 
@@ -2620,7 +2594,7 @@ impl Editor {
     fn do_update_data_on_scroll(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
         self.register_visible_buffers(cx);
         self.refresh_spell_check(cx);
-        self.refresh_inlay_hints(InlayHintRefreshReason::NewLinesShown, cx);
+        self.refresh_inlay_hints(&InlayHintRefreshReason::NewLinesShown, cx);
 
         if !self.buffer().read(cx).is_singleton() || self.needs_initial_data_update {
             self.needs_initial_data_update = false;
@@ -2793,11 +2767,11 @@ impl Editor {
     }
 
     fn context_menu_visible(&self) -> bool {
-        self.context_menu.borrow().as_ref().is_some_and(|menu| menu.visible())
+        self.context_menu.borrow().as_ref().is_some_and(CodeContextMenu::visible)
     }
 
     fn context_menu_origin(&self) -> Option<ContextMenuOrigin> {
-        self.context_menu.borrow().as_ref().map(|menu| menu.origin())
+        self.context_menu.borrow().as_ref().map(CodeContextMenu::origin)
     }
 
     fn render_context_menu(
@@ -2882,7 +2856,7 @@ impl Editor {
             return;
         }
 
-        if let Some(transaction_id) = self.buffer.update(cx, |buffer, cx| buffer.undo(cx)) {
+        if let Some(transaction_id) = self.buffer.update(cx, MultiBuffer::undo) {
             let transaction = self.selection_history.transaction(transaction_id);
             if transaction.is_none() {
                 // Expected for edits made outside this editor, e.g. in another pane.
@@ -2904,7 +2878,7 @@ impl Editor {
             return;
         }
 
-        if let Some(transaction_id) = self.buffer.update(cx, |buffer, cx| buffer.redo(cx)) {
+        if let Some(transaction_id) = self.buffer.update(cx, MultiBuffer::redo) {
             let selections = self.selection_history.transaction(transaction_id).and_then(|transaction| {
                 transaction.redo.clone().map(|selections| (selections, transaction.redo_add_selections_state.clone()))
             });
@@ -2917,7 +2891,7 @@ impl Editor {
     }
 
     fn finalize_last_transaction(&self, cx: &mut Context<Self>) {
-        self.buffer.update(cx, |buffer, cx| buffer.finalize_last_transaction(cx));
+        self.buffer.update(cx, MultiBuffer::finalize_last_transaction);
     }
 
     fn context_menu_first(&mut self, _: &ContextMenuFirst, _: &mut Window, cx: &mut Context<Self>) {
@@ -3056,7 +3030,7 @@ impl Editor {
 
     pub fn remove_blocks(
         &mut self,
-        block_ids: FxHashSet<CustomBlockId>,
+        block_ids: &FxHashSet<CustomBlockId>,
         autoscroll: Option<Autoscroll>,
         cx: &mut Context<Self>,
     ) {
@@ -3114,7 +3088,7 @@ impl Editor {
             cx,
         );
         let my_snapshot = self.display_snapshot(cx);
-        let minimap_snapshot = minimap.display_map.update(cx, |map, cx| map.snapshot(cx));
+        let minimap_snapshot = minimap.display_map.update(cx, DisplayMap::snapshot);
         minimap.scroll_manager.clone_state(&self.scroll_manager, &my_snapshot, &minimap_snapshot, cx);
         minimap.set_text_style_refinement(TextStyleRefinement {
             font_size: Some(MINIMAP_FONT_SIZE),
@@ -3374,8 +3348,7 @@ impl Editor {
         }
 
         let background = match self.mode {
-            EditorMode::SingleLine => theme::theme().system().transparent,
-            EditorMode::AutoHeight { .. } => theme::theme().system().transparent,
+            EditorMode::SingleLine | EditorMode::AutoHeight { .. } => theme::theme().system().transparent,
             EditorMode::Full { .. } => theme::theme().colors().editor_background,
             EditorMode::Minimap { .. } => theme::theme().colors().editor_background.opacity(0.7),
         };

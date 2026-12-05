@@ -50,9 +50,8 @@ fn unquote(text: &str) -> &str {
     chars.as_str()
 }
 
-/// A subgraph being parsed: what Mermaid's grammar hands to `addSubGraph`, the value of every
-/// statement inside. Besides entity names that includes accessibility text and the keywords
-/// `style`, `class`, and `classDef`.
+/// What Mermaid hands to `addSubGraph`: every statement's value inside, which besides entity
+/// names includes accessibility text and the keywords `style`, `class`, and `classDef`.
 struct Frame {
     id: String,
     list: Vec<DocItem>,
@@ -306,11 +305,7 @@ impl<'s> Parser<'s, '_> {
     }
 }
 
-/// Parses an ER diagram into `db`, as Pele's `parseEr` does.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects.
+/// As Pele's `parseEr`.
 pub(crate) fn parse_er(src: &str, db: &mut ErDb) -> Result<(), Error> {
     let tokens = tokenize(src);
     let mut p = Parser { i: 0, src, tokens: &tokens };

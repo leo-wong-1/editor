@@ -44,23 +44,20 @@ impl ConflictSetSnapshot {
         let new_range = common_prefix_len..(common_prefix_len + new_conflicts.len());
         let start = match (old_conflicts.first(), new_conflicts.first()) {
             (None, None) => None,
-            (None, Some(conflict)) => Some(conflict.range.start),
-            (Some(conflict), None) => Some(conflict.range.start),
+            (None, Some(conflict)) | (Some(conflict), None) => Some(conflict.range.start),
             (Some(first), Some(second)) => Some(*first.range.start.min(&second.range.start, buffer)),
         };
         let end = match (old_conflicts.last(), new_conflicts.last()) {
             (None, None) => None,
-            (None, Some(conflict)) => Some(conflict.range.end),
-            (Some(first), None) => Some(first.range.end),
+            (None, Some(conflict)) | (Some(conflict), None) => Some(conflict.range.end),
             (Some(first), Some(second)) => Some(*first.range.end.max(&second.range.end, buffer)),
         };
         ConflictSetUpdate { buffer_range: start.zip(end).map(|(start, end)| start..end), old_range, new_range }
     }
 }
 
-/// Anchors for one side of a conflict. A non-empty side excludes text typed at
-/// its boundaries, while an empty side must be ordered (`start <= end`) and
-/// grow around text typed into it, so its anchors use the opposite biases.
+/// A non-empty side excludes text typed at its boundaries; an empty side must stay ordered and grow
+/// around typed text, so it uses the opposite biases.
 fn side_range(buffer: &text::BufferSnapshot, start: usize, end: usize) -> Range<Anchor> {
     if start == end {
         buffer.anchor_before(start)..buffer.anchor_after(end)
@@ -80,6 +77,7 @@ pub struct ConflictRegion {
 }
 
 impl ConflictRegion {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn resolve(&self, buffer: Entity<language::Buffer>, ranges: &[Range<Anchor>], cx: &mut App) {
         let buffer_snapshot = buffer.read(cx).snapshot();
         let mut deletions = Vec::new();

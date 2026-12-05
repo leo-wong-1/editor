@@ -1,7 +1,5 @@
-//! What the four railroad grammars share: the title and accessibility tokens (which, unlike the
-//! ones in Mermaid's common grammar, do not take leading blanks), the hidden tokens, the
-//! statements before the first rule, string values, and the walk from a syntax tree to the rule
-//! model. Port of Pele's `src/diagrams/railroad/common.ts`.
+//! What the four railroad grammars share; their title and accessibility tokens, unlike Mermaid's
+//! common grammar, take no leading blanks. Port of Pele's `src/diagrams/railroad/common.ts`.
 
 use super::types::RailroadNode;
 use crate::diagrams::common::tokens::EOF;
@@ -69,9 +67,8 @@ fn acc_title(src: &str, at: usize) -> Option<usize> {
     (src.as_bytes().get(i) == Some(&b':')).then(|| to_comment(src, i + 1))
 }
 
-/// `accDescr(?:[\t ]*:([^\n\r]*?(?=%%)|[^\n\r]*)|\s*{([^}]*)})`. The braced form scans to the
-/// next closing brace. Once none is found, none exists further on either, so later braced
-/// descriptions fail without scanning again. `memo[0]` is one past the brace that found none.
+/// Once no closing brace is found none exists further on, so `memo[0]` records where and later
+/// braced descriptions fail without rescanning.
 fn acc_descr(src: &str, at: usize, memo: &mut Memo) -> Option<usize> {
     if !src.get(at..)?.starts_with("accDescr") {
         return None;
@@ -224,13 +221,8 @@ pub(crate) struct Grammar<R> {
     pub(crate) title: Option<String>,
 }
 
-/// Parses the keyword, then any titles and accessibility statements, then rules to the end of
-/// the text. Every table starts with its keyword and has `TITLE`, `ACC_TITLE`, and `ACC_DESCR`
-/// in a row from `meta`.
-///
-/// # Errors
-///
-/// Returns a syntax error where the source leaves the grammar.
+/// Every table starts with its keyword and has `TITLE`, `ACC_TITLE`, and `ACC_DESCR` in a row
+/// from `meta`.
 pub(crate) fn parse_grammar<'a, R>(
     src: &'a str,
     types: &'a [TokenType],
@@ -286,9 +278,7 @@ pub(crate) fn attach<K>(ast: &mut [AstNode<K>], node: usize, part: usize) {
     }
 }
 
-/// Rebuilds a tree bottom-up without recursion, so that nesting depth is bounded by memory, not
-/// by the stack. `children` gives a node's parts and `build` makes a node's result from its
-/// parts' results.
+/// Bottom-up without recursion, so nesting depth is bounded by memory, not by the stack.
 pub(crate) fn fold<'a, R>(
     root: usize,
     children: impl Fn(usize) -> &'a [usize],

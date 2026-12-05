@@ -37,9 +37,8 @@ impl ProcessIdGetter {
     }
 
     fn pid(self) -> Option<Pid> {
-        // Negative pid means error.
-        // Zero pid means no foreground process group is set on the PTY yet.
-        // Avoid killing the current process by returning a zero pid.
+        // Negative is an error and zero means no foreground group yet; returning a zero
+        // pid there would kill the current process.
         let pid = unsafe { libc::tcgetpgrp(self.handle) };
         if pid > 0 {
             return Some(Pid::from_u32(pid as u32));
@@ -53,9 +52,8 @@ impl ProcessIdGetter {
     }
 }
 
-/// Whether the process group leader `foreground` is something other than the
-/// shell started as (or, on the default macOS path, under `login` by) the PTY
-/// child.
+/// Other than the shell started as (or, on the default macOS path, under `login`
+/// by) the PTY child.
 fn is_foreground_job(foreground: Pid, foreground_parent: Option<Pid>, child: Pid, child_name: &OsStr) -> bool {
     foreground != child && !(child_name == "login" && foreground_parent == Some(child))
 }
@@ -63,9 +61,8 @@ fn is_foreground_job(foreground: Pid, foreground_parent: Option<Pid>, child: Pid
 /// How long output must be quiet before the foreground process is rechecked.
 const RECHECK_DELAY: Duration = Duration::from_millis(100);
 
-/// Whether the foreground process changed in a way the tab shows: its name,
-/// its directory, or the process itself, since a job named like the shell
-/// (a script run by it) still starts and ends a running process.
+/// A change in name, directory or the process itself, since a job named like the
+/// shell (a script run by it) still starts and ends a running process.
 fn process_changed(previous: Option<&ProcessInfo>, current: Option<&ProcessInfo>) -> bool {
     match (previous, current) {
         (None, None) => false,
@@ -103,11 +100,8 @@ impl PtyProcessInfo {
             .with_cwd(UpdateKind::Always)
             .with_exe(UpdateKind::Always)
             .without_tasks();
-        // `System::new_with_specifics` with a process refresh kind would
-        // snapshot every process on the machine into this terminal's `System`,
-        // retaining one open procfs handle per process for the lifetime of the
-        // terminal (#58651). Refresh only the spawned child so that
-        // `kill_child_process` works before the first foreground refresh.
+        // A process refresh kind would snapshot every process and keep a procfs handle each
+        // (#58651); refresh only the child so `kill_child_process` works before the first refresh.
         let mut system = System::new().expect("System::new is infallible on macOS");
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[pid_getter.fallback_pid()]),
@@ -134,10 +128,8 @@ impl PtyProcessInfo {
         let pid = self.pid_getter.pid()?;
         let fallback_pid = self.pid_getter.fallback_pid();
         let mut system = self.system.write();
-        // sysinfo never evicts processes that are absent from the refreshed pid
-        // set, so entries for former foreground processes would otherwise
-        // accumulate for as long as this terminal lives (#58651). Rebuild the `System` whenever
-        // the foreground process changes to keep the map bounded.
+        // sysinfo never evicts absent pids, so rebuild the `System` whenever the foreground
+        // process changes to keep it bounded (#58651).
         if self.last_foreground_pid.lock().replace(pid) != Some(pid) {
             *system = System::new().expect("System::new is infallible on macOS");
         }
@@ -204,11 +196,8 @@ impl PtyProcessInfo {
         (has_changed, changed_cwd)
     }
 
-    /// Updates the cached process info on terminal output, emitting a
-    /// [`Event::TitleChanged`] event if the ed-relevant info has changed.
-    /// Checks at once, then again once output has been quiet for
-    /// [`RECHECK_DELAY`]: the shell echoes a command before it starts the job,
-    /// and a quiet job (`sleep`) prints nothing more to trigger a later check.
+    /// Checks at once and again after [`RECHECK_DELAY`] of quiet output: the shell echoes a
+    /// command before starting the job, and a quiet job (`sleep`) prints nothing more.
     pub(crate) fn emit_title_changed_if_changed(self: &Arc<Self>, cx: &Context<'_, Terminal>) {
         if self.task.lock().is_some() {
             self.woken.store(true, Ordering::Relaxed);

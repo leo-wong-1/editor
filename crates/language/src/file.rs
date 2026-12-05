@@ -36,9 +36,7 @@ pub trait File: Send + Sync + Any {
     /// of its worktree, then this method will return the name of the worktree itself.
     fn file_name<'a>(&'a self, cx: &'a App) -> &'a str;
 
-    /// Returns the id of the worktree to which this file belongs.
-    ///
-    /// This is needed for looking up project-specific settings.
+    /// Needed for looking up project-specific settings.
     fn worktree_id(&self, cx: &App) -> WorktreeId;
 
     fn can_open(&self) -> bool {
@@ -51,18 +49,14 @@ pub trait File: Send + Sync + Any {
         true
     }
 
-    /// Whether `other` shows the same content, so its tab can be reused. Only
-    /// for files outside the project (e.g. a file at a commit), whose buffers
-    /// are built per view; project files share one buffer already.
+    /// Whether its tab can be reused; only for files outside the project (e.g. at a commit), whose
+    /// buffers are built per view.
     fn is_same_file(&self, _other: &dyn File) -> bool {
         false
     }
 }
 
-/// The file's storage status - whether it's stored (`Present`), and if so when it was last
-/// modified. In the case where the file is not stored, it can be either `New` or `Deleted`. In the
-/// UI these two states are distinguished. For example, the buffer tab does not display a deletion
-/// indicator for new files.
+/// `New` and `Deleted` are distinguished in the UI, e.g. no deletion indicator on a new file's tab.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum DiskState {
     /// File created in ed that has not been saved.
@@ -80,19 +74,15 @@ impl DiskState {
     /// Returns the file's last known modification time on disk.
     pub const fn mtime(self) -> Option<MTime> {
         match self {
-            DiskState::New => None,
+            DiskState::New | DiskState::Deleted | DiskState::Historic { .. } => None,
             DiskState::Present { mtime, .. } => Some(mtime),
-            DiskState::Deleted => None,
-            DiskState::Historic { .. } => None,
         }
     }
 
     pub const fn exists(&self) -> bool {
         match self {
-            DiskState::New => false,
+            DiskState::New | DiskState::Deleted | DiskState::Historic { .. } => false,
             DiskState::Present { .. } => true,
-            DiskState::Deleted => false,
-            DiskState::Historic { .. } => false,
         }
     }
 

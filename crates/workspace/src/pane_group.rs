@@ -35,9 +35,7 @@ const HANDLE_HITBOX_SIZE: f32 = 4.0;
 const HORIZONTAL_MIN_SIZE: f32 = 80.;
 const VERTICAL_MIN_SIZE: f32 = 100.;
 
-/// One or many panes, arranged in a horizontal or vertical axis due to a split.
-/// Panes have all their tabs and capabilities preserved, and can be split again or resized.
-/// Single-pane group is a regular pane.
+/// Panes split along an axis, each keeping its tabs; a single-pane group is a regular pane.
 #[derive(Clone)]
 pub struct PaneGroup {
     pub(crate) root: Member,
@@ -120,13 +118,8 @@ impl PaneGroup {
         }
     }
 
-    /// Moves active pane to span the entire border in the given direction,
-    /// similar to Vim ctrl+w shift-[hjkl] motion.
-    ///
-    /// Returns:
-    /// - Ok(true) if it found and moved a pane
-    /// - Ok(false) if it found but did not move the pane
-    /// - Err(_) if it did not find the pane
+    /// Like Vim's ctrl-w shift-[hjkl]. Ok(true) if moved, Ok(false) if found but not moved, Err if
+    /// not found.
     pub fn move_to_border(&mut self, active_pane: &Entity<Pane>, direction: SplitDirection) -> Result<bool> {
         if let Some(pane) = self.find_pane_at_border(direction)
             && pane == active_pane
@@ -162,10 +155,7 @@ impl PaneGroup {
         }
     }
 
-    /// Returns:
-    /// - Ok(true) if it found and removed a pane
-    /// - Ok(false) if it found but did not remove the pane
-    /// - Err(_) if it did not find the pane
+    /// Ok(true) if removed, Ok(false) if found but not removed, Err if not found.
     pub fn remove(&mut self, pane: &Entity<Pane>) -> Result<bool> {
         match &mut self.root {
             Member::Pane(_) => Ok(false),
@@ -780,6 +770,7 @@ mod element {
             self
         }
 
+        #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
         fn compute_resize(
             flexes: &Arc<Mutex<Vec<f32>>>,
             e: &MouseMoveEvent,
@@ -819,9 +810,8 @@ mod element {
                 (current_target_flex, next_target_flex)
             };
 
-            // Generate the list of flex successors, from the current index.
-            // If you're dragging column 3 forward, out of 6 columns, then this code will produce [4, 5, 6]
-            // If you're dragging column 3 backward, out of 6 columns, then this code will produce [2, 1, 0]
+            // Flex successors from the current index: dragging column 3 of 6 forward gives [4, 5, 6],
+            // backward [2, 1, 0].
             let mut successors = iter::from_fn({
                 let forward = proposed_current_pixel_change > px(0.);
                 let mut ix_offset = 0;
@@ -917,7 +907,7 @@ mod element {
                 size: size(relative(1.).into(), relative(1.).into()),
                 ..Style::default()
             };
-            (window.request_layout(style, None, cx), ())
+            (window.request_layout(&style, None, cx), ())
         }
 
         fn prepaint(

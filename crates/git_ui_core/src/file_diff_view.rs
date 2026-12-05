@@ -110,6 +110,7 @@ impl FileDiffView {
         })
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         old_buffer: Entity<Buffer>,
         new_buffer: Entity<Buffer>,
@@ -139,9 +140,8 @@ impl FileDiffView {
 
         let (buffer_changes_tx, mut buffer_changes_rx) = watch::channel(());
 
-        // The buffers' languages may load after the diff was built, e.g. when
-        // opening the view on startup via `ed --diff`. Propagate them to the
-        // base text buffer, which the split view's left-hand side displays.
+        // Languages may load after the diff was built (e.g. `ed --diff` on startup), so
+        // propagate them to the base text buffer the split view's left side displays.
         cx.subscribe(&new_buffer, {
             let base_text_buffer = diff.read(cx).base_text_buffer().downgrade();
             move |_, buffer, event, cx| {

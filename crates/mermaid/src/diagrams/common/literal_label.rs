@@ -11,9 +11,8 @@ use crate::text::measure;
 use crate::util::chars::is_space;
 use crate::util::float::js_round;
 
-/// Lays out `text` at font `size` in lines no wider than `room`. Literal labels, including
-/// filenames and protocol fields, keep every character but the spaces a line breaks at. Long
-/// words break between characters, and measuring stays bounded by one line of text.
+/// Literal labels (filenames, protocol fields) keep every character but the spaces lines break at.
+/// Long words break between characters, and measuring stays bounded by one line of text.
 pub(crate) fn literal_label(text: &str, size: f64, room: f64, style: u8) -> Label {
     let mut lines: Vec<String> = Vec::new();
     for raw in text.split('\n') {

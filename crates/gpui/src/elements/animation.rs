@@ -44,10 +44,7 @@ impl Animation {
         self
     }
 
-    /// Sets the easing function used to map normalized time to an animated value.
-    ///
-    /// The output is not clamped, allowing physical easing functions such as
-    /// springs to overshoot.
+    /// The output is not clamped, so easing functions such as springs can overshoot.
     pub fn with_easing(mut self, easing: impl Fn(f32) -> f32 + 'static) -> Self {
         self.easing = Rc::new(easing);
         self

@@ -6,10 +6,8 @@ use crate::yaml::push_number;
 /// icon is drawn in `currentColor`, which would otherwise be whatever color the host gives.
 const ROOT_STYLE: &str = "stroke-width:var(--_sw);color:var(--_fg)";
 
-/// The root's font declarations at `size` pixels. Every font is measured as monospace, so what
-/// text inherits is pinned, as none of it was measured. Kerning and ligatures are off and glyphs
-/// are placed at their exact size, so every character keeps the uniform advance that layout
-/// assumed. Spacing is `0` rather than `normal`, which usvg does not parse.
+/// Fonts are measured as monospace, so kerning and ligatures are off to keep the uniform advance
+/// layout assumed. Spacing is `0` rather than `normal`, which usvg does not parse.
 fn font_style(size: f64) -> String {
     let mut out = String::with_capacity(256);
     out.push_str(";font-size:");

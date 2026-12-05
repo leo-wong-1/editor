@@ -49,7 +49,7 @@ use gpui::Stateful;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Style;
 use gpui::StyleRefinement;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Task;
 use gpui::UniformListDecoration;
 use gpui::UniformListScrollHandle;
@@ -82,8 +82,6 @@ pub mod scrollbars {
     use serde::Deserialize;
     use serde::Serialize;
 
-    /// When to show the scrollbar in the editor.
-    ///
     /// Default: auto.
     #[derive(Copy, Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
     #[serde(rename_all = "snake_case")]
@@ -149,25 +147,6 @@ pub trait WithScrollbar: Sized {
     fn custom_scrollbars<T>(self, config: Scrollbars<T>, window: &mut Window, cx: &mut App) -> Self::Output
     where
         T: ScrollableHandle;
-
-    // TODO: account for these cases properly
-    // #[track_caller]
-    // fn horizontal_scrollbar(self, window: &mut Window, cx: &mut App) -> Self::Output {
-    //     self.custom_scrollbars(
-    //         Scrollbars::new(ScrollAxes::Horizontal).ensure_id(core::panic::Location::caller()),
-    //         window,
-    //         cx,
-    //     )
-    // }
-
-    // #[track_caller]
-    // fn vertical_scrollbar(self, window: &mut Window, cx: &mut App) -> Self::Output {
-    //     self.custom_scrollbars(
-    //         Scrollbars::new(ScrollAxes::Vertical).ensure_id(core::panic::Location::caller()),
-    //         window,
-    //         cx,
-    //     )
-    // }
 
     #[track_caller]
     fn vertical_scrollbar_for<ScrollHandle: ScrollableHandle + Clone>(
@@ -237,6 +216,7 @@ fn inner_corner_radii(style: &StyleRefinement, rem_size: Pixels) -> Corners<Pixe
     }
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 fn render_scrollbar<T>(scrollbar: Entity<ScrollbarStateWrapper<T>>, div: Stateful<Div>, cx: &App) -> Stateful<Div>
 where
     T: ScrollableHandle,
@@ -250,8 +230,8 @@ where
             ScrollAxes::Both => this.overflow_scroll(),
         })
     })
-    .when_some(state.read(cx).space_to_reserve_for(ScrollbarAxis::Horizontal), |this, space| this.pb(space))
-    .when_some(state.read(cx).space_to_reserve_for(ScrollbarAxis::Vertical), |this, space| this.pr(space))
+    .when_some(state.read(cx).space_to_reserve_for(ScrollbarAxis::Horizontal), Styled::pb)
+    .when_some(state.read(cx).space_to_reserve_for(ScrollbarAxis::Vertical), Styled::pr)
     .child(state.clone())
 }
 
@@ -269,35 +249,6 @@ impl<T: ScrollableHandle> UniformListDecoration for ScrollbarStateWrapper<T> {
         ScrollbarElement { origin: -scroll_offset, state: self.0.clone() }.into_any_element()
     }
 }
-
-// impl WithScrollbar for UniformList {
-//     type Output = Self;
-
-//     #[track_caller]
-//     fn custom_scrollbars<S, T>(
-//         self,
-//         config: Scrollbars<S, T>,
-//         window: &mut Window,
-//         cx: &mut App,
-//     ) -> Self::Output
-//     where
-//         S: ScrollbarVisibilitySetting,
-//         T: ScrollableHandle,
-//     {
-//         let scrollbar = get_scrollbar_state(config, std::panic::Location::caller(), window, cx);
-//         self.when_some(
-//             scrollbar.read_with(cx, |wrapper, cx| {
-//                 wrapper
-//                     .0
-//                     .read(cx)
-//                     .handle_to_track::<UniformListScrollHandle>()
-//                     .cloned()
-//             }),
-//             |this, handle| this.track_scroll(handle),
-//         )
-//         .with_decoration(scrollbar)
-//     }
-// }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum ShowBehavior {
@@ -330,7 +281,7 @@ pub enum ScrollAxes {
 }
 
 impl ScrollAxes {
-    fn apply_to<T>(self, point: Point<T>, value: T) -> Point<T>
+    fn apply_to<T>(self, point: &Point<T>, value: T) -> Point<T>
     where
         T: Debug + Default + PartialEq + Clone,
     {
@@ -422,7 +373,7 @@ impl Scrollbars {
             get_visibility,
             scrollable_handle: Handle::Untracked(ScrollHandle::new),
             tracked_entity: None,
-            visibility: show_along.apply_to(Point::default(), ReservedSpace::Thumb),
+            visibility: show_along.apply_to(&Point::default(), ReservedSpace::Thumb),
             style: None,
             track_color: None,
             border: false,
@@ -476,12 +427,12 @@ impl<ScrollHandle: ScrollableHandle> Scrollbars<ScrollHandle> {
     }
 
     pub fn show_along(mut self, along: ScrollAxes) -> Self {
-        self.visibility = along.apply_to(self.visibility, ReservedSpace::Thumb);
+        self.visibility = along.apply_to(&self.visibility, ReservedSpace::Thumb);
         self
     }
 
     pub fn with_track_along(mut self, along: ScrollAxes, background_color: Hsla) -> Self {
-        self.visibility = along.apply_to(self.visibility, ReservedSpace::Track);
+        self.visibility = along.apply_to(&self.visibility, ReservedSpace::Track);
         self.track_color = Some(background_color);
         self
     }
@@ -605,7 +556,7 @@ struct ScrollbarState<T: ScrollableHandle = ScrollHandle> {
     style: ScrollbarStyle,
     mouse_in_parent: bool,
     last_prepaint_state: Option<ScrollbarPrepaintState>,
-    _auto_hide_task: Option<Task<()>>,
+    auto_hide_task: Option<Task<()>>,
 }
 
 impl<T: ScrollableHandle> ScrollbarState<T> {
@@ -637,14 +588,14 @@ impl<T: ScrollableHandle> ScrollbarState<T> {
             show_state: VisibilityState::from_behavior(show_behavior),
             mouse_in_parent: true,
             last_prepaint_state: None,
-            _auto_hide_task: None,
+            auto_hide_task: None,
         }
     }
 
     /// Schedules a scrollbar auto hide if no auto hide is currently in progress yet.
     fn schedule_auto_hide(&mut self, window: &Window, cx: &Context<Self>) {
-        if self._auto_hide_task.is_none() {
-            self._auto_hide_task = (self.visible() && self.show_behavior == ShowBehavior::Autohide).then(|| {
+        if self.auto_hide_task.is_none() {
+            self.auto_hide_task = (self.visible() && self.show_behavior == ShowBehavior::Autohide).then(|| {
                 cx.spawn_in(window, async move |scrollbar_state, cx| {
                     cx.background_executor().timer(SCROLLBAR_HIDE_DELAY_INTERVAL).await;
                     scrollbar_state
@@ -652,7 +603,7 @@ impl<T: ScrollableHandle> ScrollbarState<T> {
                             if state.thumb_state == ThumbState::Inactive {
                                 state.set_visibility(VisibilityState::for_autohide(), cx);
                             }
-                            state._auto_hide_task.take();
+                            state.auto_hide_task.take();
                         })
                         .log_err();
                 })
@@ -663,7 +614,7 @@ impl<T: ScrollableHandle> ScrollbarState<T> {
     fn show_scrollbars(&mut self, window: &Window, cx: &mut Context<Self>) {
         let visibility = self.show_state.toggle_visible(self.show_behavior);
         self.set_visibility(visibility, cx);
-        self._auto_hide_task.take();
+        self.auto_hide_task.take();
         self.schedule_auto_hide(window, cx);
     }
 
@@ -737,7 +688,7 @@ impl<T: ScrollableHandle> ScrollbarState<T> {
                 self.schedule_auto_hide(window, cx);
             } else {
                 self.set_visibility(self.show_state.toggle_visible(self.show_behavior), cx);
-                self._auto_hide_task.take();
+                self.auto_hide_task.take();
             }
             self.thumb_state = state;
             cx.notify();
@@ -934,6 +885,7 @@ pub trait ScrollableHandle: 'static + Any + Sized + Clone {
     fn drag_ended(&self) {}
 }
 
+#[derive(Clone, Copy)]
 enum ScrollbarMouseEvent {
     TrackClick,
     ThumbDrag(Pixels),
@@ -1041,7 +993,7 @@ impl<T: ScrollableHandle> Element for ScrollbarElement<T> {
             ..Default::default()
         };
 
-        (window.request_layout(scrollbar_style, None, cx), ())
+        (window.request_layout(&scrollbar_style, None, cx), ())
     }
 
     fn prepaint(
@@ -1251,9 +1203,8 @@ impl<T: ScrollableHandle> Element for ScrollbarElement<T> {
                             },
                         };
 
-                        // Quad radii are clamped to half the quad's size, so a thin track
-                        // can't follow a larger parent curve. Paint a quad thick enough
-                        // to hold the full radii and crop it back to the track.
+                        // Quad radii are clamped to half the quad's size, so paint a quad thick
+                        // enough for the full radii and crop it back to the thin track.
                         let largest_radius = track_corners
                             .top_left
                             .max(track_corners.top_right)

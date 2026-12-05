@@ -27,20 +27,13 @@ pub fn line_diff(old_text: &str, new_text: &str) -> Vec<(Range<u32>, Range<u32>)
     edits
 }
 
-/// Computes a diff between two strings, returning a vector of edits.
-///
-/// The edits are represented as tuples of byte ranges and replacement strings.
-///
-/// Internally, this function first performs a line-based diff, and then performs a second
-/// word-based diff within hunks that replace small numbers of lines.
+/// A line diff, then a word diff within hunks replacing few lines; edits are byte ranges and
+/// replacement strings.
 pub fn text_diff(old_text: &str, new_text: &str) -> Vec<(Range<usize>, Arc<str>)> {
-    text_diff_with_options(old_text, new_text, DiffOptions::default())
+    text_diff_with_options(old_text, new_text, &DiffOptions::default())
 }
 
-/// Computes word-level diff ranges between two strings.
-///
-/// Returns a tuple of (old_ranges, new_ranges) where each vector contains
-/// the byte ranges of changed words in the respective text.
+/// Byte ranges of changed words in the old and new text.
 pub fn word_diff_ranges(
     old_text: &str,
     new_text: &str,
@@ -96,13 +89,13 @@ impl Default for DiffOptions {
 
 /// Computes a diff between two strings, using a specific language scope's
 /// word characters for word-level diffing.
-pub fn text_diff_with_options(old_text: &str, new_text: &str, options: DiffOptions) -> Vec<(Range<usize>, Arc<str>)> {
+pub fn text_diff_with_options(old_text: &str, new_text: &str, options: &DiffOptions) -> Vec<(Range<usize>, Arc<str>)> {
     let empty: Arc<str> = Arc::default();
     let mut edits = Vec::new();
     let mut hunk_input = InternedInput::default();
     let input = InternedInput::new(lines(old_text), lines(new_text));
     diff_internal(&input, &mut |old_byte_range, new_byte_range, old_rows, new_rows| {
-        if should_perform_word_diff_within_hunk(&old_rows, &old_byte_range, &new_rows, &new_byte_range, &options) {
+        if should_perform_word_diff_within_hunk(&old_rows, &old_byte_range, &new_rows, &new_byte_range, options) {
             let old_offset = old_byte_range.start;
             let new_offset = new_byte_range.start;
             hunk_input.clear();

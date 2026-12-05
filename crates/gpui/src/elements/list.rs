@@ -1,11 +1,5 @@
-//! A list element that can be used to render a large number of differently sized elements
-//! efficiently. Clients of this API need to ensure that elements outside of the scrolled
-//! area do not change their height for this element to function correctly. If your elements
-//! do change height, notify the list element via [`ListState::splice`] or [`ListState::reset`].
-//! In order to minimize re-renders, this element's state is stored intrusively
-//! on your own views, so that your code can coordinate directly with the list element's cached state.
-//!
-//! If all of your elements are the same height, see [`crate::UniformList`] for a simpler API.
+//! A list of differently sized elements; items outside the viewport must not change height unless reported via
+//! [`ListState::splice`]/[`ListState::reset`]. State lives on your view to minimize re-renders.
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -101,12 +95,8 @@ struct StateInner {
     pending_scroll: Option<PendingScroll>,
 }
 
-/// Deferred scroll adjustment applied after the scroll-top item has been remeasured.
-///
-/// An absolute pending scroll preserves the same pixel offset into the item, which keeps
-/// visible text stable while content is appended to or removed from that item. A
-/// proportional pending scroll preserves the same fractional position within the item,
-/// which is useful when the whole list is being resized and each item scales similarly.
+/// Applied after the scroll-top item is remeasured: absolute keeps the pixel offset into the item (stable text while
+/// it grows or shrinks), proportional keeps the fractional position (whole-list resizes).
 #[derive(Clone)]
 enum PendingScroll {
     /// Preserve the same pixel offset into the item after it is remeasured.
@@ -127,6 +117,7 @@ struct PendingScrollFraction {
 
 /// Determines how remeasurement preserves the scroll position when the scroll-top item
 /// changes height.
+#[derive(Clone, Copy)]
 enum ScrollAnchor {
     /// Preserve the same pixel offset into the scroll-top item.
     Absolute,
@@ -251,12 +242,7 @@ struct Count(usize);
 struct Height(Pixels);
 
 impl ListState {
-    /// Construct a new list state, for storage on a view.
-    ///
-    /// The overdraw parameter controls how much extra space is rendered
-    /// above and below the visible area. Elements within this area will
-    /// be measured even though they are not visible. This can help ensure
-    /// that the list doesn't flicker or pop in when scrolling.
+    /// `overdraw` is extra space measured above and below the viewport, so scrolling doesn't flicker or pop in.
     pub fn new(item_count: usize, alignment: ListAlignment, overdraw: Pixels) -> Self {
         let this = Self(Rc::new(RefCell::new(StateInner {
             last_layout_bounds: None,
@@ -274,17 +260,13 @@ impl ListState {
         this
     }
 
-    /// Set the list to measure all items in the list in the first layout phase.
-    ///
-    /// This is useful for ensuring that the scrollbar size is correct instead of based on only rendered elements.
+    /// Measures every item in the first layout, so the scrollbar size isn't based only on rendered items.
     pub fn measure_all(self) -> Self {
         self.0.borrow_mut().measuring_behavior = ListMeasuringBehavior::Measure(false);
         self
     }
 
-    /// Reset this instantiation of the list state.
-    ///
-    /// Note that this will cause scroll events to be dropped until the next paint.
+    /// Scroll events are dropped until the next paint.
     pub fn reset(&self, element_count: usize) {
         let old_count = {
             let state = &mut *self.0.borrow_mut();
@@ -299,22 +281,14 @@ impl ListState {
         self.splice(0..old_count, element_count);
     }
 
-    /// Remeasure all items while preserving proportional scroll position.
-    ///
-    /// Use this when item heights may have changed (e.g., font size changes)
-    /// but the number and identity of items remains the same.
+    /// Preserves the proportional scroll position; for height changes (e.g. font size) with the same items.
     pub fn remeasure(&self) {
         let count = self.item_count();
         self.remeasure_items_with_scroll_anchor(0..count, ScrollAnchor::Proportional);
     }
 
-    /// Mark items in `range` as needing remeasurement while preserving
-    /// the current scroll position. Unlike [`Self::splice`], this does
-    /// not change the number of items or blow away `logical_scroll_top`.
-    ///
-    /// Use this when an item's content has changed and its rendered
-    /// height may be different (e.g., streaming text, tool results
-    /// loading), but the item itself still exists at the same index.
+    /// For items whose rendered height may change at the same index (e.g. streaming text); unlike
+    /// [`Self::splice`], keeps the item count and `logical_scroll_top`.
     pub fn remeasure_items(&self, range: Range<usize>) {
         self.remeasure_items_with_scroll_anchor(range, ScrollAnchor::Absolute);
     }
@@ -330,10 +304,8 @@ impl ListState {
                     Some(PendingScroll::Absolute { item_ix: scroll_top.item_ix, offset: scroll_top.offset_in_item })
                 }
                 ScrollAnchor::Proportional => {
-                    // If the scroll-top item falls within the remeasured range,
-                    // store a fractional offset so the layout can restore the
-                    // proportional scroll position after the item is re-rendered
-                    // at its new height.
+                    // If the scroll-top item is remeasured, store a fractional offset so layout restores the
+                    // proportional position at its new height.
                     let mut cursor = state.items.cursor::<Count>(());
                     cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
 
@@ -408,10 +380,8 @@ impl ListState {
         self.splice_focusable(old_range, std::iter::repeat_with(|| None).take(count));
     }
 
-    /// Register with the list state that the items in `old_range` have been replaced
-    /// by new items. As opposed to [`Self::splice`], this method allows an iterator of optional focus handles
-    /// to be supplied to properly integrate with items in the list that can be focused. If a focused item
-    /// is scrolled out of view, the list will continue to render it to allow keyboard interaction.
+    /// Like [`Self::splice`] with focus handles: a focused item scrolled out of view keeps rendering so keyboard
+    /// interaction still works.
     fn splice_focusable(&self, old_range: Range<usize>, focus_handles: impl IntoIterator<Item = Option<FocusHandle>>) {
         let state = &mut *self.0.borrow_mut();
 
@@ -473,12 +443,8 @@ impl ListState {
         state.logical_scroll_top = Some(scroll_top);
     }
 
-    /// Scroll the list to the very end (past the last item).
-    ///
-    /// Unlike [`Self::scroll_to_reveal_item`], this uses the total item count as the
-    /// anchor, so the list's layout pass will walk backwards from the end and
-    /// always show the bottom of the last item — even when that item is still
-    /// growing (e.g. during streaming).
+    /// Anchors on the item count, so layout walks back from the end and always shows the bottom of the last
+    /// item even while it grows (e.g. streaming).
     pub fn scroll_to_end(&self) {
         let state = &mut *self.0.borrow_mut();
         let item_count = state.items.summary().count;
@@ -561,18 +527,13 @@ impl ListState {
         None
     }
 
-    /// Call this method when the user starts dragging the scrollbar.
-    ///
-    /// This will prevent the height reported to the scrollbar from changing during the drag
-    /// as items in the overdraw get measured, and help offset scroll position changes accordingly.
+    /// Freezes the height reported to the scrollbar during the drag while overdraw items get measured, and
+    /// offsets the resulting scroll position changes.
     pub fn scrollbar_drag_started(&self) {
         let mut state = self.0.borrow_mut();
         state.scrollbar_drag_start_height = Some(state.items.summary().height);
     }
 
-    /// Called when the user stops dragging the scrollbar.
-    ///
-    /// See `scrollbar_drag_started`.
     pub fn scrollbar_drag_ended(&self) {
         self.0.borrow_mut().scrollbar_drag_start_height.take();
     }
@@ -589,10 +550,7 @@ impl ListState {
         point(Pixels::ZERO, state.max_scroll_offset())
     }
 
-    /// Returns the current scroll offset adjusted for the scrollbar.
-    ///
-    /// The returned offset has a negative `y` component representing
-    /// how far the content has scrolled.
+    /// `y` is negative: how far the content has scrolled.
     pub fn scroll_px_offset_for_scrollbar(&self) -> Point<Pixels> {
         let state = &self.0.borrow();
 
@@ -614,13 +572,8 @@ impl ListState {
         self.0.borrow().last_layout_bounds.unwrap_or_default()
     }
 
-    /// Returns whether the item is entirely above the viewport, or `None` if
-    /// the list has not measured enough layout to know.
-    ///
-    /// A zero-height viewport still yields a definitive answer: callers may
-    /// size sibling UI based on this query (potentially squeezing the list
-    /// itself to zero height), so returning `None` in that case would make
-    /// the answer oscillate from frame to frame.
+    /// `None` if not enough has been measured. A zero-height viewport still answers definitively: callers may
+    /// size siblings from this (squeezing the list to zero), and `None` would make it oscillate.
     pub fn item_is_above_viewport(&self, ix: usize) -> Option<bool> {
         let viewport_bounds = self.0.borrow().last_layout_bounds?;
 
@@ -635,11 +588,7 @@ impl ListState {
         Some(item_bounds.bottom() <= viewport_bounds.top())
     }
 
-    /// Returns whether the item is entirely below the viewport, or `None` if
-    /// the list has not measured enough layout to know.
-    ///
-    /// See [`Self::item_is_above_viewport`] for why a zero-height viewport
-    /// still yields a definitive answer.
+    /// `None` if not enough has been measured; see [`Self::item_is_above_viewport`] for zero-height viewports.
     pub fn item_is_below_viewport(&self, ix: usize) -> Option<bool> {
         let viewport_bounds = self.0.borrow().last_layout_bounds?;
 
@@ -656,9 +605,8 @@ impl ListState {
 }
 
 impl StateInner {
-    /// Re-anchor a pending scroll adjustment from a remeasure onto a newly set
-    /// scroll position, so it clamps to the remeasured item's new height on
-    /// the next layout instead of reverting the scroll.
+    /// Re-anchors a remeasure's pending adjustment onto the new scroll position, so the next layout clamps it to
+    /// the item's new height instead of reverting the scroll.
     fn rebase_pending_scroll(&mut self, scroll_top: ListOffset) {
         let Some(pending) = self.pending_scroll.take() else {
             return;
@@ -714,9 +662,7 @@ impl StateInner {
         } else {
             let (start, ..) = self.items.find::<ListItemSummary, _>((), &Height(new_scroll_top), Bias::Right);
             let scroll_top = ListOffset { item_ix: start.count, offset_in_item: new_scroll_top - start.height };
-            // The user's scroll supersedes the position stashed by a
-            // remeasure; re-anchor the pending adjustment so it doesn't revert
-            // this scroll on the next layout.
+            // The user's scroll supersedes a remeasure's stashed position.
             self.rebase_pending_scroll(scroll_top);
             self.logical_scroll_top = Some(scroll_top);
         }
@@ -916,9 +862,7 @@ impl StateInner {
         new_items.append(cursor.suffix(), ());
         self.items = new_items;
 
-        // If none of the visible items are focused, check if an off-screen item is focused
-        // and include it to be rendered after the visible items so keyboard interaction continues
-        // to work for it.
+        // Keep rendering an off-screen focused item after the visible ones so keyboard interaction still works.
         if !rendered_focused_item {
             let mut cursor = self.items.filter::<_, Count>((), |summary| summary.has_focus_handles);
             cursor.next();
@@ -977,10 +921,8 @@ impl StateInner {
                             let mut item_ix = item.index;
                             let mut offset_in_item = autoscroll_bounds.top() - item_origin.y;
 
-                            // The requested top can sit above this item's own
-                            // top. Walk into earlier items so the offset stays
-                            // non-negative and no blank space appears above the
-                            // list.
+                            // The requested top can sit above this item's top; walk into earlier items so the offset
+                            // stays non-negative and no blank space appears above the list.
                             if offset_in_item < Pixels::ZERO {
                                 let mut cursor = self.items.cursor::<Count>(());
                                 cursor.seek(&Count(item_ix), Bias::Right);
@@ -1136,7 +1078,7 @@ impl Element for List {
 
                     let content = InferredContent { max_element_width, total_height };
                     let (layout_id, _) = window.request_retained_measured_layout(
-                        style,
+                        &style,
                         |kept: &InferredContent| *kept == content,
                         || {
                             (
@@ -1164,7 +1106,7 @@ impl Element for List {
             ListSizingBehavior::Auto => {
                 let mut style = Style::default();
                 style.refine(&self.style);
-                window.with_text_style(style.text_style().cloned(), |window| window.request_layout(style, None, cx))
+                window.with_text_style(style.text_style().cloned(), |window| window.request_layout(&style, None, cx))
             }
         };
         (layout_id, ())
@@ -1232,11 +1174,8 @@ impl Element for List {
     ) {
         let current_view = window.current_view();
 
-        // Register the scroll listener before painting children so that, in
-        // the bubble phase (which runs in reverse registration order),
-        // children's scroll-wheel handlers run first and can stop propagation
-        // to prevent the list from scrolling. This matches the ordering of
-        // div-based scroll containers.
+        // Registered before children so their scroll-wheel handlers run first in bubble (reverse order) and can
+        // stop the list from scrolling, matching div scroll containers.
         let list_state = self.state.clone();
         let height = bounds.size.height;
         let scroll_top = prepaint.layout.scroll_top;

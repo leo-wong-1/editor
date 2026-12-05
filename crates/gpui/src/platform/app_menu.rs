@@ -16,9 +16,7 @@ pub struct Menu {
     pub disabled: bool,
 }
 
-/// OS menus are menus that are recognized by the operating system
-/// This allows the operating system to provide specialized items for
-/// these menus.
+/// A menu the OS recognizes, so it can add its own specialized items.
 pub struct OsMenu {
     /// The name of the menu.
     pub name: SharedString,
@@ -98,13 +96,9 @@ impl MenuItem {
     }
 }
 
-// TODO: As part of the global selections refactor, these should
-// be moved to GPUI-provided actions that make this association
-// without leaking the platform details to GPUI users
+// TODO: move to GPUI-provided actions so platform details don't leak to GPUI users.
 
-/// OS actions are actions that are recognized by the operating system
-/// This allows the operating system to provide specialized behavior for
-/// these actions.
+/// An action the OS recognizes, so it can provide specialized behavior.
 #[derive(Copy, Clone, Eq, PartialEq)]
 pub enum OsAction {
     /// The 'cut' action.

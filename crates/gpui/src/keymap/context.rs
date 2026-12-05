@@ -6,10 +6,7 @@ use anyhow::Result;
 
 use crate::SharedString;
 
-/// A datastructure for resolving whether an action should be dispatched
-/// at this point in the element tree. Contains a set of identifiers
-/// and/or key value pairs representing the current context for the
-/// keymap.
+/// The identifiers and key-value pairs a keymap context predicate is matched against at one element.
 #[derive(Clone, Default, Eq, PartialEq, Hash)]
 pub struct KeyContext(Vec<ContextEntry>);
 
@@ -39,11 +36,7 @@ impl KeyContext {
         context
     }
 
-    /// Parse a key context from a string.
-    /// The key context format is very simple:
-    /// - either a single identifier, such as `StatusBar`
-    /// - or a key value pair, such as `mode = visible`
-    /// - separated by whitespace, such as `StatusBar mode = visible`
+    /// Whitespace-separated identifiers and `key = value` pairs, e.g. `StatusBar mode = visible`.
     pub fn parse(source: &str) -> Result<Self> {
         let mut context = Self::default();
         let source = skip_whitespace(source);
@@ -124,9 +117,7 @@ impl fmt::Debug for KeyContext {
     }
 }
 
-/// A datastructure for resolving whether an action should be dispatched
-/// Representing a small language for describing which contexts correspond
-/// to which actions.
+/// A parsed keymap context predicate.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum KeyBindingContextPredicate {
     /// A predicate that will match a given identifier.
@@ -165,34 +156,8 @@ impl fmt::Display for KeyBindingContextPredicate {
 }
 
 impl KeyBindingContextPredicate {
-    /// Parse a string in the same format as the keymap's context field.
-    ///
-    /// A basic equivalence check against a set of identifiers can performed by
-    /// simply writing a string:
-    ///
-    /// `StatusBar` -> A predicate that will match a context with the identifier `StatusBar`.
-    ///
-    /// You can also specify a key-value pair:
-    ///
-    /// `mode == visible` -> A predicate that will match a context with the key `mode`
-    ///                      with the value `visible`.
-    ///
-    /// And a logical operations combining these two checks:
-    ///
-    /// `StatusBar && mode == visible` -> A predicate that will match a context with the
-    ///                                   identifier `StatusBar` and the key `mode`
-    ///                                   with the value `visible`.
-    ///
-    ///
-    /// There is also a special child `>` operator that will match a predicate that is
-    /// below another predicate:
-    ///
-    /// `StatusBar > mode == visible` -> A predicate that will match a context identifier `StatusBar`
-    ///                                  and a child context that has the key `mode` with the
-    ///                                  value `visible`.
-    ///
-    /// This syntax supports `!=`, `||` and `&&` as logical operators.
-    /// You can also preface an operation or check with a `!` to negate it.
+    /// Supports identifiers, `key == value`, `!=`, `!`, `&&`, `||` and `>` (descendant), e.g.
+    /// `StatusBar > mode == visible`.
     pub fn parse(source: &str) -> Result<Self> {
         let source = skip_whitespace(source);
         let (predicate, rest) = Self::parse_expr(source, 0)?;
@@ -235,12 +200,6 @@ impl KeyBindingContextPredicate {
                 }
                 true
             }
-            // Workspace > Pane > Editor
-            //
-            // Pane > (Pane > Editor) // should match?
-            // (Pane > Pane) > Editor // should not match?
-            // Pane > !Workspace <-- should match?
-            // !Workspace        <-- shouldn't match?
             Self::Descendant(parent, child) => {
                 for i in 0..contexts.len() - 1 {
                     // [Workspace >  Pane], [Editor]
@@ -276,11 +235,11 @@ impl KeyBindingContextPredicate {
         match other {
             KeyBindingContextPredicate::Descendant(_, child) => self.is_superset(child),
             KeyBindingContextPredicate::And(left, right) => self.is_superset(left) || self.is_superset(right),
-            KeyBindingContextPredicate::Identifier(_) => false,
-            KeyBindingContextPredicate::Equal(_, _) => false,
-            KeyBindingContextPredicate::NotEqual(_, _) => false,
-            KeyBindingContextPredicate::Not(_) => false,
-            KeyBindingContextPredicate::Or(_, _) => false,
+            KeyBindingContextPredicate::Identifier(_)
+            | KeyBindingContextPredicate::Equal(_, _)
+            | KeyBindingContextPredicate::NotEqual(_, _)
+            | KeyBindingContextPredicate::Not(_)
+            | KeyBindingContextPredicate::Or(_, _) => false,
         }
     }
 

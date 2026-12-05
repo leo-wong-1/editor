@@ -113,9 +113,6 @@ use self::transaction::History;
 /// Lines of context shown around each multibuffer excerpt.
 pub const EXCERPT_CONTEXT_LINES: u32 = 8;
 
-/// One or more [`Buffers`](Buffer) being edited in a single view.
-///
-/// See <https://zed.dev/features#multi-buffers>.
 pub struct MultiBuffer {
     /// A snapshot of the [`Excerpt`]s in the MultiBuffer.
     /// Use [`MultiBuffer::snapshot`] to get a up-to-date snapshot.
@@ -651,7 +648,7 @@ struct BufferEdit {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum DiffChangeKind {
     BufferEdited,
-    DiffUpdated { base_changed: bool },
+    DiffUpdated,
     ExpandOrCollapseHunks { expand: bool },
 }
 
@@ -690,6 +687,7 @@ impl MultiBuffer {
         Self::new_(capability, MultiBufferSnapshot { show_deleted_hunks: true, ..MultiBufferSnapshot::default() })
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn singleton(buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Self {
         let mut this = Self::new_(
             buffer.read(cx).capability(),
@@ -697,7 +695,7 @@ impl MultiBuffer {
         );
         this.singleton = true;
         this.set_excerpts_for_path(
-            PathKey::sorted(0),
+            &PathKey::sorted(0),
             buffer.clone(),
             [Point::zero()..buffer.read(cx).max_point()],
             0,
@@ -827,104 +825,103 @@ impl MultiBuffer {
             })
             .collect::<Vec<_>>();
 
-        return edit_internal(self, edits, autoindent_mode, coalesce_adjacent, autoindent_exclusion, cx);
+        self.edit_offsets(edits, autoindent_mode, coalesce_adjacent, autoindent_exclusion, cx);
+    }
 
-        // Non-generic part of edit, hoisted out to avoid blowing up LLVM IR.
-        fn edit_internal(
-            this: &mut MultiBuffer,
-            edits: Vec<(Range<MultiBufferOffset>, Arc<str>)>,
-            mut autoindent_mode: Option<AutoindentMode>,
-            coalesce_adjacent: bool,
-            autoindent_exclusion: AutoIndentExclusion,
-            cx: &mut Context<MultiBuffer>,
-        ) {
-            let original_indent_columns = match &mut autoindent_mode {
-                Some(AutoindentMode::Block { original_indent_columns }) => mem::take(original_indent_columns),
-                _ => Vec::default(),
-            };
+    // Non-generic part of edit, hoisted out to avoid blowing up LLVM IR.
+    fn edit_offsets(
+        &mut self,
+        edits: Vec<(Range<MultiBufferOffset>, Arc<str>)>,
+        mut autoindent_mode: Option<AutoindentMode>,
+        coalesce_adjacent: bool,
+        autoindent_exclusion: AutoIndentExclusion,
+        cx: &mut Context<Self>,
+    ) {
+        let original_indent_columns = match &mut autoindent_mode {
+            Some(AutoindentMode::Block { original_indent_columns }) => mem::take(original_indent_columns),
+            _ => Vec::default(),
+        };
 
-            let buffer_edits =
-                MultiBuffer::convert_edits_to_buffer_edits(edits, this.snapshot.get_mut(), &original_indent_columns);
+        let buffer_edits =
+            MultiBuffer::convert_edits_to_buffer_edits(edits, self.snapshot.get_mut(), &original_indent_columns);
 
-            let mut buffer_ids = Vec::with_capacity(buffer_edits.len());
-            for (buffer_id, mut edits) in buffer_edits {
-                buffer_ids.push(buffer_id);
-                edits.sort_by_key(|edit| edit.range.start);
-                this.buffers[&buffer_id].buffer.update(cx, |buffer, cx| {
-                    let mut edits = edits.into_iter().peekable();
-                    let mut insertions = Vec::new();
-                    let mut original_indent_columns = Vec::new();
-                    let mut deletions = Vec::new();
-                    let empty_str: Arc<str> = Arc::default();
-                    while let Some(BufferEdit { mut range, mut new_text, mut is_insertion, original_indent_column }) =
-                        edits.next()
+        let mut buffer_ids = Vec::with_capacity(buffer_edits.len());
+        for (buffer_id, mut edits) in buffer_edits {
+            buffer_ids.push(buffer_id);
+            edits.sort_by_key(|edit| edit.range.start);
+            self.buffers[&buffer_id].buffer.update(cx, |buffer, cx| {
+                let mut edits = edits.into_iter().peekable();
+                let mut insertions = Vec::new();
+                let mut original_indent_columns = Vec::new();
+                let mut deletions = Vec::new();
+                let empty_str: Arc<str> = Arc::default();
+                while let Some(BufferEdit { mut range, mut new_text, mut is_insertion, original_indent_column }) =
+                    edits.next()
+                {
+                    while let Some(BufferEdit {
+                        range: next_range,
+                        is_insertion: next_is_insertion,
+                        new_text: next_new_text,
+                        ..
+                    }) = edits.peek()
                     {
-                        while let Some(BufferEdit {
-                            range: next_range,
-                            is_insertion: next_is_insertion,
-                            new_text: next_new_text,
-                            ..
-                        }) = edits.peek()
-                        {
-                            let should_coalesce = if coalesce_adjacent {
-                                range.end >= next_range.start
-                            } else {
-                                range.end > next_range.start
-                            };
+                        let should_coalesce = if coalesce_adjacent {
+                            range.end >= next_range.start
+                        } else {
+                            range.end > next_range.start
+                        };
 
-                            if should_coalesce {
-                                range.end = cmp::max(next_range.end, range.end);
-                                is_insertion |= *next_is_insertion;
-                                new_text = format!("{new_text}{next_new_text}").into();
-                                edits.next();
-                            } else {
-                                break;
-                            }
-                        }
-
-                        if is_insertion {
-                            original_indent_columns.push(original_indent_column);
-                            insertions
-                                .push((buffer.anchor_before(range.start)..buffer.anchor_before(range.end), new_text));
-                        } else if !range.is_empty() {
-                            deletions.push((
-                                buffer.anchor_before(range.start)..buffer.anchor_before(range.end),
-                                Arc::clone(&empty_str),
-                            ));
+                        if should_coalesce {
+                            range.end = cmp::max(next_range.end, range.end);
+                            is_insertion |= *next_is_insertion;
+                            new_text = format!("{new_text}{next_new_text}").into();
+                            edits.next();
+                        } else {
+                            break;
                         }
                     }
 
-                    let deletion_autoindent_mode = if let Some(AutoindentMode::Block { .. }) = autoindent_mode {
-                        Some(AutoindentMode::Block { original_indent_columns: Vec::default() })
-                    } else {
-                        autoindent_mode.clone()
-                    };
-                    let insertion_autoindent_mode = if let Some(AutoindentMode::Block { .. }) = autoindent_mode {
-                        Some(AutoindentMode::Block { original_indent_columns })
-                    } else {
-                        autoindent_mode.clone()
-                    };
-
-                    if coalesce_adjacent {
-                        match autoindent_exclusion {
-                            AutoIndentExclusion::PrecedingLine => {
-                                buffer.edit(deletions, deletion_autoindent_mode, cx);
-                                buffer.edit(insertions, insertion_autoindent_mode, cx);
-                            }
-                            AutoIndentExclusion::FollowingLine => {
-                                buffer.edit_before(deletions, deletion_autoindent_mode, cx);
-                                buffer.edit_before(insertions, insertion_autoindent_mode, cx);
-                            }
-                        }
-                    } else {
-                        buffer.edit_non_coalesce(deletions, deletion_autoindent_mode, cx);
-                        buffer.edit_non_coalesce(insertions, insertion_autoindent_mode, cx);
+                    if is_insertion {
+                        original_indent_columns.push(original_indent_column);
+                        insertions.push((buffer.anchor_before(range.start)..buffer.anchor_before(range.end), new_text));
+                    } else if !range.is_empty() {
+                        deletions.push((
+                            buffer.anchor_before(range.start)..buffer.anchor_before(range.end),
+                            Arc::clone(&empty_str),
+                        ));
                     }
-                });
-            }
+                }
 
-            cx.emit(Event::BuffersEdited { buffer_ids });
+                let deletion_autoindent_mode = if let Some(AutoindentMode::Block { .. }) = autoindent_mode {
+                    Some(AutoindentMode::Block { original_indent_columns: Vec::default() })
+                } else {
+                    autoindent_mode.clone()
+                };
+                let insertion_autoindent_mode = if let Some(AutoindentMode::Block { .. }) = autoindent_mode {
+                    Some(AutoindentMode::Block { original_indent_columns })
+                } else {
+                    autoindent_mode.clone()
+                };
+
+                if coalesce_adjacent {
+                    match autoindent_exclusion {
+                        AutoIndentExclusion::PrecedingLine => {
+                            buffer.edit(deletions, deletion_autoindent_mode, cx);
+                            buffer.edit(insertions, insertion_autoindent_mode, cx);
+                        }
+                        AutoIndentExclusion::FollowingLine => {
+                            buffer.edit_before(deletions, deletion_autoindent_mode, cx);
+                            buffer.edit_before(insertions, insertion_autoindent_mode, cx);
+                        }
+                    }
+                } else {
+                    buffer.edit_non_coalesce(deletions, deletion_autoindent_mode, cx);
+                    buffer.edit_non_coalesce(insertions, insertion_autoindent_mode, cx);
+                }
+            });
         }
+
+        cx.emit(Event::BuffersEdited { buffer_ids });
     }
 
     fn convert_edits_to_buffer_edits(
@@ -1048,38 +1045,34 @@ impl MultiBuffer {
             })
             .collect::<Vec<_>>();
 
-        return autoindent_ranges_internal(self, edits, cx);
+        self.autoindent_offset_ranges(edits, cx);
+    }
 
-        fn autoindent_ranges_internal(
-            this: &mut MultiBuffer,
-            edits: Vec<(Range<MultiBufferOffset>, Arc<str>)>,
-            cx: &mut Context<MultiBuffer>,
-        ) {
-            let buffer_edits = MultiBuffer::convert_edits_to_buffer_edits(edits, this.snapshot.get_mut(), &[]);
+    fn autoindent_offset_ranges(&mut self, edits: Vec<(Range<MultiBufferOffset>, Arc<str>)>, cx: &mut Context<Self>) {
+        let buffer_edits = MultiBuffer::convert_edits_to_buffer_edits(edits, self.snapshot.get_mut(), &[]);
 
-            let mut buffer_ids = Vec::new();
-            for (buffer_id, mut edits) in buffer_edits {
-                buffer_ids.push(buffer_id);
-                edits.sort_unstable_by_key(|edit| edit.range.start);
+        let mut buffer_ids = Vec::new();
+        for (buffer_id, mut edits) in buffer_edits {
+            buffer_ids.push(buffer_id);
+            edits.sort_unstable_by_key(|edit| edit.range.start);
 
-                let mut ranges: Vec<Range<BufferOffset>> = Vec::new();
-                for edit in edits {
-                    if let Some(last_range) = ranges.last_mut()
-                        && edit.range.start <= last_range.end
-                    {
-                        last_range.end = last_range.end.max(edit.range.end);
-                        continue;
-                    }
-                    ranges.push(edit.range);
+            let mut ranges: Vec<Range<BufferOffset>> = Vec::new();
+            for edit in edits {
+                if let Some(last_range) = ranges.last_mut()
+                    && edit.range.start <= last_range.end
+                {
+                    last_range.end = last_range.end.max(edit.range.end);
+                    continue;
                 }
-
-                this.buffers[&buffer_id].buffer.update(cx, |buffer, cx| {
-                    buffer.autoindent_ranges(ranges, cx);
-                });
+                ranges.push(edit.range);
             }
 
-            cx.emit(Event::BuffersEdited { buffer_ids });
+            self.buffers[&buffer_id].buffer.update(cx, |buffer, cx| {
+                buffer.autoindent_ranges(ranges, cx);
+            });
         }
+
+        cx.emit(Event::BuffersEdited { buffer_ids });
     }
 
     fn merge_excerpt_ranges<'a>(
@@ -1135,7 +1128,7 @@ impl MultiBuffer {
             DiffChangeKind::BufferEdited,
         );
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
         cx.emit(Event::Edited { edited_buffer: None });
         cx.emit(Event::BuffersRemoved { removed_buffer_ids });
@@ -1215,6 +1208,7 @@ impl MultiBuffer {
         });
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn buffer_diff_changed(
         &mut self,
         diff: Entity<BufferDiff>,
@@ -1234,8 +1228,6 @@ impl MultiBuffer {
         };
         let new_diff = DiffStateSnapshot { buffer_id, diff: diff.snapshot(cx), main_buffer: None };
         let snapshot = self.snapshot.get_mut();
-        let base_text_changed = find_diff_state(&snapshot.diffs, buffer_id)
-            .is_none_or(|old_diff| !new_diff.base_texts_definitely_eq(old_diff));
         snapshot.diffs.insert_or_replace(new_diff, ());
 
         let buffer = buffer.read(cx);
@@ -1245,17 +1237,14 @@ impl MultiBuffer {
         let diff_change_range = range.to_offset(buffer);
 
         let excerpt_edits = snapshot.excerpt_edits_for_diff_change(&path, diff_change_range);
-        let edits = Self::sync_diff_transforms(
-            snapshot,
-            excerpt_edits,
-            DiffChangeKind::DiffUpdated { base_changed: base_text_changed },
-        );
+        let edits = Self::sync_diff_transforms(snapshot, excerpt_edits, DiffChangeKind::DiffUpdated);
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
         cx.emit(Event::Edited { edited_buffer: None });
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn inverted_buffer_diff_changed(
         &mut self,
         diff: Entity<BufferDiff>,
@@ -1285,16 +1274,9 @@ impl MultiBuffer {
         };
 
         let excerpt_edits = snapshot.excerpt_edits_for_diff_change(&path, diff_change_range);
-        let edits = Self::sync_diff_transforms(
-            snapshot,
-            excerpt_edits,
-            DiffChangeKind::DiffUpdated {
-                // We don't read this field for inverted diffs.
-                base_changed: false,
-            },
-        );
+        let edits = Self::sync_diff_transforms(snapshot, excerpt_edits, DiffChangeKind::DiffUpdated);
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
         cx.emit(Event::Edited { edited_buffer: None });
     }
@@ -1434,17 +1416,17 @@ impl MultiBuffer {
         self.diffs.get(&buffer_id).map(|state| state.diff.clone())
     }
 
-    pub fn expand_diff_hunks(&mut self, ranges: Vec<Range<Anchor>>, cx: &mut Context<Self>) {
+    pub fn expand_diff_hunks(&mut self, ranges: &[Range<Anchor>], cx: &mut Context<Self>) {
         self.expand_or_collapse_diff_hunks(ranges, true, cx);
     }
 
-    pub fn collapse_diff_hunks(&mut self, ranges: Vec<Range<Anchor>>, cx: &mut Context<Self>) {
+    pub fn collapse_diff_hunks(&mut self, ranges: &[Range<Anchor>], cx: &mut Context<Self>) {
         self.expand_or_collapse_diff_hunks(ranges, false, cx);
     }
 
     pub fn set_all_diff_hunks_expanded(&mut self, cx: &mut Context<Self>) {
         self.snapshot.get_mut().all_diff_hunks_expanded = true;
-        self.expand_or_collapse_diff_hunks(vec![Anchor::Min..Anchor::Max], true, cx);
+        self.expand_or_collapse_diff_hunks(&[Anchor::Min..Anchor::Max], true, cx);
     }
 
     pub fn all_diff_hunks_expanded(&self) -> bool {
@@ -1453,7 +1435,7 @@ impl MultiBuffer {
 
     pub fn set_all_diff_hunks_collapsed(&mut self, cx: &mut Context<Self>) {
         self.snapshot.get_mut().all_diff_hunks_expanded = false;
-        self.expand_or_collapse_diff_hunks(vec![Anchor::Min..Anchor::Max], false, cx);
+        self.expand_or_collapse_diff_hunks(&[Anchor::Min..Anchor::Max], false, cx);
     }
 
     pub fn set_show_deleted_hunks(&mut self, show: bool, cx: &mut Context<Self>) {
@@ -1468,8 +1450,7 @@ impl MultiBuffer {
 
         let new_len = self.snapshot.borrow().len();
 
-        self.subscriptions
-            .publish(vec![Edit { old: MultiBufferOffset(0)..old_len, new: MultiBufferOffset(0)..new_len }]);
+        self.subscriptions.publish(&[Edit { old: MultiBufferOffset(0)..old_len, new: MultiBufferOffset(0)..new_len }]);
 
         cx.emit(Event::DiffHunksToggled);
         cx.emit(Event::Edited { edited_buffer: None });
@@ -1562,7 +1543,7 @@ impl MultiBuffer {
         Self::sync_diff_transforms(snapshot, excerpt_edits, DiffChangeKind::ExpandOrCollapseHunks { expand })
     }
 
-    pub fn expand_or_collapse_diff_hunks(&mut self, ranges: Vec<Range<Anchor>>, expand: bool, cx: &mut Context<Self>) {
+    pub fn expand_or_collapse_diff_hunks(&mut self, ranges: &[Range<Anchor>], expand: bool, cx: &mut Context<Self>) {
         let snapshot = self.snapshot.borrow().clone();
         let ranges = ranges.iter().map(move |range| {
             let excerpt_end = snapshot
@@ -1575,7 +1556,7 @@ impl MultiBuffer {
         });
         let edits = self.expand_or_collapse_diff_hunks_inner(ranges, expand, cx);
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
         cx.emit(Event::DiffHunksToggled);
         cx.emit(Event::Edited { edited_buffer: None });
@@ -1590,7 +1571,7 @@ impl MultiBuffer {
         let expand = !self.single_hunk_is_expanded(range, cx);
         let edits = self.expand_or_collapse_diff_hunks_inner([(point_range, excerpt_end)], expand, cx);
         if !edits.is_empty() {
-            self.subscriptions.publish(edits);
+            self.subscriptions.publish(&edits);
         }
         cx.emit(Event::DiffHunksToggled);
         cx.emit(Event::Edited { edited_buffer: None });
@@ -1796,9 +1777,7 @@ impl MultiBufferSnapshot {
         self.excerpts_for_range(range).map(|excerpt| excerpt.buffer_snapshot(self).buffer_id())
     }
 
-    /// Resolves the given [`text::Anchor`]s to [`crate::Anchor`]s if the anchor is within a visible excerpt.
-    ///
-    /// The passed in anchors must be ordered.
+    /// Anchors must be ordered; `None` for those outside visible excerpts.
     pub fn text_anchors_to_visible_anchors(
         &self,
         anchors: impl IntoIterator<Item = text::Anchor>,
@@ -1954,16 +1933,8 @@ impl MultiBufferSnapshot {
         })
     }
 
-    /// Retrieves buffer metadata for the given range, and converts it into multi-buffer
-    /// coordinates.
-    ///
-    /// The given callback will be called for every excerpt intersecting the given range. It will
-    /// be passed the excerpt's buffer and the buffer range that the input range intersects.
-    /// The callback should return an iterator of metadata items from that buffer, each paired
-    /// with a buffer range.
-    ///
-    /// The returned iterator yields each of these metadata items, paired with its range in
-    /// multi-buffer coordinates.
+    /// The callback gets each intersecting excerpt's buffer and range and returns metadata with buffer ranges,
+    /// which are yielded in multi-buffer coordinates.
     fn lift_buffer_metadata<'a, MBD, M, I>(
         &'a self,
         query_range: Range<MBD>,
@@ -2702,9 +2673,7 @@ impl MultiBufferSnapshot {
         let mut cursor = self.cursor::<DimensionPair<MultiBufferOffset, Point>, BufferOffset>();
         cursor.seek(&DimensionPair { key: start_offset, value: None });
 
-        // The cursor is on the diff transform containing `start_offset`. Seek to the start of
-        // its excerpt, so a range starting on a transform in the middle of an excerpt is not
-        // mistaken for one starting at the excerpt.
+        // Seek to the excerpt start so a range starting mid-excerpt isn't mistaken for one starting at it.
         cursor.seek_to_start_of_current_excerpt();
         if cursor.fetch_excerpt_with_range().is_some_and(|(_, range)| bounds.contains(&range.start.key)) {
             cursor.prev_excerpt();
@@ -2765,13 +2734,8 @@ impl MultiBufferSnapshot {
         self.non_text_state_update_count
     }
 
-    /// Allows converting several ranges within the same excerpt between buffer offsets and multibuffer offsets.
-    ///
-    /// If the input range is contained in a single excerpt, invokes the callback with the full range of that excerpt
-    /// and the input range both converted to buffer coordinates. The buffer ranges returned by the callback are lifted back
-    /// to multibuffer offsets and returned.
-    ///
-    /// Returns `None` if the input range spans multiple excerpts.
+    /// The callback gets the excerpt range and input range in buffer coordinates; returned ranges are lifted
+    /// back. `None` if the input spans multiple excerpts.
     fn map_excerpt_ranges<'a, T>(
         &'a self,
         position: Range<MultiBufferOffset>,
@@ -2871,7 +2835,7 @@ impl MultiBufferSnapshot {
         self.path_keys.get_index(anchor.path.0 as usize)
     }
 
-    /// Returns the excerpt containing range and its offset start within the multibuffer or none if `range` spans multiple excerpts.
+    /// `None` if `range` spans multiple excerpts.
     pub fn excerpt_containing<T: ToOffset>(
         &self,
         range: Range<T>,
@@ -2947,10 +2911,7 @@ impl MultiBufferSnapshot {
         cursor.take_while(move |item| &item.path_key == path_key).map(|excerpt| excerpt.range.clone())
     }
 
-    /// If the given multibuffer range is contained in a single excerpt and contains no deleted hunks,
-    /// returns the corresponding buffer range.
-    ///
-    /// Otherwise, returns None.
+    /// `None` unless the range is within one excerpt and contains no deleted hunks.
     pub fn range_to_buffer_range<MBD>(&self, range: Range<MBD>) -> Option<(&BufferSnapshot, Range<MBD::TextDimension>)>
     where
         MBD: MultiBufferDimension + Ord + Sub + AddAssign<<MBD as Sub>::Output>,
@@ -3019,9 +2980,7 @@ impl MultiBufferSnapshot {
         Some((snapshot, range.start.text_anchor_in(snapshot)..range.end.text_anchor_in(snapshot)))
     }
 
-    /// Returns all nonempty intersections of the given buffer range with excerpts in the multibuffer in order.
-    ///
-    /// The multibuffer ranges are split to not intersect deleted hunks.
+    /// In order, split so they don't intersect deleted hunks.
     pub fn buffer_range_to_excerpt_ranges(&self, range: Range<text::Anchor>) -> impl Iterator<Item = Range<Anchor>> {
         assert!(range.start.buffer_id == range.end.buffer_id);
 

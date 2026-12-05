@@ -129,10 +129,8 @@ fn painted_offset(
         .then(|| point(Pixels::ZERO, origin.y - painted_origin.y))
 }
 
-/// Rows laid out from one display snapshot, reused while later snapshots lay
-/// out the same chunks ([`DisplaySnapshot::same_chunks_as`]) in the same
-/// style. A frame then only lays out the rows that came into view or whose
-/// highlight fills changed. Rows holding rendered elements are never kept.
+/// Reused while later snapshots have the same chunks and style, so a frame only lays out rows newly in
+/// view or with changed highlight fills. Rows holding rendered elements are never kept.
 #[derive(Default)]
 pub(crate) struct LineCache {
     snapshot: Option<DisplaySnapshot>,

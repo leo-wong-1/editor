@@ -59,10 +59,7 @@ use undo_map::UndoMap;
 static LINE_SEPARATORS_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\r\n|\r").expect("Failed to create LINE_SEPARATORS_REGEX"));
 
-/// The maximum length of a single insertion operation.
-/// Fragments larger than this will be split into multiple smaller
-/// fragments. This allows us to use relative `u32` offsets instead of `usize`,
-/// reducing memory usage.
+/// Larger fragments are split, so offsets fit in a relative `u32`, saving memory.
 const MAX_INSERTION_LEN: usize = u32::MAX as usize;
 
 pub type TransactionId = Lamport;
@@ -275,17 +272,8 @@ impl History {
         });
     }
 
-    /// Differs from `push_transaction` in that it does not clear the redo
-    /// stack. Intended to be used to create a parent transaction to merge
-    /// potential child transactions into.
-    ///
-    /// The caller is responsible for removing it from the undo history using
-    /// `forget_transaction` if no edits are merged into it. Otherwise, if edits
-    /// are merged into this transaction, the caller is responsible for ensuring
-    /// the redo stack is cleared. The easiest way to ensure the redo stack is
-    /// cleared is to create transactions with the usual `start_transaction` and
-    /// `end_transaction` methods and merging the resulting transactions into
-    /// the transaction created by this method.
+    /// Doesn't clear the redo stack; for a parent transaction to merge children into. The caller must forget
+    /// it if nothing merges, or else clear the redo stack (merging normal transactions does that).
     fn push_empty_transaction(&mut self, start: clock::Global, now: Instant, clock: &mut Lamport) -> TransactionId {
         assert_eq!(self.transaction_depth, 0);
         let id = clock.tick();
@@ -674,7 +662,7 @@ impl Buffer {
     ) {
         let edits: Vec<_> = edits.map(|(range, new_text)| (range.to_offset(&*self), new_text.into())).collect();
         let edits_patch = self.snapshot.apply_edit_internal(edits, timestamp);
-        self.subscriptions.publish_mut(&edits_patch);
+        self.subscriptions.publish_mut(edits_patch.edits());
     }
 
     pub const fn set_line_ending(&mut self, line_ending: LineEnding) {
@@ -763,7 +751,7 @@ impl Buffer {
         self.snapshot.fragments = new_fragments;
         self.snapshot.visible_text = visible_text;
         self.snapshot.deleted_text = deleted_text;
-        self.subscriptions.publish_mut(&edits);
+        self.subscriptions.publish_mut(edits.edits());
     }
 
     pub fn peek_undo_stack(&self) -> Option<&HistoryEntry> {
@@ -877,19 +865,8 @@ impl Buffer {
         self.history.push_transaction(transaction, now);
     }
 
-    /// Differs from `push_transaction` in that it does not clear the redo stack.
-    /// The caller responsible for
-    /// Differs from `push_transaction` in that it does not clear the redo
-    /// stack. Intended to be used to create a parent transaction to merge
-    /// potential child transactions into.
-    ///
-    /// The caller is responsible for removing it from the undo history using
-    /// `forget_transaction` if no edits are merged into it. Otherwise, if edits
-    /// are merged into this transaction, the caller is responsible for ensuring
-    /// the redo stack is cleared. The easiest way to ensure the redo stack is
-    /// cleared is to create transactions with the usual `start_transaction` and
-    /// `end_transaction` methods and merging the resulting transactions into
-    /// the transaction created by this method.
+    /// Doesn't clear the redo stack; for a parent transaction to merge children into. The caller must forget
+    /// it if nothing merges, or else clear the redo stack (merging normal transactions does that).
     pub fn push_empty_transaction(&mut self, now: Instant) -> TransactionId {
         self.history.push_empty_transaction(self.version.clone(), now, &mut self.lamport_clock)
     }
@@ -1770,10 +1747,8 @@ impl BufferSnapshot {
     }
 }
 
-/// A chunk of fragments accumulated by [`FragmentBuilder`]. `Tree` chunks are
-/// subtrees sliced off the previous fragment tree and are kept intact so they
-/// continue to share nodes with it; `Loose` chunks batch individually pushed
-/// fragments so they can be turned into a subtree in one shot.
+/// `Tree` chunks are slices of the previous tree, kept intact to share nodes; `Loose` chunks batch pushed
+/// fragments to build in one shot.
 enum FragmentChunk {
     Tree(SumTree<Fragment>),
     Loose(Vec<Fragment>),
@@ -1807,10 +1782,8 @@ impl FragmentBuilder {
         }
     }
     fn into_sum_tree(self, (): ()) -> SumTree<Fragment> {
-        // Appending a `Tree` chunk only touches the right spine and grafts the
-        // subtree by cloning `Arc`s, so the untouched regions stay shared with
-        // the previous fragment tree. `Loose` runs (newly inserted or rewritten
-        // fragments) are built in one pass.
+        // Appending a `Tree` chunk only touches the right spine and clones `Arc`s, keeping untouched regions
+        // shared.
         let mut tree = SumTree::new(());
         for chunk in self.chunks {
             match chunk {
@@ -2301,11 +2274,7 @@ impl LineEnding {
         if let Cow::Owned(replaced) = LINE_SEPARATORS_REGEX.replace_all(&text, "\n") { replaced.into() } else { text }
     }
 
-    /// Converts `text` to use this line ending.
-    ///
-    /// Detects the existing line ending of `text` first; if it already matches
-    /// `self`, the string is returned unchanged. Mixed line endings are not
-    /// supported: detection is based on the first newline found.
+    /// Detection uses the first newline only; mixed line endings are not supported.
     pub fn apply(&self, text: String) -> String {
         match (LineEnding::detect(&text), self) {
             (LineEnding::Unix, LineEnding::Unix) | (LineEnding::Windows, LineEnding::Windows) => text,

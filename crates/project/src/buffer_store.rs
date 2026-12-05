@@ -71,6 +71,7 @@ impl PartialEq for ProjectTransaction {
 impl EventEmitter<BufferStoreEvent> for BufferStore {}
 
 impl LocalBufferStore {
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn save_local_buffer(
         &self,
         buffer_handle: Entity<Buffer>,
@@ -532,6 +533,7 @@ impl BufferStore {
         self.opened_buffers.get(&buffer_id)?.upgrade()
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn buffer_changed_file(&mut self, buffer: Entity<Buffer>, cx: &App) -> Option<()> {
         let file = File::from_dyn(buffer.read(cx).file())?;
 

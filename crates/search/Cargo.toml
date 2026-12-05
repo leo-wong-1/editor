@@ -8,6 +8,7 @@ doctest = false
 path = "src/search.rs"
 
 [dependencies]
+path.workspace = true
 sum_tree.workspace = true
 rope.workspace = true
 gpui_util.workspace = true

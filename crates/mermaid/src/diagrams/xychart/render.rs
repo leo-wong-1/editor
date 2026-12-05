@@ -160,11 +160,7 @@ impl Values {
     }
 }
 
-/// Draws an XY chart at its configured size, or narrower to fit the host's width.
-///
-/// # Errors
-///
-/// Returns a semantic error for a chart without a series.
+/// Narrower than configured to fit the host's width; fails for a chart without a series.
 #[expect(clippy::too_many_lines, clippy::many_single_char_names, reason = "mirrors Pele's renderXyChart")]
 pub(crate) fn render(model: &XyChartDb, config: &Value, options: &Options) -> Result<Rendered, Error> {
     if model.plots.is_empty() {
@@ -187,9 +183,8 @@ pub(crate) fn render(model: &XyChartDb, config: &Value, options: &Options) -> Re
         Some(horizontal) => horizontal,
         None => matches!(setting("chartOrientation"), Some(Value::String(o)) if o == "horizontal"),
     };
-    // The value of a bar is always written past its end, which is what showDataLabelOutsideBar
-    // asks for in Mermaid. Inside, whether it fits changes from bar to bar and with the width of
-    // the chart.
+    // Values always go past the bar's end (Mermaid's showDataLabelOutsideBar): whether they fit
+    // inside varies from bar to bar and with chart width.
     let show_values = on(chart, "showDataLabel", false);
     let x = &model.x_axis;
     let plots = &model.plots;

@@ -44,9 +44,8 @@ const VENV_DIR: &str = ".venv";
 /// Directory inside a virtual environment that holds its executables.
 const VENV_BIN_DIR: &str = "bin";
 
-/// Resolves a Python tool run as a language server: the project's
-/// `.venv` first, then the shell `PATH`, then `uvx <tool>`, which runs the
-/// latest release from uv's cache, downloading it on first use.
+/// The project's `.venv`, then the shell `PATH`, then `uvx <tool>` (latest release from uv's
+/// cache, downloaded on first use).
 async fn python_tool_binary(
     delegate: &Arc<LspAdapterDelegate>,
     tool: &str,

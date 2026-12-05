@@ -45,9 +45,7 @@ use super::ValidationState;
 use super::sort_worktree_entries;
 use crate::undo::Change;
 
-/// Returns the parent directories of `path` that do not yet exist in the given
-/// worktree and would therefore be created when an entry is placed at `path`,
-/// ordered from the deepest to the shallowest.
+/// Ordered from the deepest to the shallowest.
 fn missing_parent_dirs(worktree: &Worktree, worktree_id: WorktreeId, path: &RelPath) -> Vec<ProjectPath> {
     let mut dirs = Vec::new();
     let mut current = path.parent();
@@ -111,11 +109,8 @@ impl ProjectPanel {
                         None => filename.to_owned(),
                     };
 
-                    // We skip the collision check for worktree roots as the
-                    // lookup resolves paths relative to the root itself,
-                    // whereas renaming the root should resolve it against its
-                    // parent directory. Otherwise, renaming `bar/` to `foo/`
-                    // would report a false collision with `bar/foo/`.
+                    // Skip worktree roots: the lookup is relative to the root itself, so renaming
+                    // `bar/` to `foo/` would falsely collide with `bar/foo/`.
                     if !project.entry_is_worktree_root(entry.id, cx)
                         && let Some(existing) = worktree.read(cx).entry_for_path(&new_path)
                         && existing.id != entry.id
@@ -177,11 +172,8 @@ impl ProjectPanel {
                 None => Arc::clone(&filename),
             };
 
-            // We skip the collision check for worktree roots as the lookup
-            // resolves paths relative to the root itself, whereas renaming the
-            // root should resolve it against its parent directory. Otherwise,
-            // renaming `bar/` to `foo/` would report a false collision with
-            // `bar/foo/`.
+            // Skip worktree roots: the lookup is relative to the root itself, so renaming
+            // `bar/` to `foo/` would falsely collide with `bar/foo/`.
             if !self.project.read(cx).entry_is_worktree_root(entry.id, cx)
                 && let Some(existing) = worktree.read(cx).entry_for_path(&new_path)
             {
@@ -237,14 +229,8 @@ impl ProjectPanel {
                 }
                 Ok(CreatedEntry::Included(new_entry)) => {
                     project_panel.update_in(cx, |project_panel, window, cx| {
-                        // Only recording changes in included files as otherwise
-                        // undoing some operations would fail, as
-                        // `Worktree::entry_for_path` would return `None` for
-                        // excluded paths.
-                        // In the future we can look into adding support for recording
-                        // changes in excluded paths, but that would mean updating
-                        // methods that rely on `EntryId` to now rely on the actual
-                        // paths.
+                        // Record only included files: `Worktree::entry_for_path` returns `None` for
+                        // excluded paths, so undoing them would fail.
                         project_panel.undo_manager.record(changes).log_err();
 
                         if let Some(selection) = &mut project_panel.selection
@@ -503,7 +489,7 @@ impl ProjectPanel {
 
                 Some(window.prompt(PromptLevel::Info, &prompt.message, None, &[prompt.confirmation_label, "Cancel"]))
             };
-            let next_selection = self.find_next_selection_after_deletion(items_to_delete, cx);
+            let next_selection = self.find_next_selection_after_deletion(&items_to_delete, cx);
             cx.spawn_in(window, async move |panel, cx| {
                 if let Some(answer) = answer
                     && answer.await != Ok(0)
@@ -577,7 +563,7 @@ impl ProjectPanel {
 
     fn find_next_selection_after_deletion(
         &self,
-        sanitized_entries: BTreeSet<SelectedEntry>,
+        sanitized_entries: &BTreeSet<SelectedEntry>,
         cx: &Context<Self>,
     ) -> Option<SelectedEntry> {
         if sanitized_entries.is_empty() {

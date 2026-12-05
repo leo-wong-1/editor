@@ -1,23 +1,5 @@
-//! Layered (Sugiyama-style) layout of one flat graph. Port of Pele's `src/layout/layered.ts`.
-//!
-//! Ranks run down the y axis; callers rotate the result for other directions. What the layout of
-//! edges aims for, most important first, with where each is carried out:
-//!
-//! 1. Lines can be told apart: ends on one side of a node have places of their own (`spread`),
-//!    and curves that would pass within a few pixels turn at levels of their own
-//!    (`assign_tracks`).
-//! 2. Lines cross as little as the order of the nodes allows (`reduce_crossings`).
-//! 3. An edge takes the shortest and simplest way (`align_labels`, `straighten`, `settle`,
-//!    `snap`).
-//! 4. An edge meets the middle of a side unless an aim above moves it (`settle`).
-//! 5. The drawing is balanced (`head_room` in `layered`, the crossed gaps in `assign_tracks`).
-//! 6. Nodes keep the order they were written in where nothing above says otherwise.
-//! 7. The drawing stays compact.
-//!
-//! Bounds: every array a pass builds is sized from the graph it indexes (node, segment, or rank
-//! count), and every index stored in one comes from that graph. `layered`, `orient`, and `rank`
-//! check the caller's edge endpoints once on entry, so indexing inside the passes stays in
-//! bounds. Floating-point expressions keep Pele's operation order, since output depends on it.
+//! Layered (Sugiyama-style) layout, ranks down the y axis. Port of Pele's `src/layout/layered.ts`;
+//! floating-point expressions keep Pele's operation order, since output depends on it.
 
 #![expect(clippy::needless_range_loop, reason = "index loops mirror Pele's typed-array loops for side-by-side review")]
 
@@ -392,22 +374,14 @@ fn sort_range(list: &mut [usize], from: usize, to: usize, key: &[usize]) {
     }
 }
 
-/// Lays out a flat graph in ranks down the y axis. Sets each node's `rank`, `x`, and `y`, and
-/// each edge's `reversed`, `points`, and label position, and moves `tail_dx` and `head_dx`
-/// where edges spread along their nodes. Returns the size of the drawing.
-///
 /// An edge whose endpoint names no node makes the whole layout empty, where Pele throws.
 // lint: expect(misplaced_item) this module's entry point, used by its own tests
 pub(crate) fn layered(nodes: &mut [LNode], edges: &mut [LEdge], opt: &LayeredOptions) -> LayeredResult {
     layered_with(nodes, edges, opt, None, false)
 }
 
-/// `layered` with Pele's `groups` and `order_only` options. With `groups`, the members of each
-/// group stay side by side within every rank. With `order_only`, the layout stops once the nodes
-/// are ordered: each node's `x` is its place across the flow, each edge's `points` are `rank,
-/// place` pairs from its first node to its last along the flow, and the result holds the
-/// crossings of the order found and of the order before it was changed, but no size. Groups
-/// that name no group there is, or hold themselves, are left out.
+/// `groups` keeps each group's members side by side within every rank. `order_only` stops once
+/// nodes are ordered: `x` is the place across, `points` are `rank, place` pairs, and no size.
 #[expect(
     clippy::too_many_lines,
     clippy::many_single_char_names,
@@ -479,9 +453,8 @@ pub(crate) fn layered_with(
         max_rank = max_rank.max(node.rank);
     }
 
-    // The graph that gets ordered and positioned: every edge cut into rank-to-rank segments.
-    // An edge whose head ranks above its tail (only around a self-loop) counts bends it never
-    // gets, as in Pele, and those slots stay zero.
+    // An edge whose head ranks above its tail (only around a self-loop) counts bends it never gets,
+    // as in Pele, and those slots stay zero.
     let segments: usize = (0..m).filter(|&ei| !direct[ei]).map(|ei| span[ei]).sum();
     let mut ef = vec![0_usize; segments];
     let mut et = vec![0_usize; segments];
@@ -520,9 +493,8 @@ pub(crate) fn layered_with(
             }
             let ra = ranks[a];
             let rb = ranks[b];
-            // The label goes halfway along: in a rank of nodes beside them for a long edge, the
-            // nearer its start of the two either side of halfway, or in the rank between two
-            // neighbouring ranks. Only an edge that gets bends can hold it.
+            // Halfway along: for a long edge, the nearer-the-start of the two middle ranks, else the
+            // rank between two neighbouring ranks. Only an edge that gets bends can hold it.
             let label_rank = (e.label_w > 0.0 && rb > ra + 1).then(|| {
                 let mut r = ra + ((rb - ra) >> 1);
                 if step == 2 && rb - ra >= 4 {
@@ -765,9 +737,8 @@ pub(crate) fn layered_with(
 
     align_ports(&g, &mut xs, empty);
 
-    // A rank that holds nothing but bends is only there because some other edge has a label or
-    // a twin. Its bends move onto the straight line between the ends of their edges, and one
-    // that gets there is left out of the route.
+    // A bends-only rank exists only for another edge's label or twin, so its bends move onto
+    // their edge's straight line, and those that get there leave the route.
     let mut on_line = vec![false; n];
     if let Some(empty) = empty
         && !opt.tracks
@@ -780,9 +751,8 @@ pub(crate) fn layered_with(
     }
 
     let is_empty = |r: usize| empty.is_some_and(|empty| empty[r]);
-    // An edge is cut where it passes a rank that holds something, and each piece crosses one
-    // gap. With `tracks`, every piece that does not run straight gets a track; otherwise, where
-    // edges spread along their nodes, a piece gets one only if it needs a level to turn onto.
+    // With `tracks`, every non-straight piece gets a track; otherwise, where edges spread along
+    // their nodes, only pieces needing a level to turn onto get one.
     let mut piece_start = vec![0_usize; m + 1];
     let mut pieces = (opt.tracks || (spans && !opt.straight)).then(Pieces::default);
     let mut track_count = vec![0_usize; max_rank + 1];
@@ -1047,9 +1017,8 @@ pub(crate) fn layered_with(
     LayeredResult { height, width: max_x - min_x, ..LayeredResult::default() }
 }
 
-/// The pieces of edges that each cross one gap. Where only some pieces get a level to turn
-/// onto, `wide` marks those that run far across, `levels` is how many tracks the group a piece
-/// belongs to takes (0 for none), and each track counts from its group's first.
+/// Pieces each crossing one gap. `wide` marks pieces running far across, `levels` the tracks their
+/// group takes (0 for none), and each track counts from its group's first.
 #[derive(Default)]
 struct Pieces {
     /// Where each piece leaves the rank above.
@@ -1181,9 +1150,8 @@ pub(crate) fn orient(nodes: &[LNode], edges: &mut [LEdge]) {
     }
 }
 
-/// Ranks the nodes by longest path along the oriented edges, each edge spanning at least
-/// `minlen * step` ranks, then pulls loosely attached nodes toward the side with more edges.
-/// Start ports go one step above every other node and end ports one step below.
+/// Longest path with each edge spanning at least `minlen * step`, then loose nodes pulled toward
+/// the side with more edges. Start ports go a step above every node, end ports a step below.
 #[expect(clippy::many_single_char_names, reason = "names mirror Pele's layered.ts for side-by-side review")]
 pub(crate) fn rank(nodes: &mut [LNode], edges: &[LEdge], step: usize) {
     let n = nodes.len();
@@ -1305,11 +1273,8 @@ pub(crate) fn rank(nodes: &mut [LNode], edges: &[LEdge], step: usize) {
     }
 }
 
-/// The ends of edges that may move along one side of a node (0 the side its edges arrive at, 1
-/// the other) into `ids`, in the order of the nodes at their other ends. `room` receives the
-/// least distance between each end and the one before it, and the result is their sum. With
-/// too little room, ends that leave side by side move closer, then neighbours that run the same
-/// way share a place.
+/// Side 0 is where edges arrive. `room` gets the least gap before each end, summed in the result;
+/// with too little room, side-by-side ends move closer, then same-way neighbours share a place.
 fn side_ends(
     g: &Graph,
     v: usize,
@@ -1402,10 +1367,8 @@ fn follow(g: &Graph, empty: Option<&[bool]>, mut e: usize, side: usize) -> usize
     e
 }
 
-/// Aligns border ports with the ends on their nodes so edges run straight across the gap. Ports
-/// are kept `edge_sep` apart while placed, more than ends on a short side get, so without this an
-/// edge turns outside the border and again in the gap. Leaves a rank alone unless every port can
-/// move without passing or meeting its neighbours.
+/// Ports are kept `edge_sep` apart, more than ends get, so an edge would turn twice; a rank moves
+/// only if every port can move without passing or meeting its neighbours.
 fn align_ports(g: &Graph, xs: &mut [f64], empty: Option<&[bool]>) {
     let mut to = Vec::new();
     for (r, kind) in [(0, Kind::StartPort), (g.max_rank, Kind::EndPort)] {
@@ -1451,9 +1414,8 @@ fn free_ends(g: &Graph, efk: &[End], etk: &[End]) -> [Vec<u32>; 2] {
     free
 }
 
-/// How far along the flow the handles of a plain S reach, as a share of the way it travels along
-/// it. Half gives an even S; one that runs far across turns sooner, down to a quarter. The
-/// layout uses this to tell how near two curves will pass, and the drawing to draw them.
+/// Handle reach as a share of the travel along the flow: half for an even S, down to a quarter for
+/// one running far across. Layout uses it to tell how near curves pass, drawing to draw them.
 pub(crate) fn ease(across: f64, along: f64) -> f64 {
     // `Math.abs(across) || 1` also replaces NaN.
     let across = if across == 0.0 || across.is_nan() { 1.0 } else { across.abs() };
@@ -1498,11 +1460,8 @@ fn choose(x: f64, up: (f64, u32), down: (f64, u32), lo: f64, hi: f64) -> f64 {
     choices.into_iter().find(|&choice| choice >= lo && choice <= hi).unwrap_or_else(|| clamp(choices[0], lo, hi))
 }
 
-/// Brings the labels and bends of each edge into line with an end of the edge, so that it runs
-/// straight from that end and turns once, at the other: the end with fewer edges beside it, or
-/// else the other, as near as the neighbours in their ranks leave room. Bends in ranks that hold
-/// nothing else are left to `straighten`. An edge with no one line that fits brings each label
-/// and bend into line with the nearest held point above or below.
+/// Lines an edge up with the end that has fewer edges beside it, so it turns once at the other;
+/// bends in bends-only ranks are left to `straighten`.
 fn align_labels(
     g: &Graph,
     nodes: &[LNode],
@@ -1572,9 +1531,7 @@ fn align_labels(
     }
 }
 
-/// Where the end of segment `e` on node `v` should be, from the middle of its side. The edge
-/// is followed up (side 0) or down past bends in ranks that hold nothing else, to where it next
-/// comes to a held point or another node's side.
+/// Follows the edge past bends in bends-only ranks to the next held point or node side.
 fn wanted(
     g: &Graph,
     nodes: &[LNode],
@@ -1621,9 +1578,8 @@ fn wanted(
     clamp(place, lo, hi) - xs[v]
 }
 
-/// Once the nodes have their places, moves an end along its side when that lets its edge run
-/// straight. Any other end leans towards the point its edge runs to, and an end with a side to
-/// itself stays in the middle. On a group, the ends keep clear of held ends.
+/// Moves ends along their side when that lets the edge run straight, otherwise leaning toward its
+/// target; a lone end stays centered, and on a group ends keep clear of held ends.
 fn settle(
     g: &mut Graph,
     nodes: &[LNode],
@@ -1685,9 +1641,8 @@ fn settle(
                     let size = all[..i].iter().rev().take_while(|&&a| kinds[a] != End::Held).count();
                     let hi = if held { dx(g, all[i]) - PORT_PITCH } else { span / 2.0 };
                     if size > 0 {
-                        // The places nearest the wanted ones that keep the order and the room
-                        // between neighbours: an isotonic fit, pooling neighbours that would
-                        // otherwise be too close.
+                        // An isotonic fit: nearest the wanted places keeping order and room,
+                        // pooling neighbours that would otherwise be too close.
                         sum.clear();
                         count.clear();
                         let mut before = 0.0;
@@ -1976,9 +1931,8 @@ fn reaches(points: &[f64; 2 * SAMPLES + 2], line: &[f64; 2 * SAMPLES + 2], limit
     false
 }
 
-/// Gives the pieces of one gap in `list` their tracks, and each the number of tracks that the
-/// pieces it has to do with take between them, counting its own from the first of those when
-/// `curved`. Returns the number of tracks. The pieces come without tracks.
+/// `levels` receives the tracks taken by the pieces each one interacts with, own track counted from
+/// their first when `curved`. Pieces arrive without tracks.
 fn lay(bounds: &Bounds<'_>, track: &mut [isize], levels: &mut [usize], list: &mut [usize], curved: bool) -> usize {
     let (lo, hi) = (&bounds.lo, &bounds.hi);
     // A plain order to start from: the pieces that reach furthest go first, so that those of one
@@ -2110,12 +2064,8 @@ fn lay(bounds: &Bounds<'_>, track: &mut [isize], levels: &mut [usize], list: &mu
     usize::try_from(rows).unwrap_or(0)
 }
 
-/// Gives every piece that does not run straight down a track across its gap, and counts the
-/// tracks of each gap. Two pieces share a track only where they cannot be mistaken for each
-/// other, and which goes above the other is whichever makes them cross less. With `curved`, the
-/// tracks are levels for curves to turn onto, given only to pieces that would run along or too
-/// near another. `room` is the height of the gap under each rank, and `tall` receives the
-/// height that a gap whose curves mostly cross should have instead of levels.
+/// Pieces share a track only where they can't be mistaken for each other, stacked to cross least.
+/// With `curved`, tracks go only to pieces too near another; `tall` gets heights for crossing gaps.
 fn assign_tracks(pieces: &mut Pieces, track_count: &mut [usize], curved: bool, room: &[f64], tall: &mut [f64]) {
     let Pieces { from, levels, rank, to, track, wide, .. } = pieces;
     let total = from.len();
@@ -2243,9 +2193,7 @@ fn assign_tracks(pieces: &mut Pieces, track_count: &mut [usize], curved: bool, r
     }
 }
 
-/// Moves the bends in ranks that hold only bends onto the straight line between the nearest
-/// held points of their edges, and marks the ones that can be left out of the route. `sep` is
-/// the room kept between the bends of twin edges, or 0 to leave those out as well.
+/// `sep` is the room kept between bends of twin edges, or 0 to drop those as well.
 fn straighten(
     g: &Graph,
     xs: &mut [f64],
@@ -2325,9 +2273,8 @@ fn straighten(
     }
 }
 
-/// In a rank that holds labels and bends but no nodes, leaves out each bend whose edge would
-/// pass clear of every label anyway, so that the edge turns in the whole height between the
-/// ranks on either side.
+/// Drops bends whose edge clears every label anyway, so the edge turns in the whole height between
+/// the neighbouring ranks.
 fn past_labels(
     g: &Graph,
     xs: &mut [f64],
@@ -2417,9 +2364,8 @@ struct Counter {
 }
 
 impl Counter {
-    /// Buffers for `g`, whose widest rank holds `widest` nodes. With offsets, edges that reach one
-    /// node at different offsets take separate places along it, which do not depend on the order
-    /// of the nodes and so are worked out once.
+    /// Places for edges reaching a node at different offsets don't depend on node order, so they
+    /// are worked out once.
     #[expect(clippy::float_cmp, reason = "Pele compares offsets exactly")]
     fn new(g: &Graph, widest: usize) -> Self {
         let segments = g.ef.len();
@@ -2577,9 +2523,8 @@ impl Arrange {
     }
 }
 
-/// Orders rank `r` by `key`, keeping each group's members side by side: two nodes are ordered as
-/// the groups or nodes that hold them inside the innermost group that holds both, a group by
-/// the mean key of its members in the rank, ties by which comes first.
+/// Two nodes order as their holders inside the innermost group holding both; a group by its
+/// members' mean key, ties by which comes first.
 #[expect(clippy::many_single_char_names, reason = "names mirror Pele's layered.ts for side-by-side review")]
 fn arrange(g: &mut Graph, a: &mut Arrange, r: usize, key: &[f64]) {
     let Some(grp) = g.grp.as_ref() else {
@@ -2649,9 +2594,8 @@ fn arrange(g: &mut Graph, a: &mut Arrange, r: usize, key: &[f64]) {
     }
 }
 
-/// One barycenter sweep down (from the ranks above) or up, ties broken left or right. With
-/// groups, each rank is arranged by its barycenters, and a node with no neighbours in the rank it
-/// looks to keeps its share of the way along its own.
+/// With groups, a node without neighbours in the rank it looks to keeps its relative place in its
+/// own rank.
 #[expect(clippy::many_single_char_names, reason = "names mirror Pele's layered.ts for side-by-side review")]
 #[expect(clippy::float_cmp, reason = "Pele marks nodes without neighbours with exactly -1")]
 fn sweep(
@@ -2803,11 +2747,8 @@ fn out_of_order(g: &Graph) -> usize {
     total
 }
 
-/// Orders each rank to reduce crossings by barycenter sweeps and swaps of neighbours, keeping the
-/// best order found. With groups, each group's members stay side by side, from a start that
-/// orders each rank by the groups' places in it. Small graphs try two sweep orders and a mirror
-/// image, keeping the one closest to the order the nodes were given among those with the fewest
-/// crossings. Returns the crossings of the order kept and of the order given.
+/// Small graphs also try two sweep orders and a mirror image, keeping, among the fewest crossings,
+/// the order closest to the given one. Returns crossings of the kept and the given order.
 fn reduce_crossings(g: &mut Graph, nodes: &[LNode]) -> (u64, u64) {
     let widest = (0..=g.max_rank).map(|r| g.layer_start[r + 1] - g.layer_start[r]).max().unwrap_or(0);
     if widest < 2 {

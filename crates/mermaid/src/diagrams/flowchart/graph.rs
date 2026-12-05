@@ -1,6 +1,5 @@
-//! Resolves a parsed flowchart into the nodes and edges that are drawn: group membership,
-//! collapsed subgraphs, class styles, and edge defaults. Port of Pele's
-//! `src/diagrams/flowchart/graph.ts`.
+//! Resolves group membership, collapsed subgraphs, class styles, and edge defaults.
+//! Port of Pele's `src/diagrams/flowchart/graph.ts`.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;

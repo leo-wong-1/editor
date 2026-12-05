@@ -13,12 +13,12 @@ pub struct SnippetDefinition {
 }
 
 /// Language snippet scope id (see `LanguageName::snippet_scope_id`), or `None` for global snippets.
-type SnippetKind = Option<String>;
+type SnippetKind = Option<&'static str>;
 
 static SNIPPETS: LazyLock<HashMap<SnippetKind, Vec<Arc<SnippetDefinition>>>> = LazyLock::new(snippets);
 
 /// Returns the built-in snippets for `language`, followed by the global ones.
-pub fn snippets_for(language: SnippetKind) -> Vec<Arc<SnippetDefinition>> {
+pub fn snippets_for(language: Option<&str>) -> Vec<Arc<SnippetDefinition>> {
     let mut snippets = SNIPPETS.get(&language).cloned().unwrap_or_default();
     if language.is_some() {
         snippets.extend(SNIPPETS.get(&None).cloned().unwrap_or_default());
@@ -30,7 +30,7 @@ pub fn snippets_for(language: SnippetKind) -> Vec<Arc<SnippetDefinition>> {
 fn snippets() -> HashMap<SnippetKind, Vec<Arc<SnippetDefinition>>> {
     let mut snippets = HashMap::default();
     snippets.insert(
-        Some("rust".to_owned()),
+        Some("rust"),
         vec![
             snippet("main function", "main", "Create main function", &["pub fn main() {", "    $0", "}"]),
             snippet(

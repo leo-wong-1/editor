@@ -93,14 +93,8 @@ use crate::hash;
 use crate::point;
 use crate::px;
 
-/// Whether the platform is presenting a window's frames.
-///
-/// This is about presentation, not the window's shown/hidden state: a shown
-/// window that is fully covered by other windows, minimized, on another
-/// Space or virtual desktop, or on a display that is asleep is `Hidden`. A
-/// window only partly covered by other windows is `Visible`.
-///
-/// Reported from `NSWindow.occlusionState`.
+/// Whether frames are presented (`NSWindow.occlusionState`), not shown/hidden state: fully covered,
+/// minimized, on another Space or a sleeping display is `Hidden`; partly covered is `Visible`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowVisibility {
     /// At least part of the window is being presented; frames drawn for it
@@ -117,10 +111,7 @@ pub fn refresh_interval_from_hz(hertz: f64) -> Option<Duration> {
     (hertz.is_finite() && hertz > 0.0).then(|| Duration::from_secs_f64(1.0 / hertz))
 }
 
-/// Controls whether the application participates in the system's foreground UI.
-///
-/// Set it with [`App::set_activation_policy`], e.g. for an accessory app that shows windows,
-/// such as a menu bar utility.
+/// Whether the application participates in the system's foreground UI.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ActivationPolicy {
     /// Participate in foreground application UI, such as the Dock and menu bar on macOS.
@@ -146,10 +137,8 @@ pub trait Platform: 'static {
     /// The display the user is working on, where new windows open: on macOS
     /// the screen under the mouse cursor, else `NSScreen.mainScreen`.
     fn main_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
-    /// Registers the callback invoked when displays may have been added or
-    /// removed, or a display's properties may have changed. GPUI rereads
-    /// [`Self::displays`] to find out what changed, so calls may be spurious.
-    /// The callback runs on the main thread outside of any window update.
+    /// Calls may be spurious: GPUI rereads [`Self::displays`] to find what changed. Runs on the
+    /// main thread outside any window update.
     fn on_displays_changed(&self, callback: Box<dyn FnMut()>);
     // lint: expect(module_cycle)
     fn active_window(&self) -> Option<AnyWindowHandle>;
@@ -220,17 +209,11 @@ pub trait PlatformDisplay: Debug {
     /// Get the bounds for this display.
     fn bounds(&self) -> Bounds<Pixels>;
 
-    /// The time between the display's refreshes. Variable refresh rate
-    /// displays report their maximum rate. `None` when the platform doesn't
-    /// report it.
-    ///
-    /// May query the operating system; GPUI caches it per display, see
-    /// [`Window::refresh_interval`](crate::Window::refresh_interval).
+    /// Variable refresh rate displays report their maximum rate. May query the OS; GPUI caches it
+    /// per display in [`Window::refresh_interval`](crate::Window::refresh_interval).
     fn refresh_interval(&self) -> Option<Duration>;
 
-    /// Get the visible bounds for this display, excluding taskbar/dock areas.
-    /// This is the usable area where windows can be placed without being obscured.
-    /// Defaults to the full display bounds if not overridden.
+    /// The display bounds excluding taskbar/dock areas.
     fn visible_bounds(&self) -> Bounds<Pixels> {
         self.bounds()
     }
@@ -323,15 +306,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     // lint: expect(module_cycle)
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>);
     fn on_active_status_change(&self, callback: Box<dyn FnMut(bool)>);
-    /// Registers the callback invoked when [`Self::visibility`] changes. Only
-    /// transitions are reported; the callback runs on the main thread outside
-    /// of any window update.
+    /// Only transitions are reported; runs on the main thread outside any window update.
     fn on_visibility_change(&self, callback: Box<dyn FnMut(WindowVisibility)>);
     fn on_resize(&self, callback: Box<dyn FnMut(Size<Pixels>, f32)>);
     fn on_moved(&self, callback: Box<dyn FnMut()>);
-    /// Registers the callback invoked when the window moves to another
-    /// display. Calls may be spurious. The callback runs on the main thread
-    /// outside of any window update.
+    /// Calls may be spurious; runs on the main thread outside any window update.
     fn on_display_changed(&self, callback: Box<dyn FnMut()>);
     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>);
     // lint: expect(module_cycle)
@@ -651,9 +630,8 @@ impl PlatformInputHandler {
             // Default to the start of the marked (composing) range.
             let mut line_start = marked_range.start;
 
-            // Walk backward from the caret looking for a line break. A change in
-            // the Y coordinate means we crossed into the previous visual line, so
-            // the line start is one position after the break point.
+            // A change in Y while walking back from the caret means we crossed into the previous
+            // visual line, so the line start is one position after it.
             let caret = selection.range.end;
             if let Some(caret_bounds) = bounds_for_range(caret..caret) {
                 for i in (marked_range.start..caret).rev() {
@@ -694,11 +672,8 @@ impl PlatformInputHandler {
         self.handler.accepts_text_input(window, cx)
     }
 
-    /// See [`InputHandler::prefers_ime_for_printable_keys`].
-    ///
-    /// This is not a pure delegation to the handler: while a multi-stroke binding is pending this
-    /// returns `false` regardless of the handler's preference, because the next printable key may
-    /// complete a binding whose prefix already bypassed the IME.
+    /// `false` while a multi-stroke binding is pending, whatever the handler prefers, because the
+    /// next printable key may complete a binding whose prefix already bypassed the IME.
     pub fn query_prefers_ime_for_printable_keys(&mut self) -> bool {
         self.cx
             // lint: expect(module_cycle)
@@ -723,15 +698,9 @@ pub struct UTF16Selection {
     pub reversed: bool,
 }
 
-/// ed's interface for handling text input from the platform's IME system
-/// This is currently a 1:1 exposure of the NSTextInputClient API:
-///
-/// <https://developer.apple.com/documentation/appkit/nstextinputclient>.
+/// Text input from the platform IME; a 1:1 exposure of `NSTextInputClient`. Ranges are in UTF-16
+/// characters.
 pub trait InputHandler: 'static {
-    /// Get the range of the user's currently selected text, if any
-    /// Corresponds to [selectedRange()](https://developer.apple.com/documentation/appkit/nstextinputclient/1438242-selectedrange).
-    ///
-    /// Return value is in terms of UTF-16 characters, from 0 to the length of the document.
     fn selected_text_range(
         &mut self,
         ignore_disabled_input: bool,
@@ -741,17 +710,9 @@ pub trait InputHandler: 'static {
         cx: &mut App,
     ) -> Option<UTF16Selection>;
 
-    /// Get the range of the currently marked text, if any
-    /// Corresponds to [markedRange()](https://developer.apple.com/documentation/appkit/nstextinputclient/1438250-markedrange).
-    ///
-    /// Return value is in terms of UTF-16 characters, from 0 to the length of the document.
     // lint: expect(module_cycle)
     fn marked_text_range(&mut self, window: &mut Window, cx: &mut App) -> Option<Range<usize>>;
 
-    /// Get the text for the given document range in UTF-16 characters
-    /// Corresponds to [attributedSubstring(forProposedRange: actualRange:)](https://developer.apple.com/documentation/appkit/nstextinputclient/1438238-attributedsubstring).
-    ///
-    /// range_utf16 is in terms of UTF-16 characters.
     fn text_for_range(
         &mut self,
         range_utf16: Range<usize>,
@@ -762,10 +723,6 @@ pub trait InputHandler: 'static {
         cx: &mut App,
     ) -> Option<String>;
 
-    /// Replace the text in the given document range with the given text
-    /// Corresponds to [insertText(_:replacementRange:)](https://developer.apple.com/documentation/appkit/nstextinputclient/1438258-inserttext).
-    ///
-    /// replacement_range is in terms of UTF-16 characters.
     fn replace_text_in_range(
         &mut self,
         replacement_range: Option<Range<usize>>,
@@ -776,12 +733,7 @@ pub trait InputHandler: 'static {
         cx: &mut App,
     );
 
-    /// Replace the text in the given document range with the given text,
-    /// and mark the given text as part of an IME 'composing' state
-    /// Corresponds to [setMarkedText(_:selectedRange:replacementRange:)](https://developer.apple.com/documentation/appkit/nstextinputclient/1438246-setmarkedtext).
-    ///
-    /// range_utf16 is in terms of UTF-16 characters
-    /// new_selected_range is in terms of UTF-16 characters.
+    /// Replaces the range and marks the new text as IME 'composing' (`setMarkedText`).
     fn replace_and_mark_text_in_range(
         &mut self,
         range_utf16: Option<Range<usize>>,
@@ -793,15 +745,11 @@ pub trait InputHandler: 'static {
         cx: &mut App,
     );
 
-    /// Remove the IME 'composing' state from the document
-    /// Corresponds to [unmarkText()](https://developer.apple.com/documentation/appkit/nstextinputclient/1438239-unmarktext).
+    /// Remove the IME 'composing' state from the document.
     // lint: expect(module_cycle)
     fn unmark_text(&mut self, window: &mut Window, cx: &mut App);
 
-    /// Get the bounds of the given document range in screen coordinates
-    /// Corresponds to [firstRect(forCharacterRange:actualRange:)](https://developer.apple.com/documentation/appkit/nstextinputclient/1438240-firstrect).
-    ///
-    /// This is used for positioning the IME candidate window.
+    /// Screen-coordinate bounds of the range, used to position the IME candidate window.
     fn bounds_for_range(
         &mut self,
         range_utf16: Range<usize>,
@@ -811,16 +759,11 @@ pub trait InputHandler: 'static {
         cx: &mut App,
     ) -> Option<Bounds<Pixels>>;
 
-    /// Get the character offset for the given point in terms of UTF16 characters.
-    ///
-    /// Corresponds to [characterIndexForPoint:](https://developer.apple.com/documentation/appkit/nstextinputclient/characterindex(for:)).
     // lint: expect(module_cycle)
     fn character_index_for_point(&mut self, point: Point<Pixels>, window: &mut Window, cx: &mut App) -> Option<usize>;
 
-    /// Allows a given input context to opt into getting raw key repeats instead of
-    /// sending these to the platform.
-    /// TODO: Ideally we should be able to set ApplePressAndHoldEnabled in NSUserDefaults
-    /// (which is how iTerm does it) but it doesn't seem to work for me.
+    /// Lets an input context opt into raw key repeats; setting ApplePressAndHoldEnabled in
+    /// NSUserDefaults (as iTerm does) didn't work.
     #[allow(dead_code)]
     fn apple_press_and_hold_enabled(&mut self) -> bool {
         true
@@ -832,14 +775,8 @@ pub trait InputHandler: 'static {
         true
     }
 
-    /// Returns whether printable keys should be routed to the IME before keybinding
-    /// matching when a non-ASCII input source (e.g. Japanese, Korean, Chinese IME)
-    /// is active. This prevents multi-stroke keybindings like `jj` from intercepting
-    /// keys that the IME should compose.
-    ///
-    /// Defaults to `false`. The editor overrides this based on whether it expects
-    /// character input (e.g. Vim insert mode returns `true`, normal mode returns `false`).
-    /// The terminal keeps the default `false` so that raw keys reach the terminal process.
+    /// Route printable keys to a non-ASCII IME before keybinding matching, so bindings like `jj`
+    /// don't steal keys it should compose. `true` only where character input is expected.
     // lint: expect(module_cycle)
     fn prefers_ime_for_printable_keys(&mut self, _window: &mut Window, _cx: &mut App) -> bool {
         false
@@ -849,9 +786,7 @@ pub trait InputHandler: 'static {
 /// The variables that can be configured when creating a new window.
 #[derive(Debug)]
 pub struct WindowOptions {
-    /// Specifies the state and bounds of the window in screen coordinates.
-    /// - `None`: Inherit the bounds.
-    /// - `Some(WindowBounds)`: Open a window with corresponding state and its restore size.
+    /// Window state and bounds in screen coordinates; `None` inherits the bounds.
     pub window_bounds: Option<WindowBounds>,
 
     /// The titlebar configuration of the window.
@@ -866,27 +801,15 @@ pub struct WindowOptions {
     /// The kind of window to create.
     pub kind: WindowKind,
 
-    /// Whether the window can be moved by the user. When `false`, the user cannot drag
-    /// the window (on macOS this sets `NSWindow.isMovable`, which also disables the
-    /// Window-menu tiling items); programmatic moves are still allowed.
+    /// `false` sets `NSWindow.isMovable`, which also disables Window-menu tiling items;
+    /// programmatic moves still work.
     pub is_movable: bool,
 
-    /// Whether the application owns dragging of the (custom) titlebar, rather than
-    /// AppKit. Only has an effect on macOS.
-    ///
-    /// Set this to `true` for windows that draw their own titlebar and move the window
-    /// themselves via [`Window::start_window_move`]. It marks the whole content view as
-    /// app-owned titlebar content, so AppKit neither drags the window from the titlebar
-    /// nor delays titlebar clicks while disambiguating double-clicks (a delay first
-    /// observed on macOS 27). It is independent of `is_movable`, so such windows stay
-    /// user-movable (via their own drag) and keep the Window-menu tiling items enabled.
-    ///
-    /// Leave this `false` for windows that rely on AppKit's native titlebar dragging.
+    /// For windows that drag themselves via [`Window::start_window_move`]: stops AppKit dragging and
+    /// delaying titlebar clicks for double-click detection (macOS 27); independent of `is_movable`.
     pub app_owns_titlebar_drag: bool,
 
-    /// The minimum interval between animation frames while the window is inactive.
-    ///
-    /// Set to `None` to disable inactive-window animation frame throttling.
+    /// Minimum frame interval while inactive; `None` disables the throttling.
     pub inactive_frame_interval: Option<Duration>,
 
     /// Whether the window should be resizable by the user.
@@ -961,9 +884,9 @@ impl WindowBounds {
     /// Retrieve the inner bounds.
     pub(crate) const fn get_bounds(&self) -> Bounds<Pixels> {
         match self {
-            WindowBounds::Windowed(bounds) => *bounds,
-            WindowBounds::Maximized(bounds) => *bounds,
-            WindowBounds::Fullscreen(bounds) => *bounds,
+            WindowBounds::Windowed(bounds) | WindowBounds::Maximized(bounds) | WindowBounds::Fullscreen(bounds) => {
+                *bounds
+            }
         }
     }
 }
@@ -1023,21 +946,14 @@ pub enum WindowKind {
     Dialog,
 }
 
-/// The appearance of the window, as defined by the operating system.
-///
-/// On macOS, this corresponds to named [`NSAppearance`](https://developer.apple.com/documentation/appkit/nsappearance)
-/// values.
+/// The window appearance, from named `NSAppearance` values.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum WindowAppearance {
-    /// A light appearance.
-    ///
-    /// On macOS, this corresponds to the `aqua` appearance.
+    /// `aqua`.
     #[default]
     Light,
 
-    /// A dark appearance.
-    ///
-    /// On macOS, this corresponds to the `darkAqua` appearance.
+    /// `darkAqua`.
     Dark,
 }
 
@@ -1045,20 +961,13 @@ pub enum WindowAppearance {
 /// no content or the content is transparent.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum WindowBackgroundAppearance {
-    /// Opaque.
-    ///
-    /// This lets the window manager know that content behind this
-    /// window does not need to be drawn.
-    ///
-    /// Actual color depends on the system and themes should define a fully
-    /// opaque background color instead.
+    /// Lets the window manager skip drawing content behind; the color is system-defined, so themes
+    /// should define a fully opaque background.
     #[default]
     Opaque,
     /// Plain alpha transparency.
     Transparent,
-    /// Transparency, but the contents behind the window are blurred.
-    ///
-    /// Not always supported.
+    /// Transparent with blurred contents behind; not always supported.
     Blurred,
 }
 
@@ -1108,9 +1017,7 @@ impl PromptButton {
     /// Returns the label of the button.
     pub const fn label(&self) -> &SharedString {
         match self {
-            PromptButton::Ok(label) => label,
-            PromptButton::Cancel(label) => label,
-            PromptButton::Other(label) => label,
+            PromptButton::Ok(label) | PromptButton::Cancel(label) | PromptButton::Other(label) => label,
         }
     }
 }
@@ -1329,9 +1236,7 @@ impl From<Image> for ClipboardItem {
 /// One of the editor's supported image formats (e.g. PNG, JPEG) - used when dealing with images in the clipboard.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, EnumIter, Hash)]
 pub enum ImageFormat {
-    // Sorted from most to least likely to be pasted into an editor,
-    // which matters when we iterate through them trying to see if
-    // clipboard content matches them.
+    // Sorted most to least likely to be pasted, as clipboard matching iterates in this order.
     /// .png.
     Png,
     /// .jpeg or .jpg.
@@ -1373,9 +1278,7 @@ impl ImageFormat {
         Self::iter().find(|format| format.mime_type() == mime_type).or_else(|| Self::from_mime_type_alias(mime_type))
     }
 
-    /// Non-canonical mime types that some producers use in the wild.
-    /// Unlike `mime_type()` which returns the single canonical form,
-    /// these are legacy or shortened variants we still need to recognize.
+    /// Legacy or shortened non-canonical mime types some producers still use.
     fn from_mime_type_alias(mime_type: &str) -> Option<Self> {
         match mime_type {
             "image/jpg" => Some(Self::Jpeg),
@@ -1497,7 +1400,7 @@ impl Image {
     }
 
     /// Convert the clipboard image to an `ImageData` object.
-    pub(crate) fn to_image_data(&self, svg_renderer: SvgRenderer) -> Result<Arc<RenderImage>> {
+    pub(crate) fn to_image_data(&self, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage>> {
         let frames = match self.format {
             ImageFormat::Gif => decode_gif_image(&self.bytes)?,
             ImageFormat::Png => decode_static_image(&self.bytes, image::ImageFormat::Png)?,
@@ -1611,7 +1514,7 @@ mod tests {
     #[test]
     fn animated_webp_image_to_image_data_decodes_frames() {
         let image = Image::from_bytes(ImageFormat::Webp, ANIMATED_WEBP.to_vec());
-        let render_image = image.to_image_data(SvgRenderer::new()).unwrap();
+        let render_image = image.to_image_data(&SvgRenderer::new()).unwrap();
 
         assert_eq!(render_image.frame_count(), 2);
         assert_eq!(render_image.size(0), size(1.into(), 1.into()));

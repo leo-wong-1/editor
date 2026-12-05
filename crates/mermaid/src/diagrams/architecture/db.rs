@@ -301,11 +301,6 @@ fn squeeze_indents(text: &str) -> String {
 }
 
 /// Mermaid's `populateDb`: every group, then services, junctions, edges, and alignments.
-///
-/// # Errors
-///
-/// Returns a semantic error for an id used twice, a missing or invalid parent, an edge to an
-/// unknown id or a group, a group crossing that crosses nothing, or an invalid alignment.
 pub(crate) fn populate(ast: ArchitectureAst, db: &mut ArchitectureDb) -> Result<(), Error> {
     if let Some(descr) = ast.acc_descr.filter(|descr| !descr.is_empty()) {
         db.acc_descr = Some(squeeze_indents(&descr));

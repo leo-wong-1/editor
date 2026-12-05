@@ -20,21 +20,17 @@ use crate::LineHeightStyle;
 use crate::font;
 use crate::utils::replace_control_characters;
 
-/// A struct representing a label element in the UI.
-///
-/// The `Label` struct stores the label text and common properties for a label element.
-/// It provides methods for modifying these properties.
 #[derive(IntoElement)]
 pub struct Label {
     base: LabelLike,
-    label: SharedString,
+    text: SharedString,
     render_code_spans: bool,
 }
 
 impl Label {
     /// Creates a new [`Label`] with the given text.
     pub fn new(label: impl Into<SharedString>) -> Self {
-        Self { base: LabelLike::new(), label: label.into(), render_code_spans: false }
+        Self { base: LabelLike::new(), text: label.into(), render_code_spans: false }
     }
 
     /// Truncates the label from the start, keeping the end visible.
@@ -126,8 +122,8 @@ impl LabelCommon for Label {
     }
 
     fn single_line(mut self) -> Self {
-        if let Cow::Owned(replaced) = replace_control_characters(&self.label) {
-            self.label = SharedString::from(replaced);
+        if let Cow::Owned(replaced) = replace_control_characters(&self.text) {
+            self.text = SharedString::from(replaced);
         }
         self.base = self.base.single_line();
         self
@@ -148,7 +144,7 @@ impl LabelCommon for Label {
 impl RenderOnce for Label {
     fn render(self, _window: &mut Window, _: &mut App) -> impl IntoElement {
         if self.render_code_spans
-            && let Some((stripped, code_ranges)) = parse_backtick_spans(&self.label)
+            && let Some((stripped, code_ranges)) = parse_backtick_spans(&self.text)
         {
             let buffer_font_family = font::buffer_font().family.clone();
             let background_color = theme::theme().colors().element_background;
@@ -163,15 +159,12 @@ impl RenderOnce for Label {
                 StyledText::new(stripped).with_highlights(highlights).with_font_family_overrides(font_overrides),
             );
         }
-        self.base.child(self.label)
+        self.base.child(self.text)
     }
 }
 
-/// Parses backtick-delimited code spans from a string.
-///
-/// Returns `None` if there are no matched backtick pairs.
-/// Otherwise returns the text with backticks stripped and the byte ranges
-/// of the code spans in the stripped string.
+/// Returns the text with backticks stripped and the code spans' byte ranges in it, or `None`
+/// without a matched backtick pair.
 fn parse_backtick_spans(text: &str) -> Option<(SharedString, Vec<Range<usize>>)> {
     if !text.contains('`') {
         return None;

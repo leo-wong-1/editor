@@ -118,24 +118,10 @@ pub use worktree_settings::WorktreeSettings;
 
 const FS_WATCH_LATENCY: Duration = Duration::from_millis(100);
 
-/// How often the background scanner verifies that the worktree root still
-/// exists at its recorded path. Native watchers report the root itself being
-/// renamed or deleted, but not a rename of one of its ancestors, which leaves
-/// the watcher silently attached to a path that no longer exists.
+/// Native watchers report the root itself moving, but not an ancestor rename, which leaves the
+/// watcher attached to a vanished path.
 const ROOT_PATH_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 
-/// A set of files that are being opened as part of a project.
-/// Responsible for tracking related filesystem events and corresponding updates.
-/// Stores git repositories data and the diagnostics for the file(s).
-///
-/// Has an absolute path, and may be set to be visible in ed UI or not.
-/// May correspond to a directory or a single file.
-/// Possible examples:
-/// * a drag and dropped file — may be added as an invisible, "ephemeral" entry to the current worktree
-/// * a directory opened in ed — may be added as a visible entry to the current worktree
-///
-/// Uses [`Entry`] to track the state of each file/directory, can look up absolute paths for entries.
-/// An entry, created in the worktree.
 #[derive(Debug)]
 pub enum CreatedEntry {
     /// Got created and indexed by the worktree, receiving a corresponding entry.
@@ -172,7 +158,7 @@ pub struct Worktree {
     path_prefixes_to_scan_tx: Sender<PathPrefixScanRequest>,
     is_scanning: (watch::Sender<bool>, watch::Receiver<bool>),
     snapshot_subscriptions: VecDeque<(usize, oneshot::Sender<()>)>,
-    _background_scanner_tasks: Vec<Task<()>>,
+    background_scanner_tasks: Vec<Task<()>>,
     fs: Arc<Fs>,
     fs_case_sensitive: bool,
     visible: bool,
@@ -206,24 +192,14 @@ pub struct Snapshot {
     root_repo_common_dir: Option<Arc<SanitizedPath>>,
     root_repo_is_linked_worktree: bool,
 
-    /// A number that increases every time the worktree begins scanning
-    /// a set of paths from the filesystem. This scanning could be caused
-    /// by some operation performed on the worktree, such as reading or
-    /// writing a file, or by an event reported by the filesystem.
+    /// Bumped each time a scan of some paths starts, from a worktree operation or a filesystem event.
     scan_id: usize,
 
-    /// The latest scan id that has completed, and whose preceding scans
-    /// have all completed. The current `scan_id` could be more than one
-    /// greater than the `completed_scan_id` if operations are performed
-    /// on the worktree while it is processing a file-system event.
+    /// Latest scan completed along with all before it; may lag `scan_id` by more than one.
     completed_scan_id: usize,
 }
 
-/// This path corresponds to the 'content path' of a repository in relation
-/// to ed's project root.
-/// In the majority of the cases, this is the folder that contains the .git folder.
-/// But if a sub-folder of a git repository is opened, this corresponds to the
-/// project root and the .git folder is located in a parent directory.
+/// Usually the folder containing `.git`, but the project root when a subfolder of a repository is opened.
 #[derive(Clone, Debug, Ord, PartialOrd, Eq, PartialEq, Hash)]
 enum WorkDirectory {
     InProject { relative_path: Arc<RelPath> },
@@ -238,11 +214,7 @@ impl WorkDirectory {
         }
     }
 
-    /// Returns true if the given path is a child of the work directory.
-    ///
-    /// Note that the path may not be a member of this repository, if there
-    /// is a repository in a directory between these two paths
-    /// external .git folder in a parent folder of the project root.
+    /// The path may still belong to a nested repository in between.
     fn directory_contains(&self, path: &RelPath) -> bool {
         match self {
             WorkDirectory::InProject { relative_path } => path.starts_with(relative_path),
@@ -273,9 +245,7 @@ pub struct LocalSnapshot {
     /// The file handle of the worktree root
     /// (so we can find it after it's been moved).
     root_file_handle: Option<Arc<std::fs::File>>,
-    /// Maps canonical absolute paths of externally watched symlinked directories
-    /// to their relative paths within the worktree, used to translate FSEvents
-    /// canonical-path events back to worktree-relative paths.
+    /// Translates FSEvents canonical paths of watched external symlinked dirs back to worktree paths.
     external_canonical_to_relative: BTreeMap<Arc<Path>, Arc<RelPath>>,
 }
 
@@ -292,14 +262,8 @@ struct BackgroundScannerState {
     scanning_enabled: bool,
 }
 
-/// The entries that were removed from the snapshot as part of the current
-/// update. Their entry ids may be re-used if the same inode is discovered
-/// at a new path, or if the given path is re-created after being deleted.
-///
-/// Symlink aliases inside the worktree share their inode (and usually mtime)
-/// with the symlink target, so an inode may correspond to several entries.
-/// The path index allows an exact match to take precedence over the
-/// inode-based rename heuristics in that case.
+/// Ids may be reused when the inode reappears elsewhere or the path is re-created; symlink aliases
+/// share an inode, so the path index lets an exact match beat the inode rename heuristic.
 #[derive(Default)]
 struct RemovedEntries {
     current: RemovedEntriesGeneration,
@@ -390,24 +354,12 @@ struct LocalRepositoryEntry {
     work_directory: WorkDirectory,
     work_directory_abs_path: Arc<Path>,
     git_dir_scan_id: usize,
-    /// Absolute path to the original .git entry that caused us to create this repository.
-    ///
-    /// This is normally a directory, but may be a "gitfile" that points to a directory elsewhere
-    /// (whose path we then store in `repository_dir_abs_path`).
+    /// The .git entry that created this repository; may be a gitfile pointing elsewhere.
     dot_git_abs_path: Arc<Path>,
-    /// Absolute path to the "commondir" for this repository.
-    ///
-    /// This is always a directory. For a normal repository, this is the same as
-    /// `dot_git_abs_path`. For a linked worktree, this is the main repo's `.git`
-    /// directory (resolved from the worktree's `commondir` file). For a submodule,
-    /// this equals `repository_dir_abs_path` (submodules don't have a `commondir`
-    /// file).
+    /// Same as `dot_git_abs_path` normally, the main repo's `.git` for a linked worktree, and
+    /// `repository_dir_abs_path` for a submodule (no `commondir` file).
     common_dir_abs_path: Arc<Path>,
-    /// Absolute path to the directory holding the repository's state.
-    ///
-    /// For a normal repository, this is a directory and coincides with `dot_git_abs_path` and
-    /// `common_dir_abs_path`. For a submodule or worktree, this is some subdirectory of the
-    /// commondir like `/project/.git/modules/foo`.
+    /// A subdirectory of the commondir (e.g. `.git/modules/foo`) for submodules and linked worktrees.
     repository_dir_abs_path: Arc<Path>,
 }
 
@@ -559,7 +511,7 @@ impl Worktree {
                 snapshot_subscriptions: VecDeque::default(),
                 scan_requests_tx,
                 path_prefixes_to_scan_tx,
-                _background_scanner_tasks: Vec::new(),
+                background_scanner_tasks: Vec::new(),
                 fs,
                 fs_case_sensitive,
                 visible,
@@ -584,9 +536,7 @@ impl Worktree {
         self.visible
     }
 
-    /// External library sources (e.g. a crate in the cargo registry) are
-    /// invisible worktrees shown in their own project panel section, and
-    /// their buffers open read-only.
+    /// Library sources (e.g. a registry crate) are invisible worktrees with their own panel section, opened read-only.
     pub const fn library_name(&self) -> Option<&Arc<str>> {
         self.library_name.as_ref()
     }
@@ -774,7 +724,7 @@ impl Worktree {
                 });
             }
         });
-        self._background_scanner_tasks = vec![background_scanner, scan_state_updater];
+        self.background_scanner_tasks = vec![background_scanner, scan_state_updater];
         self.is_scanning.0.send(true).ok();
     }
 
@@ -821,6 +771,10 @@ impl Worktree {
     }
 
     fn changed_repos(&self, old_snapshot: &LocalSnapshot, new_snapshot: &LocalSnapshot) -> UpdatedGitRepositoriesSet {
+        fn clone<T: Clone, U: Clone>(value: &(&T, &U)) -> (T, U) {
+            (value.0.clone(), value.1.clone())
+        }
+
         let mut changes = Vec::new();
         let mut old_repos = old_snapshot.git_repositories.iter().peekable();
         let new_repos = new_snapshot.git_repositories.clone();
@@ -896,10 +850,6 @@ impl Worktree {
             }
         }
 
-        fn clone<T: Clone, U: Clone>(value: &(&T, &U)) -> (T, U) {
-            (value.0.clone(), value.1.clone())
-        }
-
         changes.into()
     }
 
@@ -950,7 +900,7 @@ impl Worktree {
 
             let worktree = worktree.upgrade().context("worktree was dropped")?;
             let file = if let Some(entry) = entry.await? {
-                File::for_entry(entry, worktree)
+                File::for_entry(&entry, worktree)
             } else {
                 let metadata = fs
                     .metadata(&abs_path)
@@ -977,12 +927,8 @@ impl Worktree {
 
         let this = cx.weak_entity();
         cx.background_spawn(async move {
-            // WARN: Temporary workaround for #27283.
-            //       We are not efficient with our memory usage per file, and use in excess of 64GB for a 10GB file
-            //       Therefore, as a temporary workaround to prevent system freezes, we just bail before opening a file
-            //       if it is too large
-            //       5GB seems to be more reasonable, peaking at ~16GB, while 6GB jumps up to >24GB which seems like a
-            //       reasonable limit
+            // Workaround for #27283: per-file memory use explodes (64GB+ for a 10GB file), so refuse huge files
+            // rather than freeze the system.
             const FILE_SIZE_MAX: u64 = 6 * 1024 * 1024 * 1024; // 6GB
             let metadata = fs.metadata(&abs_path).await?;
             if let Some(metadata) = metadata.as_ref()
@@ -995,7 +941,7 @@ impl Worktree {
 
             let worktree = this.upgrade().context("worktree was dropped")?;
             let file = if let Some(entry) = entry.await? {
-                File::for_entry(entry, worktree)
+                File::for_entry(&entry, worktree)
             } else {
                 let metadata = fs
                     .metadata(&abs_path)
@@ -1097,7 +1043,7 @@ impl Worktree {
             let entry = this.update(cx, |this, cx| this.refresh_entry(Arc::clone(&path), None, cx))?.await?;
             let worktree = this.upgrade().context("worktree dropped")?;
             if let Some(entry) = entry {
-                Ok(File::for_entry(entry, worktree))
+                Ok(File::for_entry(&entry, worktree))
             } else {
                 let metadata = fs
                     .metadata(&abs_path)
@@ -1168,11 +1114,11 @@ impl Worktree {
 
     pub fn copy_external_entries(
         &self,
-        target_directory: Arc<RelPath>,
+        target_directory: &RelPath,
         paths: Vec<Arc<Path>>,
         cx: &Context<Worktree>,
     ) -> Task<Result<Vec<ProjectEntryId>>> {
-        let target_directory = self.absolutize(&target_directory);
+        let target_directory = self.absolutize(target_directory);
         let worktree_path = self.abs_path();
         let fs = Arc::clone(&self.fs);
         let paths = paths
@@ -1270,13 +1216,13 @@ impl Worktree {
     pub fn refresh_entry(
         &self,
         path: Arc<RelPath>,
-        old_path: Option<Arc<RelPath>>,
+        old_path: Option<&Arc<RelPath>>,
         cx: &Context<Worktree>,
     ) -> Task<Result<Option<Entry>>> {
         if self.settings.is_path_excluded(&path) {
             return Task::ready(Ok(None));
         }
-        let paths = if let Some(old_path) = old_path.as_ref() {
+        let paths = if let Some(old_path) = old_path {
             vec![Arc::clone(old_path), Arc::clone(&path)]
         } else {
             vec![Arc::clone(&path)]
@@ -1327,18 +1273,6 @@ impl Snapshot {
         self.id
     }
 
-    // TODO:
-    // Consider the following:
-    //
-    // ```rust
-    // let abs_path: Arc<Path> = snapshot.abs_path(); // e.g. "C:\Users\user\Desktop\project"
-    // let some_non_trimmed_path = Path::new("\\\\?\\C:\\Users\\user\\Desktop\\project\\main.rs");
-    // // The caller perform some actions here:
-    // some_non_trimmed_path.strip_prefix(abs_path);  // This fails
-    // some_non_trimmed_path.starts_with(abs_path);   // This fails too
-    // ```
-    //
-    // This is definitely a bug, but it's not clear if we should handle it here or not.
     pub const fn abs_path(&self) -> &Arc<Path> {
         SanitizedPath::cast_arc_ref(&self.abs_path)
     }
@@ -1493,11 +1427,7 @@ impl Snapshot {
         entry.filter(|&entry| entry.path.as_ref() == path)
     }
 
-    /// Whether `path` is gitignored, or lies inside a gitignored directory.
-    ///
-    /// The contents of ignored directories aren't scanned until explicitly
-    /// expanded, so when `path` has no entry this falls back to the ignore
-    /// status of its nearest scanned ancestor.
+    /// Ignored dirs aren't scanned until expanded, so an unscanned path uses its nearest scanned ancestor.
     pub fn is_path_ignored(&self, path: &RelPath) -> bool {
         path.ancestors().find_map(|ancestor| self.entry_for_path(ancestor)).is_some_and(|entry| entry.is_ignored)
     }
@@ -1522,9 +1452,8 @@ impl LocalSnapshot {
                 let suffix = RelPath::new(suffix).ok()?;
                 return Some(relative.join(&suffix));
             }
-            // Keys are nested, so the nearest smaller key can be under a sibling
-            // directory. No key lies between it and `query`, so no ancestor of
-            // `query` below their common ancestor is a key. Retry from there.
+            // Keys nest, so the nearest smaller key can be under a sibling; none lies between it and `query`,
+            // so retry from their common ancestor.
             query = query.ancestors().find(|ancestor| canonical.starts_with(ancestor))?;
         }
     }
@@ -1594,9 +1523,7 @@ impl LocalSnapshot {
                 }
             }
 
-            // Collect the `info/exclude` rules of every containing repository, not just
-            // the innermost one: a nested repository's files are still governed by the
-            // exclude rules of the outer repository that contains it.
+            // Nested repositories are still governed by outer repositories' `info/exclude`, so collect them all.
             if let Some((repo_exclude, _)) = self.repo_exclude_by_work_dir_abs_path.get(ancestor) {
                 repo_excludes.push(Arc::clone(repo_exclude));
             }
@@ -1694,13 +1621,8 @@ impl BackgroundScannerState {
             return Some(entry.id);
         }
 
-        // If an entry with the same inode was removed from the worktree during this scan,
-        // then it *might* represent the same file or directory. But the OS might also have
-        // re-used the inode for a completely different file or directory.
-        //
-        // Conditionally reuse the old entry's id:
-        // * if the mtime is the same, the file was probably been renamed.
-        // * if the path is the same, the file may just have been updated
+        // A removed inode may be reused by the OS for another file, so reuse the id only on equal mtime
+        // (likely a rename) or equal path (likely an update).
         if let Some(removed_entry) = self.removed_entries.take_by_inode(inode) {
             (removed_entry.mtime == Some(mtime) || *removed_entry.path == *path).then_some(removed_entry.id)
         } else {
@@ -1719,12 +1641,12 @@ impl BackgroundScannerState {
 
     fn populate_dir(
         &mut self,
-        parent_path: Arc<RelPath>,
+        parent_path: &Arc<RelPath>,
         entries: impl IntoIterator<Item = Entry>,
         ignore: Option<Arc<Gitignore>>,
     ) {
         let mut parent_entry =
-            if let Some(parent_entry) = self.snapshot.entries_by_path.get(&PathKey(Arc::clone(&parent_path)), ()) {
+            if let Some(parent_entry) = self.snapshot.entries_by_path.get(&PathKey(Arc::clone(parent_path)), ()) {
                 parent_entry.clone()
             } else {
                 log::warn!("populating a directory {parent_path:?} that has been removed");
@@ -1759,8 +1681,8 @@ impl BackgroundScannerState {
         self.snapshot.entries_by_path.edit(entries_by_path_edits, ());
         self.snapshot.entries_by_id.edit(entries_by_id_edits, ());
 
-        if let Err(ix) = self.changed_paths.binary_search(&parent_path) {
-            self.changed_paths.insert(ix, Arc::clone(&parent_path));
+        if let Err(ix) = self.changed_paths.binary_search(parent_path) {
+            self.changed_paths.insert(ix, Arc::clone(parent_path));
         }
     }
 
@@ -1770,11 +1692,8 @@ impl BackgroundScannerState {
         watcher: &dyn Watcher,
         preserve_repository_watches: bool,
     ) {
-        // When the caller preserves repository watches, the removal must not
-        // prune git repositories: either the subtree is about to be re-scanned,
-        // or its entries are being unloaded by depth deferral while the
-        // repositories stay active. Pruning here would transiently drop and
-        // then re-create them with fresh `RepositoryId`s.
+        // Preserved watches mean a re-scan or depth-deferral unload with live repositories; pruning would
+        // drop and re-create them with fresh `RepositoryId`s.
         let prune_repositories = !preserve_repository_watches;
         let removed_descendant_abs_paths = self.remove_path_from_snapshot(path, prune_repositories);
         self.unwatch_path(watcher, path, removed_descendant_abs_paths, preserve_repository_watches);
@@ -1856,13 +1775,8 @@ impl BackgroundScannerState {
 
         self.snapshot.entries_by_id.edit(removed_ids.iter().map(|&id| Edit::Remove(id)).collect(), ());
 
-        // Only prune git repositories when the entries are being genuinely
-        // removed. During a recursive refresh (e.g. a watcher-forced rescan),
-        // the subtree is removed and immediately re-scanned; dropping the
-        // repositories here would make them flap, causing the GitStore to
-        // tear them down and re-create them with fresh `RepositoryId`s. Stale
-        // repositories are instead reaped authoritatively (against the actual
-        // filesystem) in `update_git_repositories`.
+        // Recursive refreshes re-scan immediately, so pruning here would make repositories flap with fresh
+        // `RepositoryId`s; stale ones are reaped against the filesystem in `update_git_repositories`.
         if prune_repositories {
             self.snapshot.git_repositories.retain(|id, _| removed_ids.binary_search(id).is_err());
         }
@@ -1926,17 +1840,8 @@ impl BackgroundScannerState {
 
         let work_directory_id = work_dir_entry.id;
 
-        // A repository can be re-inserted when its `.git` entry is re-discovered, e.g.
-        // during a watcher-forced rescan. Carry the existing `git_dir_scan_id` forward
-        // in that case: the snapshot diff detects git changes by comparing scan ids, so
-        // resetting the id would wipe out a bump made earlier in the same scan cycle,
-        // silently dropping the corresponding git update. Deliberately don't bump the
-        // id here either: re-insertion is snapshot bookkeeping, not evidence that git
-        // state changed. It also happens on non-lossy paths (explicit refreshes,
-        // path-prefix scans) where we know nothing in `.git` changed, and a bump would
-        // trigger a spurious full reload of the repository's git state. Only
-        // `update_git_repositories` claims that git state changed, by stamping the
-        // current scan id.
+        // Keep the existing `git_dir_scan_id` on re-insertion: resetting would lose a bump from this cycle,
+        // and bumping would force spurious reloads; only `update_git_repositories` claims git changed.
         let git_dir_scan_id = self
             .snapshot
             .git_repositories
@@ -1960,15 +1865,8 @@ impl BackgroundScannerState {
     }
 }
 
-/// Watches the directories inside a git directory that git writes ref updates to.
-///
-/// On Linux and FreeBSD the native file watcher is non-recursive, so a watch on the git
-/// directory itself does not report changes to files nested below it, such as the loose
-/// refs that git updates on commit, fetch, and branch operations. Watch the `refs` tree
-/// (its directories are watched individually because branch names may contain slashes)
-/// and, for repositories using the reftable backend, the `reftable` directory. On
-/// platforms with recursive watchers these calls are deduplicated against the existing
-/// recursive registration, making them effectively free.
+/// Non-recursive watchers (Linux, FreeBSD) miss loose ref updates, so watch each `refs` dir and
+/// `reftable`; recursive platforms dedupe these against the existing registration.
 async fn watch_git_dir_subdirectories(git_dir_abs_path: &Path, fs: &Fs, watcher: &dyn Watcher) {
     let reftable_dir_abs_path = git_dir_abs_path.join(REFTABLE_DIR);
     if fs.is_dir(&reftable_dir_abs_path).await {
@@ -1978,10 +1876,7 @@ async fn watch_git_dir_subdirectories(git_dir_abs_path: &Path, fs: &Fs, watcher:
     watch_dir_tree(git_dir_abs_path.join(REFS_DIR), fs, watcher).await;
 }
 
-/// Watches a directory and all of its descendant directories.
-///
-/// Each directory is watched before its children are enumerated, so that a child
-/// created concurrently is either seen by the enumeration or reported by the watch.
+/// Watches each dir before enumerating it, so a concurrently created child is either listed or reported.
 async fn watch_dir_tree(root_abs_path: PathBuf, fs: &Fs, watcher: &dyn Watcher) {
     let mut dirs_to_watch = vec![root_abs_path];
     while let Some(dir_abs_path) = dirs_to_watch.pop() {
@@ -2010,15 +1905,8 @@ async fn is_dot_git(path: &Path, fs: &Fs) -> bool {
         return true;
     }
 
-    // If we're in a bare repository, we are not inside a `.git` folder. In a
-    // bare repository, the root folder contains what would normally be in the
-    // `.git` folder, so `HEAD` and `config` must be files: source directories
-    // can contain entries with those names (`head` matches `HEAD` on
-    // case-insensitive filesystems).
-    //
-    // `HEAD` may be a symlink (`core.preferSymlinkRefs`) that dangles once its
-    // ref only lives in `packed-refs`; Git resolves it by name, so a broken
-    // link still counts.
+    // Bare repo: `HEAD` and `config` must be files, since source dirs may have such names (`head` on
+    // case-insensitive FS); `HEAD` may be a dangling symlink to a packed ref, which still counts.
     fs.is_file(&path.join("config")).await && is_file_or_symlink(&path.join("HEAD"), fs).await
 }
 
@@ -2142,7 +2030,7 @@ impl language::LocalFile for File {
 }
 
 impl File {
-    fn for_entry(entry: Entry, worktree: Entity<Worktree>) -> Arc<Self> {
+    fn for_entry(entry: &Entry, worktree: Entity<Worktree>) -> Arc<Self> {
         Arc::new(Self {
             worktree,
             path: Arc::clone(&entry.path),
@@ -2183,29 +2071,16 @@ pub struct Entry {
     pub mtime: Option<MTime>,
 
     pub canonical_path: Option<Arc<Path>>,
-    /// Whether this entry is ignored by Git.
-    ///
-    /// We only scan ignored entries once the directory is expanded and
-    /// exclude them from searches.
+    /// Ignored entries are scanned only once expanded, and excluded from searches.
     pub is_ignored: bool,
 
-    /// Whether this entry is hidden or inside hidden directory.
-    ///
-    /// We only scan hidden entries once the directory is expanded.
+    /// Hidden entries are scanned only once expanded.
     pub is_hidden: bool,
 
-    /// Whether this entry is always included in searches.
-    ///
-    /// This is used for entries that are always included in searches, even
-    /// if they are ignored by git. Overridden by file_scan_exclusions.
+    /// Included in searches even if gitignored; overridden by file_scan_exclusions.
     pub is_always_included: bool,
 
-    /// Whether this entry's canonical path is outside of the worktree.
-    /// This means the entry is only accessible from the worktree root via a
-    /// symlink.
-    ///
-    /// We only scan entries outside of the worktree once the symlinked
-    /// directory is expanded.
+    /// Reachable only via a symlink out of the worktree; scanned only once the symlinked dir is expanded.
     pub is_external: bool,
 
     /// The entry's size on disk, in bytes.
@@ -2231,9 +2106,7 @@ pub enum PathChange {
     Removed,
     /// A filesystem entry was updated.
     Updated,
-    /// A filesystem entry was either updated or added. We don't know
-    /// whether or not it already existed, because the path had not
-    /// been loaded before the event.
+    /// Unknown whether it existed before, since the path wasn't loaded before the event.
     AddedOrUpdated,
     /// A filesystem entry was found during the initial scan of the worktree.
     Loaded,
@@ -2241,10 +2114,8 @@ pub enum PathChange {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdatedGitRepository {
-    /// ID of the repository's working directory.
-    ///
-    /// For a repo that's above the worktree root, this is the ID of the worktree root, and hence not unique.
-    /// It's included here to aid the GitStore in detecting when a repository's working directory is renamed.
+    /// Not unique for repos above the worktree root (it's the root's id); lets GitStore detect a
+    /// renamed working directory.
     work_directory_id: ProjectEntryId,
     pub old_work_directory_abs_path: Option<Arc<Path>>,
     pub new_work_directory_abs_path: Option<Arc<Path>>,
@@ -2547,9 +2418,7 @@ impl BackgroundScanner {
             scanning_enabled = state.scanning_enabled;
         }
 
-        // If the worktree root does not contain a git repository, then find
-        // the git repository in an ancestor directory. Find any gitignore files
-        // in ancestor directories.
+        // Without a repository in the root, look for one and for gitignores in ancestor dirs.
         let repo = if scanning_enabled && self.track_git_repositories {
             let (ignores, exclude, repo) = discover_ancestor_git_repo(Arc::clone(&self.fs), &root_abs_path).await;
             let mut state = self.state.lock().await;
@@ -2655,9 +2524,7 @@ impl BackgroundScanner {
 
         self.send_status_update(false, SmallVec::new(), &[]).await;
 
-        // Process any any FS events that occurred while performing the initial scan.
-        // For these events, update events cannot be as precise, because we didn't
-        // have the previous state loaded yet.
+        // Events during the initial scan get less precise updates, as there was no previous state.
         self.phase = BackgroundScannerPhase::EventsReceivedDuringInitialScan;
         if let Poll::Ready(Some(mut paths)) = futures::poll!(fs_events_rx.next()) {
             while let Poll::Ready(Some(more_paths)) = futures::poll!(fs_events_rx.next()) {
@@ -2884,9 +2751,7 @@ impl BackgroundScanner {
         events
     }
 
-    /// Called when the worktree root can no longer be canonicalized. Uses the
-    /// open handle on the root to find where it moved to, and reports the new
-    /// location (or, for single-file worktrees, the deletion) to the worktree.
+    /// Uses the open root handle to find where it moved (or, for single files, reports the deletion).
     async fn report_root_moved_or_deleted(&self, root_path: &Arc<SanitizedPath>, canonicalize_error: &anyhow::Error) {
         let new_path = self
             .state
@@ -2921,6 +2786,16 @@ impl BackgroundScanner {
     }
 
     async fn process_events(&self, mut events: Vec<PathEvent>) {
+        fn skip_ix(ranges: &mut SmallVec<[Range<usize>; 4]>, ix: usize) {
+            if let Some(last_range) = ranges.last_mut()
+                && last_range.end == ix
+            {
+                last_range.end += 1;
+            } else {
+                ranges.push(ix..ix + 1);
+            }
+        }
+
         let root_path = Arc::clone(&self.state.lock().await.snapshot.abs_path);
         let root_canonical_path = match self.fs.canonicalize(root_path.as_path()).await {
             Ok(path) => path,
@@ -2938,20 +2813,7 @@ impl BackgroundScanner {
 
         log::debug!("raw events for process_events: {events:?}");
 
-        fn skip_ix(ranges: &mut SmallVec<[Range<usize>; 4]>, ix: usize) {
-            if let Some(last_range) = ranges.last_mut()
-                && last_range.end == ix
-            {
-                last_range.end += 1;
-            } else {
-                ranges.push(ix..ix + 1);
-            }
-        }
-
-        // Check for events inside .git directories, so that we know which repositories need their git state reloaded.
-        //
-        // Certain directories may have FS changes, but do not lead to git data changes that ed cares about.
-        // Ignore these, to avoid ed unnecessarily rescanning git metadata.
+        // Changes under `.git` tell which repositories to reload; skip ones that don't affect git data we use.
         let skipped_file_names_in_dot_git = [COMMIT_MESSAGE, FETCH_HEAD, ORIG_HEAD, BISECT_LOG, GC_PID];
         let skipped_dirs_in_dot_git =
             [FSMONITOR_DAEMON, LFS_DIR, OBJECTS_DIR, HOOKS_DIR, REBASE_MERGE_DIR, REBASE_APPLY_DIR, SEQUENCER_DIR];
@@ -2963,16 +2825,8 @@ impl BackgroundScanner {
             let snapshot = &self.state.lock().await.snapshot;
 
             let mut ranges_to_drop = SmallVec::<[Range<usize>; 4]>::new();
-            // On Windows, creating or deleting a file directly inside `.git`
-            // updates the directory's last-write time, so the watcher reports a
-            // bare `.git` Changed event alongside the file's own event. When the
-            // file event is filtered out (e.g. git's transient `index.lock`), the
-            // bare event carries no information either, so acting on it would
-            // turn every ignored lock file into a git rescan. Since a rescan's
-            // own `git diff` can take `index.lock`, that feeds back into an
-            // infinite loop of rescans. So bare `.git` events are deferred here
-            // and only rescanned when nothing in the batch explains them; a
-            // standalone bare event (macOS coalescing) still triggers a rescan.
+            // Windows reports a bare `.git` change alongside any file event inside it; acting on it after a filtered
+            // `index.lock` would loop rescans, so defer it unless nothing else explains it (macOS coalescing).
             let mut bare_dot_git_abs_paths = Vec::new();
             let mut dot_git_dirs_with_ignored_events = Vec::new();
 
@@ -3032,11 +2886,8 @@ impl BackgroundScanner {
                         dot_git_abs_paths.push(dot_git_abs_path);
                     }
 
-                    // New directories can appear under the `refs` tree at any time, e.g. when a
-                    // remote is added or a branch name contains slashes. On platforms where the
-                    // native watcher is non-recursive they need their own watches, or subsequent
-                    // ref updates inside them would go unnoticed. The subtree is walked because
-                    // nested directories may have been created before this watch took effect.
+                    // Non-recursive watchers need watches on new `refs` dirs (new remote, slashed branch); walk the
+                    // subtree since nested dirs may predate this watch.
                     if matches!(event.kind, Some(PathEventKind::Created))
                         && path_in_git_dir.components().any(|component| component.as_os_str() == OsStr::new(REFS_DIR))
                     {
@@ -3044,11 +2895,8 @@ impl BackgroundScanner {
                     }
                 }
 
-                // A rescan event means the watcher lost sync and events under the
-                // rescanned path were dropped, possibly including events inside `.git`
-                // directories. Reload the git state of every repository with a git
-                // directory under the rescanned path, since changes there may have
-                // gone unseen.
+                // A rescan means dropped events, possibly inside `.git`, so reload every repository whose git dir is
+                // under it.
                 if self.track_git_repositories && matches!(event.kind, Some(PathEventKind::Rescan)) {
                     for repository in snapshot.git_repositories.values() {
                         let affected_by_rescan = [
@@ -3114,11 +2962,8 @@ impl BackgroundScanner {
 
             for (ix, event) in events.iter().enumerate() {
                 let abs_path = SanitizedPath::new(&event.path);
-                // TODO: this strips the root case-sensitively, so on a case-insensitive
-                // volume an event whose casing differs from the canonical root is
-                // dropped. Once `fs` exposes per-volume case-sensitivity (e.g. on the
-                // `Fs` trait, with a per-volume cache + `FakeFs` support), fold this
-                // comparison on case-insensitive volumes.
+                // TODO: case-sensitive strip drops events with differing case on case-insensitive volumes; fold once
+                // `Fs` exposes per-volume case sensitivity.
                 let relative_path = if let Ok(path) = abs_path.strip_prefix(root_canonical_path)
                     && let Ok(path) = RelPath::new(path)
                 {
@@ -3304,9 +3149,7 @@ impl BackgroundScanner {
                                     }
                                 }
 
-                                // Send periodic progress updates to the worktree. Use an atomic counter
-                                // to ensure that only one of the workers sends a progress update after
-                                // the update interval elapses.
+                                // The atomic counter makes only one worker send each interval's progress update.
                                 () = progress_update_timer => {
                                     match progress_update_count.compare_exchange(
                                         last_progress_update_count,
@@ -3386,16 +3229,8 @@ impl BackgroundScanner {
         let mut new_entries: Vec<Entry> = Vec::new();
         let mut new_jobs: Vec<Option<ScanJob>> = Vec::new();
 
-        // Watch before reading so a child created after enumeration still
-        // produces an event.
-        //
-        // For external entries, watch the canonical (resolved) path so OS-level
-        // FS events on the real filesystem location are observed. The same
-        // canonical path is stored in both `external_canonical_to_relative`
-        // (for translating canonical-path FS events back to worktree-relative
-        // paths) and `watched_dir_abs_paths_by_entry_id` (used by `remove_path`
-        // to know which abs path to unwatch), so both cleanup paths agree on
-        // the path the watcher was actually registered on.
+        // Watch before reading so later children still produce events; externals watch the canonical path,
+        // stored in both lookup maps so unwatching agrees with what was registered.
         let watched_abs_path: Option<Arc<Path>> = if job.is_external {
             self.fs.canonicalize(job.abs_path.as_ref()).await.ok().map(|canonical| {
                 let canonical: Arc<Path> = canonical.into();
@@ -3451,10 +3286,8 @@ impl BackgroundScanner {
             ignore_stack.global_ignore_root = Some(Arc::clone(&job.abs_path));
         }
 
-        // Other workers take ids at the same time, so taking one per child as
-        // it's read would interleave this directory's ids with theirs.
-        // Contiguous ids let `populate_dir` insert into `entries_by_id` in
-        // one place.
+        // Reserve contiguous ids up front so concurrent workers don't interleave them, letting
+        // `populate_dir` insert into `entries_by_id` in one place.
         let first_child_id = self.next_entry_id.fetch_add(child_paths.len(), SeqCst);
         for (child_index, child_abs_path) in child_paths.into_iter().enumerate() {
             let child_abs_path: Arc<Path> = child_abs_path.into();
@@ -3609,7 +3442,7 @@ impl BackgroundScanner {
             }
         }
 
-        state.populate_dir(Arc::clone(&job.path), new_entries, new_ignore);
+        state.populate_dir(&job.path, new_entries, new_ignore);
 
         for new_job in new_jobs.into_iter().flatten() {
             job.scan_queue.try_send(new_job).expect("channel is unbounded");
@@ -3633,12 +3466,8 @@ impl BackgroundScanner {
             if let Some(metadata) = metadata {
                 let canonical_path = self.fs.canonicalize(abs_path).await?;
 
-                // If we're on a case-insensitive filesystem (default on macOS), we want
-                // to only ignore metadata for non-symlink files if their absolute-path matches
-                // the canonical-path.
-                // Because if not, this might be a case-only-renaming (`mv test.txt TEST.TXT`)
-                // and we want to ignore the metadata for the old path (`test.txt`) so it's
-                // treated as removed.
+                // On case-insensitive FS, a non-symlink whose path differs from its canonical path may be a case-only
+                // rename, so drop the old path's metadata to treat it as removed.
                 if !self.fs_case_sensitive && !metadata.is_symlink {
                     let canonical_file_name = canonical_path.file_name();
                     let file_name = abs_path.file_name();
@@ -3664,9 +3493,7 @@ impl BackgroundScanner {
         let mut state = self.state.lock().await;
         let doing_recursive_update = scan_queue_tx.is_some();
 
-        // Remove any entries for paths that no longer exist or are being recursively
-        // refreshed. Do this before adding any new entries, so that renames can be
-        // detected regardless of the order of the paths.
+        // Remove before adding so renames are detected regardless of path order.
         let mut paths_to_process = Vec::with_capacity(relative_paths.len());
         for (path, metadata) in relative_paths.iter().zip(metadata.iter()) {
             let path_was_removed = matches!(metadata, Ok(None));
@@ -3741,7 +3568,7 @@ impl BackgroundScanner {
                     }
                 }
                 Ok(None) => {
-                    self.remove_repo_path(Arc::clone(path), &mut state.snapshot);
+                    self.remove_repo_path(path, &mut state.snapshot);
                     state.unwatch_path(self.watcher.as_ref(), path, removed_descendant_abs_paths, false);
                 }
                 Err(err) => {
@@ -3754,9 +3581,9 @@ impl BackgroundScanner {
         util::extend_sorted(&mut state.changed_paths, relative_paths.iter().cloned(), usize::MAX, Ord::cmp);
     }
 
-    fn remove_repo_path(&self, path: Arc<RelPath>, snapshot: &mut LocalSnapshot) {
+    fn remove_repo_path(&self, path: &RelPath, snapshot: &mut LocalSnapshot) {
         if !path.components().any(|component| component == DOT_GIT)
-            && let Some(local_repo) = snapshot.local_repo_for_work_directory_path(&path)
+            && let Some(local_repo) = snapshot.local_repo_for_work_directory_path(path)
         {
             let id = local_repo.work_directory_id;
             log::debug!("remove repo path: {path:?}");
@@ -3976,9 +3803,8 @@ impl BackgroundScanner {
                 }
                 let child_ignore_stack = if entry.is_ignored { IgnoreStack::all() } else { ignore_stack.clone() };
 
-                // Scan any unloaded directories that became scannable: no longer
-                // ignored, or newly inside a repository that exempts them from
-                // the scan depth limit.
+                // Scan unloaded dirs that became scannable: no longer ignored, or inside a repo exempt from the depth
+                // limit.
                 if !entry.is_ignored
                     && entry.kind.is_unloaded()
                     && (was_ignored || ignore_stack.repo_root.is_some())
@@ -4041,9 +3867,8 @@ impl BackgroundScanner {
         let scan_id = state.snapshot.scan_id;
         let mut affected_repo_roots = Vec::new();
         for dot_git_dir in dot_git_paths {
-            // Several repositories can share a git directory: a linked worktree's
-            // commondir is the main checkout's `.git`, so a ref update there must
-            // refresh every repository that reads from it.
+            // A linked worktree's commondir is the main `.git`, so a ref update there refreshes every repository using
+            // it.
             let existing_work_directory_ids = state
                 .snapshot
                 .git_repositories
@@ -4059,13 +3884,8 @@ impl BackgroundScanner {
 
             if existing_work_directory_ids.is_empty() {
                 let Ok(relative) = dot_git_dir.strip_prefix(state.snapshot.abs_path()) else {
-                    // A `.git` path outside the worktree root is not
-                    // ours to register. This happens legitimately when
-                    // `.git` is a gitfile pointing outside the worktree
-                    // (linked worktrees and submodules), and also when
-                    // a rescan of a linked worktree's commondir arrives
-                    // after the worktree's repository has already been
-                    // unregistered.
+                    // `.git` outside the root isn't ours: gitfiles of linked worktrees and submodules, or a late
+                    // commondir rescan after the repository was unregistered.
                     continue;
                 };
                 affected_repo_roots.push(dot_git_dir.parent().expect(".git dir has a parent").into());
@@ -4097,14 +3917,8 @@ impl BackgroundScanner {
                     .is_some()
             });
 
-            // Only drop a repository when we can positively confirm that its git
-            // directory is gone. `metadata` returns `Ok(None)` for a confirmed
-            // absence, but `Err(_)` for a transient failure (which can happen
-            // under heavy filesystem churn). Treating an error as a deletion
-            // makes the repository flap out of and back into the snapshot,
-            // causing the GitStore to repeatedly tear it down and re-create it
-            // with a fresh `RepositoryId`. So preserve the repository unless the
-            // `.git` entry is confirmed absent.
+            // Drop only on confirmed absence (`Ok(None)`); transient errors under churn would make the repository
+            // flap and GitStore re-create it with fresh `RepositoryId`s.
             let dot_git_present = !matches!(self.fs.metadata(&entry.dot_git_abs_path).await, Ok(None));
 
             if exists_in_snapshot || dot_git_present {
@@ -4305,9 +4119,7 @@ fn build_diff(
                                 if old_entry.id != new_entry.id {
                                     changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
                                 }
-                                // If the worktree was not fully initialized when this event was generated,
-                                // we can't know whether this entry was added during the scan or whether
-                                // it was merely updated.
+                                // Before full initialization, we can't tell added from updated.
                                 changes.push((Arc::clone(&new_entry.path), new_entry.id, AddedOrUpdated));
                             } else if old_entry.id != new_entry.id {
                                 changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
@@ -4595,6 +4407,7 @@ impl<'a> SeekTarget<'a, PathSummary<sum_tree::NoSummary>, TraversalProgress<'a>>
     }
 }
 
+#[derive(Clone, Copy)]
 struct ChildEntriesOptions {
     include_files: bool,
     include_dirs: bool,
@@ -4709,9 +4522,7 @@ impl Watcher for NullWatcher {
 
 const STREAM_BLOCK_BYTES: usize = 1024 * 1024;
 
-/// Reads and decodes a file straight into a [`Rope`].
-/// The returned rope has already had its line endings normalized, the
-/// [`LineEnding`] detected before normalizing is returned alongside it.
+/// Returns the rope with normalized line endings and the [`LineEnding`] detected before normalizing.
 async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, LineEnding)> {
     let mut file = fs.open_sync(abs_path).with_context(|| format!("opening file {abs_path:?}"))?;
 
@@ -4741,12 +4552,8 @@ async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, Lin
         .with_context(|| format!("decoding the file {abs_path:?}"))
 }
 
-/// Streams a presumed-UTF-8 file into a [`Rope`], normalizing line endings as it
-/// goes.
-///
-/// Returns `None` if the file turns out not to be plain UTF-8, in which case the
-/// caller re-reads it and decodes it the slow way. `prefix` is the portion of
-/// the file already consumed from `file` for encoding detection.
+/// `None` if the file isn't plain UTF-8, so the caller re-reads it slowly; `prefix` is what encoding
+/// detection already consumed.
 async fn stream_utf8_into_rope(
     file: &mut (dyn Read + Send),
     prefix: Vec<u8>,

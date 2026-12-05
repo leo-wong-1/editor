@@ -74,7 +74,7 @@ pub(crate) fn visibility_style_methods(input: TokenStream) -> TokenStream {
 pub(crate) fn margin_style_methods(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as StyleableMacroInput);
     let methods =
-        generate_box_style_methods(margin_box_style_prefixes(), box_style_suffixes(), input.method_visibility);
+        generate_box_style_methods(margin_box_style_prefixes(), &box_style_suffixes(), &input.method_visibility);
     let output = quote! {
         #(#methods)*
     };
@@ -85,7 +85,7 @@ pub(crate) fn margin_style_methods(input: TokenStream) -> TokenStream {
 pub(crate) fn padding_style_methods(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as StyleableMacroInput);
     let methods =
-        generate_box_style_methods(padding_box_style_prefixes(), box_style_suffixes(), input.method_visibility);
+        generate_box_style_methods(padding_box_style_prefixes(), &box_style_suffixes(), &input.method_visibility);
     let output = quote! {
         #(#methods)*
     };
@@ -96,7 +96,7 @@ pub(crate) fn padding_style_methods(input: TokenStream) -> TokenStream {
 pub(crate) fn position_style_methods(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as StyleableMacroInput);
     let visibility = input.method_visibility;
-    let methods = generate_box_style_methods(position_box_style_prefixes(), box_style_suffixes(), visibility.clone());
+    let methods = generate_box_style_methods(position_box_style_prefixes(), &box_style_suffixes(), &visibility);
     let output = quote! {
         /// Sets the position of the element to `relative`.
         /// [Docs](https://tailwindcss.com/docs/position)
@@ -332,16 +332,16 @@ pub(crate) fn border_style_methods(input: TokenStream) -> TokenStream {
 
     for border_style_prefix in border_prefixes() {
         methods.push(generate_custom_value_setter(
-            visibility.clone(),
+            &visibility,
             border_style_prefix.prefix,
-            quote! { AbsoluteLength },
+            &quote! { AbsoluteLength },
             &border_style_prefix.fields,
             border_style_prefix.doc_string_prefix,
         ));
 
         for border_style_suffix in border_suffixes() {
             methods.push(generate_predefined_setter(
-                visibility.clone(),
+                &visibility,
                 border_style_prefix.prefix,
                 border_style_suffix.suffix,
                 &border_style_prefix.fields,
@@ -522,16 +522,16 @@ struct BorderStyleSuffix {
 
 fn generate_box_style_methods(
     prefixes: Vec<BoxStylePrefix>,
-    suffixes: Vec<BoxStyleSuffix>,
-    visibility: Visibility,
+    suffixes: &[BoxStyleSuffix],
+    visibility: &Visibility,
 ) -> Vec<TokenStream2> {
     let mut methods = Vec::new();
 
     for box_style_prefix in prefixes {
         methods.push(generate_custom_value_setter(
-            visibility.clone(),
+            visibility,
             box_style_prefix.prefix,
-            if box_style_prefix.auto_allowed {
+            &if box_style_prefix.auto_allowed {
                 quote! { Length }
             } else {
                 quote! { DefiniteLength }
@@ -540,10 +540,10 @@ fn generate_box_style_methods(
             box_style_prefix.doc_string_prefix,
         ));
 
-        for box_style_suffix in &suffixes {
+        for box_style_suffix in suffixes {
             if box_style_suffix.suffix != "auto" || box_style_prefix.auto_allowed {
                 methods.push(generate_predefined_setter(
-                    visibility.clone(),
+                    visibility,
                     box_style_prefix.prefix,
                     box_style_suffix.suffix,
                     &box_style_prefix.fields,
@@ -559,7 +559,7 @@ fn generate_box_style_methods(
 
             if box_style_suffix.suffix != "auto" {
                 methods.push(generate_predefined_setter(
-                    visibility.clone(),
+                    visibility,
                     box_style_prefix.prefix,
                     box_style_suffix.suffix,
                     &box_style_prefix.fields,
@@ -580,20 +580,20 @@ fn generate_box_style_methods(
 
 fn generate_methods() -> Vec<TokenStream2> {
     let visibility = Visibility::Inherited;
-    let mut methods = generate_box_style_methods(box_prefixes(), box_style_suffixes(), visibility.clone());
+    let mut methods = generate_box_style_methods(box_prefixes(), &box_style_suffixes(), &visibility);
 
     for corner_style_prefix in corner_prefixes() {
         methods.push(generate_custom_value_setter(
-            visibility.clone(),
+            &visibility,
             corner_style_prefix.prefix,
-            quote! { AbsoluteLength },
+            &quote! { AbsoluteLength },
             &corner_style_prefix.fields,
             corner_style_prefix.doc_string_prefix,
         ));
 
         for corner_style_suffix in corner_suffixes() {
             methods.push(generate_predefined_setter(
-                visibility.clone(),
+                &visibility,
                 corner_style_prefix.prefix,
                 corner_style_suffix.suffix,
                 &corner_style_prefix.fields,
@@ -612,7 +612,7 @@ fn generate_methods() -> Vec<TokenStream2> {
 }
 
 fn generate_predefined_setter(
-    visibility: Visibility,
+    visibility: &Visibility,
     name: &'static str,
     length: &'static str,
     fields: &[TokenStream2],
@@ -650,9 +650,9 @@ fn generate_predefined_setter(
 }
 
 fn generate_custom_value_setter(
-    visibility: Visibility,
+    visibility: &Visibility,
     prefix: &str,
-    length_type: TokenStream2,
+    length_type: &TokenStream2,
     fields: &[TokenStream2],
     doc_string: &str,
 ) -> TokenStream2 {

@@ -78,18 +78,14 @@ enum NodeMeasure<M> {
     Replace(M, RetainedMeasure),
 }
 
-/// Layout nodes are kept from one frame to the next, so Taffy's layout cache
-/// skips the subtrees whose styles, children and measure functions didn't
-/// change. `M` is the measure function, a parameter so tests can run without
-/// a window.
+/// Nodes persist across frames so Taffy's cache skips unchanged subtrees.
+/// `M` is the measure function, generic so tests can run without a window.
 // lint: expect(module_cycle)
 pub(crate) struct TaffyLayoutEngine<M = Box<MeasureFn>> {
     taffy: TaffyTree,
     nodes: SecondaryMap<DefaultKey, Node<M>>,
     scopes: FxHashMap<u64, LayoutScope>,
-    /// Evicted nodes, detached from the tree. A request that misses reuses one
-    /// before allocating, and those still unused at the end of the frame after
-    /// the one they were evicted in are removed.
+    /// Evicted, detached nodes: reused before allocating, removed if still unused a frame after eviction.
     free_nodes: Vec<NodeId>,
     /// Stretched nodes requested this frame that weren't stretched again yet.
     stretch_pending: SmallVec<[NodeId; 2]>,
@@ -99,12 +95,8 @@ pub(crate) struct TaffyLayoutEngine<M = Box<MeasureFn>> {
     scratch: Vec<NodeId>,
 }
 
-/// Layout nodes requested by elements under one element id path, in request order.
-///
-/// Elements without ids are distinguished only by their order within the
-/// nearest ancestor with one. Which node a request reuses only affects how
-/// much of Taffy's cache survives: a reused node's style and children are
-/// always brought up to date.
+/// Nodes requested under one element id path, in request order. Reuse only affects how much
+/// cache survives: a reused node's style and children are always brought up to date.
 #[derive(Default)]
 struct LayoutScope {
     /// How many of `nodes` were requested this frame.
@@ -114,12 +106,8 @@ struct LayoutScope {
     nodes: SmallVec<[NodeId; 4]>,
 }
 
-/// How many frames the nodes under an id path outlive the last request under
-/// it. A cached view requests nothing while it is clean, and renders again
-/// with the same tree more often than not: its nodes are still there, and its
-/// layout is skipped (see `compute`). Frames are only drawn while something
-/// changes, so this is a couple of seconds of animation and much longer
-/// otherwise.
+/// Frames nodes outlive the last request under their id path: a clean cached view requests nothing,
+/// and usually renders again with the same tree.
 const UNREQUESTED_FRAMES: u64 = 240;
 
 struct Node<M> {
@@ -135,9 +123,8 @@ struct Node<M> {
     /// The last frame the node was computed as a root in, and the space it was last given.
     computed_frame: u64,
     computed_space: Size<AvailableSpace>,
-    /// Whether the node was computed as a root in more than one space in that
-    /// frame. What its measure functions left then depends on the earlier
-    /// spaces too, so it doesn't stand for a layout in the last one alone.
+    /// Computed as a root in more than one space that frame: its measure state then depends on the
+    /// earlier spaces too, so it doesn't stand for a layout in the last one alone.
     computed_spaces_differ: bool,
     /// Whether the node was computed as a root in the frame it was last requested in before this one.
     was_root: bool,
@@ -187,16 +174,14 @@ impl<M> TaffyLayoutEngine<M> {
         }
     }
 
-    /// Evicts every node. Cached sizes are in device pixels and a style can
-    /// convert the same at two scales, so nothing is kept across a scale
-    /// factor change.
+    /// Cached sizes are in device pixels and a style can convert the same at two scales,
+    /// so nothing is kept across a scale factor change.
     pub(crate) fn reset(&mut self) {
         *self = Self::new();
     }
 
-    /// Ends the frame, evicting the nodes that went unrequested: at once under
-    /// an id path that had other requests (the tree there changed), and after
-    /// `UNREQUESTED_FRAMES` under one that had none.
+    /// Evicts unrequested nodes: at once under an id path that had other requests (its tree changed),
+    /// after `UNREQUESTED_FRAMES` under one that had none.
     pub(crate) fn clear(&mut self) {
         self.unstretch_pending();
         self.kept_measures = 0;
@@ -246,11 +231,8 @@ impl<M> TaffyLayoutEngine<M> {
         self.request_node(scope, style, rem_size, scale_factor, children, NodeMeasure::None)
     }
 
-    /// Keeps the node's measure function, and the sizes cached from it, when
-    /// `retain` accepts the state it was requested with last frame. Otherwise
-    /// the node gets the state and measure function from `new`. A function
-    /// whose state resets is still measured again, from empty state, unless
-    /// nothing in its tree changed.
+    /// Keeps the measure function and its cached sizes when `retain` accepts last frame's state;
+    /// a resetting function is still measured again from empty state unless its tree is unchanged.
     pub(crate) fn request_retained_measured_layout<S: MeasureState>(
         &mut self,
         scope: u64,
@@ -385,12 +367,8 @@ impl<M> TaffyLayoutEngine<M> {
         id.into()
     }
 
-    /// Treats any `auto` dimension of the given node's style as filling `size`.
-    ///
-    /// This is applied to window roots before layout so they behave like the
-    /// root element on the web, which stretches to fill the initial containing
-    /// block (the viewport) unless given an explicit size. Explicitly styled
-    /// dimensions are preserved.
+    /// Window roots fill the viewport like the web's root element, keeping explicitly styled
+    /// dimensions.
     pub(crate) fn stretch_auto_size_to_fill(&mut self, id: LayoutId, size: Size<Pixels>, scale_factor: f32) {
         self.stretch_pending.retain(|pending| *pending != id.0);
         let node = &mut self.nodes[node_key(id.0)];
@@ -432,9 +410,8 @@ impl<M> TaffyLayoutEngine<M> {
         self.unstretch_pending();
         let frame = self.frame;
 
-        // A node computed as a root may still be attached to a parent from an
-        // earlier frame that no element requested in this one. Its layout must
-        // not be relative to that parent.
+        // A root may still be attached to a stale parent from an earlier frame;
+        // its layout must not be relative to that parent.
         if let Some(parent) = self.taffy.parent(id.0)
             && self.nodes[node_key(parent)].requested_frame != frame
         {
@@ -471,11 +448,8 @@ impl<M> TaffyLayoutEngine<M> {
             return;
         }
 
-        // A measure function leaves in its state what the element paints, and
-        // what it leaves depends on the sizes Taffy asked it for, in order.
-        // Taffy asks again for the ones it has not cached, so a kept function
-        // would run on top of state from earlier frames while a new one starts
-        // empty. State is only kept across a tree that is skipped as a whole.
+        // Measure state depends on the sizes Taffy asked for, in order, and Taffy only re-asks uncached ones,
+        // so state is only kept across a tree that is skipped whole.
         if self.kept_measures > 0 {
             let stack = &mut self.scratch;
             stack.push(id.0);
@@ -527,80 +501,8 @@ impl<M> TaffyLayoutEngine<M> {
             .expect(EXPECT_MESSAGE);
     }
 
-    // Pixel snapping
-    //
-    // Painting primitives at non-integer pixel coordinates produces blurry
-    // output. Pixel snapping converts layout coordinates into integer
-    // device-pixel coordinates so painted edges land exactly on physical
-    // pixel boundaries.
-    //
-    // Non-integer coordinates can arise for several reasons, including:
-    //   - flex distribution, percentages, centering, and text measurement
-    //     can produce fractional element sizes and positions;
-    //   - at fractional scale factors (for example 125% or 150%), integer
-    //     logical-pixel values can map to non-integer device-pixel values.
-    //
-    // We pixel-snap by rounding in device-pixel space, after multiplying
-    // by `scale_factor`, so that snapping targets physical pixels. Bounds
-    // are divided by `scale_factor` before being returned to GPUI.
-    //
-    // Midpoints are rounded toward zero. This is a stylistic choice: a
-    // 1-logical-pixel line at 150% scale should render as 1 dp rather than
-    // 2 dp.
-    //
-    // Pixel snapping is done in two phases:
-    //
-    //  1. Pre-layout metric snapping. Before Taffy computes layout, all
-    //     authored absolute lengths are rounded in `to_taffy`. This
-    //     includes borders, padding, gaps, and explicit sizes.
-    //     Custom-measured leaf nodes have their measured sizes rounded up
-    //     to integer device-pixel lengths.
-    //
-    //  2. Post-layout edge snapping. After Taffy resolves the tree, layout
-    //     relationships such as flex shares, grid tracks, percentages, and
-    //     centering can produce new fractional edge positions. Boxes now
-    //     have edges in absolute coordinates, and snapping must decide
-    //     where those edges land on the device-pixel grid.
-    //
-    // Ideally, post-layout snapping would satisfy:
-    //
-    //  - Edge closure. Two raw layout edges at the same absolute position
-    //    should snap to the same pixel column.
-    //  - Translation stability. A component's internal geometry should not
-    //    change when it moves to a new absolute position.
-    //
-    // These goals are in tension because rounding is not associative.
-    // The simple local schemes make different tradeoffs:
-    //
-    //  - Absolute edge rounding gives each window coordinate one answer,
-    //    so coincident edges always close globally. But a span's snapped
-    //    length is `round(far) - round(near)`, which may change by 1 dp
-    //    as its absolute origin moves.
-    //
-    //  - Parent-relative edge rounding rounds each child inside its
-    //    parent's coordinate space. This guarantees translation stability,
-    //    but a shared edge reached through different parents can
-    //    accumulate different rounding, causing non-closure between
-    //    cousins.
-    //
-    //  - Length rounding rounds each width, height, and thickness
-    //    independently and then places boxes from those rounded lengths.
-    //    Sizes stay stable under translation, but neighboring boxes derive
-    //    their shared boundary from different sources, so closure is not
-    //    guaranteed.
-    //
-    // We apply absolute edge rounding for each element's outer box in
-    // post-layout rounding to preserve closure. Border and padding widths
-    // are not touched by post-layout rounding; they keep their pre-layout
-    // rounded value so that they remain stable under translation.
-    //
-    // This gives both closure and translation stability in the case that
-    // all local metrics are integer device-pixel lengths. Pre-layout
-    // rounding covers that in most cases. The exception is metrics
-    // resolved by layout relationships, such as percentages. Outer box
-    // edges will still close globally, and painted border widths are still
-    // snapped independently, but the raw content-box origin can carry a
-    // 1dp residual into descendants.
+    // Pixel snapping: authored lengths are rounded in `to_taffy` (pre-layout); outer box edges are then
+    // rounded in absolute device pixels so coincident edges close, midpoints toward zero.
 
     pub(crate) fn layout_bounds(&mut self, id: LayoutId, scale_factor: f32) -> Bounds<Pixels> {
         let frame = self.frame;
@@ -753,9 +655,6 @@ impl LayoutStyle {
         use taffy::style_helpers::minmax;
         use taffy::style_helpers::repeat;
 
-        let rem_size = self.rem_size;
-        let scale_factor = self.scale_factor;
-
         fn to_grid_line(placement: &Range<crate::GridPlacement>) -> taffy::Line<taffy::GridPlacement> {
             taffy::Line { start: placement.start.into(), end: placement.end.into() }
         }
@@ -778,6 +677,9 @@ impl LayoutStyle {
                 }
             })
         }
+
+        let rem_size = self.rem_size;
+        let scale_factor = self.scale_factor;
 
         style::Style {
             display: self.display.into(),
@@ -957,10 +859,6 @@ pub enum AvailableSpace {
 }
 
 impl AvailableSpace {
-    /// Returns a `Size` with both width and height set to `AvailableSpace::MinContent`.
-    ///
-    /// This function is useful when you want to create a `Size` with the minimum content constraints
-    /// for both dimensions.
     pub const fn min_size() -> Size<Self> {
         Size { width: Self::MinContent, height: Self::MinContent }
     }
@@ -1034,9 +932,8 @@ mod tests {
     const REM: Pixels = px(16.);
     const VIEWPORT: Size<Pixels> = size(px(300.), px(200.));
 
-    /// Text of a given width that wraps into 10px lines. Like the text
-    /// element's measure function, it keeps its last layout for the element to
-    /// paint and answers an unconstrained probe from it.
+    /// Wraps into 10px lines and, like the text element, keeps its last layout and
+    /// answers an unconstrained probe from it.
     struct Wrapped {
         width: f32,
         layout: Cell<Option<(Option<Pixels>, Size<Pixels>)>>,
@@ -1100,10 +997,8 @@ mod tests {
         Style { flex_direction: FlexDirection::Column, ..Style::default() }
     }
 
-    /// What a frame leaves behind: the bounds of every node and the layout
-    /// every text would paint. Nodes below a `display: none` node are left
-    /// out: elements don't draw their children there, and Taffy only visits
-    /// them when something above them is laid out again.
+    /// Bounds of every node and every text's layout; nodes below `display: none` are
+    /// left out since they aren't drawn and Taffy only revisits them on relayout.
     #[derive(Debug, PartialEq)]
     struct Drawn {
         bounds: Vec<Bounds<Pixels>>,
@@ -1167,9 +1062,8 @@ mod tests {
             id
         }
 
-        /// Draws `roots` as one frame, each under the id path it is paired
-        /// with: path 0 fills the viewport like a window root, the others are
-        /// laid out in `space` like views and popovers.
+        /// Path 0 fills the viewport like a window root; the others are laid out
+        /// in `space` like views and popovers.
         fn frame(&mut self, roots: &[(u64, &Spec)], space: Size<AvailableSpace>, rem_size: Pixels) -> Drawn {
             let mut requested = Requested::default();
             for &(scope, root) in roots {
@@ -1252,9 +1146,8 @@ mod tests {
 
     #[test]
     fn kept_text_is_laid_out_again_when_its_container_changes() {
-        // The text keeps its measure function in every frame, while the width
-        // it wraps at changes, returns to one Taffy still has a size cached
-        // for, and stops constraining it at all.
+        // The wrap width changes, returns to one Taffy still has cached,
+        // then stops constraining the text, while its measure function is kept.
         let frame = |width: Option<f32>| {
             let mut style = Style::default();
             if let Some(width) = width {

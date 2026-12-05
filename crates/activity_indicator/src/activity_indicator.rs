@@ -355,14 +355,15 @@ impl ActivityIndicator {
         let mut servers_to_clear_statuses = HashSet::<LanguageServerName>::default();
         for status in &self.statuses {
             match &status.status {
-                LanguageServerStatusUpdate::Binary(BinaryStatus::Starting | BinaryStatus::Stopping) => {}
+                LanguageServerStatusUpdate::Binary(
+                    BinaryStatus::Starting | BinaryStatus::Stopping | BinaryStatus::None,
+                ) => {}
                 LanguageServerStatusUpdate::Binary(BinaryStatus::Stopped | BinaryStatus::NotInstalled { .. }) => {
                     servers_to_clear_statuses.insert(status.name.clone());
                 }
                 LanguageServerStatusUpdate::Binary(BinaryStatus::Failed { .. }) => {
                     failed.push(status.name.clone());
                 }
-                LanguageServerStatusUpdate::Binary(BinaryStatus::None) => {}
                 LanguageServerStatusUpdate::Health(health, server_status) => match server_status {
                     Some(server_status) => {
                         health_messages.push((status.name.clone(), *health, server_status.clone()));
@@ -568,13 +569,12 @@ impl Render for ActivityIndicator {
                                                 .into_any_element()
                                         },
                                         move |_, cx| {
-                                            let token = token.clone();
                                             activity_indicator
                                                 .update(cx, |activity_indicator, cx| {
                                                     activity_indicator.project.update(cx, |project, cx| {
                                                         project.cancel_language_server_work(
                                                             language_server_id,
-                                                            Some(token),
+                                                            Some(&token),
                                                             cx,
                                                         );
                                                     });

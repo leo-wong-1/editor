@@ -42,7 +42,7 @@ impl LspAdapterDelegate {
         &self.worktree_root
     }
 
-    pub fn update_status(&self, server_name: LanguageServerName, status: BinaryStatus) {
+    pub fn update_status(&self, server_name: &LanguageServerName, status: &BinaryStatus) {
         self.language_registry.update_lsp_binary_status_for_entity(self.status_source_id, server_name, status);
     }
 

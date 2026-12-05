@@ -175,9 +175,8 @@ pub(crate) fn render(
         shapes.push(shape);
     }
 
-    // Each subtree takes a band of height `extent`. `rel` is a subtree's offset among its
-    // siblings, `own` the node's offset inside its band, and `kids` the offset of its children's
-    // bands.
+    // Each subtree takes a band of height `extent`; `rel` is its offset among siblings, `own` the
+    // node's offset in its band, `kids` the offset of its children's bands.
     let mut extent = vec![0.0; n];
     let mut rel = vec![0.0; n];
     let mut own = vec![0.0; n];
@@ -347,9 +346,8 @@ pub(crate) fn render(
         }
 
         let pill = shape.is_empty() && !node.children.is_empty();
-        // Every node off the root is filled with a tint of its branch's color and outlined in
-        // it, whether its shape was given in the source or is the pill of a node that branches.
-        // The root is neutral.
+        // Every non-root node is tinted and outlined in its branch's color, whatever its shape;
+        // the root is neutral.
         let tint = [" fill=\"", &color, "\" fill-opacity=\"", TINT, "\" stroke=\"", &color, "\""].concat();
         let mut inner = String::new();
         if !shape.is_empty() {

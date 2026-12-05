@@ -156,16 +156,14 @@ pub struct GitStore {
     loading_diffs: FxHashMap<(BufferId, DiffKind), Shared<Task<Result<Entity<BufferDiff>, Arc<anyhow::Error>>>>>,
     diffs: FxHashMap<BufferId, Entity<BufferGitState>>,
     object_read_limiter: Arc<Semaphore>,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
 }
 
 const MIN_PARKED_REPOSITORY_DEPTH: usize = 2;
 
 const MAX_CONCURRENT_OBJECT_READS: usize = 16;
 
-/// Git matches every pathspec against every index entry, so the cost of a
-/// scoped `git status`/`git diff` grows with the number of paths. On large
-/// repositories a scan of the whole repository is cheaper than this many paths.
+/// Git matches every pathspec against every index entry, so past this many paths a full scan is cheaper.
 const MAX_SCOPED_STATUS_PATHS: usize = 64;
 
 #[derive(Clone, Debug)]
@@ -303,17 +301,9 @@ pub struct RepositorySnapshot {
     pub statuses_by_path: SumTree<StatusEntry>,
     pub work_directory_abs_path: Arc<Path>,
     dot_git_abs_path: Arc<Path>,
-    /// Absolute path to the directory holding this worktree's Git state.
-    ///
-    /// For a linked worktree this is the worktree-specific directory under the
-    /// common Git directory, such as `<main>/.git/worktrees/<name>`.
+    /// For a linked worktree, the worktree-specific dir such as `<main>/.git/worktrees/<name>`.
     repository_dir_abs_path: Arc<Path>,
-    /// Absolute path to the repository's common Git directory.
-    ///
-    /// For a normal checkout this is `<work_directory>/.git`. For a linked
-    /// worktree this is the common Git directory shared by all worktrees. If
-    /// that common directory is a bare repository, there may be no main
-    /// worktree path to derive from it.
+    /// The common Git dir shared by all worktrees; if it is bare there may be no main worktree to derive.
     pub common_dir_abs_path: Arc<Path>,
     pub branch: Option<Branch>,
     pub branch_list: Arc<[Branch]>,
@@ -354,13 +344,13 @@ pub struct Repository {
     // and that should be examined during the next status scan.
     paths_needing_status_update: Vec<Vec<RepoPath>>,
     job_sender: mpsc::UnboundedSender<GitJob>,
-    _worker_task: Task<()>,
+    worker_task: Task<()>,
     active_jobs: FxHashMap<JobId, JobInfo>,
     pending_ops: SumTree<PendingOps>,
     job_id: JobId,
     // The most recent diff base load job's loads, and `job_id` just after that job was queued.
     pending_diff_base_loads: (JobId, Weak<RefCell<Vec<DiffBaseLoad>>>),
-    repository_state: Shared<Task<Result<RepositoryState, String>>>,
+    state: Shared<Task<Result<RepositoryState, String>>>,
     initial_graph_data: FxHashMap<(LogSource, LogOrder), InitialGitGraphData>,
     commit_data_handler: CommitDataHandlerState,
     commit_data: FxHashMap<Oid, CommitDataState>,
@@ -479,7 +469,7 @@ impl GitStore {
         fs: Arc<Fs>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let _fs_watches = app_paths::git_global_config_files()
+        let fs_watches = app_paths::git_global_config_files()
             .into_iter()
             .map(|path| {
                 let fs = Arc::clone(&fs);
@@ -521,7 +511,7 @@ impl GitStore {
             GitStoreState {
                 next_repository_id: Arc::new(AtomicU64::new(1)),
                 project_environment: environment,
-                _fs_watches,
+                _fs_watches: fs_watches,
                 fs,
             },
             cx,
@@ -534,7 +524,7 @@ impl GitStore {
         state: GitStoreState,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut _subscriptions = vec![
+        let subscriptions = vec![
             cx.subscribe(&worktree_store, Self::on_worktree_store_event),
             cx.subscribe(&buffer_store, Self::on_buffer_store_event),
         ];
@@ -549,7 +539,7 @@ impl GitStore {
             worktree_ids: FxHashMap::default(),
             active_repo_id: None,
             active_worktree_id: None,
-            _subscriptions,
+            subscriptions,
             loading_diffs: FxHashMap::default(),
             object_read_limiter: Arc::new(Semaphore::new(MAX_CONCURRENT_OBJECT_READS)),
             diffs: FxHashMap::default(),
@@ -648,9 +638,7 @@ impl GitStore {
         nested
     }
 
-    /// The folder the window is working in: the one picked, else the first
-    /// visible folder belonging to the active repository, else the first
-    /// visible folder.
+    /// The picked folder, else the first visible folder of the active repository, else the first visible folder.
     pub fn active_worktree(&self, cx: &App) -> Option<Entity<Worktree>> {
         let worktree_store = self.worktree_store.read(cx);
         if let Some(worktree) = self
@@ -714,14 +702,14 @@ impl GitStore {
     pub(crate) fn blame_buffer(
         &self,
         buffer: &Entity<Buffer>,
-        version: Option<clock::Global>,
+        version: Option<&clock::Global>,
         cx: &Context<Self>,
     ) -> Task<Result<Option<Blame>>> {
         let buffer = buffer.read(cx);
         let Some((repo, repo_path)) = self.repository_and_path_for_buffer_id(buffer.buffer_id(), cx) else {
             return Task::ready(Err(anyhow!("failed to find a git repository for buffer")));
         };
-        let content = match &version {
+        let content = match version {
             Some(version) => buffer.rope_for_version(version),
             None => buffer.as_rope().clone(),
         };
@@ -730,7 +718,7 @@ impl GitStore {
         let repo = repo.downgrade();
         cx.spawn(async move |_, cx| {
             let repository_state =
-                repo.update(cx, |repo, _| repo.repository_state.clone())?.await.map_err(|err| anyhow::anyhow!(err))?;
+                repo.update(cx, |repo, _| repo.state.clone())?.await.map_err(|err| anyhow::anyhow!(err))?;
             {
                 let RepositoryState { backend, .. } = repository_state;
                 backend
@@ -742,14 +730,13 @@ impl GitStore {
         })
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn on_worktree_store_event(
         &mut self,
         worktree_store: Entity<WorktreeStore>,
         event: &WorktreeStoreEvent,
         cx: &mut Context<Self>,
     ) {
-        let GitStoreState { project_environment, fs, .. } = &self.state;
-
         match event {
             WorktreeStoreEvent::UpdatedEntries(worktree_id, updated_entries) => {
                 if let Some(worktree) = self.worktree_store.read(cx).worktree_for_id(*worktree_id, cx) {
@@ -770,13 +757,7 @@ impl GitStore {
                     return;
                 }
                 log::debug!("received worktree update for repositories: {changed_repos:?}");
-                self.update_repositories_from_worktree(
-                    *worktree_id,
-                    project_environment.clone(),
-                    Arc::clone(changed_repos),
-                    Arc::clone(fs),
-                    cx,
-                );
+                self.update_repositories_from_worktree(*worktree_id, changed_repos, cx);
                 self.local_worktree_git_repos_changed(changed_repos, cx);
             }
             WorktreeStoreEvent::Removed(_entity_id, worktree_id) => {
@@ -821,6 +802,7 @@ impl GitStore {
         self.set_active(worktree_id, repo_id, cx);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn on_repository_event(&mut self, repo: Entity<Repository>, event: &RepositoryEvent, cx: &mut Context<Self>) {
         let id = repo.read(cx).id;
         let repo_snapshot = repo.read(cx).snapshot.clone();
@@ -858,9 +840,7 @@ impl GitStore {
     fn update_repositories_from_worktree(
         &mut self,
         worktree_id: WorktreeId,
-        project_environment: Entity<ProjectEnvironment>,
-        updated_git_repositories: UpdatedGitRepositoriesSet,
-        fs: Arc<Fs>,
+        updated_git_repositories: &UpdatedGitRepositoriesSet,
         cx: &mut Context<Self>,
     ) {
         let mut removed_ids = Vec::new();
@@ -902,8 +882,8 @@ impl GitStore {
                                 dot_git_abs_path,
                                 repository_dir_abs_path,
                                 common_dir_abs_path,
-                                project_environment.downgrade(),
-                                Arc::clone(&fs),
+                                self.state.project_environment.downgrade(),
+                                Arc::clone(&self.state.fs),
                                 cx,
                             );
                             existing.schedule_scan(cx);
@@ -945,7 +925,7 @@ impl GitStore {
                     });
                     self.parked_repositories.push(parked_repository);
                 } else {
-                    self.register_local_repository(parked_repository, cx);
+                    self.register_local_repository(&parked_repository, cx);
                 }
             }
         }
@@ -1050,11 +1030,11 @@ impl GitStore {
             .partition::<Vec<_>, _>(|parked| should_activate(parked));
         self.parked_repositories = to_keep;
         for parked in to_activate {
-            self.register_local_repository(parked, cx);
+            self.register_local_repository(&parked, cx);
         }
     }
 
-    fn register_local_repository(&mut self, repository: ParkedRepository, cx: &mut Context<Self>) {
+    fn register_local_repository(&mut self, repository: &ParkedRepository, cx: &mut Context<Self>) {
         let mut worktree_ids = self.take_parked_at(&repository.work_directory_abs_path);
         worktree_ids.insert(repository.worktree_id);
         if let Some((&existing_id, _)) = self
@@ -1089,8 +1069,8 @@ impl GitStore {
             repo.schedule_scan(cx);
             repo
         });
-        self._subscriptions.push(cx.subscribe(&repo, Self::on_repository_event));
-        self._subscriptions.push(cx.subscribe(&repo, Self::on_jobs_updated));
+        self.subscriptions.push(cx.subscribe(&repo, Self::on_repository_event));
+        self.subscriptions.push(cx.subscribe(&repo, Self::on_jobs_updated));
         self.repositories.insert(id, repo);
         self.worktree_ids.insert(id, worktree_ids);
         cx.emit(GitStoreEvent::RepositoryAdded);
@@ -1139,10 +1119,7 @@ impl GitStore {
             }
             BufferStoreEvent::ChangedFilePath { buffer, .. } => {
                 self.activate_parked_repositories_for_buffer(buffer, cx);
-                // Whenever a buffer's file path changes, it's possible that the
-                // new path is actually a path that is being tracked by a git
-                // repository. In that case, we'll want to update the buffer's
-                // `BufferDiffState`, in case it already has one.
+                // A renamed buffer may now be tracked by a repository, so refresh an existing `BufferDiffState`.
                 let buffer_id = buffer.read(cx).buffer_id();
                 let diff_state = self.diffs.get(&buffer_id);
                 let repo = self.repository_and_path_for_buffer_id(buffer_id, cx);
@@ -1365,11 +1342,7 @@ impl RepositorySnapshot {
         }
     }
 
-    /// Returns the main worktree path for this repository, if one exists.
-    ///
-    /// Linked worktrees attached to bare repositories do not have a main
-    /// worktree. For linked worktrees attached to a non-bare repository, the
-    /// common Git directory is the main worktree's `.git` directory.
+    /// `None` for linked worktrees of bare repositories; otherwise the common dir's parent.
     pub fn main_worktree_abs_path(&self) -> Option<&Path> {
         if self.is_linked_worktree() {
             if self.common_dir_abs_path.file_name() == Some(OsStr::new(".git")) {
@@ -1382,9 +1355,7 @@ impl RepositorySnapshot {
         }
     }
 
-    /// The path that anchors a linked worktree's location: the main worktree
-    /// when one exists, otherwise the repository's identity path (relevant for
-    /// bare repositories).
+    /// The main worktree when one exists, otherwise the repository identity path (bare repositories).
     fn linked_worktree_anchor_path(&self) -> &Path {
         self.main_worktree_abs_path().unwrap_or_else(|| repo_identity_path(&self.common_dir_abs_path))
     }
@@ -1400,10 +1371,7 @@ impl RepositorySnapshot {
         path::join_path(&directory, project_name)
     }
 
-    /// Returns true if this repository is a linked worktree, that is, one that
-    /// was created from another worktree.
-    ///
-    /// Returns `false` for both the main worktree and submodules.
+    /// `false` for both the main worktree and submodules.
     pub fn is_linked_worktree(&self) -> bool {
         self.repository_dir_abs_path != self.common_dir_abs_path
     }
@@ -1538,7 +1506,7 @@ impl Repository {
             })
             .shared();
         self.job_sender.close_channel();
-        self._worker_task = Task::ready(());
+        self.worker_task = Task::ready(());
         // Loads queued on the old worker are canceled with it, so later loads need a new job.
         self.pending_diff_base_loads = Default::default();
         self.active_jobs.clear();
@@ -1546,8 +1514,8 @@ impl Repository {
 
         let (job_sender, worker_task) = Repository::spawn_local_git_worker(state.clone(), cx);
         self.job_sender = job_sender;
-        self._worker_task = worker_task;
-        self.repository_state = cx
+        self.worker_task = worker_task;
+        self.state = cx
             .spawn(async move |_, _| {
                 let state = state.await?;
                 Ok(state)
@@ -1599,8 +1567,8 @@ impl Repository {
             snapshot,
             unshallow_state: UnshallowState::default(),
             pending_ops: SumTree::default(),
-            repository_state: Task::ready(Err("not yet initialized".into())).shared(),
-            _worker_task: Task::ready(()),
+            state: Task::ready(Err("not yet initialized".into())).shared(),
+            worker_task: Task::ready(()),
             commit_message_buffer: None,
             paths_needing_status_update: Vec::default(),
             job_sender: mpsc::unbounded().0,
@@ -1922,7 +1890,7 @@ impl Repository {
     }
 
     pub fn show_commit(&self, sha: String, cx: &App) -> Task<Result<CommitDetails>> {
-        let repository_state = self.repository_state.clone();
+        let repository_state = self.state.clone();
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.background_spawn(async move {
             let _permit = object_read_limiter.acquire_arc().await;
@@ -1944,7 +1912,7 @@ impl Repository {
         ignore_shallow_boundary: bool,
         cx: &App,
     ) -> Task<Result<CommitDiff>> {
-        let repository_state = self.repository_state.clone();
+        let repository_state = self.state.clone();
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.spawn(async move |cx| {
             let _permit = object_read_limiter.acquire_arc().await;
@@ -2143,9 +2111,8 @@ impl Repository {
     }
 
     pub fn stash_tracked(&mut self, message: Option<String>, cx: &mut Context<Self>) -> Task<Result<()>> {
-        // `is_created` rather than `is_untracked`, so that staging a new file does not
-        // move it out of the untracked set: `git add` makes it `Tracked { Added }`, but
-        // the panel still lists it under "Untracked" and the user expects it left alone.
+        // `is_created`, not `is_untracked`: a staged new file is still listed under "Untracked" in the panel
+        // and the user expects it left alone.
         let to_stash: Vec<_> =
             self.cached_status().filter(|entry| !entry.status.is_created()).map(|entry| entry.repo_path).collect();
 
@@ -2517,7 +2484,7 @@ impl Repository {
         })
     }
 
-    pub fn create_tag(&mut self, tag_name: String, commit: String) -> oneshot::Receiver<Result<()>> {
+    pub fn create_tag(&mut self, tag_name: &str, commit: String) -> oneshot::Receiver<Result<()>> {
         self.create_ref(format!("refs/tags/{tag_name}"), commit)
     }
 
@@ -2542,25 +2509,8 @@ impl Repository {
         self.send_job(Some(format!("git worktree remove: {}", path.display()).into()), move |repo, _cx| async move {
             {
                 let RepositoryState { backend, fs, .. } = repo;
-                // When forcing, delete the worktree directory ourselves before
-                // invoking git. `git worktree remove` can remove the admin
-                // metadata in `.git/worktrees/<name>` but fail to delete the
-                // working directory (it continues past directory-removal errors),
-                // leaving an orphaned folder on disk. Deleting first guarantees
-                // the directory is gone, and `git worktree remove --force`
-                // tolerates a missing working tree while cleaning up the admin
-                // entry. We keep this inside the `Local` arm so that for remote
-                // projects the deletion runs on the remote machine (where the
-                // `GitRemoveWorktree` RPC is handled against the local repo on
-                // the headless server) using its own filesystem.
-                //
-                // After a successful removal, also delete any empty ancestor
-                // directories between the worktree path and the configured
-                // base directory used when creating linked worktrees.
-                //
-                // Non-force removals are left untouched before git runs:
-                // `git worktree remove` must see the dirty working tree to
-                // refuse the operation.
+                // `git worktree remove` can drop the admin entry yet leave the directory behind, so delete it first
+                // (on the host owning the repo); non-force runs must let git see the dirty tree and refuse.
                 if force {
                     fs.remove_dir(&path, RemoveOptions { recursive: true, ignore_if_not_exists: true })
                         .await
@@ -2808,7 +2758,7 @@ impl Repository {
     /// Bypasses the serial git job queue: blobs are content-addressed, so this read
     /// doesn't depend on the status snapshot, and a diff issues one per changed file.
     fn load_blob_content(&self, oid: Oid, cx: &App) -> Task<Result<String>> {
-        let repository_state = self.repository_state.clone();
+        let repository_state = self.state.clone();
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.background_spawn(async move {
             let _permit = object_read_limiter.acquire_arc().await;
@@ -2975,7 +2925,7 @@ impl Repository {
 
     /// Fails when the repository can't be opened or git fails for a reason other than ownership.
     pub fn access(&self, cx: &App) -> Task<Result<GitAccess>> {
-        let repository_state = self.repository_state.clone();
+        let repository_state = self.state.clone();
         cx.background_spawn(async move {
             let RepositoryState { backend, .. } = repository_state.await.map_err(|err| anyhow::anyhow!(err))?;
             backend.check_access().await
@@ -2983,18 +2933,8 @@ impl Repository {
     }
 }
 
-/// If `path` is a git linked worktree checkout, resolves it to the main
-/// repository's identity path. For regular linked worktrees this is the main
-/// repository's working directory; for linked worktrees backed by a bare repo
-/// such as `.bare`, this is the parent project directory users think of as the
-/// repository root. Returns `None` if `path` is a normal repository, not a git
-/// repo, or if resolution fails.
-///
-/// Resolution works by:
-/// 1. Reading the `.git` file to get the `gitdir:` pointer
-/// 2. Following that to the worktree-specific git directory
-/// 3. Reading the `commondir` file to find the shared `.git` directory
-/// 4. Deriving the main repo's identity path from the common dir
+/// Follows `.git` -> `gitdir:` -> `commondir`; bare-backed repos resolve to the parent project dir.
+/// `None` for normal repos, non-repos, or on failure.
 pub async fn resolve_git_worktree_to_main_repo(fs: &Fs, path: &Path) -> Option<PathBuf> {
     let dot_git = path.join(".git");
     let metadata = fs.metadata(&dot_git).await.ok()??;
@@ -3005,9 +2945,7 @@ pub async fn resolve_git_worktree_to_main_repo(fs: &Fs, path: &Path) -> Option<P
     let content = fs.load_regular_file(&dot_git).await.ok()?;
     let gitdir_rel = content.strip_prefix("gitdir:")?.trim();
     let gitdir_abs = fs.canonicalize(&path.join(gitdir_rel)).await.ok()?;
-    // Submodules also use a `.git` file, but they are independent projects whose
-    // identity is their own working directory (`path`), not the superproject's
-    // `.git/modules/<name>` git dir. Leave them unresolved.
+    // Submodules also use a `.git` file but are independent projects identified by their own dir.
     if is_submodule_git_dir(&gitdir_abs) {
         return None;
     }
@@ -3051,10 +2989,7 @@ async fn remove_empty_managed_worktree_ancestors(fs: &Fs, child_path: &Path, bas
     }
 }
 
-/// Returns a short name for a linked worktree suitable for UI display.
-///
-/// Uses the main worktree path to come up with a short name that disambiguates
-/// the linked worktree from the main worktree.
+/// Short UI name disambiguating the linked worktree from the main one.
 pub fn linked_worktree_short_name(main_worktree_path: &Path, linked_worktree_path: &Path) -> Option<SharedString> {
     if main_worktree_path == linked_worktree_path {
         return None;
@@ -3102,9 +3037,7 @@ async fn append_pattern_to_ignore_file(fs: Arc<Fs>, file_path: PathBuf, pattern:
     fs.save(&file_path, &rope::Rope::from(new_content.as_str()), text::LineEnding::Unix).await
 }
 
-/// Whether a `HeadChanged` / `BranchListChanged` seen at `scan_id` comes after
-/// the initial scan, whose first half emits them at scan id 1. A fetch or push
-/// right after it emits them at scan id 2 without another scan.
+/// The initial scan emits these at scan id 1; a fetch or push right after emits them at 2 without another scan.
 pub const fn initial_head_scan_done(scan_id: u64) -> bool {
     scan_id > 1
 }
@@ -3115,10 +3048,7 @@ pub const fn initial_stash_scan_done(scan_id: u64) -> bool {
     scan_id > 2
 }
 
-/// This snapshot computes the repository state on the foreground thread while
-/// running the git commands on the background thread. We update branch, head,
-/// remotes, and worktrees first so the UI can react sooner, then compute file
-/// state and emit those events immediately after.
+/// Branch, head, remotes and worktrees update first so the UI reacts sooner, then file state.
 async fn compute_snapshot(
     this: Entity<Repository>,
     backend: Arc<dyn GitRepository>,
@@ -3291,13 +3221,8 @@ fn innermost_containing<Id, P: AsRef<Path>>(path: &Path, candidates: impl Iterat
         .map(|(id, _)| id)
 }
 
-/// Returns true if `git_dir` is a Git submodule's git directory.
-///
-/// Submodules store their git directory inside the superproject at
-/// `<superproject>/.git/modules/<name>`. Unlike a linked worktree, a submodule
-/// is an independent project whose identity is its own working directory, so its
-/// path must not be resolved to the superproject's `.git/modules/...` directory
-/// (from which the working directory cannot be derived).
+/// Submodule git dirs live at `<superproject>/.git/modules/<name>` and must not be resolved like
+/// linked worktrees: the working dir can't be derived from there.
 fn is_submodule_git_dir(git_dir: &Path) -> bool {
     let mut previous_was_git_dir = false;
     for component in git_dir.components() {

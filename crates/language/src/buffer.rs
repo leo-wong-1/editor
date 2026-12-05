@@ -205,10 +205,8 @@ pub enum BufferEvent {
     CapabilityChanged,
 }
 
-/// The auto-indent behavior associated with an editing operation.
-/// For some editing operations, each affected line of text has its
-/// indentation recomputed. For other operations, the entire block
-/// of edited text is adjusted uniformly.
+/// Some operations recompute each affected line's indentation; others shift the whole edited
+/// block uniformly.
 #[derive(Clone, Debug)]
 pub enum AutoindentMode {
     /// Indent each line of inserted text.
@@ -218,15 +216,8 @@ pub enum AutoindentMode {
     /// Apply the same indentation adjustment to all of the lines
     /// in a given insertion.
     Block {
-        /// The original indentation column of the first line of each
-        /// insertion, if it has been copied.
-        ///
-        /// Knowing this makes it possible to preserve the relative indentation
-        /// of every line in the insertion from when it was copied.
-        ///
-        /// If the original indent column is `a`, and the first line of insertion
-        /// is then auto-indented to column `b`, then every other line of
-        /// the insertion will be auto-indented to column `b - a`.
+        /// The copied first line's original indent column `a`: when it is auto-indented to `b`,
+        /// the other lines shift by `b - a`, preserving relative indentation.
         original_indent_columns: Vec<Option<u32>>,
     },
 }
@@ -242,9 +233,8 @@ struct AutoindentRequest {
 struct AutoindentRequestEntry {
     /// A range of the buffer whose indentation should be adjusted.
     range: Range<Anchor>,
-    /// The row of the edit start in the buffer before the edit was applied.
-    /// This is stored here because the anchor in range is created after
-    /// the edit, so it cannot be used with the before_edit snapshot.
+    /// Edit-start row before the edit; the range's anchor is created after the edit, so it can't
+    /// be used with the before_edit snapshot.
     old_row: Option<u32>,
     indent_size: IndentSize,
     original_indent_column: Option<u32>,
@@ -753,9 +743,8 @@ impl Buffer {
                 row_ranges.push((new_row..new_end_row, entry.original_indent_column, entry.only_explicit_outdents));
             }
 
-            // Build a map containing the suggested indentation for each of the edited lines
-            // with respect to the state of the buffer before these edits. This map is keyed
-            // by the rows for these lines in the current state of the buffer.
+            // Suggested indents relative to the buffer before these edits, keyed by the lines'
+            // current rows.
             let mut old_suggestions = BTreeMap::<u32, IndentSize>::default();
             let old_edited_ranges = contiguous_ranges(old_to_new_rows.keys().copied(), usize::MAX);
             let mut language_indent_sizes = language_indent_sizes_by_new_row.iter().peekable();
@@ -883,9 +872,7 @@ impl Buffer {
         }
     }
 
-    /// Create a minimal edit that will cause the given row to be indented
-    /// with the given size. After applying this edit, the length of the line
-    /// will always be at least `new_size.len`.
+    /// Minimal edit after which the line is at least `new_size.len` long.
     pub fn edit_for_indent_size_adjustment(
         row: u32,
         current_size: IndentSize,
@@ -933,10 +920,7 @@ impl Buffer {
         })
     }
 
-    /// Spawns a background task that returns a `Diff` removing trailing whitespace from line ends.
-    ///
-    /// When `modified_rows` is `Some`, only lines whose row falls within one of the given ranges
-    /// are trimmed; when it is `None`, the whole buffer is scanned.
+    /// With `modified_rows`, only lines in those ranges are trimmed; otherwise the whole buffer.
     pub fn remove_trailing_whitespace(&self, modified_rows: Option<&[Range<u32>]>, cx: &App) -> Task<Diff> {
         let old_text = self.as_rope().clone();
         let line_ending = self.line_ending();
@@ -953,15 +937,8 @@ impl Buffer {
         })
     }
 
-    /// Returns a `Diff` ensuring the buffer ends with a trailing newline.
-    ///
-    /// When `modified_rows` is `None`, the whole buffer is considered: trailing whitespace and
-    /// blank lines at the end of the file are collapsed into a single newline.
-    ///
-    /// When `modified_rows` is `Some`, the operation is scoped to a "Format Selection": a single
-    /// newline is appended only when the last line is non-empty and its row falls within one of
-    /// the ranges. Trailing blank lines are left intact so that formatting a selection cannot
-    /// delete unselected rows.
+    /// Without `modified_rows`, trailing blank lines collapse into one newline. With it (Format
+    /// Selection), only append one if the last row is selected, so unselected rows aren't deleted.
     pub fn ensure_final_newline(&self, modified_rows: Option<&[Range<u32>]>) -> Diff {
         let len = self.len();
         let line_ending = self.line_ending();
@@ -992,9 +969,7 @@ impl Buffer {
         Diff { base_version, line_ending, edits }
     }
 
-    /// Applies a diff to the buffer. If the buffer has changed since the given diff was
-    /// calculated, then adjust the diff to account for those changes, and discard any
-    /// parts of the diff that conflict with those changes.
+    /// Parts of the diff that conflict with changes made since it was calculated are discarded.
     pub fn apply_diff(&mut self, diff: Diff, cx: &mut Context<Self>) -> Option<TransactionId> {
         let snapshot = self.snapshot();
         let mut edits_since = snapshot.edits_since::<usize>(&diff.base_version).peekable();
@@ -1066,13 +1041,11 @@ impl Buffer {
             return false;
         };
         match file.disk_state() {
-            DiskState::New => false,
+            DiskState::New | DiskState::Deleted | DiskState::Historic { .. } => false,
             DiskState::Present { mtime, .. } => match self.saved_mtime {
                 Some(saved_mtime) => mtime.bad_is_greater_than(saved_mtime) && self.has_unsaved_edits(),
                 None => true,
             },
-            DiskState::Deleted => false,
-            DiskState::Historic { .. } => false,
         }
     }
 
@@ -1081,10 +1054,7 @@ impl Buffer {
         self.text.subscribe()
     }
 
-    /// Registers a set that receives this buffer's id whenever the buffer changes.
-    ///
-    /// This allows downstream code to check if the buffer has changed without
-    /// waiting for an effect cycle, which would be required if using events.
+    /// Lets downstream code check for changes without waiting for an effect cycle, as events would.
     pub fn record_changes(&mut self, changed_buffers: rc::Weak<RefCell<FxHashSet<BufferId>>>) {
         if let Err(ix) =
             self.changed_buffer_sets.binary_search_by_key(&rc::Weak::as_ptr(&changed_buffers), rc::Weak::as_ptr)
@@ -1106,16 +1076,12 @@ impl Buffer {
         });
     }
 
-    /// Starts a transaction, if one is not already in-progress. When undoing or
-    /// redoing edits, all of the edits performed within a transaction are undone
-    /// or redone together.
+    /// Edits within a transaction are undone and redone together.
     pub fn start_transaction(&mut self) -> Option<TransactionId> {
         self.start_transaction_at(Instant::now())
     }
 
-    /// Starts a transaction, providing the current time. Subsequent transactions
-    /// that occur within a short period of time will be grouped together. This
-    /// is controlled by the buffer's undo grouping duration.
+    /// Transactions within the undo grouping duration are grouped together.
     pub fn start_transaction_at(&mut self, now: Instant) -> Option<TransactionId> {
         self.transaction_depth += 1;
         if self.was_dirty_before_starting_transaction.is_none() {
@@ -1129,9 +1095,7 @@ impl Buffer {
         self.end_transaction_at(Instant::now(), cx)
     }
 
-    /// Terminates the current transaction, providing the current time. Subsequent transactions
-    /// that occur within a short period of time will be grouped together. This
-    /// is controlled by the buffer's undo grouping duration.
+    /// Transactions within the undo grouping duration are grouped together.
     pub fn end_transaction_at(&mut self, now: Instant, cx: &mut Context<Self>) -> Option<TransactionId> {
         self.end_transaction_at_internal(now, cx)
     }
@@ -1161,17 +1125,8 @@ impl Buffer {
         self.text.push_transaction(transaction, now);
     }
 
-    /// Differs from `push_transaction` in that it does not clear the redo
-    /// stack. Intended to be used to create a parent transaction to merge
-    /// potential child transactions into.
-    ///
-    /// The caller is responsible for removing it from the undo history using
-    /// `forget_transaction` if no edits are merged into it. Otherwise, if edits
-    /// are merged into this transaction, the caller is responsible for ensuring
-    /// the redo stack is cleared. The easiest way to ensure the redo stack is
-    /// cleared is to create transactions with the usual `start_transaction` and
-    /// `end_transaction` methods and merging the resulting transactions into
-    /// the transaction created by this method.
+    /// Unlike `push_transaction`, keeps the redo stack: a parent to merge children into. The caller
+    /// must `forget_transaction` it if unused, or ensure the redo stack is cleared otherwise.
     pub fn push_empty_transaction(&mut self, now: Instant) -> TransactionId {
         self.text.push_empty_transaction(now)
     }
@@ -1211,12 +1166,8 @@ impl Buffer {
         self.edit([(0..self.len(), text)], None, cx)
     }
 
-    /// Applies the given edits to the buffer. Each edit is specified as a range of text to
-    /// delete, and a string of text to insert at that location. Adjacent edits are coalesced.
-    /// Inserted text is normalized to LF line endings before being applied.
-    ///
-    /// If an [`AutoindentMode`] is provided, the edited ranges are auto-indented when the
-    /// outermost transaction ends.
+    /// Adjacent edits are coalesced and inserted text normalized to LF; with an [`AutoindentMode`],
+    /// edited ranges are auto-indented when the outermost transaction ends.
     pub fn edit<I, S, T>(
         &mut self,
         edits_iter: I,
@@ -1325,9 +1276,8 @@ impl Buffer {
                     let range_len = range.end - range.start;
                     delta += new_text_length.cast_signed() - range_len.cast_signed();
 
-                    // Decide what range of the insertion to auto-indent, and whether
-                    // the first line of the insertion should be considered a newly-inserted line
-                    // or an edit to an existing line.
+                    // Decide which part of the insertion to auto-indent, and whether its first line
+                    // counts as new or as an edit to an existing line.
                     let mut range_of_insertion_to_indent = 0..new_text_length;
                     let mut first_line_is_new = true;
 
@@ -1537,9 +1487,7 @@ impl Buffer {
         &self.completion_triggers
     }
 
-    /// Call this directly after performing edits to prevent the preview tab
-    /// from being dismissed by those edits. It causes `should_dismiss_preview`
-    /// to return false until there are additional edits.
+    /// Call right after edits that must not dismiss the preview tab.
     fn refresh_preview(&mut self) {
         self.preview_version = self.version.clone();
     }
@@ -1609,38 +1557,15 @@ impl BufferSnapshot {
         indent_size_for_line(self, row)
     }
 
-    /// The indentation that the block comment closed on `position`'s row belongs
-    /// at, or `None` if that row is not the closing line of a multi-line block
-    /// comment.
-    ///
-    /// A closing delimiter is conventionally indented one column past its opening
-    /// delimiter, so that it lines up with the comment's prefixes:
-    ///
-    /// ```text
-    /// /**
-    ///  * doc
-    ///  */
-    /// ```
-    ///
-    /// That extra column belongs to the comment rather than to the surrounding
-    /// code, which makes the closing row's own indentation a poor basis for
-    /// indenting whatever follows it. The opening row's indentation is used
-    /// instead.
-    ///
-    /// Requires the row to hold nothing but whitespace and the closing delimiter,
-    /// and `position` to be at or past the end of that delimiter, so that
-    /// splitting the delimiter itself is left alone. Also requires the comment or
-    /// string to end with the delimiter, so that a line which merely looks
-    /// like a closing delimiter is not mistaken for one.
+    /// The opening row's indent for a block comment's closing row (its delimiter sits one column in,
+    /// a poor basis for what follows); only past a delimiter alone on its row that ends the comment.
     pub fn block_comment_closing_indent(&self, position: Point) -> Option<IndentSize> {
         let row = position.row;
         let indent_len = self.indent_size_for_line(row).len;
         let delimiter_start = Point::new(row, indent_len);
         let language = self.language_scope_at(delimiter_start)?;
-        // A few languages describe a string literal in `block_comment` rather
-        // than a comment (Python's `"""`), so either scope is accepted. Relying
-        // on the override scope keeps this out of the business of guessing at
-        // grammar node names.
+        // Some languages describe a string in `block_comment` (Python's `"""`), so both scopes are
+        // accepted; the override scope avoids guessing grammar node names.
         if !matches!(language.override_name(), Some("comment" | "string")) {
             return None;
         }
@@ -1670,9 +1595,7 @@ impl BufferSnapshot {
         (opening_row < row).then(|| self.indent_size_for_line(opening_row))
     }
 
-    /// Like [`Self::indent_size_for_line`], but reports the indentation a row
-    /// logically sits at, which differs from its physical indentation on the
-    /// closing line of a block comment. See [`Self::block_comment_closing_indent`].
+    /// Differs from the physical indentation on a block comment's closing row.
     fn logical_indent_size_for_line(&self, row: u32) -> IndentSize {
         self.block_comment_closing_indent(Point::new(row, self.line_len(row)))
             .unwrap_or_else(|| self.indent_size_for_line(row))
@@ -1722,10 +1645,7 @@ impl BufferSnapshot {
         Some(bracket_indent_suggestions(&self.text, self.lexer_tokens()?, config, row_range))
     }
 
-    /// Iterates over chunks of text in the given range of the buffer. Text is chunked
-    /// in an arbitrary way due to being stored in a [`Rope`](text::Rope). The text is also
-    /// returned in chunks where each chunk has a single syntax highlighting style and
-    /// diagnostic status.
+    /// Each chunk has a single highlight style and diagnostic status.
     pub fn chunks<T: ToOffset>(&self, range: Range<T>, language_aware: LanguageAwareStyling) -> BufferChunks<'_> {
         let range = range.start.to_offset(self)..range.end.to_offset(self);
 
@@ -1824,9 +1744,8 @@ impl BufferSnapshot {
         (start..end, word_kind)
     }
 
-    /// The smallest of what holds `range` and is larger than it: a
-    /// highlighted token, a string or comment, a bracket pair without and
-    /// then with its brackets, and at last the whole buffer.
+    /// The smallest larger range among: a highlighted token, a string or comment, a bracket pair
+    /// without then with its brackets, and the whole buffer.
     pub fn enclosing_range<T: ToOffset>(&self, range: Range<T>) -> Option<Range<usize>> {
         let range = range.start.to_offset(self)..range.end.to_offset(self);
         let enclosing = self.lexer_tokens().and_then(|tokens| tokens.enclosing_range(range.clone()));
@@ -1850,10 +1769,7 @@ impl BufferSnapshot {
         (name.is_empty() || tokens.unclosed_tags(&source, name) > 0).then(|| format!("</{name}>"))
     }
 
-    /// The outline a buffer has without a language server: the headings of a Markdown buffer.
-    ///
-    /// This method allows passing an optional [`SyntaxTheme`] to
-    /// syntax-highlight the returned symbols.
+    /// Without a language server: the headings of a Markdown buffer.
     pub fn outline(&self, theme: Option<&SyntaxTheme>) -> Outline<Anchor> {
         Outline::new(self.heading_items(theme))
     }
@@ -1909,9 +1825,8 @@ impl BufferSnapshot {
         items
     }
 
-    /// What to spell check among the ranges of the lexer's prose (comments,
-    /// strings, markup text, defined names) that overlap `range`. `None` when
-    /// the buffer has no lexer grammar.
+    /// The lexer's prose ranges (comments, strings, markup, defined names) overlapping `range`;
+    /// `None` without a lexer grammar.
     pub fn spell_check_ranges<T: ToOffset>(&self, range: Range<T>) -> Option<Vec<Range<usize>>> {
         let range = range.start.to_offset(self)..range.end.to_offset(self);
         Some(self.lexer_tokens()?.prose_ranges(range).collect())
@@ -2078,11 +1993,8 @@ pub struct WordsQuery<'a> {
     pub range: Range<usize>,
 }
 
-/// The simple indent rule, for a buffer the lexer knows the brackets of:
-/// a line keeps the indent of the line before, one more inside a bracket
-/// opened there or after a line matching the language's
-/// `increase_indent_pattern`, and a line that closes a bracket or matches a
-/// decrease pattern goes back out.
+/// Keep the previous line's indent, one more inside a bracket opened there or after an
+/// `increase_indent_pattern` line; closing a bracket or a decrease pattern goes back out.
 fn bracket_indent_suggestions(
     text: &TextBufferSnapshot,
     tokens: &Tokens,
@@ -2509,15 +2421,7 @@ fn contiguous_ranges(values: impl Iterator<Item = u32>, max_len: usize) -> impl 
     })
 }
 
-/// Find all of the ranges of whitespace that occur at the ends of lines
-/// in the given rope.
-///
-/// This could also be done with a regex search, but this implementation
-/// avoids copying text.
-/// Returns the byte ranges of trailing whitespace at the end of each line.
-///
-/// When `row_ranges` is `Some`, only lines whose row falls within one of the ranges are
-/// included. The single pass keeps filtering cheap, avoiding collecting every range up front.
+/// With `row_ranges`, only lines in those ranges; a single pass, without copying text.
 fn trailing_whitespace_ranges(rope: &Rope, row_ranges: Option<&[Range<u32>]>) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
 
@@ -2565,9 +2469,8 @@ fn trailing_whitespace_ranges(rope: &Rope, row_ranges: Option<&[Range<u32>]>) ->
     ranges
 }
 
-/// For each heading, given as its offset and level in order: how many headings
-/// it is nested under, and where its section ends (before the next heading
-/// that is not deeper; `None` at the end of the text).
+/// Per heading (offset, level): its nesting depth and where its section ends (before the next
+/// heading that is not deeper; `None` at the end).
 fn heading_tree(headings: &[(usize, usize)]) -> Vec<(usize, Option<usize>)> {
     let mut parents = Vec::<usize>::new();
     let mut tree = Vec::with_capacity(headings.len());

@@ -27,6 +27,7 @@ use ui::Toggleable as _;
 use ui::Tooltip;
 use ui::font;
 
+#[derive(Clone, Copy)]
 pub(super) enum HistoryNavigationDirection {
     Previous,
     Next,
@@ -59,9 +60,8 @@ pub(super) enum ActionButtonState {
     Toggled,
 }
 
-/// A button that runs `handler` on the search bar that rendered it. Dispatching
-/// the action instead would reach workspace-level handlers, which resolve the
-/// active pane before a click in another pane has activated it.
+/// Runs `handler` directly: a dispatched action would reach workspace handlers, which
+/// resolve the active pane before a click in another pane has activated it.
 pub(super) fn render_local_action_button<T: 'static, A: Action>(
     id_prefix: &'static str,
     icon: icons::SvgIcon,

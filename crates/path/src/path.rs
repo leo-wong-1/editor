@@ -1,13 +1,5 @@
-//! Relative path types for deltadb.
-//!
-//! Provides [`RelPath`] and [`RelPathBuf`] — path types that are guaranteed to be
-//! relative, normalized, and valid unicode. Internally stored in POSIX (`/`-delimited)
-//! format.
-//!
-//! Only Unix paths are supported (local and remote): `/`-separated, with no
-//! drive or UNC prefixes, so `std::path::Path` semantics apply everywhere.
-//!
-//! Adapted from Zed's `util::rel_path` module.
+//! Relative, normalized, valid-unicode path types stored `/`-delimited. Unix paths only (local and
+//! remote), so `std::path::Path` semantics apply everywhere.
 
 use std::path::Path;
 use std::path::PathBuf;

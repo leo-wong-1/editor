@@ -170,6 +170,7 @@ impl TextDiffView {
         Some(task)
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(
         clipboard_buffer: Entity<Buffer>,
         source_editor: Entity<Editor>,

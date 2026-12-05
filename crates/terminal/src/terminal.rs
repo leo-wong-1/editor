@@ -24,6 +24,7 @@ use std::fmt::Formatter;
 use std::ops::BitOr;
 use std::ops::BitOrAssign;
 use std::ops::Deref;
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::sync::Arc;
@@ -134,12 +135,8 @@ use crate::alacritty::vi_motion;
 use crate::mappings::colors::to_vte_rgb;
 use crate::mappings::keys::to_esc_str;
 
-/// Process-wide flag set by headless hosts (e.g. the eval CLI) that have no
-/// controlling TTY. In such sandboxes PTY allocation and acquiring a
-/// controlling terminal fail with `ENOTTY`, so when this is set terminals run
-/// their command as a plain subprocess with piped output instead of through a
-/// PTY. The normal editor leaves it unset to preserve the interactive PTY
-/// experience.
+/// Set by headless hosts (e.g. the eval CLI) where PTY allocation fails with `ENOTTY`;
+/// terminals then run their command as a plain subprocess with piped output.
 #[derive(Clone, Copy, Default)]
 struct HeadlessTerminal(bool);
 
@@ -639,9 +636,8 @@ impl TerminalBounds {
     }
 
     pub fn num_lines(&self) -> usize {
-        // Tolerance to prevent f32 precision from losing a row:
-        // `N * line_height / line_height` can be N-epsilon, which floor()
-        // would round down, pushing the first line into invisible scrollback.
+        // `N * line_height / line_height` can be N-epsilon, which floor() would round
+        // down, pushing the first line into invisible scrollback.
         let raw = self.bounds.size.height / self.line_height;
         raw.next_up().floor() as usize
     }
@@ -705,8 +701,7 @@ impl TerminalError {
                 .into_string()
                 .map_err(|os_str| format!("<non-utf8 path> {}", os_str.to_string_lossy()))
             {
-                Ok(s) => s,
-                Err(s) => s,
+                Ok(s) | Err(s) => s,
             },
         )
     }
@@ -738,12 +733,11 @@ impl Display for TerminalError {
     }
 }
 
-// https://github.com/alacritty/alacritty/blob/cb3a79dbf6472740daca8440d5166c1d4af5029e/extra/man/alacritty.5.scd?plain=1#L207-L213
+// Alacritty's defaults:
+// https://github.com/alacritty/alacritty/blob/cb3a79dbf6472740daca8440d5166c1d4af5029e/extra/man/alacritty.5.scd
 const DEFAULT_SCROLL_HISTORY_LINES: usize = 10_000;
 const MAX_SCROLL_HISTORY_LINES: usize = 100_000;
 
-/// Configures whether a terminal runs an interactive shell or a tracked task.
-///
 /// Task modes must be created with [`TerminalMode::task`] so their completion
 /// sender and receiver remain paired.
 pub struct TerminalMode(TerminalModeKind);
@@ -775,6 +769,20 @@ pub struct TerminalBuilder {
     events_rx: UnboundedReceiver<PtyEvent>,
 }
 
+#[derive(Default)]
+struct ShellParams {
+    program: String,
+    args: Option<Vec<String>>,
+    title_override: Option<String>,
+}
+
+impl ShellParams {
+    fn new(program: String, args: Option<Vec<String>>, title_override: Option<String>) -> Self {
+        log::debug!("Using {program} as shell");
+        Self { program, args, title_override }
+    }
+}
+
 impl TerminalBuilder {
     pub fn new(
         working_directory: Option<PathBuf>,
@@ -789,9 +797,7 @@ impl TerminalBuilder {
         cx: &App,
     ) -> Task<Result<TerminalBuilder>> {
         let background_executor = cx.background_executor().clone();
-        // Headless hosts (e.g. the eval CLI) have no controlling TTY, so PTY
-        // allocation / acquiring a controlling terminal fails with `ENOTTY`.
-        // When set, run the command as a plain subprocess instead.
+        // Headless hosts have no controlling TTY, so PTY setup fails with `ENOTTY`.
         let no_pty = HeadlessTerminal::is_enabled(cx);
 
         let child_signal_mask =
@@ -809,29 +815,12 @@ impl TerminalBuilder {
             // the behavior of standalone terminal emulators like iTerm2/Kitty/Alacritty.
             env.remove("SHLVL");
 
-            // If the parent environment doesn't have a locale set
-            // (As is the case when launched from a .app on MacOS),
-            // and the Project doesn't have a locale set, then
-            // set a fallback for our child environment to use.
+            // A .app launch on macOS has no locale, so fall back unless the project sets one.
             if env::var("LANG").is_err() {
                 env.entry("LANG".to_owned()).or_insert_with(|| "en_US.UTF-8".to_owned());
             }
 
             insert_ed_terminal_env(&mut env);
-
-            #[derive(Default)]
-            struct ShellParams {
-                program: String,
-                args: Option<Vec<String>>,
-                title_override: Option<String>,
-            }
-
-            impl ShellParams {
-                fn new(program: String, args: Option<Vec<String>>, title_override: Option<String>) -> Self {
-                    log::debug!("Using {program} as shell");
-                    Self { program, args, title_override }
-                }
-            }
 
             let shell_params = match shell.clone() {
                 Shell::System => None,
@@ -843,9 +832,8 @@ impl TerminalBuilder {
             let terminal_title_override = shell_params.as_ref().and_then(|e| e.title_override.clone());
 
             let scrolling_history = if task.is_some() {
-                // Tasks like `cargo build --all` may produce a lot of output, ergo allow maximum scrolling.
-                // After the task finishes, we do not allow appending to that terminal, so small tasks output should not
-                // cause excessive memory usage over time.
+                // Tasks may produce a lot of output; finished task terminals take no more output,
+                // so this doesn't grow memory over time.
                 MAX_SCROLL_HISTORY_LINES
             } else {
                 max_scroll_history_lines.unwrap_or(DEFAULT_SCROLL_HISTORY_LINES).min(MAX_SCROLL_HISTORY_LINES)
@@ -858,19 +846,20 @@ impl TerminalBuilder {
             //Set up the terminal...
             let term = new_term(&config, TerminalBounds::default(), events_tx.clone(), 0);
 
-            // When `no_pty` is set (headless hosts), run the task as a plain
-            // subprocess and pump its piped output into the same emulator the
-            // PTY path would feed.
+            // Headless: pump the subprocess's piped output into the same emulator a PTY would feed.
             let (terminal_type, subprocess) = if no_pty {
-                let (program, args) = match &shell_params {
-                    Some(params) => (params.program.clone(), params.args.clone().unwrap_or_default()),
-                    None => (shell::get_system_shell(), Vec::new()),
+                let system_shell;
+                let (program, args) = if let Some(params) = &shell_params {
+                    (params.program.as_str(), params.args.as_deref().unwrap_or_default())
+                } else {
+                    system_shell = shell::get_system_shell();
+                    (system_shell.as_str(), &[][..])
                 };
                 let subprocess = match spawn_task_subprocess(
                     program,
                     args,
-                    env.clone(),
-                    working_directory.clone(),
+                    &env,
+                    working_directory.as_deref(),
                     Arc::clone(&term),
                     events_tx,
                     &background_executor,
@@ -893,9 +882,8 @@ impl TerminalBuilder {
                     .map(|params| (params.program.clone(), params.args.clone().unwrap_or_default()));
                 let pty_options = pty_options(alacritty_shell, working_directory.clone(), env.clone());
 
-                //Setup the pty...
-                // Pass the foreground thread's signal mask so the PTY can be spawned on a background
-                // thread without the child inheriting that thread's blocked terminal signals (Ctrl-C).
+                // Pass the foreground thread's signal mask so the child spawned from a background
+                // thread doesn't inherit its blocked terminal signals (Ctrl-C).
                 let pty = match open_pty(&pty_options, TerminalBounds::default(), window_id, child_signal_mask) {
                     Ok(pty) => pty,
                     Err(error) => {
@@ -919,7 +907,7 @@ impl TerminalBuilder {
 
             let terminal = Terminal {
                 task,
-                terminal_type,
+                kind: terminal_type,
                 subprocess,
                 completion_tx,
                 term,
@@ -1043,7 +1031,7 @@ enum TerminalType {
 }
 
 pub struct Terminal {
-    terminal_type: TerminalType,
+    kind: TerminalType,
     /// Set for non-PTY terminals (see [`HeadlessTerminal`]); owns the spawned
     /// subprocess and the task pumping its output into the grid.
     subprocess: Option<SubprocessHandle>,
@@ -1137,10 +1125,8 @@ impl TaskStatus {
 const FIND_HYPERLINK_THROTTLE_PX: Pixels = px(5.0);
 const FIND_HYPERLINK_THROTTLE: Duration = Duration::from_millis(100);
 
-/// Minimum pointer movement before a left click begins a selection. This keeps
-/// a click that jitters by a pixel or two (such as the window-focusing click)
-/// from starting a selection and, with `copy_on_select` enabled, clobbering the
-/// clipboard. Mirrors the drag threshold used by gpui's `div` element.
+/// Keeps a click that jitters (such as the window-focusing click) from starting a selection
+/// and clobbering the clipboard with `copy_on_select`. Mirrors gpui's `div` drag threshold.
 const SELECTION_DRAG_THRESHOLD: f64 = 2.0;
 
 impl Terminal {
@@ -1156,7 +1142,10 @@ impl Terminal {
 
     fn process_event(&mut self, event: TerminalBackendEvent, cx: &mut Context<Self>) {
         match event {
-            TerminalBackendEvent::Title(_) | TerminalBackendEvent::ResetTitle => {}
+            TerminalBackendEvent::Title(_)
+            | TerminalBackendEvent::ResetTitle
+            | TerminalBackendEvent::CursorBlinkingChange
+            | TerminalBackendEvent::MouseCursorDirty => {}
             TerminalBackendEvent::ClipboardStore(data) => cx.write_to_clipboard(ClipboardItem::new_string(data)),
             TerminalBackendEvent::ClipboardLoad(format) => {
                 self.write_to_pty(
@@ -1172,30 +1161,20 @@ impl Terminal {
             TerminalBackendEvent::TextAreaSizeRequest(format) => {
                 self.write_to_pty(format(self.last_content.terminal_bounds).into_bytes());
             }
-            TerminalBackendEvent::CursorBlinkingChange => {}
             TerminalBackendEvent::Bell => {
                 cx.emit(Event::Bell);
             }
             TerminalBackendEvent::Exit => self.register_task_finished(None, cx),
-            TerminalBackendEvent::MouseCursorDirty => {
-                //NOOP, Handled in render
-            }
             TerminalBackendEvent::Wakeup => {
                 cx.emit(Event::Wakeup);
 
-                if let TerminalType::Pty { info, .. } = &self.terminal_type {
+                if let TerminalType::Pty { info, .. } = &self.kind {
                     info.emit_title_changed_if_changed(cx);
                 }
             }
             TerminalBackendEvent::ColorRequest(index, format) => {
-                // It's important that the color request is processed here to retain relative order
-                // with other PTY writes. Otherwise applications might witness out-of-order
-                // responses to requests. For example: An application sending `OSC 11 ; ? ST`
-                // (color request) followed by `CSI c` (request device attributes) would receive
-                // the response to `CSI c` first.
-                // Instead of locking, we could store the colors in `self.last_content`. But then
-                // we might respond with out of date value if a "set color" sequence is immediately
-                // followed by a color request sequence.
+                // Answer here to keep order with other PTY writes (e.g. `OSC 11 ; ? ST` then `CSI c`);
+                // cached colors could be stale right after a "set color" sequence.
 
                 let color = self.term.lock().colors()[index]
                     .unwrap_or_else(|| to_vte_rgb(get_color_at_index(index, theme::theme())));
@@ -1226,7 +1205,7 @@ impl Terminal {
                 let columns_changed = self.last_content.terminal_bounds.num_columns() != new_bounds.num_columns();
                 self.last_content.terminal_bounds = new_bounds;
 
-                if let TerminalType::Pty { resources: PtyResources::Active(pty_tx), .. } = &self.terminal_type {
+                if let TerminalType::Pty { resources: PtyResources::Active(pty_tx), .. } = &self.kind {
                     pty_tx.resize(new_bounds);
                 }
 
@@ -1234,9 +1213,7 @@ impl Terminal {
                 if columns_changed {
                     self.reset_cwd_history();
                 }
-                // If there are matches we need to emit a wake up event to
-                // invalidate the matches and recalculate their locations
-                // in the new terminal layout
+                // Matches must be recalculated for the new layout.
                 if !self.matches.is_empty() {
                     cx.emit(Event::Wakeup);
                 }
@@ -1351,7 +1328,7 @@ impl Terminal {
             if let Some(path) = maybe_url_or_path.strip_prefix("file://") {
                 let decoded_path = percent_encoding::percent_decode_str(path)
                     .decode_utf8()
-                    .map_or_else(|_| path.to_owned(), |x| x.into_owned());
+                    .map_or_else(|_| path.to_owned(), Cow::into_owned);
 
                 MaybeNavigationTarget::PathLike(PathLikeTarget { maybe_path: decoded_path, working_directory })
             } else {
@@ -1422,10 +1399,6 @@ impl Terminal {
     pub fn viewport_lines(&self) -> usize {
         screen_lines(&self.term.lock_unfair())
     }
-
-    //To test:
-    //- Activate match on terminal (scrolling and selection)
-    //- Editor search snapping behavior
 
     pub fn activate_match(&mut self, index: usize) {
         if let Some(search_match) = self.matches.get(index).copied() {
@@ -1525,7 +1498,7 @@ impl Terminal {
     /// (This is a no-op for display-only terminals.)
     fn write_to_pty(&self, input: impl Into<Cow<'static, [u8]>>) {
         let input = input.into();
-        if let TerminalType::Pty { resources: PtyResources::Active(pty_tx), .. } = &self.terminal_type {
+        if let TerminalType::Pty { resources: PtyResources::Active(pty_tx), .. } = &self.kind {
             if log::log_enabled!(log::Level::Debug) {
                 if let Ok(str) = str::from_utf8(&input) {
                     log::debug!("Writing to PTY: {str:?}");
@@ -1741,12 +1714,8 @@ impl Terminal {
     pub fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
         let position = e.position - self.last_content.terminal_bounds.bounds.origin;
         if self.mouse_mode(e.modifiers.shift) {
-            // A ctrl/cmd press on a link suppressed its button-press report in
-            // `mouse_down`. Since the app never saw the press, we must swallow
-            // the whole gesture rather than forward later motion/release
-            // reports, which would be a press-less (malformed) sequence.
-            // `mouse_up` resolves it: release on the same link opens it,
-            // otherwise the gesture is dropped.
+            // The press on a link was not reported to the app, so swallow the whole gesture
+            // rather than send a press-less sequence; `mouse_up` opens the link or drops it.
             if self.mouse_down_hyperlink.is_none() {
                 let (point, side) =
                     grid_point_and_side(position, self.last_content.terminal_bounds, self.last_content.display_offset);
@@ -1833,8 +1802,7 @@ impl Terminal {
                 self.mouse_down_hyperlink = None;
             }
 
-            // Ignore tiny pointer movements so that a click that jitters by a
-            // pixel or two (e.g. the window-focusing click) does not begin a
+            // Ignore jitter so a click (e.g. the window-focusing one) does not begin a
             // selection. Mirrors the drag threshold used by gpui's `div`.
             if self.selection_phase != SelectionPhase::Selecting
                 && let Some(mouse_down_position) = self.mouse_down_position
@@ -1914,9 +1882,8 @@ impl Terminal {
                     // Shift+click extends the existing selection to this point.
                     self.events.push_back(InternalEvent::UpdateSelection(position));
                 } else {
-                    // With no selection yet, Shift is the escape hatch for
-                    // selecting text while an app has mouse tracking enabled,
-                    // so anchor a selection here for the drag to extend.
+                    // Shift selects text while an app tracks the mouse, so anchor a
+                    // selection here for the drag to extend.
                     self.events.push_back(InternalEvent::SetSelection(Some(Selection::new(
                         SelectionType::Simple,
                         point,
@@ -2058,7 +2025,7 @@ impl Terminal {
 
     /// The working directory of the shell or program connected to the PTY.
     pub fn working_directory(&self) -> Option<PathBuf> {
-        match &self.terminal_type {
+        match &self.kind {
             TerminalType::Pty { info, .. } => info.current.read().as_ref().map(|process| process.cwd.clone()),
             TerminalType::DisplayOnly => None,
         }
@@ -2066,7 +2033,7 @@ impl Terminal {
 
     /// Whether an unfinished task or a foreground job of the shell runs here.
     pub fn has_running_process(&self) -> bool {
-        match (&self.task, &self.terminal_type) {
+        match (&self.task, &self.kind) {
             (Some(task), _) => task.status == TaskStatus::Running,
             (None, TerminalType::Pty { info, .. }) => info.has_foreground_job(),
             (None, TerminalType::DisplayOnly) => false,
@@ -2118,7 +2085,7 @@ impl Terminal {
                     task_state.spawned_task.full_label.clone()
                 }
             }
-            None => self.title_override.clone().unwrap_or_else(|| match &self.terminal_type {
+            None => self.title_override.clone().unwrap_or_else(|| match &self.kind {
                 TerminalType::Pty { info, .. } => info.current.read().as_ref().map_or_else(
                     || "Terminal".to_owned(),
                     |fpi| {
@@ -2147,13 +2114,9 @@ impl Terminal {
         }
     }
 
-    /// Releases live PTY resources, including the parse buffer used by
-    /// [`Terminal::write_output`], while retaining process metadata and buffered
-    /// output.
-    ///
-    /// Calling this method after the resources have already been released is a no-op.
+    /// Keeps process metadata and buffered output; a no-op once released.
     fn release_pty_resources(&mut self) {
-        let TerminalType::Pty { resources, info } = &mut self.terminal_type else {
+        let TerminalType::Pty { resources, info } = &mut self.kind else {
             return;
         };
         let PtyResources::Active(pty_tx) = mem::replace(resources, PtyResources::Released) else {
@@ -2178,7 +2141,7 @@ impl Terminal {
     }
 
     pub fn pid_getter(&self) -> Option<&ProcessIdGetter> {
-        match &self.terminal_type {
+        match &self.kind {
             TerminalType::Pty { info, .. } => Some(info.pid_getter()),
             TerminalType::DisplayOnly => None,
         }
@@ -2208,11 +2171,8 @@ impl Terminal {
             self.child_exited = Some(e);
         }
         let Some(task) = &mut self.task else {
-            // For interactive shells (no task), we need to differentiate:
-            // 1. User-initiated exits (typed "exit", Ctrl+D, etc.) - always close,
-            //    even if the shell exits with a non-zero code (e.g. after `false`).
-            // 2. Shell spawn failures (bad $SHELL) - don't close, so the user sees
-            //    the error. Spawn failures never receive keyboard input.
+            // Close on any user-initiated exit, even non-zero, but keep a shell that failed to
+            // spawn (it never got keyboard input) open so the user sees the error.
             let should_close =
                 if self.keyboard_input_sent { true } else { self.child_exited.is_none_or(|e| e.code() == Some(0)) };
             if should_close {
@@ -2254,12 +2214,8 @@ impl Terminal {
     }
 }
 
-/// Converts bare LFs into CRLFs so output captured from a pipe (rather than a
-/// PTY) wraps correctly in Alacritty. A PTY's line discipline performs this
-/// `ONLCR` translation for us; piped output (e.g. `ls` run outside a PTY) only
-/// emits `\n`, which moves Alacritty's cursor down without returning it to
-/// column zero and makes the rendered output look misaligned. Alacritty has no
-/// setting for this, so we insert a `\r` before each `\n` that lacks one.
+/// Piped output lacks a PTY's `ONLCR` translation, so a bare `\n` would not return
+/// Alacritty's cursor to column zero; Alacritty has no setting for this.
 fn convert_lf_to_crlf(bytes: &[u8], previous_byte_was_cr: &mut bool) -> Vec<u8> {
     let mut converted = Vec::with_capacity(bytes.len());
     for &byte in bytes {
@@ -2272,9 +2228,8 @@ fn convert_lf_to_crlf(bytes: &[u8], previous_byte_was_cr: &mut bool) -> Vec<u8> 
     converted
 }
 
-/// Owns a non-PTY task subprocess and the background task pumping its output
-/// into the terminal emulator. Used by headless hosts (e.g. the eval CLI) where
-/// PTY allocation fails with `ENOTTY`. Dropping this kills the child.
+/// For headless hosts where PTY allocation fails with `ENOTTY`. Dropping this
+/// kills the child.
 struct SubprocessHandle {
     child: Arc<parking_lot::Mutex<Option<Child>>>,
     _reader: Task<()>,
@@ -2288,14 +2243,12 @@ impl SubprocessHandle {
     }
 }
 
-/// Spawns `program`/`args` as a plain subprocess with piped stdout/stderr and
-/// drives its output into `term`, mirroring what the Alacritty event loop does
-/// for a PTY but without one. Used when [`HeadlessTerminal`] is enabled.
+/// Mirrors what the Alacritty event loop does for a PTY, without one.
 fn spawn_task_subprocess(
-    program: String,
-    args: Vec<String>,
-    env: FxHashMap<String, String>,
-    working_directory: Option<PathBuf>,
+    program: &str,
+    args: &[String],
+    env: &FxHashMap<String, String>,
+    working_directory: Option<&Path>,
     term: Arc<AlacrittyTermLock>,
     events_tx: UnboundedSender<PtyEvent>,
     executor: &BackgroundExecutor,
@@ -2304,10 +2257,10 @@ fn spawn_task_subprocess(
 
     use futures::io::AsyncReadExt as _;
 
-    let mut command = gpui_util::new_std_command(&program);
-    command.args(&args);
-    command.envs(&env);
-    if let Some(directory) = &working_directory {
+    let mut command = gpui_util::new_std_command(program);
+    command.args(args);
+    command.envs(env);
+    if let Some(directory) = working_directory {
         command.current_dir(directory);
     }
 
@@ -2403,9 +2356,9 @@ fn content_index_for_mouse(pos: GpuiPoint<Pixels>, terminal_bounds: &TerminalBou
     clamped_row * terminal_bounds.num_columns() + clamped_col
 }
 
-/// Converts an 8 bit ANSI color to its GPUI equivalent.
-/// Accepts `usize` for compatibility with the `alacritty::Colors` interface,
-/// Other than that use case, should only be called with values in the `[0,255]` range.
+/// Takes `usize` for the `alacritty::Colors` interface; otherwise only call it
+/// with values in `[0, 255]`.
+#[expect(clippy::match_same_arms, reason = "ANSI index to color lookup table")]
 pub fn get_color_at_index(index: usize, theme: &Theme) -> Hsla {
     let colors = theme.colors();
 
@@ -2463,17 +2416,7 @@ pub fn get_color_at_index(index: usize, theme: &Theme) -> Hsla {
     }
 }
 
-/// Generates the RGB channels in [0, 5] for a given index into the 6x6x6 ANSI color cube.
-///
-/// See: [8 bit ANSI color](https://en.wikipedia.org/wiki/ANSI_escape_code#8-bit).
-///
-/// Wikipedia gives a formula for calculating the index for a given color:
-///
-/// ```text
-/// index = 16 + 36 × r + 6 × g + b (0 ≤ r, g, b ≤ 5)
-/// ```
-///
-/// This function does the reverse, calculating the `r`, `g`, and `b` components from a given index.
+/// Inverse of `index = 16 + 36 × r + 6 × g + b` for the 6x6x6 ANSI color cube.
 const fn rgb_for_index(i: u8) -> (u8, u8, u8) {
     let i = i - 16;
     let r = (i - (i % 36)) / 36;

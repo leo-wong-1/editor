@@ -303,6 +303,17 @@ from the installed app only resolve the panic location itself.
   effect at launch, and there is no layout-change notification. Switching
   layouts needs a restart for shortcuts to follow the new layout. Input methods
   are unaffected. The layout is not exposed to the app or to key contexts.
+- Cmd shortcuts by layout (qwerty key: plain / cmd / cmd-shift) must stay:
+  Armenian `s`: ս / cmd-s / cmd-shift-s (non-ASCII layout uses the cmd layout);
+  Dvorak+QWERTY `s`: o / cmd-s / cmd-shift-s; Ukrainian+QWERTY `s`: с / cmd-s /
+  cmd-shift-s; Czech `7`: ý / cmd-ý / cmd-7; Norwegian `7`: 7 / cmd-7 / cmd-/;
+  Russian `7`: 7 / cmd-7 / cmd-&; German `;`: ö / cmd-ö / cmd-Ö.
+- Key handling with IME must keep: multi-key bindings (`j j`) still insert
+  `j k` when they don't match, and with Japanese Romaji `j i` gives じ; IME
+  doesn't eat `j`/`k` in the terminal; `alt-t` reaches its binding; Brazilian
+  dead keys (`" space`, `" backspace`, `" "`, `" up`, `" cmd-down`) unmark or
+  delete the marked quote as macOS does; Czech `option-4` reaches bindings;
+  Japanese `a i left down up enter enter` commits 愛; the emoji picker types.
 - GPUI's platform traits carry only what macOS implements: no anchored popup
   window kind, jump list, async clipboard read, missing-glyph reporting, font
   prewarming, GPU specs, or timer-resolution hook.

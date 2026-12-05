@@ -1,7 +1,5 @@
-//! Go to definition and find references in file revisions. Language servers
-//! only know the project as it is now, so a revision asks them through the
-//! file's current version: at the same spot when the line is unchanged since
-//! the revision, otherwise by the name under the cursor.
+//! Language servers only know the project as it is now, so a revision asks through the
+//! current file: same spot when the line is unchanged, else by the name under the cursor.
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -49,6 +47,7 @@ use text::BufferId;
 use text::OffsetRangeExt as _;
 use text::ToOffset as _;
 use text::ToPoint as _;
+use worktree::Entry;
 
 /// The project path of `repo_path` while it is still a file in the project.
 pub(crate) fn project_file_path(
@@ -60,12 +59,11 @@ pub(crate) fn project_file_path(
     repository
         .read(cx)
         .repo_path_to_project_path(repo_path, cx)
-        .filter(|project_path| project.read(cx).entry_for_path(project_path, cx).is_some_and(|entry| entry.is_file()))
+        .filter(|project_path| project.read(cx).entry_for_path(project_path, cx).is_some_and(Entry::is_file))
 }
 
-/// The project's semantics for a commit's file revisions, in its diff and
-/// revision tabs, with definitions looked up through each revision's file in
-/// the project (if it still is).
+/// Definitions are looked up through each revision's file in the project, if it
+/// still exists.
 pub(crate) struct RevisionSemanticsProvider {
     project: WeakEntity<Project>,
     repository: WeakEntity<Repository>,

@@ -178,7 +178,7 @@ pub(crate) struct TerminalView {
     rename_editor: Option<Entity<Editor>>,
     rename_editor_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
-    _terminal_subscriptions: Vec<Subscription>,
+    terminal_subscriptions: Vec<Subscription>,
 }
 
 #[derive(Debug)]
@@ -242,7 +242,7 @@ impl TerminalView {
             rename_editor: None,
             rename_editor_subscription: None,
             _subscriptions: subscriptions,
-            _terminal_subscriptions: terminal_subscriptions,
+            terminal_subscriptions,
         }
     }
 
@@ -527,9 +527,7 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// Specific handler for the [`editor::actions::Copy`] action in order for
-    /// the `Edit > Copy` menu item to not be disabled, as the app expects a
-    /// handler for this action in order to enable/disable the menu item.
+    /// The `Edit > Copy` menu item is enabled only when this action has a handler.
     fn editor_copy(&mut self, _: &editor::actions::Copy, window: &mut Window, cx: &mut Context<Self>) {
         self.copy(&Copy, window, cx);
     }
@@ -555,9 +553,7 @@ impl TerminalView {
         }
     }
 
-    /// Specific handler for the [`editor::actions::Paste`] action in order for
-    /// the `Edit > Paste` menu item to not be disabled, as the app expects a
-    /// handler for this action in order to enable/disable the menu item.
+    /// The `Edit > Paste` menu item is enabled only when this action has a handler.
     fn editor_paste(&mut self, _: &editor::actions::Paste, window: &mut Window, cx: &mut Context<Self>) {
         self.paste(&Paste, window, cx);
     }
@@ -687,7 +683,7 @@ impl TerminalView {
     }
 
     fn set_terminal(&mut self, terminal: Entity<Terminal>, window: &Window, cx: &mut Context<TerminalView>) {
-        self._terminal_subscriptions = subscribe_for_terminal_events(&terminal, self.workspace.clone(), window, cx);
+        self.terminal_subscriptions = subscribe_for_terminal_events(&terminal, self.workspace.clone(), window, cx);
         self.terminal = terminal;
     }
 
@@ -705,11 +701,8 @@ impl TerminalView {
             })
     }
 
-    /// Attempts to process a keystroke in the terminal. Returns true if handled.
-    ///
-    /// In vi mode, explicitly triggers a re-render because vi navigation (like j/k)
-    /// updates the cursor locally without sending data to the shell, so there's no
-    /// shell output to automatically trigger a re-render.
+    /// Vi navigation moves the cursor locally with no shell output to trigger a
+    /// re-render, so vi mode requests one explicitly.
     fn process_keystroke(&self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
         let (handled, vi_mode_enabled) = self.terminal.update(cx, |term, _| {
             (term.try_keystroke(keystroke, TerminalSettings::get().option_as_meta), term.vi_mode_enabled())
@@ -954,7 +947,7 @@ impl Render for TerminalView {
                             terminal_handle,
                             terminal_view_handle,
                             self.workspace.clone(),
-                            self.focus_handle.clone(),
+                            &self.focus_handle,
                             focused,
                             self.should_show_cursor(focused, cx),
                         ),
@@ -1125,8 +1118,7 @@ impl Item for TerminalView {
 
                 let workspace = workspace.downgrade();
                 let terminal_panel = terminal_panel.downgrade();
-                // Defer the split and move to avoid a re-entrancy panic: the pane
-                // may be the one currently being updated, and moving the item
+                // Deferred, as the pane may be the one being updated and moving the item
                 // updates it.
                 window
                     .spawn(cx, async move |cx| {
@@ -1313,9 +1305,7 @@ impl SearchableItem for TerminalView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
-        // Selection head might have a value if there's a selection that isn't
-        // associated with a match. Therefore, if there are no matches, we should
-        // report None, no matter the state of the terminal
+        // The selection head may exist without a match, so report None without matches.
 
         if matches.is_empty() {
             None
@@ -1389,6 +1379,6 @@ fn first_project_directory(workspace: &Workspace, cx: &App) -> Option<PathBuf> {
         Some(worktree_path.to_path_buf())
     } else {
         // If worktree is a file, return its parent directory
-        worktree_path.parent().map(|x| x.to_path_buf())
+        worktree_path.parent().map(Path::to_path_buf)
     }
 }

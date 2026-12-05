@@ -137,7 +137,7 @@ impl GitPanel {
                 this.update(cx, |this, cx| {
                     stash_task
                         .map_err(|e| {
-                            this.show_error_toast("stash pop", e, cx);
+                            this.show_error_toast("stash pop", &e, cx);
                         })
                         .ok();
                     cx.notify();
@@ -161,7 +161,7 @@ impl GitPanel {
                 this.update(cx, |this, cx| {
                     stash_task
                         .map_err(|e| {
-                            this.show_error_toast("stash apply", e, cx);
+                            this.show_error_toast("stash apply", &e, cx);
                         })
                         .ok();
                     cx.notify();
@@ -211,7 +211,7 @@ impl GitPanel {
                 this.update(cx, |this, cx| {
                     stash_task
                         .map_err(|e| {
-                            this.show_error_toast(kind.error_action(), e, cx);
+                            this.show_error_toast(kind.error_action(), &e, cx);
                         })
                         .ok();
                     cx.notify();

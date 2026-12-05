@@ -450,6 +450,56 @@ impl EditorElement {
             horizontal_offset: Pixels,
         }
 
+        fn draw_occluder(width: Pixels, origin: gpui::Point<Pixels>, window: &mut Window, cx: &mut App) {
+            let mut occlusion =
+                div().size_full().occlude().on_mouse_move(|_, _, cx| cx.stop_propagation()).into_any_element();
+            occlusion.layout_as_root(size(width, HOVER_POPOVER_GAP).into(), window, cx);
+            window.defer_draw(occlusion, origin, 2, None);
+        }
+
+        fn place_popovers_above(
+            hovered_point: gpui::Point<Pixels>,
+            measured_hover_popovers: Vec<MeasuredHoverPopover>,
+            window: &mut Window,
+            cx: &mut App,
+        ) {
+            let mut current_y = hovered_point.y;
+            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
+                let size = popover.size;
+                let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y - size.height);
+
+                window.defer_draw(popover.element, popover_origin, 2, None);
+                if position.is_first() || !position.is_last() {
+                    let origin = point(popover_origin.x, popover_origin.y - HOVER_POPOVER_GAP);
+                    draw_occluder(size.width, origin, window, cx);
+                }
+
+                current_y = popover_origin.y - HOVER_POPOVER_GAP;
+            }
+        }
+
+        fn place_popovers_below(
+            hovered_point: gpui::Point<Pixels>,
+            measured_hover_popovers: Vec<MeasuredHoverPopover>,
+            line_height: Pixels,
+            window: &mut Window,
+            cx: &mut App,
+        ) {
+            let mut current_y = hovered_point.y + line_height;
+            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
+                let size = popover.size;
+                let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y);
+
+                window.defer_draw(popover.element, popover_origin, 2, None);
+                if position.is_first() || !position.is_last() {
+                    let origin = point(popover_origin.x, popover_origin.y + size.height);
+                    draw_occluder(size.width, origin, window, cx);
+                }
+
+                current_y = popover_origin.y + size.height + HOVER_POPOVER_GAP;
+            }
+        }
+
         let max_size = size(
             (120. * em_width) // Default size
                 .min(hitbox.size.width / 2.) // Shrink to half of the editor width
@@ -509,56 +559,6 @@ impl EditorElement {
                 MeasuredHoverPopover { element: hover_popover, size, horizontal_offset }
             })
             .collect::<Vec<_>>();
-
-        fn draw_occluder(width: Pixels, origin: gpui::Point<Pixels>, window: &mut Window, cx: &mut App) {
-            let mut occlusion =
-                div().size_full().occlude().on_mouse_move(|_, _, cx| cx.stop_propagation()).into_any_element();
-            occlusion.layout_as_root(size(width, HOVER_POPOVER_GAP).into(), window, cx);
-            window.defer_draw(occlusion, origin, 2, None);
-        }
-
-        fn place_popovers_above(
-            hovered_point: gpui::Point<Pixels>,
-            measured_hover_popovers: Vec<MeasuredHoverPopover>,
-            window: &mut Window,
-            cx: &mut App,
-        ) {
-            let mut current_y = hovered_point.y;
-            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
-                let size = popover.size;
-                let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y - size.height);
-
-                window.defer_draw(popover.element, popover_origin, 2, None);
-                if position.is_first() || !position.is_last() {
-                    let origin = point(popover_origin.x, popover_origin.y - HOVER_POPOVER_GAP);
-                    draw_occluder(size.width, origin, window, cx);
-                }
-
-                current_y = popover_origin.y - HOVER_POPOVER_GAP;
-            }
-        }
-
-        fn place_popovers_below(
-            hovered_point: gpui::Point<Pixels>,
-            measured_hover_popovers: Vec<MeasuredHoverPopover>,
-            line_height: Pixels,
-            window: &mut Window,
-            cx: &mut App,
-        ) {
-            let mut current_y = hovered_point.y + line_height;
-            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
-                let size = popover.size;
-                let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y);
-
-                window.defer_draw(popover.element, popover_origin, 2, None);
-                if position.is_first() || !position.is_last() {
-                    let origin = point(popover_origin.x, popover_origin.y + size.height);
-                    draw_occluder(size.width, origin, window, cx);
-                }
-
-                current_y = popover_origin.y + size.height + HOVER_POPOVER_GAP;
-            }
-        }
 
         let intersects_menu = |bounds: Bounds<Pixels>| -> bool {
             context_menu_layout.as_ref().is_some_and(|menu| bounds.intersects(&menu.bounds))

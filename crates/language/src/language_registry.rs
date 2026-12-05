@@ -191,8 +191,8 @@ impl LanguageRegistry {
     pub fn update_lsp_binary_status_for_entity(
         &self,
         source: EntityId,
-        server_name: LanguageServerName,
-        status: BinaryStatus,
+        server_name: &LanguageServerName,
+        status: &BinaryStatus,
     ) {
         self.lsp_binary_status_tx.send(Some(source), server_name, status);
     }
@@ -227,9 +227,7 @@ fn find_for_file(
     content: Option<&Rope>,
     user_file_types: Option<&UserFileTypes>,
 ) -> Option<Arc<Language>> {
-    // `Path.extension()` returns None for files with a leading '.'
-    // and no other extension which is not the desired behavior here,
-    // as we want `.zshrc` to result in extension being `Some("zshrc")`
+    // `Path::extension()` is None for `.zshrc`; we want `Some("zshrc")`.
     let extension = filename.and_then(|filename| filename.split('.').next_back());
     let path_suffixes = [extension, filename]
         .into_iter()
@@ -375,7 +373,7 @@ impl ServerStatusSender {
         (rx, subscription)
     }
 
-    fn send(&self, source: Option<EntityId>, name: LanguageServerName, status: BinaryStatus) {
+    fn send(&self, source: Option<EntityId>, name: &LanguageServerName, status: &BinaryStatus) {
         let mut state = self.state.lock();
         state.txs.retain(|_, tx| tx.unbounded_send((source, name.clone(), status.clone())).is_ok());
     }

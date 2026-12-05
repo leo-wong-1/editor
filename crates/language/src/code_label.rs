@@ -51,7 +51,8 @@ pub struct CodeLabel {
 
 impl CodeLabel {
     pub fn plain(text: String, filter_text: Option<&str>) -> Self {
-        Self::filtered(text.clone(), text.len(), filter_text, Vec::new())
+        let len = text.len();
+        Self::filtered(text, len, filter_text, Vec::new())
     }
 
     pub fn filtered(

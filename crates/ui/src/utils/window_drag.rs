@@ -13,9 +13,8 @@ thread_local! {
     static WINDOW_MOVE_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Makes `element` behave like a titlebar: dragging from it moves the window,
-/// and a double click zooms or minimises it as the OS is set up to. Children
-/// that handle the mouse themselves must stop mouse-down propagation.
+/// Dragging moves the window and a double click zooms or minimises it per OS setting. Children that
+/// handle the mouse themselves must stop mouse-down propagation.
 pub fn window_drag_area(element: Stateful<Div>) -> Stateful<Div> {
     element
         .window_control_area(WindowControlArea::Drag)

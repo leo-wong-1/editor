@@ -52,14 +52,14 @@ use super::rendered_index_for_source_index;
 use super::rendered_text::push_source_mappings;
 use super::source_range_for_rendered;
 
+#[derive(Clone, Copy)]
 pub(crate) struct MetadataCellStyle {
     pub(crate) row_index: usize,
     pub(crate) is_key: bool,
 }
 
-/// Maximum number of nested containers. Deeper containers are folded into the
-/// innermost one, so pathological input (e.g. thousands of `>`) cannot overflow
-/// the stack during layout, prepaint and paint, which recurse per element.
+/// Deeper containers fold into the innermost one, so pathological input (thousands of `>`)
+/// cannot overflow the stack in layout, prepaint and paint, which recurse per element.
 const MAX_DIV_DEPTH: usize = 64;
 
 pub(crate) struct MarkdownElementBuilder {
@@ -278,9 +278,8 @@ impl MarkdownElementBuilder {
         let table_cell_alignment = self.table.in_cell.then(|| self.table.current_cell_alignment());
         self.modify_current_div(|el| {
             let el = el.flex().flex_row().flex_wrap();
-            // Table cells center their content vertically and apply column alignment via a
-            // column-direction container. Switching it to a row moves those axes, so the
-            // alignment has to be restated for the row.
+            // Cells align via a column-direction container; switching it to a row swaps the axes,
+            // so the alignment has to be restated for the row.
             if let Some(alignment) = table_cell_alignment {
                 let el = el.items_center().content_center();
                 match alignment {

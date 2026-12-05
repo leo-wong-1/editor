@@ -143,9 +143,8 @@ actions!(
     ]
 );
 
-/// Describes which ref to base a new git worktree on. The worktree is
-/// always created in a detached HEAD state; users can opt into creating
-/// a branch afterwards from the worktree itself.
+/// The worktree is always created detached; a branch can be created afterwards
+/// from the worktree itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum NewWorktreeBranchTarget {
     /// Create a detached worktree from the current HEAD.
@@ -187,8 +186,6 @@ gpui::action!(git, OpenWorktreeInNewWindow, no_build);
 /// Renames a git branch.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct RenameBranch {
-    /// The branch to rename.
-    ///
     /// Default: the current branch.
     branch: Option<String>,
 }

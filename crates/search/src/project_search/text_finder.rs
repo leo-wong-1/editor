@@ -99,9 +99,8 @@ impl TextFinder {
         })
     }
 
-    /// Transition this text finder into a project search tab, carrying over the
-    /// current results (and any in-progress search stream) instead of re-running
-    /// the search. Inverse of [`Self::open_from_project_search`].
+    /// Carries over the current results and any in-progress search stream instead
+    /// of re-running the search.
     fn switch_to_project_search(&mut self, _: &ToProjectSearch, window: &mut Window, cx: &mut Context<Self>) {
         let picker = Entity::clone(&self.picker);
         let workspace = self.weak_workspace(cx);
@@ -204,14 +203,8 @@ impl TextFinder {
         Self::active_item_query(workspace, window, cx)
     }
 
-    /// The query to seed from the focused or active item, if any.
-    ///
-    /// The focused pane's item is consulted before the active center pane's, so invoking the
-    /// finder from a dock (e.g. with a selection in the terminal) seeds from that item even when
-    /// an editor with its own selection is active in the center — the selection the user made
-    /// last is the one next to the focus. When the focused item has nothing to offer (say, a
-    /// focused terminal without a selection), the center item is tried so an editor selection
-    /// still seeds.
+    /// The focused pane's item is tried before the active center item, so the selection made
+    /// last, next to the focus, wins; the center item still seeds when the focused one can't.
     fn active_item_query(workspace: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> Option<QuerySeed> {
         let focused_item = workspace.focused_pane(window, cx).read(cx).active_item();
         let active_item = workspace.active_item(cx).filter(|active| match &focused_item {
@@ -225,12 +218,8 @@ impl TextFinder {
             .find_map(|item| Self::item_query(workspace, item.as_ref(), window, cx))
     }
 
-    /// The query to seed from one item, if any.
-    ///
-    /// Only an explicit selection seeds from the item; the bare word under the cursor is
-    /// ignored. Confirming a match jumps to (and places the cursor on) it, so seeding from the
-    /// cursor on reopen would clobber the search you were in the middle of, whereas a deliberate
-    /// selection (e.g. a double-click) is a clear signal to search for that text.
+    /// Only an explicit selection seeds, not the word under the cursor: confirming a match
+    /// moves the cursor onto it, so seeding from it on reopen would clobber the search.
     fn item_query(
         workspace: &Workspace,
         item: &dyn ItemHandle,

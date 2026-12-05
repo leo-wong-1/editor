@@ -184,8 +184,7 @@ impl<'a, T: 'static> Context<'a, T> {
         subscription
     }
 
-    /// Arrange for the given function to be invoked whenever the application is quit.
-    /// The future returned from this callback will be polled for up to [crate::SHUTDOWN_TIMEOUT] until the app fully quits.
+    /// The returned future is polled for up to [crate::SHUTDOWN_TIMEOUT] before the app fully quits.
     #[track_caller]
     pub fn on_app_quit<Fut>(&self, mut on_quit: impl FnMut(&mut T, &mut Context<T>) -> Fut + 'static) -> Subscription
     where
@@ -209,8 +208,7 @@ impl<'a, T: 'static> Context<'a, T> {
         self.app.notify(self.entity_state.entity_id);
     }
 
-    /// Spawn the future returned by the given function.
-    /// The function is provided a weak handle to the entity owned by this context and a context that can be held across await points.
+    /// The function gets a weak handle to this entity and a context that can be held across await points.
     /// The returned task must be held or detached.
     #[track_caller]
     #[inline(always)]
@@ -225,11 +223,7 @@ impl<'a, T: 'static> Context<'a, T> {
         self.app.spawn(async move |cx| f(this, cx).await)
     }
 
-    /// Convenience method for accessing view state in an event callback.
-    ///
-    /// Many GPUI callbacks take the form of `Fn(&E, &mut Window, &mut App)`,
-    /// but it's often useful to be able to access view state in these
-    /// callbacks. This method provides a convenient way to do so.
+    /// Adapts a `Fn(&E, &mut Window, &mut App)` callback to one that also gets this view's state.
     #[inline(always)]
     pub fn listener<E: ?Sized>(
         &self,
@@ -307,9 +301,6 @@ impl<'a, T: 'static> Context<'a, T> {
         self.new_observer(observed_id, Box::new(move |cx| invoke_observer_in(&observer, &observed, cx, &mut on_notify)))
     }
 
-    /// Subscribe to events emitted by another entity.
-    /// The entity to which you're subscribing must implement the [`EventEmitter`] trait.
-    /// The callback will be invoked with a reference to the current view, a handle to the emitting `Entity`, the event, a mutable reference to the `Window`, and the context for the entity.
     pub fn subscribe_in<Emitter, Evt>(
         &mut self,
         emitter: &Entity<Emitter>,
@@ -336,10 +327,7 @@ impl<'a, T: 'static> Context<'a, T> {
         )
     }
 
-    /// Register a callback to be invoked when the view is released.
-    ///
-    /// The callback receives a handle to the view's window. This handle may be
-    /// invalid, if the window was closed before the view was released.
+    /// The window handle passed to the callback may be invalid if the window closed before the view was released.
     pub fn on_release_in(
         &mut self,
         // lint: expect(module_cycle)
@@ -446,9 +434,7 @@ impl<'a, T: 'static> Context<'a, T> {
         subscription
     }
 
-    /// Register a listener to be called when the given focus handle or one of its descendants receives focus.
-    /// This does not fire if the given focus handle - or one of its descendants - was previously focused.
-    /// Returns a subscription and persists until the subscription is dropped.
+    /// Fires when focus enters the handle or its descendants from outside them; lives until the subscription drops.
     pub fn on_focus_in(
         &mut self,
         // lint: expect(module_cycle)
@@ -506,10 +492,8 @@ impl<'a, T: 'static> Context<'a, T> {
         subscription
     }
 
-    /// Register a listener to be called when nothing in the window has focus.
-    /// This typically happens when the node that was focused is removed from the tree,
-    /// and this callback lets you chose a default place to restore the users focus.
-    /// Returns a subscription and persists until the subscription is dropped.
+    /// Fires when nothing in the window has focus (typically the focused node was removed), so a default can be
+    /// refocused; lives until the subscription drops.
     pub fn on_focus_lost(
         &mut self,
         // lint: expect(module_cycle)
@@ -562,10 +546,7 @@ impl<'a, T: 'static> Context<'a, T> {
         subscription
     }
 
-    /// Schedule a future to be run asynchronously.
-    /// The given callback is invoked with a [`WeakEntity<V>`] to avoid leaking the entity for a long-running process.
-    /// It's also given an [`AsyncWindowContext`], which can be used to access the state of the entity across await points.
-    /// The returned future will be polled on the main thread.
+    /// The callback gets a [`WeakEntity<V>`] so long-running tasks don't leak the entity; runs on the main thread.
     #[track_caller]
     #[inline(always)]
     // lint: expect(module_cycle)
@@ -598,9 +579,8 @@ impl<'a, T: 'static> Context<'a, T> {
                 if view.upgrade().is_none() {
                     return false;
                 }
-                // If the window is unavailable (e.g. temporarily taken during a
-                // nested update, or already closed), skip this notification but
-                // keep the observer alive so it can fire on future changes.
+                // Window unavailable (taken during a nested update, or closed): skip this notification but keep
+                // the observer alive for future changes.
                 let Ok(entity_alive) =
                     // lint: expect(module_cycle)
                     window_handle.update(cx, |_, window, cx| view.update(cx, |view, cx| f(view, window, cx)).is_ok())
@@ -628,7 +608,6 @@ impl<'a, T: 'static> Context<'a, T> {
 }
 
 impl<T> Context<'_, T> {
-    /// Emit an event of the specified type, which can be handled by other entities that have subscribed via `subscribe` methods on their respective contexts.
     pub fn emit<Evt>(&mut self, event: Evt)
     where
         T: EventEmitter<Evt>,

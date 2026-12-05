@@ -53,7 +53,7 @@ use crate::head::Head;
 
 impl<D: PickerDelegate> Render for Picker<D> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().when(self.draws_own_container(), |this| this.elevation_3()).child(self.render_results(window, cx))
+        div().when(self.draws_own_container(), ui::StyledExt::elevation_3).child(self.render_results(window, cx))
     }
 }
 
@@ -64,7 +64,7 @@ static TABLES: Mutex<Option<HashMap<TypeId, &'static (dyn Any + Send + Sync)>>> 
 /// The table for `V`, built by `build` the first time it is asked for and leaked. Look it up once
 /// per view, not per frame.
 fn shared_table<V: 'static>(build: fn(&mut ActionTable<V>)) -> &'static ActionTable<V> {
-    let mut tables = TABLES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut tables = TABLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let table = *tables.get_or_insert_default().entry(TypeId::of::<V>()).or_insert_with(|| {
         let mut table = ActionTable::new();
         build(&mut table);
@@ -145,7 +145,7 @@ impl<D: PickerDelegate> Picker<D> {
         let aside = self.delegate.documentation_aside(window, cx);
 
         let editor_position = self.delegate.editor_position();
-        let picker_bounds = Rc::clone(&self.picker_bounds);
+        let picker_bounds = Rc::clone(&self.container_bounds);
         let max_height = self.shape.max_height(window);
         let fixed_height = self.shape.fixed_height;
 
@@ -246,7 +246,7 @@ impl<D: PickerDelegate> Picker<D> {
 
         if is_wide_window {
             let aside_index = self.delegate.documentation_aside_index();
-            let picker_bounds = self.picker_bounds.get();
+            let picker_bounds = self.container_bounds.get();
             let item_bounds = aside_index.and_then(|ix| self.item_bounds.borrow().get(&ix).copied());
 
             let item_position = match (picker_bounds, item_bounds) {

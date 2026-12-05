@@ -1,8 +1,5 @@
-//! The tokens of Mermaid's Chevrotain lexer for use case diagrams, and source positions for
-//! errors. Port of Pele's `src/diagrams/usecase/lexer.ts`.
-//!
-//! Offsets are UTF-8 bytes. Every character the lexer tests is ASCII, so a byte outside ASCII
-//! fails each test as a non-ASCII UTF-16 unit would. Positions in messages are UTF-16.
+//! Port of Pele's `src/diagrams/usecase/lexer.ts`, on UTF-8 offsets: every tested character is
+//! ASCII, so a non-ASCII byte fails as a UTF-16 unit would. Message positions are UTF-16.
 
 use super::tokens::T;
 use crate::error::Code;
@@ -170,14 +167,8 @@ fn lex_error(src: &str, offset: usize, length: usize) -> Error {
     error(src, Code::Syntax, message, offset)
 }
 
-/// Produces the tokens of Mermaid's Chevrotain lexer for use case diagrams: the first pattern in
-/// its list that matches wins, a keyword gives way to a longer identifier, and `json id@` and
-/// `<<` switch to modes that read a JSON object and a stereotype. Three `Eof` tokens end the
-/// list, for lookahead.
-///
-/// # Errors
-///
-/// Returns Mermaid's lexing error for an unclosed quoted string or an empty stereotype.
+/// As Mermaid's Chevrotain lexer: first match wins, keywords yield to longer identifiers.
+/// Three `Eof` tokens end the list, for lookahead.
 #[expect(clippy::many_single_char_names, reason = "mirrors Pele's tokenize")]
 pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, Error> {
     let b = src.as_bytes();

@@ -1,6 +1,5 @@
-//! Mindmaps: an indented outline of nodes around one root, drawn as branches to both sides or as
-//! an outline running down. Port of Pele's `src/diagrams/mindmap/index.ts`. Pele's
-//! `parser.ts` only forwards to the shared outline grammar, so [`parse`] calls it directly.
+//! Port of Pele's `src/diagrams/mindmap/index.ts`. Pele's `parser.ts` only forwards to the shared
+//! outline grammar, so [`parse`] calls it directly.
 
 mod db;
 mod render;
@@ -24,12 +23,7 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
 /// The parsed mindmap model: Pele's `MindmapDb`.
 pub(crate) use db::MindmapDb as Model;
 
-/// Parses preprocessed mindmap `source`, as Pele's `mindmap.parse` does. `title` comes from front
-/// matter.
-///
-/// # Errors
-///
-/// Returns a syntax error for input Mermaid rejects, and a semantic error for a second root.
+/// As Pele's `mindmap.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {
     let mut db = Model::default();
     db.title = title.map(str::to_owned);

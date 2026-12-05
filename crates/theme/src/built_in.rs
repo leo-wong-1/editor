@@ -1,3 +1,5 @@
+#![expect(clippy::unreadable_literal, reason = "hex colour literals read as #rrggbb")]
+
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;

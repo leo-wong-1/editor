@@ -90,9 +90,8 @@ impl LspAdapter for GoLspAdapter {
     ) -> Option<CodeLabel> {
         let label = &completion.label;
 
-        // Gopls returns nested fields and methods as completions.
-        // To syntax highlight these, combine their final component
-        // with their detail.
+        // Gopls returns nested fields and methods; highlight by combining the final component with
+        // the detail.
         let name_offset = label.rfind('.').unwrap_or(0);
 
         match completion.kind.zip(completion.detail.as_ref()) {
@@ -265,9 +264,8 @@ impl ContextProvider for GoContextProvider {
     }
 }
 
-/// The package clause, `go:generate` comments, the top-level test, example,
-/// benchmark, fuzz and `main` functions, testify suite methods, and `t.Run`
-/// calls named by a string literal, each with the function it is or is in.
+/// The package clause, `go:generate` comments, top-level test/example/benchmark/fuzz/`main`
+/// functions, testify suite methods and literal-named `t.Run` calls, each with its function.
 pub fn go_runnables(source: &str) -> Vec<FoundRunnable> {
     static SUBTEST: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"\.(Run)\(\s*("(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*func\(\w+ \*testing\.T\)"#).expect("valid regex")

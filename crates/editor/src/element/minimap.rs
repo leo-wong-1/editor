@@ -1,6 +1,4 @@
-//! The minimap: layout, painting and the markers (cursors, git hunks,
-//! highlights, diagnostics) drawn on it. It doubles as the editor's vertical
-//! scroll widget, since there's no vertical scrollbar.
+//! The minimap doubles as the editor's vertical scroll widget, since there's no vertical scrollbar.
 
 use std::cmp::Reverse;
 use std::ops::Range;
@@ -71,9 +69,8 @@ use crate::scroll::ScrollbarThumbState;
 type DrawnSelections = (Arc<[Selection<Anchor>]>, Option<Selection<Anchor>>);
 type HighlightRanges = Arc<[Range<Anchor>]>;
 
-/// What a minimap draws from its parent editor, as of the minimap's last
-/// render. The minimap view is cached and nothing notifies it, so its parent
-/// compares these every frame and has it rendered again when one changed.
+/// The minimap view is cached and never notified, so the parent compares these every frame and
+/// re-renders it on change.
 pub(crate) struct MinimapInputs {
     snapshot: DisplaySnapshot,
     selections: Option<DrawnSelections>,
@@ -112,10 +109,8 @@ fn same_background_highlights<F>(
         })
 }
 
-/// How long a minimap may show text older than its editor's. A change to the
-/// text or its highlighting lays out every minimap row again, and one
-/// keystroke brings several (the edit, the reparse, semantic tokens,
-/// diagnostics), so they are drawn together at most this often.
+/// A text change relays out every minimap row and one keystroke brings several (edit, reparse, tokens,
+/// diagnostics), so they are batched at most this often.
 const MINIMAP_CONTENT_REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Where a minimap stands on drawing its editor's changed text.
@@ -142,9 +137,7 @@ impl MinimapRefresh {
 }
 
 impl Editor {
-    /// Records what the minimap is about to draw from this editor and returns
-    /// whether it has to render: when `force`d, when anything but the text
-    /// changed, or when changed text is due ([`MinimapRefresh`]).
+    /// Renders when forced, when anything but text changed, or when changed text is due ([`MinimapRefresh`]).
     fn update_minimap_inputs(
         &mut self,
         snapshot: &DisplaySnapshot,
@@ -207,6 +200,10 @@ impl EditorElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<MinimapLayout> {
+        const MINIMAP_AXIS: ScrollbarAxis = ScrollbarAxis::Vertical;
+        // Required for the drop shadow to be visible
+        const PADDING_OFFSET: Pixels = px(4.);
+
         let minimap_editor = self.editor.read(cx).minimap().cloned()?;
 
         let active_editor = self.editor.read(cx).workspace().and_then(|ws| {
@@ -220,8 +217,6 @@ impl EditorElement {
         if !snapshot.mode.is_full() || minimap_width.is_zero() {
             return None;
         }
-
-        const MINIMAP_AXIS: ScrollbarAxis = ScrollbarAxis::Vertical;
 
         let ScrollbarLayoutInformation { editor_bounds, scroll_range, glyph_grid_cell } = scrollbar_layout_information;
 
@@ -281,9 +276,6 @@ impl EditorElement {
         if render {
             window.invalidate_cached_view(minimap_editor.entity_id());
         }
-
-        // Required for the drop shadow to be visible
-        const PADDING_OFFSET: Pixels = px(4.);
 
         let mut minimap = div()
             .size_full()
@@ -366,7 +358,7 @@ impl EditorElement {
             .iter()
             .chain(&fast_markers)
             .filter_map(|marker| {
-                let mut marker = marker.clone();
+                let mut marker = *marker;
                 marker.bounds.origin += origin;
                 marker.bounds.intersects(&bounds).then_some(marker)
             })
@@ -776,13 +768,8 @@ impl MinimapLayout {
         }
     }
 
-    /// How far the thumb moves on screen per scrolled editor line.
-    ///
-    /// The thumb moves along its oversized track, but the minimap content scrolls underneath
-    /// it at the same time (see [`Self::calculate_minimap_top_offset`]), so what we actually
-    /// see is the difference of the two. Returns `None` if the thumb can't move at all, e.g.
-    /// because the whole document fits into the editor or the thumb covers the entire minimap
-    /// (extremely unlikely, but may happen for very small editors that we currently allow).
+    /// The content scrolls under the thumb too, so visible motion is the difference of the two.
+    /// `None` when the thumb can't move (document fits, or thumb covers the whole minimap).
     fn thumb_pixels_per_editor_line(
         thumb_layout: &ScrollbarLayout,
         document_lines: f64,

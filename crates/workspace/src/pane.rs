@@ -455,10 +455,8 @@ impl fmt::Debug for Event {
     }
 }
 
-/// A container for 0 to many items that are open in the workspace.
-/// Treats all items uniformly via the [`ItemHandle`] trait, whether it's an editor, search results multibuffer, terminal or something else,
-/// responsible for managing item tabs, focus and zoom states and drag and drop features.
-/// Can be split, see `PaneGroup` for more details.
+/// Holds any [`ItemHandle`]s uniformly, managing tabs, focus, zoom and drag and drop; splits
+/// live in `PaneGroup`.
 pub struct Pane {
     #[allow(clippy::type_complexity)]
     alternate_file_items: (Option<Box<dyn WeakItemHandle>>, Option<Box<dyn WeakItemHandle>>),
@@ -487,9 +485,8 @@ pub struct Pane {
         Rc<dyn Fn(&mut Pane, &mut Window, &mut Context<Pane>) -> (Option<AnyElement>, Option<AnyElement>)>,
     #[allow(clippy::type_complexity)]
     render_tab_bar: Rc<dyn Fn(&mut Pane, &mut Window, &mut Context<Pane>) -> AnyElement>,
-    /// Window chrome the workspace puts at the start of this pane's tab bar
-    /// (traffic light room, project name, back/forward), if this is the pane
-    /// whose tab bar starts the window's top row.
+    /// Window chrome (traffic light room, project name, back/forward) for the pane whose tab bar
+    /// starts the window's top row.
     tab_bar_header: Option<AnyView>,
     /// Whether the tab bar is part of the window's top row, so its empty space
     /// moves the window like a titlebar.
@@ -513,7 +510,7 @@ pub struct Pane {
     has_preview: bool,
     pinned_tab_count: usize,
     zoom_out_on_close: bool,
-    /// If a certain project item wants to get recreated with specific data, it can persist its data before the recreation here.
+    /// Data a project item persists to be recreated with.
     pub project_item_restoration_data: FxHashMap<ProjectItemKind, Box<dyn Any + Send>>,
 }
 
@@ -592,6 +589,7 @@ pub struct DraggedTab {
 
 impl EventEmitter<Event> for Pane {}
 
+#[derive(Copy, Clone)]
 enum Side {
     Left,
     Right,
@@ -605,6 +603,7 @@ enum PinOperation {
 
 impl Pane {
     #[allow(clippy::type_complexity)]
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn new(
         workspace: WeakEntity<Workspace>,
         project: Entity<Project>,
@@ -696,12 +695,8 @@ impl Pane {
     }
 
     pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
-        // We not only check whether our focus handle contains focus, but also
-        // whether the active item might have focus, because we might have just activated an item
-        // that hasn't rendered yet.
-        // Before the next render, we might transfer focus
-        // to the item, and `focus_handle.contains_focus` returns false because the `active_item`
-        // is not hooked up to us in the dispatch tree.
+        // The active item may not be rendered or hooked into the dispatch tree yet, so check its
+        // focus too.
         self.focus_handle.contains_focused(window, cx)
             || self.active_item().is_some_and(|item| item.item_focus_handle(cx).contains_focused(window, cx))
     }
@@ -757,9 +752,8 @@ impl Pane {
         &self.activation_history
     }
 
-    /// Sets the window chrome at the start of the tab bar, whether the tab bar
-    /// is part of the window's top row, and the room kept before the tabs for
-    /// a window header overhanging the sidebar. Redraws only when one changes.
+    /// Also the room kept before the tabs for a header overhanging the sidebar; redraws only on
+    /// change.
     pub(crate) fn set_tab_bar_chrome(
         &mut self,
         header: Option<AnyView>,
@@ -903,9 +897,7 @@ impl Pane {
         }
     }
 
-    /// Marks the item with the given ID as the preview item.
-    ///
-    /// The old preview item (if there was one) is closed and its index is returned.
+    /// Returns the index of the closed old preview item, if any.
     pub(crate) fn replace_preview_item_id(
         &mut self,
         item_id: EntityId,
@@ -917,9 +909,7 @@ impl Pane {
         idx
     }
 
-    /// Marks the item with the given ID as the preview item.
-    ///
-    /// This is a low-level method. Prefer `unpreview_item_if_preview()` or `set_new_preview_item()`.
+    /// Low-level; prefer `unpreview_item_if_preview()` or `set_new_preview_item()`.
     pub(crate) fn set_preview_item_id(&mut self, item_id: Option<EntityId>) {
         let old_item_id = mem::replace(&mut self.preview_item_id, item_id);
         self.nav_history.set_preview_item(old_item_id, item_id);
@@ -950,7 +940,7 @@ impl Pane {
     pub(crate) fn open_item(
         &mut self,
         project_entry_id: Option<ProjectEntryId>,
-        project_path: ProjectPath,
+        project_path: &ProjectPath,
         focus_item: bool,
         allow_preview: bool,
         activate: bool,
@@ -974,7 +964,7 @@ impl Pane {
         } else {
             for (index, item) in self.items.iter().enumerate() {
                 if item.buffer_kind(cx) == ItemBufferKind::Singleton
-                    && item.project_path(cx).as_ref() == Some(&project_path)
+                    && item.project_path(cx).as_ref() == Some(project_path)
                 {
                     let item = item.boxed_clone();
                     existing_item = Some((index, item));
@@ -1559,9 +1549,7 @@ impl Pane {
         })
     }
 
-    // Usually when you close an item that has unsaved changes, we prompt you to
-    // save it. That said, if you still have the buffer open in a different pane
-    // we can close this one without fear of losing data.
+    // An item with unsaved changes still open in another pane can close here without losing data.
     pub fn skip_save_on_close(item: &dyn ItemHandle, workspace: &Workspace, cx: &App) -> bool {
         let mut dirty_project_item_ids = Vec::new();
         item.for_each_project_item(cx, &mut |project_item_id, project_item| {
@@ -1624,11 +1612,8 @@ impl Pane {
 
         items_to_close.sort_by_key(|item| {
             let path = item.project_path(cx);
-            // Put the currently active item at the end, because if the currently active item is not closed last
-            // closing the currently active item will cause the focus to switch to another item
-            // This will cause ed to expand the content of the currently active item
-            //
-            // Beyond that sort in order of project path, with untitled files and multibuffers coming last.
+            // Active item last, or closing it first switches focus and expands another item; then by
+            // project path, untitled files and multibuffers last.
             (active_item_id == Some(item.item_id()), path.is_none(), path)
         });
 
@@ -1940,7 +1925,7 @@ impl Pane {
                     let answer_task = pane.update_in(cx, |pane, window, cx| {
                         pane.save_modals_spawned.insert(item_id).then(|| {
                             pane.activate_item(item_ix, true, true, window, cx);
-                            let prompt = dirty_message_for(item.project_path(cx));
+                            let prompt = dirty_message_for(item.project_path(cx).as_ref());
                             window.prompt(PromptLevel::Warning, &prompt, None, &["Save", "Don't Save", "Cancel"])
                         })
                     })?;
@@ -2274,7 +2259,7 @@ impl Pane {
         let icon = if capability.editable() { item.tab_icon(window, cx) } else { Some(Icon::new(icons::FILE_LOCK)) }
             .map(|icon| icon.size(IconSize::Small).color(Color::Muted));
 
-        let indicator = render_item_indicator(item.boxed_clone(), cx);
+        let indicator = render_item_indicator(item, cx);
         let tab_tooltip_content = item.tab_tooltip_content(cx);
         let item_id = item.item_id();
         let is_first_item = ix == 0;
@@ -2302,8 +2287,7 @@ impl Pane {
                         if let Some((_, action)) =
                             extra_actions.into_iter().find(|(label, _)| label.as_ref() == "Rename")
                         {
-                            // Dispatch action directly through the focus handle to avoid
-                            // relay_action's intermediate focus step which can interfere
+                            // Dispatch directly: relay_action's intermediate focus step can interfere
                             // with inline editors.
                             let focus_handle = item_handle.item_focus_handle(cx);
                             focus_handle.dispatch_action(&*action, window, cx);
@@ -2448,7 +2432,7 @@ impl Pane {
                                         .detach_and_log_err(cx);
                                 })),
                         ))
-                        // We make this optional, instead of using disabled as to not overwhelm the context menu unnecessarily
+                        // Optional rather than disabled, to not crowd the context menu
                         .extend((has_multibuffer_items && !read_only_tabs).then(|| {
                             ContextMenuItem::Entry(
                                 ContextMenuEntry::new("Close Multibuffers")
@@ -2695,11 +2679,8 @@ impl Pane {
         move |el| el.rounded(crate::CARD_RADIUS).bg(bg).p(crate::CARD_INSET)
     }
 
-    /// Painted over the card's content: a card-coloured ring filling the
-    /// `CARD_INSET` padding whose inner edge is rounded concentric with the
-    /// card, so content painted into a corner (active line, minimap thumb, diff
-    /// backgrounds) is trimmed to the card's curve. The ring's outer radius
-    /// covers the content corners because `CARD_INSET >= radius * (1 - 1/sqrt 2)`.
+    /// A card-coloured ring in the `CARD_INSET` padding, rounded concentric with the card, trims
+    /// content painted into corners; it covers them as `CARD_INSET >= radius * (1 - 1/sqrt 2)`.
     fn card_corner_mask_style<E: Styled>(colors: &ThemeColors) -> impl FnOnce(E) -> E + use<E> {
         let bg = colors.editor_background;
         move |el| el.absolute().inset_0().rounded(crate::CARD_RADIUS).border(crate::CARD_INSET).border_color(bg)
@@ -2744,7 +2725,7 @@ impl Pane {
             .end_children(right_children)
             .children(pinned_tabs.len().ne(&0).then(|| {
                 let max_scroll = self.tab_bar_scroll_handle.max_offset().x;
-                // We need to check both because offset returns delta values even when the scroll handle is not scrollable
+                // Check both: offset reports deltas even when the handle is not scrollable
                 let is_scrolled = self.tab_bar_scroll_handle.offset().x < px(0.);
                 // Avoid flickering when max_offset is very small (< 2px).
                 // The border adds 1-2px which can push max_offset back to 0, creating a loop.
@@ -2977,7 +2958,7 @@ impl Pane {
                 cx.defer_in(window, move |workspace, window, cx| {
                     if let Some(project_path) = workspace.project().read(cx).path_for_entry(project_entry_id, cx) {
                         // lint: expect(module_cycle)
-                        let load_path_task = workspace.load_path(project_path.clone(), window, cx);
+                        let load_path_task = workspace.load_path(&project_path, window, cx);
                         cx.spawn_in(window, async move |workspace, cx| {
                             if let Some((project_entry_id, build_item)) =
                                 load_path_task.await.notify_workspace_async_err(workspace.clone(), cx)
@@ -2991,7 +2972,7 @@ impl Pane {
                                         let new_item_handle = to_pane.update(cx, |pane, cx| {
                                             pane.open_item(
                                                 project_entry_id,
-                                                project_path,
+                                                &project_path,
                                                 true,
                                                 false,
                                                 true,
@@ -3070,9 +3051,8 @@ impl Pane {
     }
 }
 
-/// Height of every standalone control on the window's top row, and the side
-/// of its square icon buttons: the header's text buttons and mode switch
-/// track, the tab bar ends, and pill tabs all share it.
+/// Shared by every standalone top-row control (header buttons, mode switch track, tab bar ends,
+/// pill tabs) and the side of its square icon buttons.
 pub const TOP_ROW_BUTTON_SIZE: Pixels = px(26.);
 
 /// An icon button for the window's top row: a 16px icon in a 26px square.
@@ -3084,9 +3064,8 @@ pub fn top_row_icon_button(id: impl Into<ElementId>, icon: SvgIcon) -> IconButto
         .height(TOP_ROW_BUTTON_SIZE.into())
 }
 
-/// The preview and Zoom buttons, shared by every pane tab bar so they look and
-/// behave the same everywhere. Zoom stays rightmost, so a hidden preview button
-/// doesn't move it. There are no split buttons: panes split by dragging a tab to an edge.
+/// Zoom stays rightmost, so a hidden preview button doesn't move it. No split buttons: panes
+/// split by dragging a tab to an edge.
 pub fn render_tab_bar_pane_buttons(pane: &Pane, cx: &mut Context<Pane>) -> Vec<AnyElement> {
     // lint: expect(module_cycle)
     let mut buttons: Vec<AnyElement> = preview::render_tab_bar_preview_button(pane, cx).into_iter().collect();
@@ -3116,9 +3095,8 @@ pub(crate) enum EmptyPaneHints {
     Terminal,
 }
 
-/// Rows of the empty pane's hints, top to bottom: id, label, icon, action.
-/// The "new" entry leads because a double click on a titlebar tab bar can't
-/// create one.
+/// Rows of (id, label, icon, action); "new" leads because a double click on a titlebar tab bar
+/// can't create one.
 fn empty_pane_hints(hints: EmptyPaneHints) -> Vec<(&'static str, &'static str, SvgIcon, Box<dyn Action>)> {
     let command_palette = ("empty-pane-command-palette", "Command Palette", icons::COMMAND, Toggle.boxed_clone());
     match hints {
@@ -3135,9 +3113,8 @@ fn empty_pane_hints(hints: EmptyPaneHints) -> Vec<(&'static str, &'static str, S
     }
 }
 
-/// Center (editor) panes get a "+" left of the shared buttons that opens an
-/// untitled file in the pane: a top-row tab bar's empty space acts as a
-/// titlebar, so a double click there can't create one.
+/// The "+" exists because a top-row tab bar's empty space acts as a titlebar, so a double click
+/// there can't create an untitled file.
 pub(crate) fn set_editor_tab_bar_buttons(pane: &mut Pane, cx: &mut Context<Pane>) {
     pane.set_render_tab_bar_buttons(cx, |pane, window, cx| {
         if !pane.has_focus(window, cx) {
@@ -3309,12 +3286,8 @@ fn add_actions(t: &mut ActionTable<Pane>) {
                     return cx.emit(project::Event::RevealInProjectPanel(entry_id));
                 }
 
-                // When no entry is found, which is the case when
-                // working with an unsaved buffer, or the worktree
-                // is not visible, for example, a file that doesn't
-                // belong to an open project, we can't reveal the
-                // entry but we still want to activate the project
-                // panel.
+                // No entry (unsaved buffer, or file outside the open project): still activate the
+                // project panel.
                 cx.emit(project::Event::ActivateProjectPanel);
             })
             .log_err();
@@ -3784,8 +3757,8 @@ impl NavHistoryState {
     }
 }
 
-fn dirty_message_for(buffer_path: Option<ProjectPath>) -> String {
-    let path = buffer_path.as_ref().and_then(|p| {
+fn dirty_message_for(buffer_path: Option<&ProjectPath>) -> String {
+    let path = buffer_path.and_then(|p| {
         let path = p.path.display();
         if path.is_empty() { None } else { Some(path) }
     });
@@ -3802,7 +3775,7 @@ pub fn tab_details(items: &[Box<dyn ItemHandle>], _window: &Window, cx: &App) ->
     disambiguate::compute_disambiguation_details(items, |item, detail| item.tab_content_text(detail, cx))
 }
 
-pub fn render_item_indicator(item: Box<dyn ItemHandle>, cx: &App) -> Option<Indicator> {
+pub fn render_item_indicator(item: &dyn ItemHandle, cx: &App) -> Option<Indicator> {
     let indicator_color = match (item.has_conflict(cx), item.is_dirty(cx)) {
         (true, _) => Color::Warning,
         (_, true) => Color::Accent,
@@ -3962,9 +3935,8 @@ mod tests {
 
     #[test]
     fn card_inset_covers_square_content_corners() {
-        // The corner mask's ring (outer radius CARD_RADIUS) must reach the
-        // content's square corner, which is (CARD_RADIUS - CARD_INSET) * sqrt 2
-        // from the shared curve centre.
+        // The mask ring (outer radius CARD_RADIUS) must reach the content's square corner,
+        // (CARD_RADIUS - CARD_INSET) * sqrt 2 from the shared curve centre.
         let inner = f32::from(crate::CARD_RADIUS - crate::CARD_INSET);
         assert!(inner * SQRT_2 <= f32::from(crate::CARD_RADIUS));
     }

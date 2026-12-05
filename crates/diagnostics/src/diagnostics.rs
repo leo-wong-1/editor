@@ -147,6 +147,7 @@ impl ProjectDiagnosticsEditor {
         workspace_actions.register_action(Self::deploy);
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(project_handle: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let project_event_subscription =
             cx.subscribe_in(&project_handle, window, |this, _project, event, window, cx| match event {
@@ -203,8 +204,9 @@ impl ProjectDiagnosticsEditor {
                     }
                 }
                 EditorEvent::Blurred => this.close_diagnosticless_buffers(cx, false),
-                EditorEvent::Saved => this.close_diagnosticless_buffers(cx, true),
-                EditorEvent::SelectionsChanged { .. } => this.close_diagnosticless_buffers(cx, true),
+                EditorEvent::Saved | EditorEvent::SelectionsChanged { .. } => {
+                    this.close_diagnosticless_buffers(cx, true);
+                }
                 // lint: expect(wildcard_match) only some variants matter here
                 _ => {}
             }
@@ -229,10 +231,8 @@ impl ProjectDiagnosticsEditor {
         this
     }
 
-    /// Closes all excerpts of buffers that:
-    ///  - have no diagnostics anymore
-    ///  - are saved (not dirty)
-    ///  - and, if `retain_selections` is true, do not have selections within them
+    /// Closes excerpts of saved buffers with no diagnostics left, keeping those with
+    /// selections when `retain_selections` is set.
     fn close_diagnosticless_buffers(&self, cx: &mut Context<Self>, retain_selections: bool) {
         let snapshot = self.editor.update(cx, |editor, cx| editor.display_snapshot(cx));
         let selected_buffers = self.editor.update(cx, |editor, _| {
@@ -258,7 +258,7 @@ impl ProjectDiagnosticsEditor {
                 continue;
             }
             self.multibuffer.update(cx, |b, cx| {
-                b.remove_excerpts(PathKey::for_buffer(&buffer, cx), cx);
+                b.remove_excerpts(&PathKey::for_buffer(&buffer, cx), cx);
             });
         }
     }
@@ -330,7 +330,7 @@ impl ProjectDiagnosticsEditor {
             for (_, block_ids) in self.blocks.drain() {
                 editor
                     .display_map
-                    .update(cx, |display_map, cx| display_map.remove_blocks(block_ids.into_iter().collect(), cx));
+                    .update(cx, |display_map, cx| display_map.remove_blocks(&block_ids.into_iter().collect(), cx));
             }
         });
         self.close_diagnosticless_buffers(cx, false);
@@ -402,7 +402,7 @@ impl ProjectDiagnosticsEditor {
             }
             let mut blocks: Vec<DiagnosticBlock> = Vec::new();
 
-            let diagnostics_toolbar_editor = Arc::new(this.clone());
+            let diagnostics_toolbar_editor: Arc<dyn DiagnosticsEditor> = Arc::new(this.clone());
             for (_, group) in grouped {
                 let group_severity = group.iter().map(|d| d.diagnostic.severity).min();
                 if group_severity.is_none_or(|s| s > max_severity) {
@@ -411,10 +411,10 @@ impl ProjectDiagnosticsEditor {
                 let languages = this.read_with(cx, |t, cx| Arc::clone(t.project.read(cx).languages())).ok();
                 let more = cx.update(|_, cx| {
                     DiagnosticRenderer::diagnostic_blocks_for_group(
-                        group,
+                        &group,
                         buffer_snapshot.buffer_id(),
-                        Some(Arc::<WeakEntity<ProjectDiagnosticsEditor>>::clone(&diagnostics_toolbar_editor)),
-                        languages,
+                        Some(&diagnostics_toolbar_editor),
+                        languages.as_ref(),
                         cx,
                     )
                 })?;
@@ -467,7 +467,7 @@ impl ProjectDiagnosticsEditor {
                 if let Some(block_ids) = this.blocks.remove(&buffer_id) {
                     this.editor.update(cx, |editor, cx| {
                         editor.display_map.update(cx, |display_map, cx| {
-                            display_map.remove_blocks(block_ids.into_iter().collect(), cx);
+                            display_map.remove_blocks(&block_ids.into_iter().collect(), cx);
                         });
                     });
                 }
@@ -482,10 +482,10 @@ impl ProjectDiagnosticsEditor {
                 // TODO(cole): maybe should use the nonshrinking API?
                 this.multibuffer.update(cx, |multi_buffer, cx| {
                     multi_buffer.set_excerpt_ranges_for_path(
-                        PathKey::for_buffer(&buffer, cx),
+                        &PathKey::for_buffer(&buffer, cx),
                         buffer.clone(),
                         &buffer_snapshot,
-                        excerpt_ranges.clone(),
+                        &excerpt_ranges,
                         cx,
                     )
                 });

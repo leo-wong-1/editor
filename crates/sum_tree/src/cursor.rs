@@ -376,11 +376,7 @@ where
         self.seek_internal(pos, bias, &mut ())
     }
 
-    /// Returns whether we found the item you were seeking for.
-    ///
-    /// # Panics
-    ///
-    /// If we did not seek before, use seek instead in that case.
+    /// Panics if not seeked before; use `seek` then.
     pub fn seek_forward<Target>(&mut self, pos: &Target, bias: Bias) -> bool
     where
         Target: SeekTarget<'a, T::Summary, D>,

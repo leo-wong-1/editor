@@ -101,7 +101,10 @@ impl Render for TitleBar {
         let worktree_and_branch = active
             .repository
             .and_then(|repository| self.render_worktree_and_branch(repository, active.linked_worktree_name, cx));
-        h_flex().h_full().child(self.render_project_name(active.project_name, window, cx)).children(worktree_and_branch)
+        h_flex()
+            .h_full()
+            .child(self.render_project_name(active.project_name.as_ref(), window, cx))
+            .children(worktree_and_branch)
     }
 }
 
@@ -228,13 +231,13 @@ impl TitleBar {
             || first.is_some_and(|worktree| !git_store.nested_repositories(worktree.read(cx).id(), cx).is_empty())
     }
 
-    fn render_project_name(&self, name: Option<SharedString>, _: &mut Window, cx: &Context<Self>) -> impl IntoElement {
+    fn render_project_name(&self, name: Option<&SharedString>, _: &mut Window, cx: &Context<Self>) -> impl IntoElement {
         let workspace = self.workspace.clone();
 
         let is_project_selected = name.is_some();
         let has_choices = self.has_location_choices(cx);
 
-        let display_name = if let Some(ref name) = name {
+        let display_name = if let Some(name) = name {
             util::truncate_and_trailoff(name, MAX_PROJECT_NAME_LENGTH)
         } else {
             "Open Recent Project".to_owned()

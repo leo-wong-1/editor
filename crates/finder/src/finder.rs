@@ -143,9 +143,8 @@ impl Mode {
 
 impl ModalView for Finder {}
 
-/// One modal searching files, symbols or open tabs. Each mode is its own
-/// embedded picker of the same size, so switching keeps the layout and
-/// carries the query over.
+/// Each mode is its own embedded picker of the same size, so switching keeps
+/// the layout and carries the query over.
 struct Finder {
     picker: Entity<Picker<FileFinderDelegate>>,
     symbols: Option<Entity<Picker<SymbolsDelegate>>>,
@@ -221,10 +220,8 @@ impl Finder {
         })
     }
 
-    /// The query to pre-fill the finder with from the user's latest selection.
-    /// The focused pane's item
-    /// (e.g. a terminal in a dock) is consulted before the active center pane's
-    /// item, so the selection next to the focus wins.
+    /// The focused pane's item (e.g. a terminal in a dock) is consulted before the
+    /// active center item, so the selection next to the focus wins.
     fn seed_query(workspace: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> Option<String> {
         let focused_item = workspace.focused_pane(window, cx).read(cx).active_item();
         let active_item = workspace.active_item(cx).filter(|active| match &focused_item {
@@ -258,8 +255,7 @@ impl Finder {
         Self { picker, symbols: None, tabs: None, mode: Mode::Files, width, picker_focus_handle }
     }
 
-    /// A mode's picker. It is embedded, so the finder draws the chrome and
-    /// handles what a standalone picker would: closing when the picker is
+    /// Embedded, so the finder draws the chrome and closes when the picker is
     /// dismissed or loses focus to anything but another mode.
     fn new_picker<D: PickerDelegate>(
         delegate: D,
@@ -466,13 +462,8 @@ struct FileFinderDelegate {
     debounce_next_refresh: bool,
 }
 
-/// Use a custom ordering for file finder: the regular one
-/// defines max element with the highest score and the latest alphanumerical path (in case of a tie on other params), e.g:
-/// `[{score: 0.5, path = "c/d" }, { score: 0.5, path = "/a/b" }]`.
-///
-/// In the file finder, we would prefer to have the max element with the highest score and the earliest alphanumerical path, e.g:
-/// `[{ score: 0.5, path = "/a/b" }, {score: 0.5, path = "c/d" }]`
-/// as the files are shown in the project panel lists.
+/// Ties on score order by the earliest path rather than the latest, matching
+/// the project panel's listing order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProjectPanelOrdMatch(PathMatch);
 
@@ -590,10 +581,8 @@ impl Matches {
 
     fn position(&self, entry: &Match, currently_opened: Option<&FoundPath>) -> Result<usize, usize> {
         if let Match::History { path, panel_match: None } = entry {
-            // Slow case: linear search by path. Should not happen actually,
-            // since we call `position` only if matches set changed, but the query has not changed.
-            // And History entries do not have panel_match if query is empty, so there's no
-            // reason for the matches set to change.
+            // Slow linear search; should not happen, as `position` is only called
+            // when matches changed but the query has not.
             self.matches
                 .iter()
                 .position(|m| match m.relative_path() {
@@ -610,6 +599,7 @@ impl Matches {
         }
     }
 
+    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn push_new_matches<'a>(
         &'a mut self,
         worktree_store: Entity<WorktreeStore>,
@@ -630,7 +620,8 @@ impl Matches {
         };
 
         let worktree_name_by_id = worktree_names_for_history_matching(&worktree_store, cx);
-        let new_history_matches = matching_history_items(history_items, currently_opened, worktree_name_by_id, query);
+        let new_history_matches =
+            matching_history_items(history_items, currently_opened, worktree_name_by_id.as_ref(), query);
         let new_search_matches: Vec<Match> = new_search_matches
             .filter(|path_match| {
                 !new_history_matches.contains_key(&ProjectPath {
@@ -642,21 +633,15 @@ impl Matches {
             .collect();
 
         if extend_old_matches {
-            // since we take history matches instead of new search matches
-            // and history matches has not changed(since the query has not changed and we do not extend old matches otherwise),
-            // old matches can't contain paths present in history_matches as well.
+            // History matches are unchanged with the same query, so old search
+            // matches cannot overlap them.
             self.matches.retain(|m| matches!(m, Match::Search(_)));
         } else {
             self.matches.clear();
         }
 
-        // At this point we have an unsorted set of new history matches, an unsorted set of new search matches
-        // and a sorted set of old search matches.
-        // It is possible that the new search matches' paths contain some of the old search matches' paths.
-        // History matches' paths are unique, since store in an FxHashMap by path.
-        // We build a sorted Vec<Match>, eliminating duplicate search matches.
-        // Search matches with the same paths should have equal `ProjectPanelOrdMatch`, so we should
-        // not have any duplicates after building the final list.
+        // Merge unsorted new history and search matches into the sorted old ones; equal
+        // paths compare equal as `ProjectPanelOrdMatch`, so duplicates collapse.
         for new_match in new_history_matches.into_values().chain(new_search_matches) {
             match self.position(&new_match, currently_opened) {
                 Ok(_duplicate) => {}
@@ -723,7 +708,7 @@ impl Matches {
 fn matching_history_items<'a>(
     history_items: impl IntoIterator<Item = &'a FoundPath>,
     currently_opened: Option<&'a FoundPath>,
-    worktree_name_by_id: Option<FxHashMap<WorktreeId, Arc<RelPath>>>,
+    worktree_name_by_id: Option<&FxHashMap<WorktreeId, Arc<RelPath>>>,
     query: &FileSearchQuery,
 ) -> FxHashMap<ProjectPath, Match> {
     let mut candidates_paths = FxHashMap::default();
@@ -732,14 +717,12 @@ fn matching_history_items<'a>(
         .into_iter()
         .chain(currently_opened)
         .map(|found_path| {
-            // Only match history items names, otherwise their paths may match too many queries,
-            // producing false positives. E.g. `foo` would match both `something/foo/bar.rs` and
-            // `something/foo/foo.rs` and if the former is a history item, it would be shown first
-            // always, despite the latter being a better match.
+            // Match only history item names: full paths would match too many queries and
+            // outrank better matches.
             let candidate = PathMatchCandidate::new(
                 &found_path.project.path,
                 false,
-                worktree_name_by_id.as_ref().and_then(|m| m.get(&found_path.project.worktree_id)).map(AsRef::as_ref),
+                worktree_name_by_id.and_then(|m| m.get(&found_path.project.worktree_id)).map(AsRef::as_ref),
             );
             candidates_paths.insert(&found_path.project, found_path);
             (found_path.project.worktree_id, candidate)
@@ -751,7 +734,7 @@ fn matching_history_items<'a>(
     let mut matching_history_paths = FxHashMap::default();
     for (worktree, candidates) in history_items_by_worktrees {
         let max_results = candidates.len() + 1;
-        let worktree_root_name = worktree_name_by_id.as_ref().and_then(|w| w.get(&worktree).cloned());
+        let worktree_root_name = worktree_name_by_id.and_then(|w| w.get(&worktree).cloned());
 
         matching_history_paths.extend(
             fuzzy::match_fixed_path_set(
@@ -763,7 +746,8 @@ fn matching_history_items<'a>(
                 max_results,
             )
             .into_iter()
-            // filter matches where at least one matched position is in filename portion, to prevent directory matches, nucleo scores them higher as history items are matched against their full path
+            // Require a matched position in the filename: nucleo scores directory matches higher
+            // since history items are matched against their full path.
             .filter(|path_match| {
                 if let Some(filename) = path_match.path.file_name() {
                     let filename_start = path_match.path.as_unix_str().len() - filename.len();
@@ -775,9 +759,8 @@ fn matching_history_items<'a>(
             .filter_map(|path_match| {
                 let worktree_id = WorktreeId::from_usize(path_match.worktree_id);
                 let project_path = ProjectPath { worktree_id, path: Arc::clone(&path_match.path) };
-                // For single-file worktrees, fuzzy moves the worktree root name
-                // into path_match.path (root_is_file handling), so the stored key of ""
-                // won't match. Fall back to an empty-path lookup for those entries.
+                // For single-file worktrees fuzzy moves the root name into the path,
+                // so the stored "" key misses; fall back to an empty-path lookup.
                 let (_, found_path) = candidates_paths.remove_entry(&project_path).or_else(|| {
                     candidates_paths.remove_entry(&ProjectPath { worktree_id, path: RelPath::empty_arc() })
                 })?;
@@ -1146,10 +1129,8 @@ impl FileFinderDelegate {
                 Some(query.path_query()) != self.latest_search_query.as_ref().map(FileSearchQuery::path_query);
             let extend_old_matches = self.latest_search_did_cancel && !path_query_changed;
 
-            // The line/column suffix doesn't affect which files match, but it
-            // does change the user's intent ("go inside this file" vs. "pick a
-            // file"). Drop the preserved selection when it appears or changes
-            // so the new intent can be honored by `calculate_selected_index`.
+            // A line/column suffix changes intent ("go inside this file"), so drop the
+            // preserved selection and let `calculate_selected_index` decide.
             let position_changed =
                 self.latest_search_query.as_ref().and_then(|q| q.path_position.row) != query.path_position.row;
             let selected_match = if path_query_changed || position_changed {
@@ -1339,10 +1320,8 @@ impl FileFinderDelegate {
         (file_name.to_owned(), file_name_positions, full_path, path_positions)
     }
 
-    /// Looks the query up as the absolute path of an existing file. One inside a visible
-    /// worktree is listed as that worktree's file; any other is listed by its absolute path.
-    ///
-    /// Returns `true` if the absolute path exists, otherwise returns `false`.
+    /// A file inside a visible worktree is listed as that worktree's file, any
+    /// other by its absolute path. Returns whether the path exists.
     fn lookup_absolute_path(
         &mut self,
         query: FileSearchQuery,
@@ -1421,11 +1400,7 @@ impl FileFinderDelegate {
         key_context
     }
 
-    /// Shared file-opening logic for both `confirm` and `confirm_without_dismiss`.
-    ///
-    /// When `dismiss_after_open` is true this behaves like a normal confirm: the file is focused
-    /// and the finder is dismissed.  When false the finder stays open so the user can continue
-    /// opening more files.
+    /// With `dismiss_after_open` false the finder stays open for opening more files.
     fn open_selected_file(
         &self,
         secondary: bool,
@@ -1433,7 +1408,7 @@ impl FileFinderDelegate {
         window: &mut Window,
         cx: &mut Context<Picker<FileFinderDelegate>>,
     ) {
-        let Some(m) = self.matches.get(self.selected_index()).cloned() else {
+        let Some(m) = self.matches.get(self.selected_index()) else {
             return;
         };
         self.open_match(m, secondary, dismiss_after_open, false, window, cx);
@@ -1443,7 +1418,7 @@ impl FileFinderDelegate {
     /// own tab instead of consecutive opens reusing one preview tab.
     fn open_match(
         &self,
-        m: Match,
+        m: &Match,
         secondary: bool,
         dismiss_after_open: bool,
         allow_preview: bool,
@@ -1471,7 +1446,7 @@ impl FileFinderDelegate {
             let open_abs_path =
                 |workspace: &mut Workspace, path: &Path, window: &mut Window, cx: &mut Context<Workspace>| {
                     if secondary {
-                        workspace.split_abs_path(path.to_path_buf(), false, window, cx)
+                        workspace.split_abs_path(path, false, window, cx)
                     } else {
                         workspace.open_abs_path(
                             path.to_path_buf(),
@@ -1482,7 +1457,7 @@ impl FileFinderDelegate {
                     }
                 };
 
-            match &m {
+            match m {
                 Match::CreateNew(project_path) => {
                     if secondary {
                         workspace.split_path_preview(project_path.clone(), false, None, window, cx)
@@ -1687,9 +1662,8 @@ impl PickerDelegate for FileFinderDelegate {
         };
 
         if raw_query.is_empty() {
-            // if there was no query before, and we already have some (history) matches
-            // there's no need to update anything, since nothing has changed.
-            // We also want to populate matches set from history entries on the first update.
+            // With no previous query the history matches are already current;
+            // the first update still populates them.
             if self.latest_search_query.is_some() || self.first_update {
                 let project = self.project.read(cx);
 
@@ -1793,7 +1767,7 @@ impl PickerDelegate for FileFinderDelegate {
         let count = selected.len();
         for (i, selected_match) in selected.into_iter().enumerate() {
             let is_last = i + 1 == count;
-            self.open_match(selected_match.0, secondary, is_last, false, window, cx);
+            self.open_match(&selected_match.0, secondary, is_last, false, window, cx);
         }
     }
 

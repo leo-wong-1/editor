@@ -1,10 +1,5 @@
-//! This module defines an LSP Tree.
-//!
-//! An LSP Tree is responsible for determining which language servers apply to a given project path.
-//!
-//! ## RPC
-//! LSP Tree is transparent to RPC peers; when clients ask host to spawn a new language server, the host will perform LSP Tree lookup for provided path; it may decide
-//! to reuse existing language server.
+//! Which language servers apply to a project path; RPC peers asking the host to spawn a server go
+//! through this lookup, which may reuse an existing server.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -41,9 +36,7 @@ pub(crate) struct LanguageServerTree {
     languages: Arc<LanguageRegistry>,
 }
 
-/// A node in language server tree represents either:
-/// - A language server that has already been initialized/updated for a given project
-/// - A soon-to-be-initialized language server.
+/// An initialized server, or one about to be initialized.
 #[derive(Clone, Debug)]
 pub(crate) struct LanguageServerTreeNode(Weak<InnerTreeNode>);
 
@@ -62,8 +55,7 @@ impl LanguageServerTreeNode {
         self.0.upgrade()?.id.get().copied()
     }
 
-    /// Returns a language server ID for this node if it has already been initialized; otherwise runs the provided closure to initialize the language server node in a tree.
-    /// May return None if the node no longer belongs to the server tree it was created in.
+    /// Initializes via the closure if needed; `None` if the node no longer belongs to its tree.
     pub(crate) fn server_id_or_init(
         &self,
         init: impl FnOnce(&Arc<LaunchDisposition>) -> Option<LanguageServerId>,
@@ -112,27 +104,27 @@ impl LanguageServerTree {
     /// Get all initialized language server IDs for a given path.
     pub(crate) fn get<'a>(
         &'a self,
-        path: ProjectPath,
-        language_name: LanguageName,
+        path: &ProjectPath,
+        language_name: &LanguageName,
         manifest_name: Option<&ManifestName>,
         delegate: &Arc<dyn ManifestDelegate>,
         cx: &mut App,
     ) -> impl Iterator<Item = LanguageServerId> + 'a {
-        let manifest_location = self.manifest_location_for_path(&path, manifest_name, delegate, cx);
-        let adapters = self.languages.lsp_adapters(&language_name);
+        let manifest_location = self.manifest_location_for_path(path, manifest_name, delegate, cx);
+        let adapters = self.languages.lsp_adapters(language_name);
         self.get_with_adapters(manifest_location, adapters)
     }
 
-    /// Get all language server root points for a given path and language; the language servers might already be initialized at a given path.
+    /// Servers at the returned root points may already be initialized.
     pub(crate) fn walk<'a>(
         &'a mut self,
-        path: ProjectPath,
+        path: &ProjectPath,
         language_name: LanguageName,
         manifest_name: Option<&ManifestName>,
         delegate: &Arc<dyn ManifestDelegate>,
         cx: &'a mut App,
     ) -> impl Iterator<Item = LanguageServerTreeNode> + 'a {
-        let manifest_location = self.manifest_location_for_path(&path, manifest_name, delegate, cx);
+        let manifest_location = self.manifest_location_for_path(path, manifest_name, delegate, cx);
         let adapters = self.languages.lsp_adapters(&language_name);
         self.init_with_adapters(manifest_location, language_name, adapters)
     }
@@ -193,15 +185,8 @@ impl LanguageServerTree {
         self.manifest_tree.update(cx, |this, cx| this.root_for_path_or_worktree_root(path, manifest_name, delegate, cx))
     }
 
-    /// Server Tree is built up incrementally via queries for distinct paths of the worktree.
-    /// Results of these queries have to be invalidated when data used to build the tree changes.
-    ///
-    /// The environment of a server tree is a set of all user settings.
-    /// Rebasing a tree means invalidating it and building up a new one while reusing the old tree where applicable.
-    /// We want to reuse the old tree in order to preserve as many of the running language servers as possible.
-    /// E.g. if the user disables one of their language servers for Python, we don't want to shut down any language servers unaffected by this settings change.
-    ///
-    /// Thus, [`ServerTreeRebase`] mimics the interface of a [`ServerTree`], except that it tries to find a matching language server in the old tree before handing out an uninitialized node.
+    /// Rebuilds after a settings change while reusing matching servers from the old tree, so servers
+    /// unaffected by the change keep running.
     pub(crate) fn rebase(&self) -> ServerTreeRebase {
         ServerTreeRebase::new(self)
     }
@@ -219,7 +204,7 @@ impl LanguageServerTree {
         &mut self,
         worktree_id: WorktreeId,
         language_name: LanguageName,
-        reused: LanguageServerTreeNode,
+        reused: &LanguageServerTreeNode,
     ) {
         let Some(node) = reused.0.upgrade() else {
             return;
@@ -269,13 +254,13 @@ impl ServerTreeRebase {
 
     pub(crate) fn walk<'a>(
         &'a mut self,
-        path: ProjectPath,
+        path: &ProjectPath,
         language_name: LanguageName,
         manifest_name: Option<&ManifestName>,
-        delegate: Arc<dyn ManifestDelegate>,
+        delegate: &Arc<dyn ManifestDelegate>,
         cx: &'a mut App,
     ) -> impl Iterator<Item = LanguageServerTreeNode> + 'a {
-        let manifest = self.new_tree.manifest_location_for_path(&path, manifest_name, &delegate, cx);
+        let manifest = self.new_tree.manifest_location_for_path(path, manifest_name, delegate, cx);
         let adapters = self.new_tree.languages.lsp_adapters(&language_name);
 
         self.new_tree.init_with_adapters(manifest, language_name, adapters).filter_map(|node| {

@@ -21,7 +21,7 @@ use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::StyleRefinement;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::div;
 use gpui::relative;
@@ -50,24 +50,12 @@ pub trait ButtonCommon: Clickable + Disableable {
     /// A unique element ID to identify the button.
     fn id(&self) -> &ElementId;
 
-    /// The visual style of the button.
-    ///
-    /// Most commonly will be [`ButtonStyle::Subtle`], or [`ButtonStyle::Filled`]
-    /// for an emphasized button.
     fn style(self, style: ButtonStyle) -> Self;
 
-    /// The size of the button.
-    ///
-    /// Most buttons will use the default size.
-    ///
-    /// [`ButtonSize`] can also be used to help build non-button elements
-    /// that are consistently sized with buttons.
     fn size(self, size: ButtonSize) -> Self;
 
-    /// The tooltip that shows when a user hovers over the button.
-    ///
-    /// Nearly all interactable elements should have a tooltip. Some example
-    /// exceptions might a scroll bar, or a slider.
+    /// Nearly all interactable elements should have a tooltip; exceptions are e.g. scrollbars or
+    /// sliders.
     fn tooltip(self, tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self;
 
     fn tab_index(self, tab_index: impl Into<isize>) -> Self;
@@ -179,9 +167,7 @@ pub enum ButtonStyle {
     #[default]
     Subtle,
 
-    /// Used for buttons that only change foreground color on hover and active states.
-    ///
-    /// TODO: Better docs for this.
+    /// Only the foreground color changes on hover and active states.
     Transparent,
 }
 
@@ -214,6 +200,7 @@ pub(crate) struct ButtonLikeStyles {
     icon_color: Hsla,
 }
 
+#[expect(clippy::match_same_arms, reason = "per-variant style table")]
 fn element_bg_from_elevation(elevation: Option<ElevationIndex>) -> Hsla {
     match elevation {
         Some(ElevationIndex::Background) => theme::theme().colors().element_background,
@@ -267,6 +254,7 @@ impl ButtonStyle {
         }
     }
 
+    #[expect(clippy::match_same_arms, reason = "per-variant style table")]
     fn hovered(self, elevation: Option<ElevationIndex>) -> ButtonLikeStyles {
         match self {
             ButtonStyle::Filled => {
@@ -409,6 +397,7 @@ impl ButtonStyle {
     }
 
     #[allow(unused)]
+    #[expect(clippy::match_same_arms, reason = "per-variant style table")]
     pub(crate) fn disabled(self, elevation: Option<ElevationIndex>, window: &Window, cx: &App) -> ButtonLikeStyles {
         match self {
             ButtonStyle::Filled => ButtonLikeStyles {
@@ -452,9 +441,7 @@ impl ButtonStyle {
     }
 }
 
-/// The height of a button.
-///
-/// Can also be used to size non-button elements to align with [`Button`]s.
+/// Also used to size non-button elements to align with [`Button`]s.
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub enum ButtonSize {
     Large,
@@ -477,11 +464,8 @@ impl ButtonSize {
     }
 }
 
-/// A button-like element that can be used to create a custom button when
-/// prebuilt buttons are not sufficient. Use this sparingly, as it is
-/// unconstrained and may make the UI feel less consistent.
-///
-/// This is also used to build the prebuilt buttons.
+/// Unconstrained, so use sparingly when prebuilt buttons don't suffice; the prebuilt buttons are
+/// built on it.
 #[derive(IntoElement)]
 pub struct ButtonLike {
     base: Div,
@@ -698,12 +682,12 @@ impl RenderOnce for ButtonLike {
             .flex_none()
             .h(self.height.unwrap_or_else(|| self.size.rems().into()))
             .when_some(self.width, |this, width| this.w(width).justify_center().text_center())
-            .when(is_outlined, |this| this.border_1())
+            .when(is_outlined, Styled::border_1)
             .when_some(self.rounding, |this, rounding| {
-                this.when(rounding.top_left, |this| this.rounded_tl_sm())
-                    .when(rounding.top_right, |this| this.rounded_tr_sm())
-                    .when(rounding.bottom_right, |this| this.rounded_br_sm())
-                    .when(rounding.bottom_left, |this| this.rounded_bl_sm())
+                this.when(rounding.top_left, Styled::rounded_tl_sm)
+                    .when(rounding.top_right, Styled::rounded_tr_sm)
+                    .when(rounding.bottom_right, Styled::rounded_br_sm)
+                    .when(rounding.bottom_left, Styled::rounded_bl_sm)
             })
             .gap(DynamicSpacing::Base04.rems())
             .map(|this| match self.size {

@@ -17,19 +17,8 @@ use crate::BufferRow;
 
 pub type RowChunkId = usize;
 
-/// An range of rows, exclusive as [`lsp_types::Range`] and
-/// <https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#range>
-/// denote.
-///
-/// Represents an area in a text editor, adjacent to other ones.
-/// Together, chunks form entire document at a particular version [`Global`].
-/// Each chunk is queried for inlays as `(start_row, 0)..(end_exclusive, 0)` via
-/// <https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#inlayHintParams>.
-///
-/// Chunk boundaries are derived arithmetically from the buffer's last row.
-/// Each chunk's anchors are computed when the chunk is first queried and memoized:
-/// resolving an anchor requires sum tree seeks, which gets expensive if done for
-/// all chunks of a large buffer at once.
+/// Exclusive row ranges tiling the document, each queried for LSP inlays; anchors are memoized
+/// per chunk on first query, as resolving all of a large buffer's at once is expensive.
 pub struct RowChunks {
     buffer_snapshot: text::BufferSnapshot,
     last_row: BufferRow,
@@ -65,8 +54,8 @@ impl RowChunks {
         let last_chunk_id = self.len() - 1;
         let mut chunk_ids = BTreeSet::new();
         for point_range in ranges {
-            // Be lenient and yield multiple chunks if they "touch" the exclusive part of the range.
-            // This will result in LSP hints [re-]queried for more ranges, but also more hints already visible when scrolling around.
+            // Lenient: yield chunks that "touch" the exclusive end, querying more hints but having
+            // more already visible when scrolling.
             let row_range = point_range.start.row..point_range.end.row + 1;
             let first_id = (point_range.start.row.div_ceil(self.max_rows_per_chunk) as usize).saturating_sub(1);
             let last_id = ((point_range.end.row / self.max_rows_per_chunk) as usize).min(last_chunk_id);

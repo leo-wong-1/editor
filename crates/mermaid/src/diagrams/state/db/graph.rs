@@ -111,8 +111,7 @@ fn description_length(description: &Description) -> usize {
     }
 }
 
-/// The styles of the classes a node names, in order, as Pele's `insert` compiles them. Pele
-/// compiles on every insert, and the last insert decides, so compiling the final classes once
+/// Pele compiles on every insert and the last insert decides, so compiling the final classes once
 /// gives the same result.
 fn compiled_styles(db: &StateDb, css_classes: &str) -> Vec<String> {
     if css_classes.is_empty() {
@@ -148,14 +147,8 @@ impl Builder<'_> {
         value
     }
 
-    /// Adds a node, or merges it into the one already added under its id, as `Object.assign`
-    /// does. A note's node has no `colorIndex`, and a state's node has no `position` or `noteFor`,
-    /// so those are kept from the earlier node.
-    ///
-    /// A state's node arrives without its label, description, and classes. They are copied from
-    /// its draft once the walk ends: the draft only changes while its state is visited, and every
-    /// visit ends by inserting the node again, so the last copy Pele makes is of the final draft.
-    /// Copying once keeps a state mentioned many times linear.
+    /// Merges as `Object.assign` does. Labels, descriptions and classes are copied from drafts once
+    /// after the walk, equal to Pele's last copy, which keeps a state mentioned many times linear.
     fn insert(&mut self, node: StateNode, aside: bool) {
         // The two literal ids are what DOMPurify leaves of `<<fork>>` and `<<choice>>` in Mermaid,
         // kept for parity.
@@ -339,12 +332,7 @@ impl Builder<'_> {
     }
 }
 
-/// Walks the documents and resolves them into the nodes and edges that are drawn, reading the
-/// root document's states and classes from `db`.
-///
-/// # Errors
-///
-/// Returns a semantic error for a composite state with a description.
+/// Fails for a composite state with a description.
 pub(crate) fn build_state_graph(root_doc: &[Stmt], db: &StateDb) -> Result<StateGraph, Error> {
     let mut builder = Builder {
         by_id: BTreeMap::new(),

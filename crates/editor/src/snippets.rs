@@ -51,7 +51,7 @@ impl Editor {
     pub(crate) fn insert_snippet(
         &mut self,
         insertion_ranges: &[Range<MultiBufferOffset>],
-        snippet: Snippet,
+        snippet: &Snippet,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -67,7 +67,7 @@ impl Editor {
     fn insert_snippet_with_autoindent(
         &mut self,
         insertion_ranges: &[Range<MultiBufferOffset>],
-        snippet: Snippet,
+        snippet: &Snippet,
         autoindent_mode: Option<AutoindentMode>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -93,19 +93,18 @@ impl Editor {
     pub(crate) fn activate_snippet(
         &mut self,
         starts: &[MultiBufferOffset],
-        snippet: Snippet,
+        snippet: &Snippet,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         struct Tabstop<T> {
-            is_end_tabstop: bool,
+            is_end: bool,
             ranges: Vec<Range<T>>,
             choices: Option<Vec<String>>,
         }
 
         let (spans, tabstops) = {
             let snapshot = &self.buffer.read(cx).snapshot(cx);
-            let snippet = &snippet;
             let spans = starts
                 .iter()
                 .map(|start| {
@@ -119,7 +118,7 @@ impl Editor {
                 .tabstops
                 .iter()
                 .map(|tabstop| {
-                    let is_end_tabstop = tabstop
+                    let is_end = tabstop
                         .ranges
                         .first()
                         .is_some_and(|tabstop| tabstop.is_empty() && tabstop.start == snippet.text.len().cast_signed());
@@ -136,7 +135,7 @@ impl Editor {
                         .collect::<Vec<_>>();
                     tabstop_ranges.sort_unstable_by(|a, b| a.start.cmp(&b.start, snapshot));
 
-                    Tabstop { is_end_tabstop, ranges: tabstop_ranges, choices: tabstop.choices.clone() }
+                    Tabstop { is_end, ranges: tabstop_ranges, choices: tabstop.choices.clone() }
                 })
                 .collect::<Vec<_>>();
             (spans, tabstops)
@@ -156,7 +155,7 @@ impl Editor {
 
             // If we're already at the last tabstop and it's at the end of the snippet,
             // we're done, we don't need to keep the state around.
-            if !tabstop.is_end_tabstop {
+            if !tabstop.is_end {
                 let choices = tabstops.iter().map(|tabstop| tabstop.choices.clone()).collect();
 
                 let ranges = tabstops.into_iter().map(|tabstop| tabstop.ranges).collect::<Vec<_>>();

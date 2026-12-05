@@ -306,7 +306,7 @@ struct ProjectSearch {
     search_history_cursor: SearchHistoryCursor,
     search_included_history_cursor: SearchHistoryCursor,
     search_excluded_history_cursor: SearchHistoryCursor,
-    project_search_turning_into_text_finder: Arc<AtomicBool>,
+    turning_into_text_finder: Arc<AtomicBool>,
     _excerpts_subscription: Subscription,
     _workspace_subscription: Option<Subscription>,
 }
@@ -472,7 +472,7 @@ impl ProjectSearch {
             search_history_cursor: SearchHistoryCursor::default(),
             search_included_history_cursor: SearchHistoryCursor::default(),
             search_excluded_history_cursor: SearchHistoryCursor::default(),
-            project_search_turning_into_text_finder: Arc::new(AtomicBool::new(false)),
+            turning_into_text_finder: Arc::new(AtomicBool::new(false)),
             _excerpts_subscription: excerpts_subscription,
             _workspace_subscription: workspace_subscription,
         }
@@ -547,7 +547,7 @@ impl ProjectSearch {
     }
 
     fn search(&mut self, query: SearchQuery, mode: SearchMode, retains_verdict: bool, cx: &mut Context<Self>) {
-        let project_search_turning_into_text_finder = Arc::clone(&self.project_search_turning_into_text_finder);
+        let turning_into_text_finder = Arc::clone(&self.turning_into_text_finder);
         let search = self.project.update(cx, |project, cx| project.search(query.clone(), cx));
         self.last_search_query_text = Some(query.as_str().to_owned());
         self.search_id += 1;
@@ -567,7 +567,7 @@ impl ProjectSearch {
             previous_completion: if retains_verdict { self.search_state.completion() } else { None },
         };
         self.pending_search = Some(cx.spawn(async move |project_search, cx| {
-            consume_search_stream(project_search, search, project_search_turning_into_text_finder, cx).await
+            consume_search_stream(project_search, search, turning_into_text_finder, cx).await
         }));
         cx.notify();
     }
@@ -611,28 +611,23 @@ impl ProjectSearch {
     // At the point this is called the multibuffer has already been filled with
     // plundered results from the text finder
     fn hook_up_ongoing_search(&mut self, search_results: SearchResults<SearchResult>, cx: &mut Context<Self>) {
-        let project_search_turning_into_text_finder = Arc::clone(&self.project_search_turning_into_text_finder);
+        let turning_into_text_finder = Arc::clone(&self.turning_into_text_finder);
 
         self.reuses_excerpts = false;
         self.results_refreshed = true;
         self.pending_search = Some(cx.spawn(async move |project_search, cx| {
-            consume_search_stream(project_search, search_results, project_search_turning_into_text_finder, cx).await
+            consume_search_stream(project_search, search_results, turning_into_text_finder, cx).await
         }));
         cx.notify();
     }
 }
 
-/// Drain a search result stream into the project search's multibuffer.
-///
-/// When the model is set to reuse excerpts, the previous matches are kept grouped by path and
-/// edited in place as the (PathKey-sorted) results stream in: unchanged files keep their excerpts
-/// and highlights, replaced files are updated, and files that stopped matching are pruned. The
-/// model's `match_ranges` is refreshed per chunk from that grouping, so highlights track the
-/// results as they arrive instead of blinking in only once the stream finishes.
+/// With reused excerpts, results edit the previous ones in place per path and `match_ranges` is
+/// refreshed per chunk, so highlights track results as they arrive instead of blinking in at the end.
 async fn consume_search_stream(
     project_search: WeakEntity<ProjectSearch>,
     search_results: SearchResults<SearchResult>,
-    project_search_turning_into_text_finder: Arc<AtomicBool>,
+    turning_into_text_finder: Arc<AtomicBool>,
     cx: &mut AsyncApp,
 ) -> Option<SearchResults<SearchResult>> {
     let reuse_excerpts = project_search.read_with(cx, |project_search, _| project_search.reuses_excerpts).ok()?;
@@ -726,13 +721,13 @@ async fn consume_search_stream(
 
         // We do not want to end the task before all the results taken
         // from the mpsc rx are in
-        if project_search_turning_into_text_finder.load(Ordering::Relaxed) {
+        if turning_into_text_finder.load(Ordering::Relaxed) {
             break;
         }
     }
 
-    if project_search_turning_into_text_finder.load(Ordering::Relaxed) {
-        project_search_turning_into_text_finder.store(false, Ordering::Relaxed); // reset
+    if turning_into_text_finder.load(Ordering::Relaxed) {
+        turning_into_text_finder.store(false, Ordering::Relaxed); // reset
         if let Some(reused_results) = reused_results {
             project_search
                 .update(cx, |project_search, cx| {
@@ -802,7 +797,7 @@ impl ReusedResults {
         if stale_paths.is_empty() {
             return false;
         }
-        excerpts.remove_excerpts_for_paths(stale_paths, cx);
+        excerpts.remove_excerpts_for_paths(&stale_paths, cx);
         true
     }
 
@@ -892,11 +887,11 @@ async fn apply_reused_chunk(
                         }
                         let previous_span = if in_order { reused_results.previous_ranges_for(&path_key) } else { None };
                         if is_buffer_stale(workspace.as_ref(), &buffer, cx) {
-                            excerpts.remove_excerpts_for_paths(vec![path_key], cx);
+                            excerpts.remove_excerpts_for_paths(&[path_key], cx);
                             batch_changed |= previous_span.is_some();
                             continue;
                         }
-                        excerpts.set_excerpt_ranges_for_path(path_key, buffer, &buffer_snapshot, excerpt_ranges, cx);
+                        excerpts.set_excerpt_ranges_for_path(&path_key, buffer, &buffer_snapshot, &excerpt_ranges, cx);
                         applied.push((previous_span, ranges, in_order));
                     }
                     let snapshot = excerpts.snapshot(cx);
@@ -957,13 +952,13 @@ fn render_landing_action_button<A: Action>(
     label: &'static str,
     icon: SvgIcon,
     action: &'static A,
-    focus_handle: FocusHandle,
+    focus_handle: &FocusHandle,
     cx: &Context<ProjectSearchView>,
     handler: fn(&mut ProjectSearchView, &A, &mut Window, &mut Context<ProjectSearchView>),
 ) -> impl IntoElement {
     Button::new(id, label)
         .start_icon(Icon::new(icon).size(IconSize::Small))
-        .key_binding(KeyBinding::for_action_in(action, &focus_handle, cx))
+        .key_binding(KeyBinding::for_action_in(action, focus_handle, cx))
         .on_click({
             let focus_handle = focus_handle.clone();
             cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1831,7 +1826,7 @@ impl ProjectSearchView {
         let text = self.search_query_text(cx);
         let included_files = if self.filters_enabled {
             {
-                match Self::parse_path_matches(self.included_files_editor.read(cx).text(cx)) {
+                match Self::parse_path_matches(&self.included_files_editor.read(cx).text(cx)) {
                     Ok(included_files) => {
                         let should_unmark_error = self.panels_with_errors.remove(&InputPanel::Include);
                         if should_unmark_error.is_some() {
@@ -1853,7 +1848,7 @@ impl ProjectSearchView {
         };
         let excluded_files = if self.filters_enabled {
             {
-                match Self::parse_path_matches(self.excluded_files_editor.read(cx).text(cx)) {
+                match Self::parse_path_matches(&self.excluded_files_editor.read(cx).text(cx)) {
                     Ok(excluded_files) => {
                         let should_unmark_error = self.panels_with_errors.remove(&InputPanel::Exclude);
                         if should_unmark_error.is_some() {
@@ -1875,10 +1870,8 @@ impl ProjectSearchView {
             PathMatcher::default()
         };
 
-        // If the project contains multiple visible worktrees, we match the
-        // include/exclude patterns against full paths to allow them to be
-        // disambiguated. For single worktree projects we use worktree relative
-        // paths for convenience.
+        // With several visible worktrees, match patterns against full paths so they
+        // can be disambiguated; otherwise worktree-relative paths are simpler.
         let match_full_paths = self.entity.read(cx).project.read(cx).visible_worktrees(cx).count() > 1;
 
         let query =
@@ -1904,7 +1897,7 @@ impl ProjectSearchView {
         if !self.panels_with_errors.is_empty() {
             return None;
         }
-        if query.as_ref().is_some_and(|x| x.is_empty()) {
+        if query.as_ref().is_some_and(SearchQuery::is_empty) {
             return None;
         }
         query
@@ -1920,22 +1913,19 @@ impl ProjectSearchView {
         buffers
     }
 
-    /// The include/exclude path matchers currently configured on this view,
-    /// honoring `filters_enabled`. Read-only (unlike `build_search_query` it does
-    /// not record parse errors in `panels_with_errors`); invalid globs fall back
-    /// to a default (match-all) matcher. Shared with the text finder, which is
-    /// backed by the same view.
+    /// Unlike `build_search_query`, doesn't record parse errors; invalid globs match
+    /// everything. Shared with the text finder, which is backed by the same view.
     fn file_path_filters(&self, cx: &App) -> (PathMatcher, PathMatcher) {
         if !self.filters_enabled {
             return (PathMatcher::default(), PathMatcher::default());
         }
-        let included = Self::parse_path_matches(self.included_files_editor.read(cx).text(cx)).unwrap_or_default();
-        let excluded = Self::parse_path_matches(self.excluded_files_editor.read(cx).text(cx)).unwrap_or_default();
+        let included = Self::parse_path_matches(&self.included_files_editor.read(cx).text(cx)).unwrap_or_default();
+        let excluded = Self::parse_path_matches(&self.excluded_files_editor.read(cx).text(cx)).unwrap_or_default();
         (included, excluded)
     }
 
-    fn parse_path_matches(text: String) -> anyhow::Result<PathMatcher> {
-        let queries = split_glob_patterns(&text)
+    fn parse_path_matches(text: &str) -> anyhow::Result<PathMatcher> {
+        let queries = split_glob_patterns(text)
             .into_iter()
             .map(str::trim)
             .filter(|maybe_glob_str| !maybe_glob_str.is_empty())
@@ -2037,10 +2027,8 @@ impl ProjectSearchView {
                 search.active_query = Some(query.clone());
                 search.last_search_query_text = Some(query_text.clone());
                 search.phase = SearchPhase::Confirmed;
-                // Force `entity_changed` to treat this as a new search so the
-                // first match gets selected and scrolled into view. The text
-                // finder ran its searches via `project.search` directly, so the
-                // entity's `search_id` was never advanced.
+                // The text finder searched via `project.search` directly, so bump `search_id`
+                // to have `entity_changed` select and scroll to the first match.
                 search.search_id += 1;
             });
             self.set_search_editor(SearchInputKind::Query, &query_text, window, cx);
@@ -2115,9 +2103,8 @@ impl ProjectSearchView {
         } else {
             self.active_match_index = Some(0);
             self.update_match_index(cx);
-            // While typing, do not advance `search_id` either: the old results are still on screen,
-            // so a premature bump would make the eventual confirmed swap look like a stale search
-            // and skip selecting/scrolling to the first match.
+            // While typing, keep `search_id`: the old results are still shown, and a bump would make
+            // the confirmed swap look stale and skip selecting the first match.
             if !preserve_view {
                 let prev_search_id = mem::replace(&mut self.search_id, self.entity.read(cx).search_id);
                 let is_new_search = self.search_id != prev_search_id;
@@ -2184,7 +2171,6 @@ impl ProjectSearchView {
     }
 
     fn landing_text_minor(&self, cx: &Context<Self>) -> impl IntoElement {
-        let focus_handle = self.focus_handle.clone();
         v_flex()
             .gap_1()
             .child(Label::new("Start typing to search. For more options:").color(Color::Muted).mb_2())
@@ -2193,7 +2179,7 @@ impl ProjectSearchView {
                 "Include/exclude specific paths",
                 icons::FILTER,
                 &ToggleFilters,
-                focus_handle.clone(),
+                &self.focus_handle,
                 cx,
                 Self::toggle_filters_ui,
             ))
@@ -2202,7 +2188,7 @@ impl ProjectSearchView {
                 "Find and replace",
                 icons::REPLACE,
                 &ToggleReplace,
-                focus_handle.clone(),
+                &self.focus_handle,
                 cx,
                 Self::toggle_replace,
             ))
@@ -2211,7 +2197,7 @@ impl ProjectSearchView {
                 "Match with regex",
                 icons::REGEX,
                 &ToggleRegex,
-                focus_handle.clone(),
+                &self.focus_handle,
                 cx,
                 |this, _, _, cx| this.toggle_search_option_ui(SearchOptions::REGEX, cx),
             ))
@@ -2220,7 +2206,7 @@ impl ProjectSearchView {
                 "Match case",
                 icons::CASE_SENSITIVE,
                 &ToggleCaseSensitive,
-                focus_handle.clone(),
+                &self.focus_handle,
                 cx,
                 |this, _, _, cx| this.toggle_search_option_ui(SearchOptions::CASE_SENSITIVE, cx),
             ))
@@ -2229,7 +2215,7 @@ impl ProjectSearchView {
                 "Match whole words",
                 icons::WHOLE_WORD,
                 &ToggleWholeWord,
-                focus_handle,
+                &self.focus_handle,
                 cx,
                 |this, _, _, cx| this.toggle_search_option_ui(SearchOptions::WHOLE_WORD, cx),
             ))
@@ -2252,9 +2238,8 @@ impl ProjectSearchView {
 }
 
 enum QuerySeed {
-    /// Content of a search bar: already query syntax, with escaping already
-    /// applied if it was seeded in regex mode, so it must never be re-escaped.
-    /// It's carried over verbatim even if the source search's mode differs.
+    /// Already query syntax (escaped if seeded in regex mode), so it is never
+    /// re-escaped, even if the source search's mode differs.
     Query(String),
     /// Raw text from a selection or the word under the cursor, so it gets
     /// escaped when entering a regex query.
@@ -2676,18 +2661,10 @@ impl Render for ProjectSearchBar {
             .child(SearchOption::CaseSensitive.as_button(
                 search.search_options,
                 SearchSource::Project(cx),
-                focus_handle.clone(),
+                &focus_handle,
             ))
-            .child(SearchOption::WholeWord.as_button(
-                search.search_options,
-                SearchSource::Project(cx),
-                focus_handle.clone(),
-            ))
-            .child(SearchOption::Regex.as_button(
-                search.search_options,
-                SearchSource::Project(cx),
-                focus_handle.clone(),
-            ))
+            .child(SearchOption::WholeWord.as_button(search.search_options, SearchSource::Project(cx), &focus_handle))
+            .child(SearchOption::Regex.as_button(search.search_options, SearchSource::Project(cx), &focus_handle))
             .when_some(match_text, |this, match_text| {
                 this.child(
                     div()
@@ -2837,7 +2814,7 @@ impl Render for ProjectSearchBar {
                 .child(SearchOption::IncludeIgnored.as_button(
                     search.search_options,
                     SearchSource::Project(cx),
-                    focus_handle,
+                    &focus_handle,
                 ));
 
             h_flex()

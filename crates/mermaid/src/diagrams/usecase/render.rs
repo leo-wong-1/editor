@@ -1,6 +1,5 @@
-//! Draws a use case diagram: actors as figures, use cases as ovals or boxes, notes, JSON tables,
-//! and system boundaries, joined by relationship edges. Port of Pele's
-//! `src/diagrams/usecase/render.ts`.
+//! Draws actors, use cases, notes, JSON tables, and system boundaries joined by relationship
+//! edges. Port of Pele's `src/diagrams/usecase/render.ts`.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -133,9 +132,8 @@ fn number_option(config: &Value, key: &str, fallback: f64) -> f64 {
     }
 }
 
-/// A plain label is shown as written: no tags, no markdown, no `\n` breaks. Its markup
-/// characters are handed to the label parser as character references, which it turns back into
-/// characters.
+/// Plain labels show as written; markup characters become character references, which the label
+/// parser turns back into characters.
 fn literal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -167,9 +165,7 @@ fn guillemets(text: &str) -> String {
     out
 }
 
-/// The point of a node's outline on one of its four sides (0 top, 1 right, 2 bottom, 3 left),
-/// `along` away from the middle of that side. Lines meet an actor at its figure, not at its
-/// label.
+/// Sides are 0 top, 1 right, 2 bottom, 3 left. Lines meet an actor at its figure, not its label.
 fn anchor(view: &View, c: &CNode, side: usize, along: f64) -> (f64, f64) {
     let sign = if side == 1 || side == 2 { 1.0 } else { -1.0 };
     let upright = side == 1 || side == 3;
@@ -994,9 +990,8 @@ pub(crate) fn render(model: &UsecaseModel, config: &Value, options: &Options) ->
     Rendered { height, svg, width }
 }
 
-/// A boundary's title sits in the middle of its top edge. Where edges enter through that edge it
-/// moves into the stretch between them that is nearest the middle, or the widest if none has
-/// room.
+/// Centered on the top edge, unless edges enter there: then the gap nearest the middle that has
+/// room, or the widest.
 fn title_x(c: &CNode, width: f64, crossings: &Crossings) -> f64 {
     #[expect(clippy::cast_possible_truncation, reason = "a rounded coordinate")]
     let key = js_round(c.y - c.h / 2.0) as i64;

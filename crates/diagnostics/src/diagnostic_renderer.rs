@@ -48,10 +48,10 @@ pub(crate) struct DiagnosticRenderer;
 
 impl DiagnosticRenderer {
     pub(crate) fn diagnostic_blocks_for_group(
-        diagnostic_group: Vec<DiagnosticEntryRef<'_, Point>>,
+        diagnostic_group: &[DiagnosticEntryRef<'_, Point>],
         buffer_id: BufferId,
-        diagnostics_editor: Option<Arc<dyn DiagnosticsEditor>>,
-        language_registry: Option<Arc<LanguageRegistry>>,
+        diagnostics_editor: Option<&Arc<dyn DiagnosticsEditor>>,
+        language_registry: Option<&Arc<LanguageRegistry>>,
         cx: &mut App,
     ) -> Vec<DiagnosticBlock> {
         let Some(primary_ix) = diagnostic_group.iter().position(|d| d.diagnostic.is_primary) else {
@@ -60,7 +60,7 @@ impl DiagnosticRenderer {
         let primary = &diagnostic_group[primary_ix];
         let group_id = primary.diagnostic.group_id;
         let mut results = vec![];
-        for entry in &diagnostic_group {
+        for entry in diagnostic_group {
             let mut markdown = Self::markdown(entry.diagnostic);
             if entry.diagnostic.is_primary {
                 let diagnostic = &primary.diagnostic;
@@ -77,9 +77,9 @@ impl DiagnosticRenderer {
                 results.push(DiagnosticBlock {
                     initial_range: primary.range.clone(),
                     severity: primary.diagnostic.severity,
-                    diagnostics_editor: diagnostics_editor.clone(),
+                    diagnostics_editor: diagnostics_editor.cloned(),
                     copy_message: primary.diagnostic.message.as_shared_string().clone(),
-                    markdown: cx.new(|cx| Markdown::new(markdown.into(), language_registry.clone(), None, cx)),
+                    markdown: cx.new(|cx| Markdown::new(markdown.into(), language_registry.cloned(), None, cx)),
                 });
             } else {
                 append_source_and_code(&mut markdown, entry.diagnostic);
@@ -88,9 +88,9 @@ impl DiagnosticRenderer {
                 results.push(DiagnosticBlock {
                     initial_range: entry.range.clone(),
                     severity: entry.diagnostic.severity,
-                    diagnostics_editor: diagnostics_editor.clone(),
+                    diagnostics_editor: diagnostics_editor.cloned(),
                     copy_message: entry.diagnostic.message.as_shared_string().clone(),
-                    markdown: cx.new(|cx| Markdown::new(markdown.into(), language_registry.clone(), None, cx)),
+                    markdown: cx.new(|cx| Markdown::new(markdown.into(), language_registry.cloned(), None, cx)),
                 });
             }
         }
@@ -151,7 +151,8 @@ impl editor::DiagnosticRenderer for DiagnosticRenderer {
         language_registry: Option<Arc<LanguageRegistry>>,
         cx: &mut App,
     ) -> Vec<BlockProperties<Anchor>> {
-        let blocks = Self::diagnostic_blocks_for_group(diagnostic_group, buffer_id, None, language_registry, cx);
+        let blocks =
+            Self::diagnostic_blocks_for_group(&diagnostic_group, buffer_id, None, language_registry.as_ref(), cx);
 
         blocks
             .into_iter()
@@ -176,12 +177,13 @@ impl editor::DiagnosticRenderer for DiagnosticRenderer {
         language_registry: Option<Arc<LanguageRegistry>>,
         cx: &mut App,
     ) -> Option<Entity<Markdown>> {
-        let blocks = Self::diagnostic_blocks_for_group(diagnostic_group, buffer_id, None, language_registry, cx);
+        let blocks =
+            Self::diagnostic_blocks_for_group(&diagnostic_group, buffer_id, None, language_registry.as_ref(), cx);
         blocks.into_iter().find_map(|block| (block.initial_range == range).then_some(block.markdown))
     }
 
     fn open_link(&self, editor: &mut Editor, link: SharedString, window: &mut Window, cx: &mut Context<Editor>) {
-        DiagnosticBlock::open_link(editor, None, link, window, cx);
+        DiagnosticBlock::open_link(editor, None, &link, window, cx);
     }
 }
 
@@ -238,7 +240,7 @@ impl DiagnosticBlock {
                             move |link, window, cx| {
                                 editor
                                     .update(cx, |editor, cx| {
-                                        Self::open_link(editor, diagnostics_editor.as_ref(), link, window, cx);
+                                        Self::open_link(editor, diagnostics_editor.as_ref(), &link, window, cx);
                                     })
                                     .ok();
                             }
@@ -252,7 +254,7 @@ impl DiagnosticBlock {
     fn open_link(
         editor: &mut Editor,
         diagnostics_editor: Option<&Arc<dyn DiagnosticsEditor>>,
-        link: SharedString,
+        link: &str,
         window: &mut Window,
         cx: &mut Context<Editor>,
     ) {

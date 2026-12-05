@@ -208,7 +208,7 @@ impl GitPanel {
                             this.original_commit_message = None;
                         }
                     }
-                    Err(e) => this.show_error_toast("commit", e, cx),
+                    Err(e) => this.show_error_toast("commit", &e, cx),
                 }
             })
             .ok();
@@ -249,7 +249,7 @@ impl GitPanel {
                     Ok(Some(prior_commit)) => {
                         this.commit_editor.update(cx, |editor, cx| editor.set_text(prior_commit.message, window, cx));
                     }
-                    Err(e) => this.show_error_toast("reset", e, cx),
+                    Err(e) => this.show_error_toast("reset", &e, cx),
                 }
             })
             .ok();
@@ -354,9 +354,8 @@ impl GitPanel {
                     }
                 })?;
 
-                // Only apply the template if it's non-empty and the buffer has no
-                // content, so we never override a commit message that was already
-                // in progress.
+                // Apply the template only to an empty buffer, never overriding a
+                // message in progress.
                 let commit_template = load_template.await?;
                 git_panel.update(cx, |git_panel, cx| {
                     git_panel.commit_template = commit_template;
@@ -471,9 +470,8 @@ impl GitPanel {
         self.amend_pending
     }
 
-    /// Sets the pending amend state, ensuring that the original commit message
-    /// is either saved, when `value` is `true` and there's no pending amend, or
-    /// restored, when `value` is `false` and there's a pending amend.
+    /// Saves the original commit message when amend starts and restores it
+    /// when amend is cancelled.
     pub(crate) fn set_amend_pending(&mut self, value: bool, cx: &mut Context<Self>) {
         if value && !self.amend_pending {
             let current_message = self.commit_message_buffer(cx).read(cx).text();

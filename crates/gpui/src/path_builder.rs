@@ -173,7 +173,7 @@ impl PathBuilder {
             &mut BuffersBuilder::new(&mut buf, |vertex: FillVertex| vertex.position()),
         )?;
 
-        Ok(Self::build_path(buf))
+        Ok(Self::build_path(&buf))
     }
 
     fn tessellate_stroke(
@@ -218,11 +218,11 @@ impl PathBuilder {
             &mut BuffersBuilder::new(&mut buf, |vertex: StrokeVertex| vertex.position()),
         )?;
 
-        Ok(Self::build_path(buf))
+        Ok(Self::build_path(&buf))
     }
 
     /// Builds a [`Path`] from a [`lyon::tessellation::VertexBuffers`].
-    fn build_path(buf: VertexBuffers<math::Point, u16>) -> Path<Pixels> {
+    fn build_path(buf: &VertexBuffers<math::Point, u16>) -> Path<Pixels> {
         if buf.vertices.is_empty() {
             return Path::new(Point::default());
         }

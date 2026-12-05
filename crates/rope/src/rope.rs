@@ -115,6 +115,8 @@ impl Rope {
     }
 
     pub fn push(&mut self, mut text: &str) {
+        const NUM_CHUNKS: usize = 4;
+
         self.chunks.update_last(
             |last_chunk| {
                 let split_ix = if last_chunk.text.len() + text.len() <= chunk::MAX_BASE {
@@ -139,11 +141,7 @@ impl Rope {
             return;
         }
 
-        const NUM_CHUNKS: usize = 4;
-
-        // We accommodate for NUM_CHUNKS chunks of size MAX_BASE
-        // but given the chunk boundary can land within a character
-        // we need to accommodate for the worst case where every chunk gets cut short by up to 4 bytes
+        // A chunk boundary can split a character, cutting each chunk short by up to 4 bytes in the worst case.
         if text.len() > NUM_CHUNKS * chunk::MAX_BASE - NUM_CHUNKS * 4 {
             return self.push_large(text);
         }
@@ -166,19 +164,11 @@ impl Rope {
 
     /// A copy of `push` specialized for working with large quantities of text.
     fn push_large(&mut self, mut text: &str) {
-        // To avoid frequent reallocs when loading large swaths of file contents,
-        // we estimate worst-case `new_chunks` capacity;
-        // Chunk is a fixed-capacity buffer. If a character falls on
-        // chunk boundary, we push it off to the following chunk (thus leaving a small bit of capacity unfilled in current chunk).
-        // Worst-case chunk count when loading a file is then a case where every chunk ends up with that unused capacity.
-        // Since we're working with UTF-8, each character is at most 4 bytes wide. It follows then that the worst case is where
-        // a chunk ends with 3 bytes of a 4-byte character. These 3 bytes end up being stored in the following chunk, thus wasting
-        // 3 bytes of storage in current chunk.
-        // For example, a 1024-byte string can occupy between 32 (full ASCII, 1024/32) and 36 (full 4-byte UTF-8, 1024 / 29 rounded up) chunks.
+        // Reserve worst-case capacity to avoid reallocs: a char straddling a boundary moves to the next chunk,
+        // so a chunk can waste up to 3 bytes.
         const MIN_CHUNK_SIZE: usize = chunk::MAX_BASE - 3;
 
-        // We also round up the capacity up by one, for a good measure; we *really* don't want to realloc here, as we assume that the # of characters
-        // we're working with there is large.
+        // Rounded up by one more since reallocating large text is costly.
         let capacity = text.len().div_ceil(MIN_CHUNK_SIZE);
         let mut new_chunks = Vec::with_capacity(capacity);
 
@@ -642,7 +632,7 @@ pub struct ChunkBitmaps<'a> {
 
 #[derive(Clone)]
 pub struct Chunks<'a> {
-    chunks: sum_tree::Cursor<'a, 'static, Chunk, usize>,
+    cursor: sum_tree::Cursor<'a, 'static, Chunk, usize>,
     range: Range<usize>,
     offset: usize,
     reversed: bool,
@@ -650,19 +640,19 @@ pub struct Chunks<'a> {
 
 impl<'a> Chunks<'a> {
     fn new(rope: &'a Rope, range: Range<usize>, reversed: bool) -> Self {
-        let mut chunks = rope.chunks.cursor(());
+        let mut cursor = rope.chunks.cursor(());
         let offset = if reversed {
-            chunks.seek(&range.end, Bias::Left);
+            cursor.seek(&range.end, Bias::Left);
             range.end
         } else {
-            chunks.seek(&range.start, Bias::Right);
+            cursor.seek(&range.start, Bias::Right);
             range.start
         };
-        let chunk_offset = offset - chunks.start();
-        if let Some(chunk) = chunks.item() {
+        let chunk_offset = offset - cursor.start();
+        if let Some(chunk) = cursor.item() {
             chunk.assert_char_boundary::<true>(chunk_offset);
         }
-        Self { chunks, range, offset, reversed }
+        Self { cursor, range, offset, reversed }
     }
 
     const fn offset_is_valid(&self) -> bool {
@@ -685,16 +675,16 @@ impl<'a> Chunks<'a> {
         offset = offset.clamp(self.range.start, self.range.end);
 
         if self.reversed {
-            if offset > self.chunks.end() {
-                self.chunks.seek_forward(&offset, Bias::Left);
-            } else if offset <= *self.chunks.start() {
-                self.chunks.seek(&offset, Bias::Left);
+            if offset > self.cursor.end() {
+                self.cursor.seek_forward(&offset, Bias::Left);
+            } else if offset <= *self.cursor.start() {
+                self.cursor.seek(&offset, Bias::Left);
             }
         } else {
-            if offset >= self.chunks.end() {
-                self.chunks.seek_forward(&offset, Bias::Right);
-            } else if offset < *self.chunks.start() {
-                self.chunks.seek(&offset, Bias::Right);
+            if offset >= self.cursor.end() {
+                self.cursor.seek_forward(&offset, Bias::Right);
+            } else if offset < *self.cursor.start() {
+                self.cursor.seek(&offset, Bias::Right);
             }
         }
 
@@ -706,14 +696,7 @@ impl<'a> Chunks<'a> {
         self.seek(range.start);
     }
 
-    /// Moves this cursor to the start of the next line in the rope.
-    ///
-    /// This method advances the cursor to the beginning of the next line.
-    /// If the cursor is already at the end of the rope, this method does nothing.
-    /// Reversed chunks iterators are not currently supported and will panic.
-    ///
-    /// Returns `true` if the cursor was successfully moved to the next line start,
-    /// or `false` if the cursor was already at the end of the rope.
+    /// Returns false if already at the end; panics on reversed iterators.
     pub fn next_line(&mut self) -> bool {
         assert!(!self.reversed);
 
@@ -723,78 +706,73 @@ impl<'a> Chunks<'a> {
                 self.offset += newline_ix + 1;
                 found = self.offset <= self.range.end;
             } else {
-                self.chunks.search_forward(|summary| summary.text.lines.row > 0);
-                self.offset = *self.chunks.start();
+                self.cursor.search_forward(|summary| summary.text.lines.row > 0);
+                self.offset = *self.cursor.start();
 
                 if let Some(newline_ix) = self.peek().and_then(|chunk| chunk.find('\n')) {
                     self.offset += newline_ix + 1;
                     found = self.offset <= self.range.end;
                 } else {
-                    self.offset = self.chunks.end();
+                    self.offset = self.cursor.end();
                 }
             }
 
-            if self.offset == self.chunks.end() {
+            if self.offset == self.cursor.end() {
                 self.next();
             }
         }
 
         if self.offset > self.range.end {
             self.offset = cmp::min(self.offset, self.range.end);
-            self.chunks.seek(&self.offset, Bias::Right);
+            self.cursor.seek(&self.offset, Bias::Right);
         }
 
         found
     }
 
-    /// Move this cursor to the preceding position in the rope that starts a new line.
-    /// Reversed chunks iterators are not currently supported and will panic.
-    ///
-    /// If this cursor is not on the start of a line, it will be moved to the start of
-    /// its current line. Otherwise it will be moved to the start of the previous line.
-    /// It updates the cursor's position and returns true if a previous line was found,
-    /// or false if the cursor was already at the start of the rope.
+    /// To the current line's start, or the previous line's if already at one; false if at the rope start.
+    /// Panics on reversed iterators.
     pub fn prev_line(&mut self) -> bool {
         assert!(!self.reversed);
 
         let initial_offset = self.offset;
 
-        if self.offset == *self.chunks.start() {
-            self.chunks.prev();
+        if self.offset == *self.cursor.start() {
+            self.cursor.prev();
         }
 
-        if let Some(chunk) = self.chunks.item() {
-            let mut end_ix = self.offset - *self.chunks.start();
+        if let Some(chunk) = self.cursor.item() {
+            let mut end_ix = self.offset - *self.cursor.start();
             if chunk.text.as_bytes()[end_ix - 1] == b'\n' {
                 end_ix -= 1;
             }
 
             if let Some(newline_ix) = chunk.text[..end_ix].rfind('\n') {
-                self.offset = *self.chunks.start() + newline_ix + 1;
+                self.offset = *self.cursor.start() + newline_ix + 1;
                 if self.offset_is_valid() {
                     return true;
                 }
             }
         }
 
-        self.chunks.search_backward(|summary| summary.text.lines.row > 0);
-        self.offset = *self.chunks.start();
-        if let Some(chunk) = self.chunks.item()
+        self.cursor.search_backward(|summary| summary.text.lines.row > 0);
+        self.offset = *self.cursor.start();
+        if let Some(chunk) = self.cursor.item()
             && let Some(newline_ix) = chunk.text.rfind('\n')
         {
             self.offset += newline_ix + 1;
             if self.offset_is_valid() {
-                if self.offset == self.chunks.end() {
-                    self.chunks.next();
+                if self.offset == self.cursor.end() {
+                    self.cursor.next();
                 }
 
                 return true;
             }
         }
 
-        if !self.offset_is_valid() || self.chunks.item().is_none() {
+        if !self.offset_is_valid() || self.cursor.item().is_none() {
             self.offset = self.range.start;
-            self.chunks.seek(&self.offset, Bias::Right);
+            self.cursor.seek(&self.offset, Bias::Right);
         }
 
         self.offset < initial_offset && self.offset == 0
@@ -810,15 +788,15 @@ impl<'a> Chunks<'a> {
             return None;
         }
 
-        let chunk = self.chunks.item()?;
-        let chunk_start = *self.chunks.start();
+        let chunk = self.cursor.item()?;
+        let chunk_start = *self.cursor.start();
         let slice_range = if self.reversed {
             let slice_start = cmp::max(chunk_start, self.range.start) - chunk_start;
             let slice_end = self.offset - chunk_start;
             slice_start..slice_end
         } else {
             let slice_start = self.offset - chunk_start;
-            let slice_end = cmp::min(self.chunks.end(), self.range.end) - chunk_start;
+            let slice_end = cmp::min(self.cursor.end(), self.range.end) - chunk_start;
             slice_start..slice_end
         };
 
@@ -889,13 +867,13 @@ impl<'a> Iterator for ChunkWithBitmaps<'a> {
         let chunk_bitmaps = self.0.peek_with_bitmaps()?;
         if self.0.reversed {
             self.0.offset -= chunk_bitmaps.text.len();
-            if self.0.offset <= *self.0.chunks.start() {
-                self.0.chunks.prev();
+            if self.0.offset <= *self.0.cursor.start() {
+                self.0.cursor.prev();
             }
         } else {
             self.0.offset += chunk_bitmaps.text.len();
-            if self.0.offset >= self.0.chunks.end() {
-                self.0.chunks.next();
+            if self.0.offset >= self.0.cursor.end() {
+                self.0.cursor.next();
             }
         }
 
@@ -910,13 +888,13 @@ impl<'a> Iterator for Chunks<'a> {
         let chunk = self.peek()?;
         if self.reversed {
             self.offset -= chunk.len();
-            if self.offset <= *self.chunks.start() {
-                self.chunks.prev();
+            if self.offset <= *self.cursor.start() {
+                self.cursor.prev();
             }
         } else {
             self.offset += chunk.len();
-            if self.offset >= self.chunks.end() {
-                self.chunks.next();
+            if self.offset >= self.cursor.end() {
+                self.cursor.next();
             }
         }
 
@@ -1092,10 +1070,7 @@ pub struct TextSummary {
     pub chars: usize,
     /// Length in UTF-16 code units.
     pub len_utf16: OffsetUtf16,
-    /// A point representing the number of lines and the length of the last line.
-    ///
-    /// In other words, it marks the point after the last byte in the text, (if
-    /// EOF was a character, this would be its position).
+    /// Line count and last line length: the point after the last byte.
     pub lines: Point,
     /// How many `char`s are in the first line.
     pub first_line_chars: u32,

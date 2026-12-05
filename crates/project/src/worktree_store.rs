@@ -65,9 +65,8 @@ pub struct WorktreeStore {
     next_worktree_id: WorktreeIdCounter,
     retain_worktrees: bool,
     worktrees: Vec<WorktreeHandle>,
-    /// Library worktrees the user opened a file from. They are held strongly
-    /// and listed in the project panel; other library worktrees only live as
-    /// long as something (e.g. an inlay hint's location) references them.
+    /// Library worktrees the user opened a file from, held strongly and shown in the panel; others live only
+    /// while something (e.g. an inlay hint location) references them.
     shown_libraries: FxHashSet<WorktreeId>,
     scanning_enabled: bool,
     #[allow(clippy::type_complexity)]
@@ -161,7 +160,7 @@ impl WorktreeStore {
         self.worktrees().filter(|worktree| worktree.read(cx).is_visible())
     }
 
-    /// Iterates through all user-visible worktrees (directories and files that appear in the project panel) and other, invisible single files that could appear e.g. due to drag and drop.
+    /// Also includes invisible single files, e.g. from drag and drop.
     pub fn visible_worktrees_and_single_files<'a>(
         &'a self,
         cx: &'a App,
@@ -328,8 +327,8 @@ impl WorktreeStore {
                 let rename = cx.background_spawn({
                     let abs_new_path = abs_new_path.clone();
                     async move {
-                        // If we're on a case-insensitive FS and we're doing a case-only rename (i.e. `foobar` to `FOOBAR`)
-                        // we want to overwrite, because otherwise we run into a file-already-exists error.
+                        // Case-only rename on a case-insensitive FS must overwrite, or it fails with
+                        // file-already-exists.
                         let overwrite = !case_sensitive
                             && abs_old_path != abs_new_path
                             && abs_old_path.to_str().map(str::to_lowercase)
@@ -357,9 +356,7 @@ impl WorktreeStore {
                     Ok(new_worktree
                         .update(cx, |this, cx| {
                             if is_root_entry {
-                                // We eagerly update `abs_path` and refresh this worktree.
-                                // Otherwise, the FS watcher would do it on the `RootUpdated` event,
-                                // but with a noticeable delay, so we handle it proactively.
+                                // Update eagerly; the watcher's `RootUpdated` would do it with a noticeable delay.
                                 this.update_abs_path_and_refresh(SanitizedPath::new_arc(&abs_new_path), cx);
                                 Task::ready(Ok(this.root_entry().cloned()))
                             } else {
@@ -368,7 +365,7 @@ impl WorktreeStore {
                                     drop(this.refresh_entries_for_paths(vec![parent.into()]));
                                 }
                                 // Then refresh the new path
-                                this.refresh_entry(Arc::clone(&new_project_path.path), Some(old_entry.path), cx)
+                                this.refresh_entry(Arc::clone(&new_project_path.path), Some(&old_entry.path), cx)
                             }
                         })
                         .await?
@@ -384,9 +381,8 @@ impl WorktreeStore {
         visible: bool,
         cx: &Context<Self>,
     ) -> Task<Result<Entity<Worktree>>> {
-        // Anything inside a library joins its library worktree, even when opened
-        // as a visible path (e.g. a file passed on the command line). Opening the
-        // library's root folder itself still makes a normal project root.
+        // Anything inside a library joins its library worktree, even if visible; opening the library root
+        // itself still makes a normal project root.
         let library =
             library_root(abs_path.as_ref(), cx).filter(|library| !visible || library.path != abs_path.as_ref());
         let visible = visible && library.is_none();
@@ -624,18 +620,8 @@ impl WorktreeHandle {
     }
 }
 
-/// Returns the repository's identity path given its common Git directory.
-///
-/// This is the canonical, on-disk path used for project grouping and as the
-/// basis for display names. The goal is to return the directory the user
-/// thinks of as "the project":
-///
-/// - If `common_dir`'s last component starts with `.` (e.g. `.git` for a
-///   normal checkout, or `.bare` for a bare clone), the parent directory is
-///   returned. Both of these are internal Git directories; the parent is the
-///   meaningful project root.
-/// - Otherwise (e.g. `zed.git` for a bare clone), `common_dir` itself is
-///   returned — it is already a meaningful on-disk path.
+/// The dir the user thinks of as the project: the parent of a dot-named common dir (`.git`, `.bare`),
+/// else the common dir itself (e.g. `zed.git`).
 pub fn repo_identity_path(common_dir: &Path) -> &Path {
     let is_dot_entry = common_dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
     if is_dot_entry { common_dir.parent().unwrap_or(common_dir) } else { common_dir }

@@ -1,22 +1,4 @@
-//! KeyDispatch is where GPUI deals with binding actions to key events.
-//!
-//! A view declares a key context (`.key_context("Editor")`) and attaches its action handlers
-//! (`.action_table(&cx.entity(), &ACTIONS)`) on its root element. The keybindings
-//! themselves are managed independently by calling cx.bind_keys().
-//! (Though mostly when developing ed itself, you just need to add a new line to
-//!  crates/ed/src/ed/keymap.rs).
-//!
-//! With `cmd-z` bound to `Undo` in the "Editor" context, GPUI will ensure that if
-//! you have an Editor that contains the focus, hitting cmd-z will Undo.
-//!
-//! In real apps, it is a little more complicated than this, because typically you have
-//! several nested views that each register keyboard handlers. In this case action matching
-//! bubbles up from the bottom. For example in ed, the Workspace is the top-level view, which contains Pane's, which contain Editors. If there are conflicting keybindings defined
-//! then the Editor's bindings take precedence over the Pane's bindings, which take precedence over the Workspace.
-//!
-//! In GPUI, keybindings are not limited to just single keystrokes, you can define
-//! sequences by separating the keys with a space, e.g.
-//! `"cmd-k left": "pane::SplitLeft"`.
+//! Matches keystrokes against bindings in the focused context path; actions bubble from the deepest view up.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -379,13 +361,8 @@ impl DispatchTree {
         self.keymap.borrow().bindings_for_input(input, &context_stack)
     }
 
-    /// dispatch_key processes the keystroke
-    /// input should be set to the value of `pending` from the previous call to dispatch_key.
-    /// This returns three instructions to the input handler:
-    /// - bindings: any bindings to execute before processing this keystroke
-    /// - pending: the new set of pending keystrokes to store
-    /// - to_replay: any keystroke that had been pushed to pending, but are no-longer matched,
-    ///   these should be replayed first.
+    /// `input` is the `pending` from the previous call. Returns bindings to run, the new pending
+    /// keystrokes, and formerly pending keystrokes that no longer match and must be replayed first.
     pub(crate) fn dispatch_key(
         &mut self,
         mut input: SmallVec<[Keystroke; 1]>,
@@ -544,7 +521,7 @@ mod tests {
         DispatchTree::new(Rc::default(), Rc::new(ActionRegistry::default()))
     }
 
-    fn names(actions: Vec<Box<dyn Action>>) -> Vec<&'static str> {
+    fn names(actions: &[Box<dyn Action>]) -> Vec<&'static str> {
         let mut names: Vec<_> = actions.iter().map(|action| action.name()).collect();
         names.sort_unstable();
         names
@@ -587,7 +564,7 @@ mod tests {
         tree.pop_node();
         tree.pop_node();
 
-        assert_eq!(names(tree.available_actions(child)), ["dispatch_test::Conditional", "dispatch_test::Tabled"]);
+        assert_eq!(names(&tree.available_actions(child)), ["dispatch_test::Conditional", "dispatch_test::Tabled"]);
     }
 
     #[test]

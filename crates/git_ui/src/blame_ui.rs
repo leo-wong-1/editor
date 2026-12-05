@@ -183,6 +183,7 @@ impl BlameRenderer for GitBlameRenderer {
     }
 }
 
+#[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 fn deploy_blame_entry_context_menu(
     blame_entry: &BlameEntry,
     editor: Entity<Editor>,
@@ -226,7 +227,7 @@ fn deploy_blame_entry_context_menu(
                 );
             })
         })
-        .when(has_blame_targets, |this| this.separator())
+        .when(has_blame_targets, ContextMenu::separator)
         .map(|this| copy_short_sha_entry(this, sha))
     });
 
@@ -257,7 +258,7 @@ fn open_buffer_blame_at_revision(
                 })?;
                 let worktree_id = worktree_id.context("project has no worktrees")?;
 
-                let file_name = path.file_name().map_or_else(|| path.display().to_owned(), |name| name.to_owned());
+                let file_name = path.file_name().map_or_else(|| path.display().to_owned(), ToOwned::to_owned);
                 let display_name = format!("{file_name} @ {}", revision.display_short());
 
                 let repository_id = repository.read_with(cx, |repository, _| repository.id);

@@ -25,9 +25,8 @@ fn pow10(power: f64) -> f64 {
     text.parse().unwrap_or(f64::NAN)
 }
 
-/// A step of 1, 2 or 5 times a power of ten that divides `span` into about `count` parts. A step
-/// below one comes back as the negative of its inverse, which is a whole number, so that tick
-/// values are found by division and print without rounding noise (0.3, not 0.30000000000000004).
+/// A step below one comes back as the negative of its inverse, a whole number, so tick values are
+/// found by division and print without rounding noise (0.3, not 0.30000000000000004).
 pub(crate) fn tick_step(span: f64, count: f64) -> f64 {
     let raw = span / count.max(1.0);
     let power = raw.log10().floor();

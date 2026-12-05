@@ -431,9 +431,7 @@ pub trait AppContext {
     /// The returned [Reservation] allows you to obtain the [EntityId] for the future entity.
     fn reserve_entity<T: 'static>(&mut self) -> Reservation<T>;
 
-    /// Insert a new entity in the app context based on a [Reservation] previously obtained from [`reserve_entity`].
-    ///
-    /// [`reserve_entity`]: Self::reserve_entity
+    /// Insert an entity based on a [Reservation] from [`reserve_entity`](Self::reserve_entity).
     fn insert_entity<T: 'static>(
         &mut self,
         reservation: Reservation<T>,
@@ -460,10 +458,8 @@ pub trait AppContext {
     where
         F: FnOnce(AnyView, &mut Window, &mut App) -> T;
 
-    /// Run `f` against the entity's *current* window — the most recently
-    /// rendered window that referenced the entity. Returns `None` if the
-    /// entity has no current window or that window is unavailable. See
-    /// [`App::with_window`] for the underlying lookup.
+    /// Run `f` against the most recently rendered window that referenced the entity, if still
+    /// available.
     fn with_window<R>(&mut self, entity_id: EntityId, f: impl FnOnce(&mut Window, &mut App) -> R) -> Option<R>;
 
     /// Read a window off of the application context.

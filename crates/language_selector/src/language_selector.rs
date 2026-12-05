@@ -88,7 +88,7 @@ impl LanguageSelector {
             buffer,
             project,
             language_registry,
-            current_language_name,
+            current_language_name.as_deref(),
         );
 
         let picker = cx.new(|cx| Picker::uniform_list(delegate, window, cx));
@@ -128,7 +128,7 @@ impl LanguageSelectorDelegate {
         buffer: Entity<Buffer>,
         project: Entity<Project>,
         language_registry: Arc<LanguageRegistry>,
-        current_language_name: Option<String>,
+        current_language_name: Option<&str>,
     ) -> Self {
         let candidates = language_registry
             .language_names()
@@ -137,9 +137,8 @@ impl LanguageSelectorDelegate {
             .map(|(candidate_id, name)| StringMatchCandidate::new(candidate_id, name.as_ref()))
             .collect::<Vec<_>>();
 
-        let current_language_candidate_index = current_language_name
-            .as_ref()
-            .and_then(|name| candidates.iter().position(|candidate| candidate.string == *name));
+        let current_language_candidate_index =
+            current_language_name.and_then(|name| candidates.iter().position(|candidate| candidate.string == name));
 
         Self {
             language_selector,

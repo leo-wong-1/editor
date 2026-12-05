@@ -210,9 +210,7 @@ pub struct LanguageServer {
     process_name: Arc<str>,
     binary: LanguageServerBinary,
     capabilities: RwLock<ServerCapabilities>,
-    /// Configuration sent to the server, stored for display in the language server logs
-    /// buffer. This is represented as the message sent to the LSP in order to avoid cloning it (can
-    /// be large in cases like sending schemas to the json server).
+    /// Shown in the server logs; kept as the sent message to avoid cloning (can be large, e.g. JSON schemas).
     configuration: Arc<DidChangeConfigurationParams>,
     code_action_kinds: Option<Vec<CodeActionKind>>,
     notification_handlers: Arc<Mutex<FxHashMap<&'static str, NotificationHandler>>>,
@@ -294,9 +292,6 @@ pub enum Subscription {
     },
 }
 
-/// Language server protocol RPC request message ID.
-///
-/// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#requestMessage).
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum RequestId {
@@ -320,9 +315,6 @@ fn deserialize_result<T: DeserializeOwned + 'static>(result: &str) -> serde_json
     if TypeId::of::<T>() == TypeId::of::<()>() { serde_json::from_str("null") } else { serde_json::from_str(result) }
 }
 
-/// Language server protocol RPC request message.
-///
-/// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#requestMessage).
 #[derive(Serialize, Deserialize)]
 struct Request<'a, T>
 where
@@ -346,9 +338,6 @@ struct AnyResponse<'a> {
     result: Option<&'a RawValue>,
 }
 
-/// Language server protocol RPC request response message.
-///
-/// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#responseMessage).
 #[derive(Serialize)]
 struct Response<T> {
     jsonrpc: &'static str,
@@ -365,9 +354,6 @@ enum LspResult<T> {
     Error(Option<ResponseError>),
 }
 
-/// Language server protocol RPC notification message.
-///
-/// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#notificationMessage).
 #[derive(Serialize, Deserialize)]
 struct Notification<'a, T>
 where
@@ -448,9 +434,8 @@ impl ResponseError {
         self.code == ResponseErrorCode::ServerCancelled || self.code == ResponseErrorCode::ContentModified
     }
 
-    /// The server could not accept the request at all (JSON-RPC parse error,
-    /// invalid request, method not found, invalid params), as opposed to
-    /// failing to produce a result for it.
+    /// The server rejected the request itself (parse, invalid request/params, unknown method),
+    /// as opposed to failing to produce a result.
     pub fn is_protocol_error(&self) -> bool {
         matches!(i64::from(self.code), -32700 | -32600 | -32601 | -32602)
     }
@@ -516,10 +501,7 @@ pub struct AdapterServerCapabilities<'a> {
     pub code_action_kinds: Option<&'a [CodeActionKind]>,
 }
 
-// See the VSCode docs [1] and the LSP Spec [2]
-//
-// [1]: https://code.visualstudio.com/api/language-extensions/semantic-highlight-guide#standard-token-types-and-modifiers
-// [2]: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#semanticTokenTypes
+// Standard token types, see the LSP spec `semanticTokenTypes`.
 const SEMANTIC_TOKEN_TYPES: &[SemanticTokenType] = &[
     SemanticTokenType::NAMESPACE,
     SemanticTokenType::CLASS,
@@ -570,7 +552,7 @@ impl LanguageServer {
     /// Starts a language server process.
     /// A request_timeout of zero or Duration::MAX indicates an indefinite timeout.
     pub fn new(
-        stderr_capture: Arc<Mutex<Option<String>>>,
+        stderr_capture: &Arc<Mutex<Option<String>>>,
         server_id: LanguageServerId,
         server_name: LanguageServerName,
         binary: LanguageServerBinary,
@@ -637,7 +619,7 @@ impl LanguageServer {
         stdin: Stdin,
         stdout: Stdout,
         stderr: Option<Stderr>,
-        stderr_capture: Arc<Mutex<Option<String>>>,
+        stderr_capture: &Arc<Mutex<Option<String>>>,
         server: Option<Child>,
         code_action_kinds: Option<Vec<CodeActionKind>>,
         binary: LanguageServerBinary,
@@ -700,7 +682,7 @@ impl LanguageServer {
             || Task::ready(None),
             |stderr| {
                 let io_handlers = Arc::clone(&io_handlers);
-                let stderr_captures = Arc::clone(&stderr_capture);
+                let stderr_captures = Arc::clone(stderr_capture);
                 cx.background_spawn(
                     async move { Self::handle_stderr(stderr, io_handlers, stderr_captures).log_err().await },
                 )
@@ -784,12 +766,8 @@ impl LanguageServer {
                 response_handlers.lock().take();
             }
         });
-        let mut input_handler = input_handler::LspStdoutHandler::new(
-            stdout,
-            response_handlers,
-            io_handlers,
-            cx.background_executor().clone(),
-        );
+        let mut input_handler =
+            input_handler::LspStdoutHandler::new(stdout, response_handlers, io_handlers, cx.background_executor());
 
         while let Some(msg) = input_handler.incoming_messages.next().await {
             if msg.method == <notification::Cancel as notification::Notification>::METHOD {
@@ -1122,10 +1100,7 @@ impl LanguageServer {
         }
     }
 
-    /// Initializes a language server by sending the `Initialize` request.
-    /// Note that `options` is used directly to construct [`InitializeParams`], which is why it is owned.
-    ///
-    /// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#initialize).
+    /// `options` is owned because it goes directly into [`InitializeParams`].
     pub fn initialize(
         mut self,
         params: InitializeParams,
@@ -1221,9 +1196,6 @@ impl LanguageServer {
         })
     }
 
-    /// Register a handler to handle incoming LSP notifications.
-    ///
-    /// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#notificationMessage).
     #[must_use]
     pub fn on_notification<T, F>(&self, f: F) -> Subscription
     where
@@ -1233,9 +1205,6 @@ impl LanguageServer {
         self.on_custom_notification(T::METHOD, f)
     }
 
-    /// Register a handler to handle incoming LSP requests.
-    ///
-    /// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#requestMessage).
     #[must_use]
     pub fn on_request<T, F, Fut>(&self, f: F) -> Subscription
     where
@@ -1359,8 +1328,7 @@ impl LanguageServer {
     pub fn readable_version(&self) -> Option<SharedString> {
         match self.name().as_ref() {
             "gopls" => {
-                // Gopls returns a detailed JSON object as its version string; we must parse it to extract the semantic version.
-                // Example: `{"GoVersion":"go1.26.0","Path":"golang.org/x/tools/gopls","Main":{},"Deps":[],"Settings":[],"Version":"v0.21.1"}`
+                // Gopls reports a JSON object as its version string; the semver is its `Version` field.
                 self.version
                     .as_ref()
                     .and_then(|obj| {
@@ -1400,7 +1368,7 @@ impl LanguageServer {
 
     /// Get the process ID of the running language server, if available.
     pub fn process_id(&self) -> Option<u32> {
-        self.server.lock().as_ref().map(|x| x.id())
+        self.server.lock().as_ref().map(Child::id)
     }
 
     /// Get the binary information of the running language server.
@@ -1408,9 +1376,6 @@ impl LanguageServer {
         &self.binary
     }
 
-    /// Send a RPC request to the language server.
-    ///
-    /// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#requestMessage).
     pub fn request<T: request::Request>(
         &self,
         params: T::Params,
@@ -1550,14 +1515,17 @@ impl LanguageServer {
             response_handlers,
             outbound_tx,
             executor,
-            Self::request_timeout_future(executor.clone(), request_timeout),
+            Self::request_timeout_future(executor, request_timeout),
             params,
         )
     }
 
     /// Internal function to return a Future from a configured timeout duration.
     /// If the duration is zero or `Duration::MAX`, the returned future never completes.
-    fn request_timeout_future(executor: BackgroundExecutor, request_timeout: Duration) -> impl Future<Output = String> {
+    fn request_timeout_future(
+        executor: &BackgroundExecutor,
+        request_timeout: Duration,
+    ) -> impl Future<Output = String> + use<> {
         if request_timeout == Duration::MAX || request_timeout == Duration::ZERO {
             return Either::Left(future::pending::<String>());
         }
@@ -1567,12 +1535,9 @@ impl LanguageServer {
 
     /// Obtain a request timer for the LSP.
     pub fn request_timer(&self, timeout: Duration) -> impl Future<Output = String> {
-        Self::request_timeout_future(self.executor.clone(), timeout)
+        Self::request_timeout_future(&self.executor, timeout)
     }
 
-    /// Sends a RPC notification to the language server.
-    ///
-    /// [LSP Specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#notificationMessage).
     pub fn notify<T: notification::Notification>(&self, params: T::Params) -> Result<()> {
         Self::notify_internal::<T>(&self.outbound_tx, params)
     }

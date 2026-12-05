@@ -9,7 +9,6 @@
 
 # git history
 - select multiple revision, merge the file change into one?
-- review the Git blame feature
 
 # language
 - support text objects and select? (seems not useful in agent era)
@@ -17,7 +16,3 @@
 
 # framework
 - replace anyhow and thiserror with exception
-
-# lint
-- add a lint to audit comments against the project’s comment policy
-- add a lint to ensure integration tests live only under the top-level `test/` directory
