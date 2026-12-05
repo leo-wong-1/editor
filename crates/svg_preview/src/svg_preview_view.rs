@@ -26,7 +26,6 @@ use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::StyledImage as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::Window;
 use gpui::div;
@@ -94,7 +93,6 @@ pub struct SvgPreviewView {
     background: Appearance,
     viewport: Size<Pixels>,
     refresh: Task<()>,
-    _buffer_subscription: Option<Subscription>,
 }
 
 impl SvgPreviewView {
@@ -103,7 +101,20 @@ impl SvgPreviewView {
         cx.new(|cx| {
             let buffer = active_buffer.read_with(cx, |buffer, _cx| buffer.as_singleton());
 
-            let subscription = buffer.as_ref().map(|buffer| Self::create_buffer_subscription(buffer, window, cx));
+            if let Some(buffer) = &buffer {
+                cx.subscribe_in(
+                    buffer,
+                    window,
+                    |this: &mut Self, _buffer, event: &BufferEvent, window, cx| match event {
+                        BufferEvent::Edited | BufferEvent::Saved => {
+                            this.render_image(window, cx);
+                        }
+                        // lint: expect(wildcard_match) only some variants matter here
+                        _ => {}
+                    },
+                )
+                .detach();
+            }
 
             cx.on_release_in(window, |this: &mut Self, window, _| {
                 if let Some(Ok(image)) = this.current_svg.take() {
@@ -119,7 +130,6 @@ impl SvgPreviewView {
                 zoom: 100,
                 background: Appearance::Light,
                 viewport: Size::default(),
-                _buffer_subscription: subscription,
                 refresh: Task::ready(()),
             }
         })
@@ -230,16 +240,6 @@ impl SvgPreviewView {
             .items_of_type::<SvgPreviewView>()
             .find(|view| view.read(cx).buffer.as_ref().is_some_and(|buffer| buffer.entity_id() == buffer_id))?;
         pane.index_for_item(&view)
-    }
-
-    fn create_buffer_subscription(buffer: &Entity<Buffer>, window: &Window, cx: &mut Context<Self>) -> Subscription {
-        cx.subscribe_in(buffer, window, move |this, _buffer, event: &BufferEvent, window, cx| match event {
-            BufferEvent::Edited | BufferEvent::Saved => {
-                this.render_image(window, cx);
-            }
-            // lint: expect(wildcard_match) only some variants matter here
-            _ => {}
-        })
     }
 
     pub fn is_svg_path(path: &Path) -> bool {

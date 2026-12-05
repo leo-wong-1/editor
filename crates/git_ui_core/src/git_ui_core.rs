@@ -12,7 +12,6 @@ use gpui::Global;
 use gpui::IntoElement;
 use gpui::ManagedView;
 use gpui::Render;
-use gpui::Subscription;
 use gpui::WeakEntity;
 use gpui::Window;
 use project::ProjectPath;
@@ -30,16 +29,12 @@ pub mod worktree_service;
 pub struct GitPickerPopover {
     view: AnyView,
     focus_handle: FocusHandle,
-    _dismiss_subscription: Subscription,
 }
 
 impl GitPickerPopover {
     pub fn new<V: ManagedView>(view: Entity<V>, cx: &mut Context<Self>) -> Self {
-        Self {
-            focus_handle: view.focus_handle(cx),
-            _dismiss_subscription: cx.subscribe(&view, |_, _, _: &DismissEvent, cx| cx.emit(DismissEvent)),
-            view: view.into(),
-        }
+        cx.subscribe(&view, |_, _, _: &DismissEvent, cx| cx.emit(DismissEvent)).detach();
+        Self { focus_handle: view.focus_handle(cx), view: view.into() }
     }
 }
 

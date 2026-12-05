@@ -31,7 +31,6 @@ use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::StyledText;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::TaskExt as _;
 use gpui::TextStyle;
@@ -195,7 +194,6 @@ impl LspPickerKind {
 
 struct LspLocationsPicker {
     picker: Entity<Picker<LspLocationsDelegate>>,
-    _subscription: Subscription,
 }
 
 impl LspLocationsPicker {
@@ -259,10 +257,11 @@ impl LspLocationsPicker {
     ) -> Self {
         let delegate = LspLocationsDelegate::new(kind, matches, editor, origin);
         let picker = cx.new(|cx| Picker::list(delegate, window, cx));
-        let subscription = cx.subscribe(&picker, |_, _, _: &DismissEvent, cx| {
+        cx.subscribe(&picker, |_, _, _: &DismissEvent, cx| {
             cx.emit(DismissEvent);
-        });
-        Self { picker, _subscription: subscription }
+        })
+        .detach();
+        Self { picker }
     }
 }
 

@@ -618,13 +618,11 @@ impl Pane {
         let toolbar = cx.new(|_| Toolbar::new());
         let pane = cx.weak_entity();
         let tab_bar = cx.new(|cx| TabBarView::new(pane, &project, cx));
-        let subscriptions = vec![
-            cx.observe(&toolbar, |_, _, cx| cx.notify()),
-            cx.observe_self(|pane, cx| pane.tab_bar.update(cx, |_, cx| cx.notify())),
-            cx.on_focus(&focus_handle, window, Pane::focus_in),
-            cx.on_focus_in(&focus_handle, window, Pane::focus_in),
-            cx.on_focus_out(&focus_handle, window, Pane::focus_out),
-        ];
+        cx.observe(&toolbar, |_, _, cx| cx.notify()).detach();
+        cx.on_focus(&focus_handle, window, Pane::focus_in).detach();
+        cx.on_focus_in(&focus_handle, window, Pane::focus_in).detach();
+        cx.on_focus_out(&focus_handle, window, Pane::focus_out).detach();
+        let subscriptions = vec![cx.observe_self(|pane, cx| pane.tab_bar.update(cx, |_, cx| cx.notify()))];
 
         Self {
             alternate_file_items: (None, None),
@@ -3163,19 +3161,19 @@ impl Focusable for Pane {
 /// the pane, which re-renders with every frame of its active item.
 struct TabBarView {
     pane: WeakEntity<Pane>,
-    _git_subscription: Subscription,
 }
 
 impl TabBarView {
     fn new(pane: WeakEntity<Pane>, project: &Entity<Project>, cx: &mut Context<Self>) -> Self {
         // Tab labels are coloured by git status, which changes without the pane hearing of it.
         let git_store = project.read(cx).git_store().clone();
-        let git_subscription = cx.subscribe(&git_store, |_, _, event, cx| {
+        cx.subscribe(&git_store, |_, _, event, cx| {
             if git_event_recolors_tabs(event) {
                 cx.notify();
             }
-        });
-        Self { pane, _git_subscription: git_subscription }
+        })
+        .detach();
+        Self { pane }
     }
 }
 

@@ -121,7 +121,6 @@ pub struct Buffer {
     /// The contents of a cell are (self.version, has_changes) at the time of a last call.
     has_unsaved_edits: Cell<(clock::Global, bool)>,
     changed_buffer_sets: Vec<rc::Weak<RefCell<FxHashSet<BufferId>>>>,
-    _subscriptions: Vec<gpui::Subscription>,
     settings: Arc<LanguageSettings>,
     syntax_override: Option<&'static str>,
     /// Reset by [`Self::text_mut`] on every change to the text.
@@ -393,7 +392,6 @@ impl Buffer {
             completion_triggers_per_language_server: FxHashMap::default(),
             has_conflict: false,
             changed_buffer_sets: Vec::default(),
-            _subscriptions: Vec::new(),
             settings,
         }
     }

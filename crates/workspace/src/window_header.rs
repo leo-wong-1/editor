@@ -12,7 +12,6 @@ use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::Render;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -75,7 +74,6 @@ pub(crate) struct WindowHeader {
     shown: WindowHeaderState,
     /// Width last drawn above a sidebar.
     sidebar_width: Pixels,
-    _subscriptions: Vec<Subscription>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -113,21 +111,19 @@ impl WindowHeader {
         cx: &mut Context<WindowHeader>,
     ) -> WindowHeader {
         let git_store = project.read(cx).git_store().clone();
-        let subscriptions = vec![
-            cx.observe(workspace, |header: &mut WindowHeader, _, cx| header.refresh(cx)),
-            cx.observe(left_dock, |header: &mut WindowHeader, _, cx| header.refresh(cx)),
-            cx.subscribe(&git_store, |header: &mut WindowHeader, _, event: &GitStoreEvent, cx| {
-                if matches!(event, GitStoreEvent::ActiveRepositoryChanged(_)) {
-                    header.refresh(cx);
-                }
-            }),
-        ];
+        cx.observe(workspace, |header: &mut WindowHeader, _, cx| header.refresh(cx)).detach();
+        cx.observe(left_dock, |header: &mut WindowHeader, _, cx| header.refresh(cx)).detach();
+        cx.subscribe(&git_store, |header: &mut WindowHeader, _, event: &GitStoreEvent, cx| {
+            if matches!(event, GitStoreEvent::ActiveRepositoryChanged(_)) {
+                header.refresh(cx);
+            }
+        })
+        .detach();
         WindowHeader {
             workspace: workspace.downgrade(),
             project: project.clone(),
             shown: WindowHeaderState::default(),
             sidebar_width: px(0.),
-            _subscriptions: subscriptions,
         }
     }
 

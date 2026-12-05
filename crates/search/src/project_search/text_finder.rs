@@ -11,7 +11,6 @@ use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::FocusHandle;
 use gpui::Focusable;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -57,7 +56,6 @@ actions!(
 
 pub(crate) struct TextFinder {
     picker: Entity<Picker<Delegate>>,
-    _subscription: Subscription,
 }
 
 pub(crate) fn init(workspace_actions: &mut WorkspaceActions) {
@@ -280,11 +278,12 @@ impl TextFinder {
             }
             picker.delegate.adjust_query_regex_language(cx);
         });
-        let subscription = cx.subscribe(&picker, |_, _, _: &DismissEvent, cx| {
+        cx.subscribe(&picker, |_, _, _: &DismissEvent, cx| {
             cx.emit(DismissEvent);
-        });
+        })
+        .detach();
 
-        Self { picker, _subscription: subscription }
+        Self { picker }
     }
 
     fn project_search_view(&self, cx: &App) -> Entity<ProjectSearchView> {

@@ -18,9 +18,18 @@ Read the code for details; this only records the shape and the rules.
     "this specific thing happened".
   - `observe_global::<G>` reacts to a global changing;
     `observe_release` / `on_release` to an entity being dropped.
-- A `Subscription` lives as long as it is stored (usually a
-  `_subscriptions: Vec<Subscription>` field) or until the subscriber is
-  dropped when `.detach()`ed. Dropping it unsubscribes.
+- A `Subscription` unsubscribes when dropped. Which way to hold one:
+  - For the subscriber entity's whole life: `.detach()`, no field. The
+    `Context<T>` methods (`observe`, `subscribe`, `*_in`, `observe_global`,
+    focus and window observers, `observe_release`) hold the subscriber weakly
+    and drop the callback on the next event after it is gone. Not for a
+    callback that captures a strong `Entity`, which would stay alive until
+    then, nor for App-level, `window.*`, `observe_self`/`subscribe_self` ones.
+  - Replaced while the entity lives (re-subscribing to a new active item):
+    a named field, e.g. `active_pane_subscription`; assigning drops the old.
+  - Bound to a sub-struct that can go away first (a menu or popover state),
+    or a `Task` to cancel on drop: a `_`-prefixed field, set once, never
+    touched again (`used_underscore_binding` enforces that).
 - `cx.observe_new::<T>(..)` runs a callback for every new `T`. This is how
   crates that sit above `workspace` attach per-window state (status bar
   items, subscriptions) to each `Workspace` without `workspace` knowing them.

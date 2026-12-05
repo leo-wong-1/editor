@@ -27,7 +27,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::TaskExt as _;
 use gpui::WeakEntity;
@@ -112,9 +111,6 @@ pub(crate) struct BufferDiagnosticsEditor {
     /// Keeps track of whether there's a background task already running to
     /// update the excerpts, in order to avoid firing multiple tasks for this purpose.
     update_excerpts_task: Option<Task<Result<()>>>,
-    /// The project's subscription, responsible for processing events related to
-    /// diagnostics.
-    _subscription: Subscription,
 }
 
 impl BufferDiagnosticsEditor {
@@ -129,7 +125,7 @@ impl BufferDiagnosticsEditor {
     ) -> Self {
         // Subscribe to project events related to diagnostics so the
         // `BufferDiagnosticsEditor` can update its state accordingly.
-        let project_event_subscription = cx.subscribe_in(
+        cx.subscribe_in(
             &project_handle,
             window,
             |buffer_diagnostics_editor, _project, event, window, cx| match event {
@@ -157,7 +153,8 @@ impl BufferDiagnosticsEditor {
                 // lint: expect(wildcard_match) only some variants matter here
                 _ => {}
             },
-        );
+        )
+        .detach();
 
         let focus_handle = cx.focus_handle();
 
@@ -215,7 +212,6 @@ impl BufferDiagnosticsEditor {
             project_path,
             summary,
             update_excerpts_task,
-            _subscription: project_event_subscription,
         };
 
         buffer_diagnostics_editor.update_all_diagnostics(window, cx);

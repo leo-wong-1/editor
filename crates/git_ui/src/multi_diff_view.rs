@@ -24,7 +24,6 @@ use gpui::Focusable;
 use gpui::IntoElement;
 use gpui::Render;
 use gpui::SharedString;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::Window;
 use language::Buffer;
@@ -49,8 +48,6 @@ use workspace::searchable::SearchableItemHandle;
 pub struct MultiDiffView {
     editor: Entity<SplittableEditor>,
     file_count: usize,
-    _editor_event_subscription: Subscription,
-    _buffer_language_subscription: Subscription,
 }
 
 struct Entry {
@@ -219,15 +216,16 @@ impl MultiDiffView {
             editor
         });
 
-        let editor_event_subscription = cx.subscribe(&editor, |_, _, event: &EditorEvent, cx| {
+        cx.subscribe(&editor, |_, _, event: &EditorEvent, cx| {
             if event == &(EditorEvent::SelectionsChanged { local: true }) {
                 cx.emit(event.clone());
             }
-        });
+        })
+        .detach();
 
         // Languages may load after the diff was built (e.g. `ed --diff` on startup),
         // so propagate them from rhs to lhs buffers.
-        let buffer_language_subscription = cx.subscribe(&multibuffer, |_, multibuffer, event, cx| {
+        cx.subscribe(&multibuffer, |_, multibuffer, event, cx| {
             let &multi_buffer::Event::LanguageChanged(buffer_id, _) = event else {
                 return;
             };
@@ -244,14 +242,10 @@ impl MultiDiffView {
             lhs_buffer.update(cx, |lhs_buffer, cx| {
                 lhs_buffer.set_language(language, cx);
             });
-        });
+        })
+        .detach();
 
-        Self {
-            editor,
-            file_count,
-            _editor_event_subscription: editor_event_subscription,
-            _buffer_language_subscription: buffer_language_subscription,
-        }
+        Self { editor, file_count }
     }
 
     fn title(&self) -> SharedString {

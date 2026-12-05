@@ -681,7 +681,6 @@ struct DeleteBranchTooltip {
     focus_handle: FocusHandle,
     delete_index: usize,
     is_remote: bool,
-    _subscription: Subscription,
 }
 
 impl DeleteBranchTooltip {
@@ -693,8 +692,8 @@ impl DeleteBranchTooltip {
         is_remote: bool,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&picker, |_, _, cx| cx.notify());
-        Self { picker: picker.downgrade(), focus_handle, delete_index, is_remote, _subscription: subscription }
+        cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+        Self { picker: picker.downgrade(), focus_handle, delete_index, is_remote }
     }
 }
 

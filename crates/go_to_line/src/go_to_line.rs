@@ -24,7 +24,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Window;
 use gpui::div;
 use gpui::rems;
@@ -54,7 +53,6 @@ struct GoToLine {
     current_text: SharedString,
     prev_scroll_position: Option<gpui::Point<ScrollOffset>>,
     current_line: u32,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl ModalView for GoToLine {
@@ -123,7 +121,8 @@ impl GoToLine {
             editor.set_placeholder_text(&format!("{line}{FILE_ROW_COLUMN_DELIMITER}{column}"), window, cx);
             editor
         });
-        let line_editor_change = cx.subscribe_in(&line_editor, window, Self::on_line_editor_event);
+        cx.subscribe_in(&line_editor, window, Self::on_line_editor_event).detach();
+        cx.on_release_in(window, Self::release).detach();
 
         let current_text = format!("Current Line: {} of {} (column {})", line, last_line + 1, column);
 
@@ -134,7 +133,6 @@ impl GoToLine {
             current_text: current_text.into(),
             prev_scroll_position: Some(scroll_position),
             current_line: line,
-            _subscriptions: vec![line_editor_change, cx.on_release_in(window, Self::release)],
         }
     }
 

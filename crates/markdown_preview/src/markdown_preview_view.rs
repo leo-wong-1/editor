@@ -123,10 +123,6 @@ pub struct MarkdownPreviewView {
     focus_handle: FocusHandle,
     markdown: Entity<Markdown>,
     mermaid_diagrams: Entity<MermaidDiagrams>,
-    _markdown_subscription: Subscription,
-    /// The diagrams entity isn't a view, so its notifications must re-render this view, or the
-    /// cached pane keeps replaying a frame that paints an already-freed raster.
-    _mermaid_subscription: Subscription,
     active_source_index: Option<usize>,
     list_state: MarkdownListState,
     image_cache: Entity<RetainAllImageCache>,
@@ -243,21 +239,24 @@ impl MarkdownPreviewView {
                 )
             });
             let mermaid_diagrams = cx.new(MermaidDiagrams::new);
+            cx.observe(&markdown, |this: &mut Self, markdown: Entity<Markdown>, cx| {
+                this.mermaid_diagrams.update(cx, |diagrams, cx| diagrams.sync(&markdown, cx));
+                this.sync_active_root_block(cx);
+                let is_parsing = markdown.read(cx).is_parsing();
+                if this.markdown_parse_pending && !is_parsing {
+                    cx.emit(SearchEvent::MatchesInvalidated);
+                }
+                this.markdown_parse_pending = is_parsing;
+            })
+            .detach();
+            // The diagrams entity isn't a view, so its notifications must re-render this view, or the
+            // cached pane keeps replaying a frame that paints an already-freed raster.
+            cx.observe(&mermaid_diagrams, |_, _, cx| cx.notify()).detach();
             let mut this = Self {
                 active_editor: None,
                 focus_handle: cx.focus_handle(),
                 workspace: workspace.clone(),
-                _markdown_subscription: cx.observe(&markdown, |this: &mut Self, markdown: Entity<Markdown>, cx| {
-                    this.mermaid_diagrams.update(cx, |diagrams, cx| diagrams.sync(&markdown, cx));
-                    this.sync_active_root_block(cx);
-                    let is_parsing = markdown.read(cx).is_parsing();
-                    if this.markdown_parse_pending && !is_parsing {
-                        cx.emit(SearchEvent::MatchesInvalidated);
-                    }
-                    this.markdown_parse_pending = is_parsing;
-                }),
                 markdown,
-                _mermaid_subscription: cx.observe(&mermaid_diagrams, |_, _, cx| cx.notify()),
                 mermaid_diagrams,
                 active_source_index: None,
                 list_state: MarkdownListState::new(),

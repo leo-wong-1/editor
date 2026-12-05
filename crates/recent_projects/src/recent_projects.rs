@@ -31,7 +31,6 @@ use gpui::RenderOnce as _;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::TaskExt as _;
 use gpui::WeakEntity;
@@ -245,7 +244,6 @@ pub fn init(cx: &mut App) {
 
 pub struct RecentProjects {
     picker: Entity<Picker<RecentProjectsDelegate>>,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl ModalView for RecentProjects {
@@ -274,17 +272,18 @@ impl RecentProjects {
             picker.delegate.focus_handle = picker_focus_handle;
         });
 
-        let mut subscriptions = vec![cx.subscribe(&picker, |_, _, _, cx| cx.emit(DismissEvent))];
+        cx.subscribe(&picker, |_, _, _, cx| cx.emit(DismissEvent)).detach();
 
         if style == ProjectPickerStyle::Popover {
             let picker_focus = picker.focus_handle(cx);
-            subscriptions.push(cx.on_focus_out(&picker_focus, window, |this, _, window, cx| {
+            cx.on_focus_out(&picker_focus, window, |this, _, window, cx| {
                 let submenu_focused =
                     this.picker.update(cx, |picker, cx| picker.delegate.actions_menu_handle.is_focused(window, cx));
                 if !submenu_focused {
                     cx.emit(DismissEvent);
                 }
-            }));
+            })
+            .detach();
         }
         // Checking which recent folders still exist touches the disk, so swap in the
         // workspaces once that finishes rather than blocking the UI.
@@ -300,7 +299,7 @@ impl RecentProjects {
             .ok();
         })
         .detach();
-        Self { picker, _subscriptions: subscriptions }
+        Self { picker }
     }
 
     fn open(

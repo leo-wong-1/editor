@@ -307,8 +307,6 @@ struct ProjectSearch {
     search_included_history_cursor: SearchHistoryCursor,
     search_excluded_history_cursor: SearchHistoryCursor,
     turning_into_text_finder: Arc<AtomicBool>,
-    _excerpts_subscription: Subscription,
-    _workspace_subscription: Option<Subscription>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -436,7 +434,6 @@ pub struct ProjectSearchView {
     included_opened_only: bool,
     debounced_search: Option<Task<()>>,
     last_search_signature: Option<SearchSignature>,
-    _subscriptions: Vec<Subscription>,
 }
 
 #[derive(Debug, Clone)]
@@ -453,8 +450,20 @@ pub struct ProjectSearchBar {
 impl ProjectSearch {
     fn new(project: Entity<Project>, workspace: WeakEntity<Workspace>, cx: &mut Context<Self>) -> Self {
         let excerpts = cx.new(|_| MultiBuffer::new(language::Capability::ReadWrite));
-        let excerpts_subscription = Self::subscribe_to_excerpts(&excerpts, cx);
-        let workspace_subscription = Self::subscribe_to_workspace(&workspace, cx);
+        cx.subscribe(&excerpts, |this, _, event, cx| {
+            if matches!(event, multi_buffer::Event::FileHandleChanged) {
+                this.remove_deleted_buffers(cx);
+            }
+        })
+        .detach();
+        if let Some(workspace) = workspace.upgrade() {
+            cx.subscribe(&workspace, |this, _, event, cx| {
+                if matches!(event, workspace::Event::ItemRemoved { .. }) {
+                    this.remove_closed_untitled_buffers(cx);
+                }
+            })
+            .detach();
+        }
 
         Self {
             project,
@@ -473,27 +482,7 @@ impl ProjectSearch {
             search_included_history_cursor: SearchHistoryCursor::default(),
             search_excluded_history_cursor: SearchHistoryCursor::default(),
             turning_into_text_finder: Arc::new(AtomicBool::new(false)),
-            _excerpts_subscription: excerpts_subscription,
-            _workspace_subscription: workspace_subscription,
         }
-    }
-
-    fn subscribe_to_excerpts(excerpts: &Entity<MultiBuffer>, cx: &mut Context<Self>) -> Subscription {
-        cx.subscribe(excerpts, |this, _, event, cx| {
-            if matches!(event, multi_buffer::Event::FileHandleChanged) {
-                this.remove_deleted_buffers(cx);
-            }
-        })
-    }
-
-    fn subscribe_to_workspace(workspace: &WeakEntity<Workspace>, cx: &mut Context<Self>) -> Option<Subscription> {
-        workspace.upgrade().map(|workspace| {
-            cx.subscribe(&workspace, |this, _, event, cx| {
-                if matches!(event, workspace::Event::ItemRemoved { .. }) {
-                    this.remove_closed_untitled_buffers(cx);
-                }
-            })
-        })
     }
 
     fn remove_deleted_buffers(&mut self, cx: &mut Context<Self>) {
@@ -1331,7 +1320,6 @@ impl ProjectSearchView {
         let excerpts;
         let mut replacement_text = None;
         let mut query_text = String::new();
-        let mut subscriptions = Vec::new();
 
         // Read in settings if available
         let (mut options, filters_enabled) = if let Some(settings) = settings {
@@ -1351,7 +1339,7 @@ impl ProjectSearchView {
                 options = SearchOptions::from_query(active_query);
             }
         }
-        subscriptions.push(cx.observe_in(&entity, window, |this, _, window, cx| this.entity_changed(window, cx)));
+        cx.observe_in(&entity, window, |this, _, window, cx| this.entity_changed(window, cx)).detach();
 
         let query_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
@@ -1362,7 +1350,7 @@ impl ProjectSearchView {
             editor
         });
         // Subscribe to query_editor in order to reraise editor events for workspace item activation purposes
-        subscriptions.push(cx.subscribe_in(&query_editor, window, |this, _, event: &EditorEvent, window, cx| {
+        cx.subscribe_in(&query_editor, window, |this, _, event: &EditorEvent, window, cx| {
             if let EditorEvent::Edited { .. } = event
                 && !this.is_dirty(cx)
             {
@@ -1390,7 +1378,8 @@ impl ProjectSearchView {
                 }
             }
             cx.emit(ViewEvent::EditorEvent(event.clone()));
-        }));
+        })
+        .detach();
         let replacement_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
             editor.set_placeholder_text(REPLACE_PLACEHOLDER, window, cx);
@@ -1405,19 +1394,21 @@ impl ProjectSearchView {
             editor.set_in_project_search(true);
             editor
         });
-        subscriptions.push(cx.observe(&results_editor, |_, _, cx| cx.emit(ViewEvent::UpdateTab)));
-        subscriptions.push(cx.on_focus(&results_editor.focus_handle(cx), window, |this, _, cx| {
+        cx.observe(&results_editor, |_, _, cx| cx.emit(ViewEvent::UpdateTab)).detach();
+        cx.on_focus(&results_editor.focus_handle(cx), window, |this, _, cx| {
             this.confirm_active_search(cx);
-        }));
+        })
+        .detach();
 
-        subscriptions.push(cx.subscribe(&results_editor, |this, _, event: &EditorEvent, cx| {
+        cx.subscribe(&results_editor, |this, _, event: &EditorEvent, cx| {
             if matches!(event, EditorEvent::SelectionsChanged { .. }) {
                 this.update_match_index(cx);
             }
             // Reraise editor events for workspace item activation purposes
             cx.emit(ViewEvent::EditorEvent(event.clone()));
-        }));
-        subscriptions.push(cx.subscribe(&results_editor, |_this, _editor, _event: &SearchEvent, cx| cx.notify()));
+        })
+        .detach();
+        cx.subscribe(&results_editor, |_this, _editor, _event: &SearchEvent, cx| cx.notify()).detach();
 
         let included_files_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
@@ -1426,10 +1417,11 @@ impl ProjectSearchView {
             editor
         });
         // Subscribe to include_files_editor in order to reraise editor events for workspace item activation purposes
-        subscriptions.push(cx.subscribe(&included_files_editor, |this, _, event: &EditorEvent, cx| {
+        cx.subscribe(&included_files_editor, |this, _, event: &EditorEvent, cx| {
             this.schedule_search_on_type_for_filter_edit(event, cx);
             cx.emit(ViewEvent::EditorEvent(event.clone()));
-        }));
+        })
+        .detach();
 
         let excluded_files_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
@@ -1438,13 +1430,14 @@ impl ProjectSearchView {
             editor
         });
         // Subscribe to excluded_files_editor in order to reraise editor events for workspace item activation purposes
-        subscriptions.push(cx.subscribe(&excluded_files_editor, |this, _, event: &EditorEvent, cx| {
+        cx.subscribe(&excluded_files_editor, |this, _, event: &EditorEvent, cx| {
             this.schedule_search_on_type_for_filter_edit(event, cx);
             cx.emit(ViewEvent::EditorEvent(event.clone()));
-        }));
+        })
+        .detach();
 
         let focus_handle = cx.focus_handle();
-        subscriptions.push(cx.on_focus(&focus_handle, window, |_, window, cx| {
+        cx.on_focus(&focus_handle, window, |_, window, cx| {
             cx.on_next_frame(window, |this, window, cx| {
                 if this.focus_handle.is_focused(window) {
                     if this.has_matches() {
@@ -1454,7 +1447,8 @@ impl ProjectSearchView {
                     }
                 }
             });
-        }));
+        })
+        .detach();
 
         // Check if Worktrees have all been previously indexed
         let mut this = ProjectSearchView {
@@ -1477,7 +1471,6 @@ impl ProjectSearchView {
             included_opened_only: false,
             debounced_search: None,
             last_search_signature: None,
-            _subscriptions: subscriptions,
         };
 
         this.entity_changed(window, cx);

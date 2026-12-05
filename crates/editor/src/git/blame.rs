@@ -17,7 +17,6 @@ use gpui::Entity;
 use gpui::Hsla;
 use gpui::Pixels;
 use gpui::SharedString;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::TextStyle;
 use gpui::WeakEntity;
@@ -111,7 +110,6 @@ pub struct GitBlame {
     changed_while_blurred: bool,
     user_triggered: bool,
     regenerate_on_edit_task: Task<Result<()>>,
-    _regenerate_subscriptions: Vec<Subscription>,
     kind: GitBlameKind,
 }
 
@@ -204,7 +202,7 @@ impl GitBlame {
         focused: bool,
         cx: &mut Context<Self>,
     ) -> Self {
-        let multi_buffer_subscription = cx.subscribe(&multi_buffer, |git_blame, multi_buffer, event, cx| match event {
+        cx.subscribe(&multi_buffer, |git_blame, multi_buffer, event, cx| match event {
             multi_buffer::Event::DirtyChanged => {
                 if !multi_buffer.read(cx).is_dirty(cx) {
                     git_blame.generate(cx);
@@ -215,9 +213,10 @@ impl GitBlame {
             }
             // lint: expect(wildcard_match) only some variants matter here
             _ => {}
-        });
+        })
+        .detach();
 
-        let project_subscription = cx.subscribe(&project, {
+        cx.subscribe(&project, {
             let multi_buffer = multi_buffer.downgrade();
 
             move |git_blame, _, event, cx| {
@@ -232,10 +231,11 @@ impl GitBlame {
                     }
                 }
             }
-        });
+        })
+        .detach();
 
         let git_store = project.read(cx).git_store().clone();
-        let git_store_subscription = cx.subscribe(&git_store, move |this, _, event, cx| match event {
+        cx.subscribe(&git_store, move |this, _, event, cx| match event {
             GitStoreEvent::RepositoryUpdated(_, _, _)
             | GitStoreEvent::RepositoryAdded
             | GitStoreEvent::RepositoryRemoved(_) => {
@@ -244,7 +244,8 @@ impl GitBlame {
             }
             // lint: expect(wildcard_match) only some variants matter here
             _ => {}
-        });
+        })
+        .detach();
 
         let mut this = Self {
             project,
@@ -255,7 +256,6 @@ impl GitBlame {
             changed_while_blurred: false,
             task: Task::ready(Ok(())),
             regenerate_on_edit_task: Task::ready(Ok(())),
-            _regenerate_subscriptions: vec![multi_buffer_subscription, project_subscription, git_store_subscription],
             kind: GitBlameKind::Live,
         };
         this.generate(cx);
@@ -292,7 +292,6 @@ impl GitBlame {
             changed_while_blurred: false,
             user_triggered: true,
             regenerate_on_edit_task: Task::ready(Ok(())),
-            _regenerate_subscriptions: Vec::new(),
             kind: GitBlameKind::Static { repository, highlighted_sha },
         }
     }

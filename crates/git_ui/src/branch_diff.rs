@@ -24,7 +24,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -68,7 +67,6 @@ use crate::project_diff::ProjectDiff;
 pub(crate) struct BranchDiff {
     diff: Entity<DiffMultibuffer>,
     workspace: WeakEntity<Workspace>,
-    _diff_event_subscription: Subscription,
 }
 
 struct BranchDiffAddon {
@@ -265,8 +263,8 @@ impl BranchDiff {
 
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn from_diff(diff: Entity<DiffMultibuffer>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-        let diff_event_subscription = cx.subscribe(&diff, |_, _, event: &EditorEvent, cx| cx.emit(event.clone()));
-        Self { diff, workspace: workspace.downgrade(), _diff_event_subscription: diff_event_subscription }
+        cx.subscribe(&diff, |_, _, event: &EditorEvent, cx| cx.emit(event.clone())).detach();
+        Self { diff, workspace: workspace.downgrade() }
     }
 
     fn diff_base<'a>(&'a self, cx: &'a App) -> &'a DiffBase {

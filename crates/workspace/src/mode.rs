@@ -17,7 +17,6 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
@@ -52,7 +51,6 @@ actions!(
 pub(crate) struct ModeView {
     workspace: WeakEntity<Workspace>,
     mode: WorkspaceMode,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl ModeView {
@@ -64,15 +62,14 @@ impl ModeView {
         followed: &[Entity<Dock>],
         cx: &mut Context<ModeView>,
     ) -> ModeView {
-        let mut subscriptions = vec![cx.observe(workspace, |mode_view: &mut ModeView, _, cx| {
+        cx.observe(workspace, |mode_view: &mut ModeView, _, cx| {
             mode_view.notify_if_shown(cx);
-        })];
-        subscriptions.extend(
-            followed
-                .iter()
-                .map(|entity| cx.observe(entity, |mode_view: &mut ModeView, _, cx| mode_view.notify_if_shown(cx))),
-        );
-        ModeView { workspace: workspace.downgrade(), mode, _subscriptions: subscriptions }
+        })
+        .detach();
+        for entity in followed {
+            cx.observe(entity, |mode_view: &mut ModeView, _, cx| mode_view.notify_if_shown(cx)).detach();
+        }
+        ModeView { workspace: workspace.downgrade(), mode }
     }
 
     fn notify_if_shown(&self, cx: &mut Context<ModeView>) {

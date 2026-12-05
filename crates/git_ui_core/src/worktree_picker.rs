@@ -32,7 +32,6 @@ use gpui::Render;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::TaskExt as _;
 use gpui::WeakEntity;
@@ -95,7 +94,6 @@ actions!(
 pub struct WorktreePicker {
     picker: Entity<Picker<WorktreePickerDelegate>>,
     focus_handle: FocusHandle,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl WorktreePicker {
@@ -177,8 +175,6 @@ impl WorktreePicker {
             picker.delegate.focus_handle = picker_focus_handle;
         });
 
-        let mut subscriptions = Vec::new();
-
         {
             let picker_handle = picker.downgrade();
             cx.spawn_in(window, async move |_this, cx| {
@@ -215,33 +211,31 @@ impl WorktreePicker {
 
         if let Some(repo) = &repository {
             let picker_entity = picker.downgrade();
-            subscriptions.push(cx.subscribe_in(
-                repo,
-                window,
-                move |_this, repo, event: &RepositoryEvent, window, cx| {
-                    if matches!(event, RepositoryEvent::GitWorktreeListChanged) {
-                        let worktrees_request = repo.update(cx, |repo, _| repo.worktrees());
-                        let picker = picker_entity.clone();
-                        cx.spawn_in(window, async move |_, cx| {
-                            let all_worktrees: Vec<_> =
-                                worktrees_request.await??.into_iter().filter(|wt| !wt.is_bare).collect();
-                            picker.update_in(cx, |picker, window, cx| {
-                                picker.delegate.all_worktrees = all_worktrees;
-                                picker.refresh(window, cx);
-                            })?;
-                            anyhow::Ok(())
-                        })
-                        .detach_and_log_err(cx);
-                    }
-                },
-            ));
+            cx.subscribe_in(repo, window, move |_this, repo, event: &RepositoryEvent, window, cx| {
+                if matches!(event, RepositoryEvent::GitWorktreeListChanged) {
+                    let worktrees_request = repo.update(cx, |repo, _| repo.worktrees());
+                    let picker = picker_entity.clone();
+                    cx.spawn_in(window, async move |_, cx| {
+                        let all_worktrees: Vec<_> =
+                            worktrees_request.await??.into_iter().filter(|wt| !wt.is_bare).collect();
+                        picker.update_in(cx, |picker, window, cx| {
+                            picker.delegate.all_worktrees = all_worktrees;
+                            picker.refresh(window, cx);
+                        })?;
+                        anyhow::Ok(())
+                    })
+                    .detach_and_log_err(cx);
+                }
+            })
+            .detach();
         }
 
-        subscriptions.push(cx.subscribe(&picker, |_, _, _, cx| {
+        cx.subscribe(&picker, |_, _, _, cx| {
             cx.emit(DismissEvent);
-        }));
+        })
+        .detach();
 
-        Self { focus_handle: picker.focus_handle(cx), picker, _subscriptions: subscriptions }
+        Self { focus_handle: picker.focus_handle(cx), picker }
     }
 
     fn handle_modifiers_changed(&mut self, ev: &ModifiersChangedEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -394,7 +388,6 @@ struct DeleteWorktreeTooltip {
     picker: WeakEntity<Picker<WorktreePickerDelegate>>,
     focus_handle: FocusHandle,
     delete_index: usize,
-    _subscription: Subscription,
 }
 
 impl DeleteWorktreeTooltip {
@@ -405,8 +398,8 @@ impl DeleteWorktreeTooltip {
         delete_index: usize,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.observe(&picker, |_, _, cx| cx.notify());
-        Self { picker: picker.downgrade(), focus_handle, delete_index, _subscription: subscription }
+        cx.observe(&picker, |_, _, cx| cx.notify()).detach();
+        Self { picker: picker.downgrade(), focus_handle, delete_index }
     }
 }
 

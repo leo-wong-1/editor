@@ -15,7 +15,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::SharedString;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui_util::ResultExt as _;
@@ -53,7 +52,6 @@ pub struct DiffBufferList {
     tree_diff: Option<TreeDiff>,
     statuses_by_path: Option<SumTree<StatusEntry>>,
     tree_diff_base_task: Option<Task<()>>,
-    _subscription: Subscription,
     update_needed: watch::Sender<()>,
     _task: Task<()>,
 }
@@ -74,7 +72,7 @@ impl DiffBufferList {
         cx: &mut Context<Self>,
     ) -> Self {
         let repo = repo.or_else(|| git_store.read(cx).active_repository());
-        let git_store_subscription = cx.subscribe(&git_store, move |this, _, event, cx| {
+        cx.subscribe(&git_store, move |this, _, event, cx| {
             let should_update = match event {
                 GitStoreEvent::ActiveRepositoryChanged(new_repo_id) => this.repo.is_none() && new_repo_id.is_some(),
                 GitStoreEvent::RepositoryUpdated(
@@ -96,7 +94,8 @@ impl DiffBufferList {
                 }
                 this.update_needed.send(()).ok();
             }
-        });
+        })
+        .detach();
 
         let (send, recv) = watch::channel(());
         let worker = cx.spawn(async move |this, cx| Self::handle_status_updates(this, recv, cx).await);
@@ -109,7 +108,6 @@ impl DiffBufferList {
             tree_diff: None,
             statuses_by_path: None,
             tree_diff_base_task: None,
-            _subscription: git_store_subscription,
             _task: worker,
             update_needed: send,
         }

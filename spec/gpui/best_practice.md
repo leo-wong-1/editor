@@ -205,25 +205,25 @@ impl Render for VirtualList {
 Memory Management
 Preventing Memory Leaks
 
-// LEAK: Subscription not stored
+// BUG: an unstored, undetached subscription drops at once and never fires
 impl BadView {
     fn new(model: Model<Data>, cx: &mut ViewContext<Self>) -> Self {
-        cx.observe(&model, |_, _, cx| cx.notify());  // Leak!
+        cx.observe(&model, |_, _, cx| cx.notify());
         Self { model }
     }
 }
 
-// CORRECT: Store subscription
-struct GoodView {
-    model: Model<Data>,
-    _subscription: Subscription,  // Cleaned up on Drop
-}
-
+// CORRECT: lives as long as the view; gpui drops the callback after the view is gone
 impl GoodView {
     fn new(model: Model<Data>, cx: &mut ViewContext<Self>) -> Self {
-        let _subscription = cx.observe(&model, |_, _, cx| cx.notify());
-        Self { model, _subscription }
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        Self { model }
     }
+}
+
+// Re-subscribed while the view lives: a named field, assigning drops the old one
+struct Follower {
+    target_subscription: Subscription,
 }
 Avoid Circular References
 

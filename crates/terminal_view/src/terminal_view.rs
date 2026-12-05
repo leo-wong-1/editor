@@ -177,7 +177,6 @@ pub(crate) struct TerminalView {
     self_handle: WeakEntity<Self>,
     rename_editor: Option<Entity<Editor>>,
     rename_editor_subscription: Option<Subscription>,
-    _subscriptions: Vec<Subscription>,
     terminal_subscriptions: Vec<Subscription>,
 }
 
@@ -210,19 +209,21 @@ impl TerminalView {
         let terminal_subscriptions = subscribe_for_terminal_events(&terminal, workspace, window, cx);
 
         let focus_handle = cx.focus_handle();
-        let focus_in = cx.on_focus_in(&focus_handle, window, |terminal_view, window, cx| {
+        cx.on_focus_in(&focus_handle, window, |terminal_view, window, cx| {
             terminal_view.focus_in(window, cx);
-        });
-        let focus_out = cx.on_focus_out(&focus_handle, window, |terminal_view, _event, window, cx| {
+        })
+        .detach();
+        cx.on_focus_out(&focus_handle, window, |terminal_view, _event, window, cx| {
             terminal_view.focus_out(window, cx);
-        });
+        })
+        .detach();
         let cursor_shape = TerminalSettings::get().cursor_shape;
 
         let scroll_handle = TerminalScrollHandle::new(terminal.read(cx));
 
         let blink_manager = cx.new(|_| BlinkManager::new(CURSOR_BLINK_INTERVAL, true));
 
-        let subscriptions = vec![focus_in, focus_out, cx.observe(&blink_manager, |_, _, cx| cx.notify())];
+        cx.observe(&blink_manager, |_, _, cx| cx.notify()).detach();
 
         Self {
             terminal,
@@ -241,7 +242,6 @@ impl TerminalView {
             self_handle: cx.entity().downgrade(),
             rename_editor: None,
             rename_editor_subscription: None,
-            _subscriptions: subscriptions,
             terminal_subscriptions,
         }
     }

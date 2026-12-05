@@ -13,7 +13,6 @@ use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
-use gpui::Subscription;
 use language::ManifestDelegate;
 use language::ManifestName;
 use language::ManifestQuery;
@@ -38,16 +37,13 @@ use crate::worktree_store::WorktreeStoreEvent;
 struct WorktreeRoots {
     roots: RootPathTrie<ManifestName>,
     worktree_store: Entity<WorktreeStore>,
-    _worktree_subscription: Subscription,
 }
 
 impl WorktreeRoots {
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(worktree_store: Entity<WorktreeStore>, worktree: Entity<Worktree>, cx: &mut App) -> Entity<Self> {
-        cx.new(|cx| Self {
-            roots: RootPathTrie::new(),
-            worktree_store,
-            _worktree_subscription: cx.subscribe(&worktree, |this: &mut Self, _, event, cx| match event {
+        cx.new(|cx| {
+            cx.subscribe(&worktree, |this: &mut Self, _, event, cx| match event {
                 WorktreeEvent::UpdatedEntries(changes) => {
                     for (path, _, kind) in changes.iter() {
                         if kind == &worktree::PathChange::Removed {
@@ -64,7 +60,9 @@ impl WorktreeRoots {
                     this.roots.remove(&path);
                 }
                 WorktreeEvent::UpdatedGitRepositories(_) | WorktreeEvent::Deleted => {}
-            }),
+            })
+            .detach();
+            Self { roots: RootPathTrie::new(), worktree_store }
         })
     }
 }
@@ -72,15 +70,13 @@ impl WorktreeRoots {
 pub(crate) struct ManifestTree {
     root_points: FxHashMap<WorktreeId, Entity<WorktreeRoots>>,
     worktree_store: Entity<WorktreeStore>,
-    _subscriptions: [Subscription; 1],
 }
 
 impl ManifestTree {
     pub(crate) fn new(worktree_store: Entity<WorktreeStore>, cx: &mut App) -> Entity<Self> {
-        cx.new(|cx| Self {
-            root_points: FxHashMap::default(),
-            _subscriptions: [cx.subscribe(&worktree_store, Self::on_worktree_store_event)],
-            worktree_store,
+        cx.new(|cx| {
+            cx.subscribe(&worktree_store, Self::on_worktree_store_event).detach();
+            Self { root_points: FxHashMap::default(), worktree_store }
         })
     }
 

@@ -87,7 +87,6 @@ pub struct LspButton {
     popover_menu_handle: PopoverMenuHandle<ContextMenu>,
     lsp_menu: Option<Entity<ContextMenu>>,
     lsp_menu_refresh: Task<()>,
-    _subscriptions: Vec<Subscription>,
 }
 
 struct LanguageServerState {
@@ -775,9 +774,10 @@ impl LspButton {
                 .insert(status.name.clone(), LanguageServerBinaryStatus { status: BinaryStatus::None, message: None });
         }
 
-        let lsp_store_subscription = cx.subscribe_in(&lsp_store, window, |lsp_button, _, e, window, cx| {
+        cx.subscribe_in(&lsp_store, window, |lsp_button, _, e, window, cx| {
             lsp_button.on_lsp_store_event(e, window, cx);
-        });
+        })
+        .detach();
 
         let server_state = cx.new(|_| LanguageServerState {
             workspace: workspace.weak_handle(),
@@ -788,13 +788,8 @@ impl LspButton {
             process_memory_cache: Rc::new(RefCell::new(ProcessMemoryCache::new())),
         });
 
-        let mut lsp_button = Self {
-            server_state,
-            popover_menu_handle,
-            lsp_menu: None,
-            lsp_menu_refresh: Task::ready(()),
-            _subscriptions: vec![lsp_store_subscription],
-        };
+        let mut lsp_button =
+            Self { server_state, popover_menu_handle, lsp_menu: None, lsp_menu_refresh: Task::ready(()) };
         if !lsp_button.server_state.read(cx).language_servers.binary_statuses.is_empty() {
             lsp_button.refresh_lsp_menu(true, window, cx);
         }

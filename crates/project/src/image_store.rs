@@ -17,7 +17,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::Img;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui_util::ResultExt as _;
@@ -264,7 +263,6 @@ struct LocalImageStore {
     local_image_ids_by_path: FxHashMap<ProjectPath, ImageId>,
     local_image_ids_by_entry_id: FxHashMap<ProjectEntryId, ImageId>,
     image_store: WeakEntity<ImageStore>,
-    _subscription: Subscription,
 }
 
 pub(crate) struct ImageStore {
@@ -281,17 +279,17 @@ impl ImageStore {
         let this = cx.weak_entity();
         Self {
             state: cx.new(|cx| {
-                let subscription = cx.subscribe(&worktree_store, |this: &mut LocalImageStore, _, event, cx| {
+                cx.subscribe(&worktree_store, |this: &mut LocalImageStore, _, event, cx| {
                     if let WorktreeStoreEvent::Added(worktree) = event {
                         this.subscribe_to_worktree(worktree, cx);
                     }
-                });
+                })
+                .detach();
 
                 LocalImageStore {
                     local_image_ids_by_path: FxHashMap::default(),
                     local_image_ids_by_entry_id: FxHashMap::default(),
                     image_store: this,
-                    _subscription: subscription,
                 }
             }),
             opened_images: FxHashMap::default(),

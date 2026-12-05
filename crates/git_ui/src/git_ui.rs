@@ -42,7 +42,6 @@ use gpui::Render;
 use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::TaskExt as _;
 use gpui::WeakEntity;
@@ -640,7 +639,6 @@ struct RefPickerModal {
     workspace: WeakEntity<Workspace>,
     commit_details: Option<CommitDetails>,
     lookup_task: Option<Task<()>>,
-    _editor_subscription: Subscription,
 }
 
 impl RefPickerModal {
@@ -656,21 +654,14 @@ impl RefPickerModal {
             editor
         });
 
-        let editor_subscription =
-            cx.subscribe_in(&editor, window, |this, _editor, event: &editor::EditorEvent, window, cx| {
-                if matches!(event, editor::EditorEvent::BufferEdited(_)) {
-                    this.lookup_commit_details(window, cx);
-                }
-            });
+        cx.subscribe_in(&editor, window, |this, _editor, event: &editor::EditorEvent, window, cx| {
+            if matches!(event, editor::EditorEvent::BufferEdited(_)) {
+                this.lookup_commit_details(window, cx);
+            }
+        })
+        .detach();
 
-        Self {
-            editor,
-            repo,
-            workspace,
-            commit_details: None,
-            lookup_task: None,
-            _editor_subscription: editor_subscription,
-        }
+        Self { editor, repo, workspace, commit_details: None, lookup_task: None }
     }
 
     fn lookup_commit_details(&mut self, window: &Window, cx: &mut Context<Self>) {

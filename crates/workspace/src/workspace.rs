@@ -811,7 +811,6 @@ pub struct Workspace {
     dirty_items: FxHashMap<EntityId, Subscription>,
 
     dispatching_keystrokes: Rc<RefCell<DispatchingKeystrokes>>,
-    _subscriptions: Vec<Subscription>,
 
     scheduled_serialize: Option<Task<()>>,
     serialize_task: Option<Task<()>>,
@@ -994,10 +993,8 @@ impl Workspace {
         let terminal_mode_view = cx.new(|cx| ModeView::new(&workspace, WorkspaceMode::Terminal, &[], cx));
         let window_header = cx.new(|cx| window_header::WindowHeader::new(&workspace, &left_dock, &project, cx));
 
-        let subscriptions = vec![
-            cx.observe_window_activation(window, Self::on_window_activation_changed),
-            cx.observe_window_bounds(window, |_, _, cx| cx.notify()),
-        ];
+        cx.observe_window_activation(window, Self::on_window_activation_changed).detach();
+        cx.observe_window_bounds(window, |_, _, cx| cx.notify()).detach();
 
         cx.defer_in(window, move |this, window, cx| {
             this.update_window_title(window, cx);
@@ -1054,7 +1051,6 @@ impl Workspace {
             scheduled_serialize: None,
             serialize_task: None,
 
-            _subscriptions: subscriptions,
             pane_history_timestamp,
             nav_history,
             last_content_pane: center_pane.downgrade(),

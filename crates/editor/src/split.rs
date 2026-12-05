@@ -365,7 +365,6 @@ pub struct SplittableEditor {
     /// mode, regardless of the current diff view style setting.
     too_narrow_for_split: bool,
     last_width: Option<Pixels>,
-    _subscriptions: Vec<Subscription>,
 }
 
 /// Whether a search on `searched` has to move when `focused` takes focus.
@@ -475,27 +474,28 @@ impl SplittableEditor {
             editor
         });
         // TODO(split-diff) we might want to tag editor events with whether they came from rhs/lhs
-        let subscriptions = vec![
-            cx.subscribe(&rhs_editor, |this, _, event: &EditorEvent, cx| match event {
-                EditorEvent::ExpandExcerptsRequested { excerpt_anchors, lines, direction } => {
-                    this.expand_excerpts(excerpt_anchors.iter().copied(), *lines, *direction, cx);
-                }
-                // lint: expect(wildcard_match) only some variants matter here
-                _ => cx.emit(event.clone()),
-            }),
-            cx.subscribe(&rhs_editor, |this, _, event: &SearchEvent, cx| {
-                if this.searched_side.is_none() || this.searched_side == Some(SplitSide::Right) {
-                    cx.emit(event.clone());
-                }
-            }),
-            cx.observe_global_in::<GlobalDiffViewStyle>(window, move |this, window, cx| {
-                let diff_view_style = DiffViewStyle::global(cx);
-                if this.diff_view_style() != diff_view_style {
-                    this.toggle_split(&ToggleSplitDiff, window, cx);
-                    cx.notify();
-                }
-            }),
-        ];
+        cx.subscribe(&rhs_editor, |this, _, event: &EditorEvent, cx| match event {
+            EditorEvent::ExpandExcerptsRequested { excerpt_anchors, lines, direction } => {
+                this.expand_excerpts(excerpt_anchors.iter().copied(), *lines, *direction, cx);
+            }
+            // lint: expect(wildcard_match) only some variants matter here
+            _ => cx.emit(event.clone()),
+        })
+        .detach();
+        cx.subscribe(&rhs_editor, |this, _, event: &SearchEvent, cx| {
+            if this.searched_side.is_none() || this.searched_side == Some(SplitSide::Right) {
+                cx.emit(event.clone());
+            }
+        })
+        .detach();
+        cx.observe_global_in::<GlobalDiffViewStyle>(window, |this, window, cx| {
+            let diff_view_style = DiffViewStyle::global(cx);
+            if this.diff_view_style() != diff_view_style {
+                this.toggle_split(&ToggleSplitDiff, window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
 
         let this = cx.weak_entity();
         window.defer(cx, {
@@ -532,7 +532,6 @@ impl SplittableEditor {
             search_docked: false,
             too_narrow_for_split: false,
             last_width: None,
-            _subscriptions: subscriptions,
         }
     }
 

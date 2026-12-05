@@ -32,7 +32,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -97,8 +96,6 @@ gpui::action!(git, DiffBranch);
 pub(crate) struct ProjectDiff {
     workspace: WeakEntity<Workspace>,
     diff: Entity<DiffMultibuffer>,
-    _diff_event_subscription: Subscription,
-    _diff_observation: Subscription,
 }
 
 impl ProjectDiff {
@@ -204,19 +201,15 @@ impl ProjectDiff {
 
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn from_diff(diff: Entity<DiffMultibuffer>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-        let diff_event_subscription = cx.subscribe(&diff, |_, _, event: &EditorEvent, cx| {
+        cx.subscribe(&diff, |_, _, event: &EditorEvent, cx| {
             if event == &(EditorEvent::SelectionsChanged { local: true }) {
                 cx.emit(event.clone());
             }
-        });
-        let diff_observation = cx.observe(&diff, |_, _, cx| cx.notify());
+        })
+        .detach();
+        cx.observe(&diff, |_, _, cx| cx.notify()).detach();
 
-        Self {
-            workspace: workspace.downgrade(),
-            diff,
-            _diff_event_subscription: diff_event_subscription,
-            _diff_observation: diff_observation,
-        }
+        Self { workspace: workspace.downgrade(), diff }
     }
 
     fn repo(&self, cx: &App) -> Option<Entity<Repository>> {

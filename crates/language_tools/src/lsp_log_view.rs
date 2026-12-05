@@ -133,7 +133,6 @@ struct LspLogView {
     enabled_streams: FxHashMap<LanguageServerLogKey, EnabledLogStreams>,
     project: Entity<Project>,
     focus_handle: FocusHandle,
-    _log_store_subscriptions: Vec<Subscription>,
 }
 
 struct EnabledLogStreams {
@@ -178,7 +177,7 @@ impl LspLogView {
     fn new(project: Entity<Project>, log_store: Entity<LogStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let weak_project = project.downgrade();
         let server_key = log_store.read(cx).server_keys_for_project(&weak_project).next();
-        let model_changes_subscription = cx.observe_in(&log_store, window, move |this, store, window, cx| {
+        cx.observe_in(&log_store, window, move |this, store, window, cx| {
             this.prune_enabled_streams(cx);
             let server_key = this
                 .current_server_key
@@ -208,9 +207,10 @@ impl LspLogView {
             }
 
             cx.notify();
-        });
+        })
+        .detach();
 
-        let events_subscriptions = cx.subscribe_in(&log_store, window, move |log_view, _, e, window, cx| match e {
+        cx.subscribe_in(&log_store, window, move |log_view, _, e, window, cx| match e {
             Event::NewServerLogEntry { key, kind, text } => {
                 if log_view.current_server_key.as_ref() == Some(key) && *kind == log_view.active_entry_kind {
                     log_view.editor.update(cx, |editor, cx| {
@@ -246,13 +246,15 @@ impl LspLogView {
                     });
                 }
             }
-        });
+        })
+        .detach();
         let (editor, editor_subscriptions) = Self::editor_for_logs(String::new(), window, cx);
 
         let focus_handle = cx.focus_handle();
-        let focus_subscription = cx.on_focus(&focus_handle, window, |log_view, window, cx| {
+        cx.on_focus(&focus_handle, window, |log_view, window, cx| {
             window.focus(&log_view.editor.focus_handle(cx), cx);
-        });
+        })
+        .detach();
 
         cx.on_release(|log_view, cx| {
             let enabled_streams = log_view
@@ -277,7 +279,6 @@ impl LspLogView {
             current_server_key: None,
             active_entry_kind: LogKind::Logs,
             enabled_streams: FxHashMap::default(),
-            _log_store_subscriptions: vec![model_changes_subscription, events_subscriptions, focus_subscription],
         };
         if let Some(server_key) = server_key {
             lsp_log_view.show_logs_for_server(&server_key, window, cx);

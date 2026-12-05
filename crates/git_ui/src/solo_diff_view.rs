@@ -41,7 +41,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -101,7 +100,6 @@ pub(crate) struct SoloDiffView {
     /// Set when this shows a commit's file against its parent instead of the
     /// working tree against HEAD.
     commit: Option<CommitFileSource>,
-    _settings_subscription: Subscription,
 }
 
 /// A commit's file shown in a solo diff: read-only, in a history pane.
@@ -261,7 +259,7 @@ impl SoloDiffView {
         });
 
         let mut previous_diff_view_style = DiffViewStyle::global(cx);
-        let settings_subscription = cx.observe_global_in::<GlobalDiffViewStyle>(window, move |this, window, cx| {
+        cx.observe_global_in::<GlobalDiffViewStyle>(window, move |this, window, cx| {
             let diff_view_style = DiffViewStyle::global(cx);
             if diff_view_style != previous_diff_view_style {
                 this.editor.update(cx, |editor, cx| {
@@ -272,7 +270,8 @@ impl SoloDiffView {
                 previous_diff_view_style = diff_view_style;
                 cx.notify();
             }
-        });
+        })
+        .detach();
 
         Self {
             repository,
@@ -284,7 +283,6 @@ impl SoloDiffView {
             workspace: workspace.downgrade(),
             showing_full_file: true,
             commit,
-            _settings_subscription: settings_subscription,
         }
     }
 

@@ -214,7 +214,6 @@ pub struct ContextMenu {
     selected_index: Option<usize>,
     clicked: bool,
     key_context: SharedString,
-    _on_blur_subscription: Subscription,
     keep_open_on_confirm: bool,
     spacing: ListItemSpacing,
     main_menu: Option<WeakEntity<ContextMenu>>,
@@ -281,35 +280,15 @@ impl ContextMenu {
         };
 
         // The way we rebuild the menu is a bit of a hack.
-        let focus_handle = cx.focus_handle();
         let new_menu = Rc::clone(&builder)(
             Self {
                 builder: Some(builder),
                 items: Vec::default(),
-                focus_handle: focus_handle.clone(),
+                focus_handle: cx.focus_handle(),
                 action_context: None,
                 selected_index: None,
                 clicked: false,
                 key_context: "menu".into(),
-                _on_blur_subscription: cx.on_blur(&focus_handle, window, |this: &mut ContextMenu, window, cx| {
-                    if let Some(ignore_until) = this.ignore_blur_until {
-                        if Instant::now() < ignore_until {
-                            return;
-                        }
-                        this.ignore_blur_until = None;
-                    }
-
-                    if this.main_menu.is_none()
-                        && let SubmenuState::Open(open_submenu) = &this.submenu_state
-                    {
-                        let submenu_focus = open_submenu.entity.read(cx).focus_handle.clone();
-                        if submenu_focus.contains_focused(window, cx) {
-                            return;
-                        }
-                    }
-
-                    this.cancel(&menu::Cancel, window, cx);
-                }),
                 keep_open_on_confirm: false,
                 spacing: self.spacing,
                 main_menu: None,
@@ -779,8 +758,6 @@ impl ContextMenu {
         cx.new(move |cx| {
             let focus_handle = cx.focus_handle();
 
-            let on_blur_subscription = cx.on_blur(&focus_handle, window, |_this: &mut ContextMenu, _window, _cx| {});
-
             let mut menu = ContextMenu {
                 builder: None,
                 items: Vec::default(),
@@ -789,7 +766,6 @@ impl ContextMenu {
                 selected_index: None,
                 clicked: false,
                 key_context: "menu".into(),
-                _on_blur_subscription: on_blur_subscription,
                 keep_open_on_confirm: false,
                 spacing: ListItemSpacing::default(),
                 documentation_aside: None,
@@ -1300,7 +1276,7 @@ impl ContextMenu {
     #[inline(never)]
     fn new_inner(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
-        let on_blur_subscription = cx.on_blur(&focus_handle, window, |context_menu: &mut ContextMenu, window, cx| {
+        cx.on_blur(&focus_handle, window, |context_menu: &mut ContextMenu, window, cx| {
             if let Some(ignore_until) = context_menu.ignore_blur_until {
                 if Instant::now() < ignore_until {
                     return;
@@ -1318,7 +1294,8 @@ impl ContextMenu {
             }
 
             context_menu.cancel(&menu::Cancel, window, cx);
-        });
+        })
+        .detach();
         window.refresh();
 
         Self {
@@ -1329,7 +1306,6 @@ impl ContextMenu {
             selected_index: None,
             clicked: false,
             key_context: SharedString::from("menu"),
-            _on_blur_subscription: on_blur_subscription,
             keep_open_on_confirm: false,
             spacing: ListItemSpacing::default(),
             main_menu: None,

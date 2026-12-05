@@ -11,7 +11,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui_util::ResultExt as _;
@@ -49,7 +48,6 @@ pub struct BufferStore {
 struct LocalBufferStore {
     local_buffer_ids_by_entry_id: FxHashMap<ProjectEntryId, BufferId>,
     worktree_store: Entity<WorktreeStore>,
-    _subscription: Subscription,
 }
 
 pub(crate) enum BufferStoreEvent {
@@ -389,15 +387,16 @@ impl LocalBufferStore {
 impl BufferStore {
     /// Creates a buffer store, optionally retaining its buffers.
     pub(crate) fn local(worktree_store: Entity<WorktreeStore>, cx: &mut Context<Self>) -> Self {
+        cx.subscribe(&worktree_store, |this, _, event, cx| {
+            if let WorktreeStoreEvent::Added(worktree) = event {
+                this.local.subscribe_to_worktree(worktree, cx);
+            }
+        })
+        .detach();
         Self {
             local: LocalBufferStore {
                 local_buffer_ids_by_entry_id: FxHashMap::default(),
                 worktree_store: worktree_store.clone(),
-                _subscription: cx.subscribe(&worktree_store, |this, _, event, cx| {
-                    if let WorktreeStoreEvent::Added(worktree) = event {
-                        this.local.subscribe_to_worktree(worktree, cx);
-                    }
-                }),
             },
             opened_buffers: FxHashMap::default(),
             path_to_buffer_id: FxHashMap::default(),

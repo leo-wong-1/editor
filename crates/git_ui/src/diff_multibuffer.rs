@@ -99,7 +99,6 @@ pub(crate) struct DiffMultibuffer {
     pending_scroll: Option<PathKey>,
     empty_label: SharedString,
     task: Task<Result<()>>,
-    _subscription: Subscription,
 }
 
 impl DiffMultibuffer {
@@ -132,24 +131,24 @@ impl DiffMultibuffer {
             configure_editor(&mut diff_display_editor, cx);
             diff_display_editor
         });
-        let editor_subscription = cx.subscribe_in(&editor, window, Self::handle_editor_event);
+        cx.subscribe_in(&editor, window, Self::handle_editor_event).detach();
 
-        let branch_diff_subscription =
-            cx.subscribe_in(&branch_diff, window, move |this, _git_store, event, window, cx| match event {
-                BranchDiffEvent::FileListChanged => {
-                    this.task = window.spawn(cx, {
-                        let this = cx.weak_entity();
-                        async |cx| Self::refresh(this, cx).await
-                    });
-                }
-                BranchDiffEvent::DiffBaseChanged => {
-                    this.pending_scroll.take();
-                    this.task = window.spawn(cx, {
-                        let this = cx.weak_entity();
-                        async |cx| Self::refresh(this, cx).await
-                    });
-                }
-            });
+        cx.subscribe_in(&branch_diff, window, move |this, _git_store, event, window, cx| match event {
+            BranchDiffEvent::FileListChanged => {
+                this.task = window.spawn(cx, {
+                    let this = cx.weak_entity();
+                    async |cx| Self::refresh(this, cx).await
+                });
+            }
+            BranchDiffEvent::DiffBaseChanged => {
+                this.pending_scroll.take();
+                this.task = window.spawn(cx, {
+                    let this = cx.weak_entity();
+                    async |cx| Self::refresh(this, cx).await
+                });
+            }
+        })
+        .detach();
 
         cx.observe_global_in::<GitPanelViewOptions>(window, |this, window, cx| {
             this.task = window.spawn(cx, {
@@ -174,7 +173,6 @@ impl DiffMultibuffer {
             pending_scroll: None,
             empty_label: empty_label.into(),
             task,
-            _subscription: Subscription::join(branch_diff_subscription, editor_subscription),
         }
     }
 

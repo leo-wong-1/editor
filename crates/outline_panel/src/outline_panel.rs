@@ -213,7 +213,6 @@ pub struct OutlinePanel {
     unfolded_dirs: FxHashMap<WorktreeId, BTreeSet<Arc<RelPath>>>,
     selected_entry: SelectedEntry,
     active_item: Option<ActiveItem>,
-    _subscriptions: Vec<Subscription>,
     new_entries_for_fs_update: FxHashSet<BufferId>,
     fs_entries_update_task: Task<()>,
     fs_entries_update_pending: bool,
@@ -1012,16 +1011,16 @@ impl OutlinePanel {
                 editor.set_placeholder_text("Search buffer symbols…", window, cx);
                 editor
             });
-            let filter_update_subscription =
-                cx.subscribe_in(&filter_editor, window, |outline_panel: &mut Self, _, event, window, cx| {
-                    if matches!(event, EditorEvent::BufferEdited(_)) {
-                        outline_panel.update_cached_entries(Some(UPDATE_DEBOUNCE), window, cx);
-                    }
-                });
+            cx.subscribe_in(&filter_editor, window, |outline_panel: &mut Self, _, event, window, cx| {
+                if matches!(event, EditorEvent::BufferEdited(_)) {
+                    outline_panel.update_cached_entries(Some(UPDATE_DEBOUNCE), window, cx);
+                }
+            })
+            .detach();
 
             let focus_handle = cx.focus_handle();
-            let focus_subscription = cx.on_focus(&focus_handle, window, Self::focus_in);
-            let workspace_subscription = cx.subscribe_in(
+            cx.on_focus(&focus_handle, window, Self::focus_in).detach();
+            cx.subscribe_in(
                 &workspace.weak_handle().upgrade().expect("have a &mut Workspace"),
                 window,
                 move |outline_panel, workspace, event, window, cx| {
@@ -1043,11 +1042,13 @@ impl OutlinePanel {
                         }
                     }
                 },
-            );
+            )
+            .detach();
 
-            let icons_subscription = cx.observe_global::<FileIcons>(|_, cx| {
+            cx.observe_global::<FileIcons>(|_, cx| {
                 cx.notify();
-            });
+            })
+            .detach();
 
             let scroll_handle = UniformListScrollHandle::new();
 
@@ -1080,12 +1081,6 @@ impl OutlinePanel {
                 outline_fetch_tasks: FxHashMap::default(),
                 buffers: FxHashMap::default(),
                 cached_entries: Vec::new(),
-                _subscriptions: vec![
-                    icons_subscription,
-                    focus_subscription,
-                    workspace_subscription,
-                    filter_update_subscription,
-                ],
                 outline_children_cache: FxHashMap::default(),
             };
             if let Some((item, editor)) = workspace_active_editor(workspace, cx) {

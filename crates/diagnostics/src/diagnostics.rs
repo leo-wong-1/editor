@@ -39,7 +39,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -108,7 +107,6 @@ pub(crate) struct ProjectDiagnosticsEditor {
     paths_to_update: BTreeSet<ProjectPath>,
     update_excerpts_task: Option<Task<Result<()>>>,
     diagnostic_summary_update: Task<()>,
-    _subscription: Subscription,
 }
 
 impl EventEmitter<EditorEvent> for ProjectDiagnosticsEditor {}
@@ -149,38 +147,38 @@ impl ProjectDiagnosticsEditor {
 
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn new(project_handle: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let project_event_subscription =
-            cx.subscribe_in(&project_handle, window, |this, _project, event, window, cx| match event {
-                project::Event::DiskBasedDiagnosticsStarted { .. } => {
-                    cx.notify();
-                }
-                project::Event::DiskBasedDiagnosticsFinished { language_server_id } => {
-                    log::debug!("disk based diagnostics finished for server {language_server_id}");
-                    this.close_diagnosticless_buffers(
-                        cx,
-                        this.editor.focus_handle(cx).contains_focused(window, cx)
-                            || this.focus_handle.contains_focused(window, cx),
-                    );
-                }
-                project::Event::DiagnosticsUpdated { language_server_id, paths } => {
-                    this.paths_to_update.extend(paths.clone());
-                    this.diagnostic_summary_update = cx.spawn(async move |this, cx| {
-                        cx.background_executor().timer(DIAGNOSTICS_SUMMARY_UPDATE_DEBOUNCE).await;
-                        this.update(cx, |this, cx| {
-                            this.update_diagnostic_summary(cx);
-                        })
-                        .log_err();
-                    });
+        cx.subscribe_in(&project_handle, window, |this, _project, event, window, cx| match event {
+            project::Event::DiskBasedDiagnosticsStarted { .. } => {
+                cx.notify();
+            }
+            project::Event::DiskBasedDiagnosticsFinished { language_server_id } => {
+                log::debug!("disk based diagnostics finished for server {language_server_id}");
+                this.close_diagnosticless_buffers(
+                    cx,
+                    this.editor.focus_handle(cx).contains_focused(window, cx)
+                        || this.focus_handle.contains_focused(window, cx),
+                );
+            }
+            project::Event::DiagnosticsUpdated { language_server_id, paths } => {
+                this.paths_to_update.extend(paths.clone());
+                this.diagnostic_summary_update = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(DIAGNOSTICS_SUMMARY_UPDATE_DEBOUNCE).await;
+                    this.update(cx, |this, cx| {
+                        this.update_diagnostic_summary(cx);
+                    })
+                    .log_err();
+                });
 
-                    log::debug!(
-                        "diagnostics updated for server {language_server_id}, \
-                        paths {paths:?}. updating excerpts"
-                    );
-                    this.update_stale_excerpts(window, cx);
-                }
-                // lint: expect(wildcard_match) only some variants matter here
-                _ => {}
-            });
+                log::debug!(
+                    "diagnostics updated for server {language_server_id}, \
+                    paths {paths:?}. updating excerpts"
+                );
+                this.update_stale_excerpts(window, cx);
+            }
+            // lint: expect(wildcard_match) only some variants matter here
+            _ => {}
+        })
+        .detach();
 
         let focus_handle = cx.focus_handle();
         cx.on_focus_in(&focus_handle, window, Self::focus_in).detach();
@@ -225,7 +223,6 @@ impl ProjectDiagnosticsEditor {
             paths_to_update: BTreeSet::default(),
             update_excerpts_task: None,
             diagnostic_summary_update: Task::ready(()),
-            _subscription: project_event_subscription,
         };
         this.refresh(window, cx);
         this

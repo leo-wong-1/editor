@@ -233,7 +233,6 @@ pub struct Dock {
     restoration: DockRestoreState,
     zoom_layer_open: bool,
     modal_layer: Entity<ModalLayer>,
-    _subscriptions: [Subscription; 2],
 }
 
 enum DockRestoreState {
@@ -323,17 +322,19 @@ impl Dock {
         let focus_handle = cx.focus_handle();
         let workspace = cx.entity();
         let dock = cx.new(|cx| {
-            let focus_subscription = cx.on_focus(&focus_handle, window, |dock: &mut Dock, window, cx| {
+            cx.on_focus(&focus_handle, window, |dock: &mut Dock, window, cx| {
                 if let Some(active_entry) = dock.active_panel_entry() {
                     active_entry.panel.activation_focus_handle(cx).focus(window, cx);
                 }
-            });
-            let zoom_subscription = cx.subscribe(&workspace, |dock, workspace, e: &Event, cx| {
+            })
+            .detach();
+            cx.subscribe(&workspace, |dock, workspace, e: &Event, cx| {
                 if matches!(e, Event::ZoomChanged) {
                     let is_zoomed = workspace.read(cx).zoomed.is_some();
                     dock.zoom_layer_open = is_zoomed;
                 }
-            });
+            })
+            .detach();
             Self {
                 position,
                 workspace: workspace.downgrade(),
@@ -341,7 +342,6 @@ impl Dock {
                 active_panel_index: None,
                 is_open: false,
                 focus_handle: focus_handle.clone(),
-                _subscriptions: [focus_subscription, zoom_subscription],
                 restoration: DockRestoreState::Restoring { pending: None },
                 zoom_layer_open: false,
                 modal_layer,

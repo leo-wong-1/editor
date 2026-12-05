@@ -178,7 +178,6 @@ pub struct Project {
 
     image_store: Entity<ImageStore>,
     lsp_store: Entity<LspStore>,
-    _subscriptions: Vec<gpui::Subscription>,
     buffers_needing_diff: FxHashSet<WeakEntity<Buffer>>,
     terminals: Terminals,
     search_history: SearchHistory,
@@ -837,7 +836,6 @@ impl Project {
 
                 git_store,
 
-                _subscriptions: Vec::new(),
                 active_entry: None,
                 pending_active_path: None,
                 languages,

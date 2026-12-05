@@ -17,7 +17,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
@@ -92,7 +91,6 @@ pub(crate) struct TitleBar {
 
     workspace: WeakEntity<Workspace>,
     project_menu_handle: PopoverMenuHandle<recent_projects::RecentProjects>,
-    _subscriptions: Vec<Subscription>,
 }
 
 impl Render for TitleBar {
@@ -193,8 +191,7 @@ impl TitleBar {
         let project = workspace.project().clone();
         let git_store = project.read(cx).git_store().clone();
 
-        let mut subscriptions = Vec::new();
-        subscriptions.push(cx.subscribe(&git_store, move |_, _, event, cx| match event {
+        cx.subscribe(&git_store, move |_, _, event, cx| match event {
             GitStoreEvent::ActiveRepositoryChanged(_)
             | GitStoreEvent::ActiveWorktreeChanged
             | GitStoreEvent::RepositoryUpdated(_, _, true) => {
@@ -202,22 +199,19 @@ impl TitleBar {
             }
             // lint: expect(wildcard_match) only some variants matter here
             _ => {}
-        }));
-        subscriptions.push(cx.observe(&project, |_, _, cx| cx.notify()));
+        })
+        .detach();
+        cx.observe(&project, |_, _, cx| cx.notify()).detach();
         if let Some(workspace_entity) = workspace.weak_handle().upgrade() {
-            subscriptions.push(cx.subscribe(&workspace_entity, |_, _, event: &workspace::Event, cx| {
+            cx.subscribe(&workspace_entity, |_, _, event: &workspace::Event, cx| {
                 if matches!(event, workspace::Event::WorktreeCreationChanged) {
                     cx.notify();
                 }
-            }));
+            })
+            .detach();
         }
 
-        Self {
-            workspace: workspace.weak_handle(),
-            project,
-            project_menu_handle: PopoverMenuHandle::default(),
-            _subscriptions: subscriptions,
-        }
+        Self { workspace: workspace.weak_handle(), project, project_menu_handle: PopoverMenuHandle::default() }
     }
 
     /// Whether the project menu has more than one folder or repository to
