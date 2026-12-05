@@ -161,7 +161,9 @@ reveal.
 - Buffer header: the same without "Show in Commit Diff", plus "Fold All" /
   "Unfold All". Its filename click is "Open Revision".
 - "Show in Commit Diff" scrolls the commit view to the file. "Open File Diff" opens the
-  file vs its parent, whole file, read-only. "Open Revision" opens the file at
+  file vs its parent, whole file, read-only. Its toolbar: previous/next hunk |
+  "Show in Commit Diff", one level up (graph → commit → file, each view's
+  toolbar leads to the one above). "Open Revision" opens the file at
   that commit at its first change (disabled for binary files).
 - From the graph, "Open Revision" / "Open File Diff" build only that file,
   without a commit view.

@@ -378,6 +378,23 @@ impl SoloDiffView {
         }
     }
 
+    /// Opens this commit file's commit diff, scrolled to the file.
+    fn show_in_commit_diff(&self, window: &Window, cx: &App) {
+        if let Some(commit) = &self.commit {
+            // lint: expect(module_cycle) a commit diff opens its file diffs, which lead back to it
+            crate::commit_view::CommitView::open_at_file(
+                commit.sha.to_string(),
+                self.repository.downgrade(),
+                self.workspace.clone(),
+                self.repo_path.clone(),
+                false,
+                None,
+                window,
+                cx,
+            );
+        }
+    }
+
     fn button_states(&self, cx: &App) -> SoloDiffButtonStates {
         let editor = self.editor.read(cx).rhs_editor().read(cx);
         let multibuffer = editor.buffer().read(cx);
@@ -683,6 +700,39 @@ impl SoloDiffGitToolbar {
             });
         }
     }
+
+    /// Commit files are read-only: hunk stepping, and a jump up to the
+    /// commit diff, whose own toolbar leads on to the git history.
+    fn show_in_commit_diff(&self, window: &Window, cx: &App) {
+        if let Some(solo_diff) = self.solo_diff() {
+            solo_diff.read(cx).show_in_commit_diff(window, cx);
+        }
+    }
+
+    fn render_commit(&self, focus_handle: &FocusHandle, cx: &Context<Self>) -> gpui::AnyElement {
+        h_flex()
+            .gap_1()
+            .child(
+                IconButton::new("up", icons::ARROW_UP)
+                    .icon_size(IconSize::Small)
+                    .tooltip(Tooltip::for_action_title_in("Go to Previous Hunk", &GoToPreviousHunk, focus_handle))
+                    .on_click(cx.listener(|this, _, window, cx| this.dispatch_action(&GoToPreviousHunk, window, cx))),
+            )
+            .child(
+                IconButton::new("down", icons::ARROW_DOWN)
+                    .icon_size(IconSize::Small)
+                    .tooltip(Tooltip::for_action_title_in("Go to Next Hunk", &GoToHunk, focus_handle))
+                    .on_click(cx.listener(|this, _, window, cx| this.dispatch_action(&GoToHunk, window, cx))),
+            )
+            .child(Divider::vertical().mx_1())
+            .child(
+                IconButton::new("show-in-commit-diff", icons::GIT_COMMIT)
+                    .shape(ui::IconButtonShape::Square)
+                    .tooltip(Tooltip::text("Show in Commit Diff"))
+                    .on_click(cx.listener(|this, _, window, cx| this.show_in_commit_diff(window, cx))),
+            )
+            .into_any_element()
+    }
 }
 
 impl EventEmitter<ToolbarItemEvent> for SoloDiffGitToolbar {}
@@ -694,11 +744,8 @@ impl ToolbarItemView for SoloDiffGitToolbar {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> ToolbarItemLocation {
-        // Commit files are read-only: no staging.
-        self.solo_diff = active_pane_item
-            .and_then(|item| item.act_as::<SoloDiffView>(cx))
-            .filter(|entity| entity.read(cx).commit.is_none())
-            .map(|entity| entity.downgrade());
+        self.solo_diff =
+            active_pane_item.and_then(|item| item.act_as::<SoloDiffView>(cx)).map(|entity| entity.downgrade());
         if self.solo_diff.is_some() { ToolbarItemLocation::PrimaryRight } else { ToolbarItemLocation::Hidden }
     }
 }
@@ -720,6 +767,9 @@ impl Render for SoloDiffGitToolbar {
 
         let focus_handle = solo_diff.focus_handle(cx);
         let solo_diff = solo_diff.read(cx);
+        if solo_diff.commit.is_some() {
+            return self.render_commit(&focus_handle, cx);
+        }
         let button_states = solo_diff.button_states(cx);
 
         h_flex()
