@@ -14,8 +14,11 @@ source of ideas and fixes, not something to stay in sync with.
   everything else without recording it. There's no per-commit ledger of
   declined changes.
 - Take correctness and performance fixes in subsystems the fork keeps. Take
-  features only when they're asked for. Skip refactors, renames, version
-  bumps and churn that only make sense for upstream's direction.
+  features only when they're asked for. Take refactors that make the fork's
+  code simpler, more efficient or easier to read, adapted to the fork's
+  version of that code. Skip renames, version bumps, refactors that only
+  move code around or prepare for upstream's next feature, and churn that
+  only makes sense for upstream's direction.
 - If the fork already solves a problem another way, port only the
   user-visible behaviour, not upstream's structure.
 - Often only the idea is worth taking. Treat an upstream change as a pointer:
@@ -127,9 +130,22 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   project panel), #67752 (hunk controls kept off the cursor line), #67329
   (reopen LSP buffers when a worktree root moves).
 - Open candidates from the `0b8d056a5f` pass: the selectable mermaid code
-  view from #67816 (only the copied-placeholder fix is ported), and #67865
-  (`h_full` children that stopped filling content-sized rows after Taffy
-  0.16; the fork's own rows were not checked).
+  view from #67816 (only the copied-placeholder fix is ported).
+- Ported from that pass's skipped items: #67843 (simpler `SumTree` use in
+  `list`), without the uniform-height and readiness parts the fork doesn't
+  have. #67865 (`h_full` in content-sized rows, `gpui/rendering.md`):
+  upstream only fixed crates the fork removed, so the fork's own rows were
+  fixed with a new `self_stretch`: `SplitButton`'s divider, the git panel's
+  commit editor buttons and the tab bar's start children (the window
+  header's drag strip).
+- Not taken: #66285 (asynchronous `open_window`). It works around the
+  active window being leased during a window update, which breaks cascade
+  placement in `default_bounds`. Every fork caller already opens windows
+  outside a window update (workspace from a spawned task, About and the
+  startup error window at the top level), and async creation would need
+  pending-request tracking for singleton windows. #66991 (managed
+  resources): an npm/node download-permission system over crates the fork
+  removed.
 - Not applicable: #67779 (Markdown preview follows its own theme): the fork
   has one theme and no preview theme setting. #67878 (rebuild the view's
   display link on becoming visible): the fork already makes a new link each
