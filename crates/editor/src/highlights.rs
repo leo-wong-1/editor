@@ -251,7 +251,7 @@ impl Editor {
                 for (buffer_snapshot, search_range, _) in buffer_ranges {
                     match_ranges.extend(
                         regex
-                            .search(buffer_snapshot, Some(search_range.start.0..search_range.end.0))
+                            .search(buffer_snapshot, Some(search_range.start.0..search_range.end.0), usize::MAX)
                             .await
                             .into_iter()
                             .filter_map(|match_range| {

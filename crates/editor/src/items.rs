@@ -919,7 +919,7 @@ impl SearchableItem for Editor {
                                 results.push(rx);
                                 scope.spawn(async move {
                                     let chunk_result = query
-                                        .search(search_buffer, Some(search_range.clone()))
+                                        .search(search_buffer, Some(search_range.clone()), usize::MAX)
                                         .await
                                         .into_iter()
                                         .filter_map(|match_range| {

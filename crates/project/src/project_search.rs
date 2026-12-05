@@ -476,7 +476,13 @@ impl Search {
                 matched_buffers += 1;
                 matches += ranges.len();
 
+                // A buffer cut short at the limit may have no buffer after it to report that.
+                let truncated = ranges.len() > Search::MAX_SEARCH_RESULT_RANGES;
                 tx.send(SearchResult::Buffer { buffer, ranges }).await?;
+                if truncated {
+                    _ = tx.send(SearchResult::LimitReached).await;
+                    break;
+                }
             }
             anyhow::Ok(())
         }
@@ -612,7 +618,7 @@ impl RequestHandler<'_> {
         let subrange = (range_offset > 0).then(|| range_offset..snapshot.len());
         let ranges = self
             .query
-            .search(&snapshot, subrange)
+            .search(&snapshot, subrange, Search::MAX_SEARCH_RESULT_RANGES + 1)
             .await
             .iter()
             .map(|range| {
