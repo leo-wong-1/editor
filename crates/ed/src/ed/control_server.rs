@@ -511,9 +511,11 @@ fn state(window: &Window, cx: &mut App) -> control::State {
     let window_id = window.window_handle().window_id().as_u64();
     let bounds = rect(window.bounds());
     let display_visible_bounds = window.display(cx).map(|display| rect(display.visible_bounds()));
+    let global_observers =
+        cx.global_observer_counts().into_iter().map(|(name, count)| control::ObserverCount { name, count }).collect();
     let workspace = window.root::<Workspace>().flatten();
     let Some(workspace) = workspace else {
-        return control::State { window: window_id, bounds, display_visible_bounds, workspace: None };
+        return control::State { window: window_id, bounds, display_visible_bounds, workspace: None, global_observers };
     };
 
     let focused_pane = workspace.read(cx).focused_pane(window, cx);
@@ -623,6 +625,7 @@ fn state(window: &Window, cx: &mut App) -> control::State {
             active_editor,
             language_servers,
         }),
+        global_observers,
     }
 }
 

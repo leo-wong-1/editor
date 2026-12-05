@@ -176,6 +176,7 @@ impl<'a, T: 'static> Context<'a, T> {
     where
         T: 'static,
     {
+        self.record_global_type_name::<G>();
         let handle = self.weak_entity();
         let (subscription, activate) = self
             .global_observers
@@ -572,6 +573,7 @@ impl<'a, T: 'static> Context<'a, T> {
         // lint: expect(module_cycle)
         let window_handle = window.handle;
         let view = self.weak_entity();
+        self.record_global_type_name::<G>();
         let (subscription, activate) = self.global_observers.insert_pending(
             TypeId::of::<G>(),
             Box::new(move |cx| {

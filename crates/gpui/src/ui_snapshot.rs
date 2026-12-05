@@ -1,8 +1,11 @@
 //! Opt-in record of what each frame painted, read by `edctl`. Recorded during paint, so cached views
 //! replay their entries with the rest of their paint output.
 
+use std::any::TypeId;
+
 use anyhow::Result;
 use image::RgbaImage;
+use rustc_hash::FxHashMap;
 
 use crate::App;
 use crate::Bounds;
@@ -54,6 +57,23 @@ impl App {
     pub const fn ui_snapshots_enabled(&self) -> bool {
         self.ui_snapshots
     }
+
+    /// Registered observers per global type, sorted by name, to spot views that leave callbacks behind.
+    pub fn global_observer_counts(&self) -> Vec<(String, usize)> {
+        named_counts(self.global_observers.counts(), &self.global_type_names)
+    }
+}
+
+/// Types observed before recording started have no name and show as their `TypeId`.
+fn named_counts(counts: Vec<(TypeId, usize)>, names: &FxHashMap<TypeId, &'static str>) -> Vec<(String, usize)> {
+    let mut named: Vec<_> = counts
+        .into_iter()
+        .map(|(type_id, count)| {
+            (names.get(&type_id).map_or_else(|| format!("{type_id:?}"), |name| (*name).to_owned()), count)
+        })
+        .collect();
+    named.sort_unstable();
+    named
 }
 
 impl Window {
@@ -156,6 +176,16 @@ mod tests {
     use super::*;
     use crate::point;
     use crate::size;
+
+    #[test]
+    fn named_counts_sorts_and_falls_back_to_type_id() {
+        struct Known;
+        struct Unknown;
+        let names = FxHashMap::from_iter([(TypeId::of::<Known>(), "b::Known")]);
+        let counts = named_counts(vec![(TypeId::of::<Known>(), 2), (TypeId::of::<Unknown>(), 1)], &names);
+        assert_eq!(counts[0], (format!("{:?}", TypeId::of::<Unknown>()), 1));
+        assert_eq!(counts[1], ("b::Known".to_owned(), 2));
+    }
 
     #[test]
     fn replayed_text_bounds_drops_unreadable_slivers() {

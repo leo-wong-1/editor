@@ -95,6 +95,11 @@ where
         (subscription, move || activate(&state))
     }
 
+    /// Registered subscribers per emitter, pending ones included.
+    pub(crate) fn counts(&self) -> Vec<(EmitterKey, usize)> {
+        self.0.borrow().subscribers.iter().map(|(key, subscribers)| (key.clone(), subscribers.len())).collect()
+    }
+
     pub(crate) fn remove(
         &self,
         emitter: &EmitterKey,
@@ -337,6 +342,20 @@ mod tests {
         assert_eq!(visited, [10]);
         assert_eq!(subscribers.remove().into_iter().collect::<Vec<_>>(), [10]);
         drop(first);
+    }
+
+    #[test]
+    fn counts_per_emitter() {
+        let subscribers = SubscriberSet::new();
+        let a = subscribers.insert(1_usize, 10);
+        let b = subscribers.insert(1, 11);
+        let (c, _activate) = subscribers.insert_pending(2, 20);
+        assert_eq!(subscribers.counts(), [(1, 2), (2, 1)]);
+        drop(a);
+        drop(c);
+        assert_eq!(subscribers.counts(), [(1, 1)]);
+        drop(b);
+        assert!(subscribers.counts().is_empty());
     }
 
     #[test]

@@ -216,7 +216,7 @@ pub struct App {
     system_sleep_observers: SingleSubscriberSet<Handler>,
     system_wake_observers: SingleSubscriberSet<Handler>,
     release_listeners: SubscriberSet<EntityId, ReleaseListener>,
-    global_observers: SubscriberSet<TypeId, Handler>,
+    pub(crate) global_observers: SubscriberSet<TypeId, Handler>,
     quit_observers: SingleSubscriberSet<QuitHandler>,
 
     /// Boxed because draws reach it through a raw pointer (`CURRENT_ELEMENT_ARENA`) while `&mut App` is live;
@@ -240,6 +240,7 @@ pub struct App {
     pub(crate) layout_id_buffer: Vec<LayoutId>, // We recycle this memory across layout requests.
     pub(crate) propagate_event: bool,
     pub(crate) ui_snapshots: bool,
+    pub(crate) global_type_names: FxHashMap<TypeId, &'static str>,
     // lint: expect(module_cycle)
     window_invalidators_by_entity: FxHashMap<EntityId, FxHashMap<WindowId, WindowInvalidator>>,
     // lint: expect(module_cycle)
@@ -308,6 +309,7 @@ impl App {
                 layout_id_buffer: Vec::default(),
                 propagate_event: true,
                 ui_snapshots: false,
+                global_type_names: FxHashMap::default(),
                 quitting: false,
                 synced_animation_epoch,
 
@@ -880,6 +882,13 @@ impl App {
                 // lint: expect(module_cycle)
                 window.invalidator.set_dirty(true);
             }
+        }
+    }
+
+    /// Names globals for `global_observer_counts`; nothing is recorded unless automation is on.
+    fn record_global_type_name<G: 'static>(&mut self) {
+        if self.ui_snapshots {
+            self.global_type_names.entry(TypeId::of::<G>()).or_insert_with(type_name::<G>);
         }
     }
 

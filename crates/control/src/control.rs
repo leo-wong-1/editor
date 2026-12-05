@@ -252,6 +252,16 @@ pub struct State {
     /// The visible area (without menu bar and Dock) of the window's display.
     pub display_visible_bounds: Option<Rect>,
     pub workspace: Option<WorkspaceState>,
+    /// App-wide; a count that grows as views open and close means callbacks are left behind.
+    #[serde(default)]
+    pub global_observers: Vec<ObserverCount>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ObserverCount {
+    /// The observed global's type path, e.g. `editor::split::GlobalDiffViewStyle`.
+    pub name: String,
+    pub count: usize,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -415,6 +425,21 @@ mod tests {
             serde_json::from_str(&json).unwrap(),
             Command::Resize { width, height } if width == 1200. && height == 800.
         ));
+    }
+
+    #[test]
+    fn state_global_observers_default_to_empty() {
+        let state: State = serde_json::from_str(
+            r#"{"window":1,"bounds":{"x":0,"y":0,"width":1,"height":1},"display_visible_bounds":null,"workspace":null}"#,
+        )
+        .unwrap();
+        assert!(state.global_observers.is_empty());
+        let json = serde_json::to_string(&State {
+            global_observers: vec![ObserverCount { name: "a::G".into(), count: 2 }],
+            ..state
+        })
+        .unwrap();
+        assert!(json.ends_with(r#""global_observers":[{"name":"a::G","count":2}]}"#));
     }
 
     #[test]

@@ -85,6 +85,12 @@ Metal, so the OS sees no UI structure; the app reports what it painted itself.
   polls it until a (named) server exists and has reported no work for 1s,
   since servers go briefly quiet between phases (e.g. rust-analyzer's fetch
   then index). Use it instead of fixed sleeps before LSP-driven steps.
+- `state` also counts the registered observers of each global, by type path
+  (`App::global_observer_counts`). Names are only recorded while automation
+  is on, so a global observed before it started shows as its `TypeId`. A
+  count that keeps growing as views open and close means a view leaves its
+  callback behind (a detached observer is only pruned when the global next
+  changes, `model.md`).
 - `perf-reset` / `perf` measure CPU cost between two points, to compare
   builds on a scripted workload. They report the process's CPU time,
   retired instructions and cycles (`proc_pid_rusage`; instructions are the
