@@ -1002,12 +1002,15 @@ impl ProjectPanel {
                             .separator()
                             .action("Copy Path", Box::new(CopyPath))
                             .action("Copy Relative Path", Box::new(CopyRelativePath))
-                            .when(is_dir && (is_foldable || is_unfoldable || !is_root), ContextMenu::separator)
-                            .when(is_unfoldable, |menu| menu.action("Unfold Directory", Box::new(UnfoldDirectory)))
-                            .when(is_foldable, |menu| menu.action("Fold Directory", Box::new(FoldDirectory)))
-                            .when(is_dir && !is_root, |menu| {
-                                menu.action("Expand All", Box::new(ExpandSelectedEntryAndChildren))
-                                    .action("Collapse All", Box::new(CollapseSelectedEntryAndChildren))
+                            .group(|menu| {
+                                menu.when(is_unfoldable, |menu| {
+                                    menu.action("Unfold Directory", Box::new(UnfoldDirectory))
+                                })
+                                .when(is_foldable, |menu| menu.action("Fold Directory", Box::new(FoldDirectory)))
+                                .when(is_dir && !is_root, |menu| {
+                                    menu.action("Expand All", Box::new(ExpandSelectedEntryAndChildren))
+                                        .action("Collapse All", Box::new(CollapseSelectedEntryAndChildren))
+                                })
                             })
                             .when(is_root, |menu| {
                                 menu.separator().action("Remove Library", Box::new(RemoveFromProject))

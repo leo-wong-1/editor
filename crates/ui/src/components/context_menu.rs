@@ -329,6 +329,15 @@ impl ContextMenu {
         self
     }
 
+    /// Adds the entries `build` adds as one group, separated from what comes before only when both
+    /// are non-empty, so a group whose entries don't apply leaves no separator.
+    pub fn group(mut self, build: impl FnOnce(Self) -> Self) -> Self {
+        let start = self.items.len();
+        self = build(self);
+        separate_group(&mut self.items, start);
+        self
+    }
+
     pub fn extend<I: Into<ContextMenuItem>>(mut self, items: impl IntoIterator<Item = I>) -> Self {
         self.items.extend(items.into_iter().map(Into::into));
         self
@@ -1323,6 +1332,12 @@ impl ContextMenu {
     }
 }
 
+fn separate_group(items: &mut Vec<ContextMenuItem>, start: usize) {
+    if start > 0 && items.len() > start {
+        items.insert(start, ContextMenuItem::Separator);
+    }
+}
+
 static CONTEXT_MENU_ACTIONS: std::sync::LazyLock<gpui::ActionTable<ContextMenu>> = std::sync::LazyLock::new(|| {
     let mut t = gpui::ActionTable::<ContextMenu>::default();
     t.add(ContextMenu::select_first);
@@ -1491,6 +1506,27 @@ impl Render for ContextMenu {
                 .justify_end()
                 .children(aside.map(|(_, aside)| render_aside(aside, cx)))
                 .child(render_menu(cx, window))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ContextMenuItem;
+    use super::separate_group;
+
+    fn shape(items: &[ContextMenuItem]) -> String {
+        items.iter().map(|item| if matches!(item, ContextMenuItem::Separator) { '|' } else { 'a' }).collect()
+    }
+
+    #[test]
+    fn separate_group_works() {
+        // (entries before the group, entries the group added) -> resulting shape
+        for (before, added, expected) in [(0, 0, ""), (0, 2, "aa"), (2, 0, "aa"), (1, 2, "a|aa")] {
+            let mut items: Vec<_> =
+                std::iter::repeat_with(|| ContextMenuItem::Label("a".into())).take(before + added).collect();
+            separate_group(&mut items, before);
+            assert_eq!(shape(&items), expected, "{before} + {added}");
         }
     }
 }

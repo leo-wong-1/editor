@@ -197,7 +197,6 @@ fn deploy_blame_entry_context_menu(
     let context_menu = ContextMenu::build(window, cx, move |menu, _, _| {
         let blame_revision = blame_entry.revision_target(highlighted_sha);
         let blame_previous_revision = blame_entry.previous_revision_target();
-        let has_blame_targets = blame_revision.is_some() || blame_previous_revision.is_some();
         let sha = blame_entry.sha;
         menu.when_some(blame_revision, |this, (revision, path)| {
             let repository = repository.clone();
@@ -227,8 +226,7 @@ fn deploy_blame_entry_context_menu(
                 );
             })
         })
-        .when(has_blame_targets, ContextMenu::separator)
-        .map(|this| copy_short_sha_entry(this, sha))
+        .group(|this| copy_short_sha_entry(this, sha))
     });
 
     editor.update(cx, move |editor, cx| {

@@ -510,7 +510,6 @@ fn build_header_menu(
 ) -> Entity<ContextMenu> {
     let editor = editor.clone();
     ContextMenu::build(window, cx, move |mut menu, window, cx| {
-        let has_open_entry = open.is_some();
         menu = editor.update(cx, |editor, cx| {
             let mut menu = menu;
             for addon in editor.addons.values() {
@@ -527,26 +526,30 @@ fn build_header_menu(
                 }),
             );
         }
-        if has_open_entry {
-            menu = menu.separator();
-        }
 
         let addon_reveal_entries = editor.update(cx, |editor, cx| {
             editor.addons.values().find_map(|addon| addon.buffer_header_reveal_entries(&buffer_snapshot, cx))
         });
         let shows_project_file_actions = addon_reveal_entries.is_none();
-        let mut has_file_entries = false;
         if let Some(file) = file
             && let Some(project) = editor.read(cx).project()
             && let Some(worktree) = project.read(cx).worktree_for_id(file.worktree_id(cx), cx)
         {
-            has_file_entries = true;
             let worktree = worktree.read(cx);
             let relative_path = file.path();
             let entry_for_path = worktree.entry_for_path(relative_path);
-            let abs_path = entry_for_path.map(|e| {
-                e.canonical_path.as_deref().map_or_else(|| worktree.absolutize(relative_path), Path::to_path_buf)
-            });
+            // An excluded file loads without a worktree entry but is still on disk.
+            let abs_path = match entry_for_path {
+                Some(entry) => Some(
+                    entry
+                        .canonical_path
+                        .as_deref()
+                        .map_or_else(|| worktree.absolutize(relative_path), Path::to_path_buf),
+                ),
+                None => {
+                    matches!(file.disk_state(), DiskState::Present { .. }).then(|| worktree.absolutize(relative_path))
+                }
+            };
             let has_relative_path = worktree.root_entry().is_some_and(Entry::is_dir);
 
             let parent_abs_path = abs_path.as_ref().and_then(|abs_path| Some(abs_path.parent()?.to_path_buf()));
@@ -564,78 +567,79 @@ fn build_header_menu(
             let parent_abs_path = parent_abs_path.filter(|_| shows_project_file_actions);
             let reveal_abs_path = abs_path.clone().filter(|_| shows_project_file_actions);
             menu = menu
-                .when_some(abs_path, |menu, abs_path| {
-                    menu.entry(
-                        "Copy Path",
-                        Some(Box::new(CopyPath)),
-                        window.handler_for(&editor, move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(abs_path.to_string_lossy().into_owned()));
-                        }),
-                    )
+                .group(|menu| {
+                    menu.when_some(abs_path, |menu, abs_path| {
+                        menu.entry(
+                            "Copy Path",
+                            Some(Box::new(CopyPath)),
+                            window.handler_for(&editor, move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    abs_path.to_string_lossy().into_owned(),
+                                ));
+                            }),
+                        )
+                    })
+                    .when_some(relative_path, |menu, relative_path| {
+                        menu.entry(
+                            relative_path_label,
+                            Some(Box::new(CopyRelativePath)),
+                            window.handler_for(&editor, move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(relative_path.display().to_owned()));
+                            }),
+                        )
+                    })
                 })
-                .when_some(relative_path, |menu, relative_path| {
-                    menu.entry(
-                        relative_path_label,
-                        Some(Box::new(CopyRelativePath)),
-                        window.handler_for(&editor, move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(relative_path.display().to_owned()));
-                        }),
-                    )
-                })
-                .when(
-                    reveal_in_project_panel.is_some()
-                        || reveal_abs_path.is_some()
-                        || addon_reveal_entries.as_ref().is_some_and(|entries| !entries.is_empty()),
-                    ContextMenu::separator,
-                )
-                .extend(addon_reveal_entries.into_iter().flatten())
-                .when_some(reveal_in_project_panel, |menu, entry_id| {
-                    menu.entry(
-                        "Reveal In Project Panel",
-                        Some(Box::new(RevealInProjectPanel::default())),
-                        window.handler_for(&editor, move |editor, _, cx| {
-                            if let Some(project) = &mut editor.project {
-                                project.update(cx, |_, cx| {
-                                    cx.emit(project::Event::RevealInProjectPanel(entry_id));
-                                });
-                            }
-                        }),
-                    )
-                })
-                .when_some(reveal_abs_path, |menu, abs_path| {
-                    menu.entry(
-                        utils::reveal_in_file_manager_label(),
-                        Some(Box::new(RevealInFileManager)),
-                        window.handler_for(&editor, move |editor, _, cx| {
-                            if let Some(project) = &editor.project {
-                                project.update(cx, |project, cx| project.reveal_path(&abs_path, cx));
-                            }
-                        }),
-                    )
-                })
-                .when_some(parent_abs_path, |menu, parent_abs_path| {
-                    menu.entry(
-                        "Open in Terminal",
-                        Some(Box::new(OpenInTerminal)),
-                        window.handler_for(&editor, move |_, window, cx| {
-                            window.dispatch_action(
-                                OpenTerminal { working_directory: parent_abs_path.clone() }.boxed_clone(),
-                                cx,
-                            );
-                        }),
-                    )
+                .group(|menu| {
+                    menu.extend(addon_reveal_entries.into_iter().flatten())
+                        .when_some(reveal_in_project_panel, |menu, entry_id| {
+                            menu.entry(
+                                "Reveal In Project Panel",
+                                Some(Box::new(RevealInProjectPanel::default())),
+                                window.handler_for(&editor, move |editor, _, cx| {
+                                    if let Some(project) = &mut editor.project {
+                                        project.update(cx, |_, cx| {
+                                            cx.emit(project::Event::RevealInProjectPanel(entry_id));
+                                        });
+                                    }
+                                }),
+                            )
+                        })
+                        .when_some(reveal_abs_path, |menu, abs_path| {
+                            menu.entry(
+                                utils::reveal_in_file_manager_label(),
+                                Some(Box::new(RevealInFileManager)),
+                                window.handler_for(&editor, move |editor, _, cx| {
+                                    if let Some(project) = &editor.project {
+                                        project.update(cx, |project, cx| project.reveal_path(&abs_path, cx));
+                                    }
+                                }),
+                            )
+                        })
+                        .when_some(parent_abs_path, |menu, parent_abs_path| {
+                            menu.entry(
+                                "Open in Terminal",
+                                Some(Box::new(OpenInTerminal)),
+                                window.handler_for(&editor, move |_, window, cx| {
+                                    window.dispatch_action(
+                                        OpenTerminal { working_directory: parent_abs_path.clone() }.boxed_clone(),
+                                        cx,
+                                    );
+                                }),
+                            )
+                        })
                 });
         }
 
         // `None` unless the editor shows find-references results.
         let hides_tests = editor.read(cx).hides_test_references();
-        menu.when(has_file_entries, ContextMenu::separator)
-            .action("Fold All", Box::new(FoldAll))
-            .action("Unfold All", Box::new(UnfoldAll))
-            .when_some(hides_tests, |menu, hidden| {
-                menu.action(test_references_label(hidden), Box::new(ToggleTestReferences))
-            })
-            .context(menu_context)
+        menu.group(|menu| {
+            menu.action("Fold All", Box::new(FoldAll))
+                .action("Unfold All", Box::new(UnfoldAll))
+                .when_some(hides_tests, |menu, hidden| {
+                    menu.action(test_references_label(hidden), Box::new(ToggleTestReferences))
+                })
+        })
+        .context(menu_context)
     })
 }
 

@@ -235,7 +235,8 @@
   "⋮" button): open | Copy Path, Copy Relative Path | Reveal In Project
   Panel, Reveal in Finder, Open in Terminal | Fold All, Unfold All, and for
   find-references results Hide/Show Test References (the last group acts on
-  the whole multibuffer). Addons can replace the reveal group via
+  the whole multibuffer). Copy Path and the reveal group also cover a file
+  loaded without a worktree entry (excluded) while it is on disk. Addons can replace the reveal group via
   `buffer_header_reveal_entries`, e.g. the commit diff's "Reveal File in
   Project".
 - Find-references results can hide references in test code:

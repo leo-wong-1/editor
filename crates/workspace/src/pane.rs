@@ -2385,9 +2385,8 @@ impl Pane {
                         );
 
                     // Tab state: pin and the item's own entries (terminal Rename).
-                    menu = menu.when(!is_permanent || !extra_actions.is_empty(), ContextMenu::separator).when(
-                        !is_permanent,
-                        |menu| {
+                    menu = menu.group(|mut menu| {
+                        menu = menu.when(!is_permanent, |menu| {
                             let (label, pin) = if is_pinned { ("Unpin Tab", false) } else { ("Pin Tab", true) };
                             menu.entry(
                                 label,
@@ -2400,11 +2399,12 @@ impl Pane {
                                     }
                                 }),
                             )
-                        },
-                    );
-                    for (label, action) in extra_actions {
-                        menu = menu.action(label, action);
-                    }
+                        });
+                        for (label, action) in extra_actions {
+                            menu = menu.action(label, action);
+                        }
+                        menu
+                    });
 
                     let (abs_path, relative_path, reveal_entry) = match single_entry_to_resolve {
                         Some(entry) => {
@@ -2429,80 +2429,80 @@ impl Pane {
                     };
                     let parent_abs_path =
                         abs_path.as_deref().and_then(|abs_path| Some(abs_path.parent()?.to_path_buf()));
-                    let has_copy_entries = abs_path.is_some() || relative_path.is_some();
-                    let has_place_entries = reveal_entry.is_some() || abs_path.is_some() || has_preview;
 
                     menu = menu
-                        .when(has_copy_entries, ContextMenu::separator)
-                        .when_some(abs_path.clone(), |menu, abs_path| {
-                            menu.entry(
-                                "Copy Path",
-                                Some(Box::new(CopyPath)),
-                                window.handler_for(&pane, move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        abs_path.to_string_lossy().into_owned(),
-                                    ));
-                                }),
-                            )
+                        .group(|menu| {
+                            menu.when_some(abs_path.clone(), |menu, abs_path| {
+                                menu.entry(
+                                    "Copy Path",
+                                    Some(Box::new(CopyPath)),
+                                    window.handler_for(&pane, move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            abs_path.to_string_lossy().into_owned(),
+                                        ));
+                                    }),
+                                )
+                            })
+                            .when_some(relative_path, |menu, relative_path| {
+                                menu.entry(
+                                    "Copy Relative Path",
+                                    Some(Box::new(CopyRelativePath)),
+                                    window.handler_for(&pane, move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            relative_path.display().to_owned(),
+                                        ));
+                                    }),
+                                )
+                            })
                         })
-                        .when_some(relative_path, |menu, relative_path| {
-                            menu.entry(
-                                "Copy Relative Path",
-                                Some(Box::new(CopyRelativePath)),
-                                window.handler_for(&pane, move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        relative_path.display().to_owned(),
-                                    ));
-                                }),
-                            )
-                        })
-                        .when(has_place_entries, ContextMenu::separator)
-                        .when_some(reveal_entry, |menu, entry| {
-                            menu.entry(
-                                "Reveal In Project Panel",
-                                Some(Box::new(RevealInProjectPanel::default())),
-                                window.handler_for(&pane, move |pane, _, cx| {
-                                    pane.project
-                                        .update(cx, |_, cx| cx.emit(project::Event::RevealInProjectPanel(entry)))
-                                        .ok();
-                                }),
-                            )
-                        })
-                        .when_some(abs_path, |menu, abs_path| {
-                            menu.entry(
-                                utils::reveal_in_file_manager_label(),
-                                Some(Box::new(RevealInFileManager)),
-                                window.handler_for(&pane, move |pane, _, cx| {
-                                    if let Some(project) = pane.project.upgrade() {
-                                        project.update(cx, |project, cx| project.reveal_path(&abs_path, cx));
-                                    } else {
-                                        cx.reveal_path(&abs_path);
-                                    }
-                                }),
-                            )
-                        })
-                        .when(has_preview, |menu| {
-                            let item_handle = item_handle.boxed_clone();
-                            menu.entry(
-                                "Open Preview",
-                                // lint: expect(module_cycle)
-                                Some(Box::new(preview::OpenPreview)),
-                                window.handler_for(&pane, move |pane, window, cx| {
-                                    pane.open_preview(item_handle.boxed_clone(), false, window, cx);
-                                }),
-                            )
-                        })
-                        .when_some(parent_abs_path, |menu, parent_abs_path| {
-                            menu.entry(
-                                "Open in Terminal",
-                                Some(Box::new(OpenInTerminal)),
-                                window.handler_for(&pane, move |_, window, cx| {
-                                    window.dispatch_action(
-                                        OpenTerminal { working_directory: parent_abs_path.clone() }.boxed_clone(),
-                                        cx,
-                                    );
-                                }),
-                            )
+                        .group(|menu| {
+                            menu.when_some(reveal_entry, |menu, entry| {
+                                menu.entry(
+                                    "Reveal In Project Panel",
+                                    Some(Box::new(RevealInProjectPanel::default())),
+                                    window.handler_for(&pane, move |pane, _, cx| {
+                                        pane.project
+                                            .update(cx, |_, cx| cx.emit(project::Event::RevealInProjectPanel(entry)))
+                                            .ok();
+                                    }),
+                                )
+                            })
+                            .when_some(abs_path, |menu, abs_path| {
+                                menu.entry(
+                                    utils::reveal_in_file_manager_label(),
+                                    Some(Box::new(RevealInFileManager)),
+                                    window.handler_for(&pane, move |pane, _, cx| {
+                                        if let Some(project) = pane.project.upgrade() {
+                                            project.update(cx, |project, cx| project.reveal_path(&abs_path, cx));
+                                        } else {
+                                            cx.reveal_path(&abs_path);
+                                        }
+                                    }),
+                                )
+                            })
+                            .when(has_preview, |menu| {
+                                let item_handle = item_handle.boxed_clone();
+                                menu.entry(
+                                    "Open Preview",
+                                    // lint: expect(module_cycle)
+                                    Some(Box::new(preview::OpenPreview)),
+                                    window.handler_for(&pane, move |pane, window, cx| {
+                                        pane.open_preview(item_handle.boxed_clone(), false, window, cx);
+                                    }),
+                                )
+                            })
+                            .when_some(parent_abs_path, |menu, parent_abs_path| {
+                                menu.entry(
+                                    "Open in Terminal",
+                                    Some(Box::new(OpenInTerminal)),
+                                    window.handler_for(&pane, move |_, window, cx| {
+                                        window.dispatch_action(
+                                            OpenTerminal { working_directory: parent_abs_path.clone() }.boxed_clone(),
+                                            cx,
+                                        );
+                                    }),
+                                )
+                            })
                         });
                 }
 
