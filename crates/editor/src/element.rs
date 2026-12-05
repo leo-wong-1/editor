@@ -1833,7 +1833,6 @@ impl Element for EditorElement {
                         window,
                         cx,
                     );
-                    let indent_guides_for_spacers = indent_guides.clone();
 
                     let blocks = if is_minimap {
                         RenderBlocksOutput::default()
@@ -1855,7 +1854,7 @@ impl Element for EditorElement {
                                     &latest_selection_anchors,
                                     is_row_soft_wrapped,
                                     sticky_header_excerpt_id,
-                                    indent_guides_for_spacers.as_deref(),
+                                    indent_guides.as_deref(),
                                     window,
                                     cx,
                                 )
