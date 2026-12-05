@@ -134,10 +134,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 - Ported from that pass's skipped items: #67843 (simpler `SumTree` use in
   `list`), without the uniform-height and readiness parts the fork doesn't
   have. #67865 (`h_full` in content-sized rows, `gpui/rendering.md`):
-  upstream only fixed crates the fork removed, so the fork's own rows were
-  fixed with a new `self_stretch`: `SplitButton`'s divider, the git panel's
-  commit editor buttons and the tab bar's start children (the window
-  header's drag strip).
+  upstream only fixed crates the fork removed. In the fork only
+  `SplitButton`'s divider was affected (fixed with a new `self_stretch`);
+  the git panel's commit editor buttons and the window header's drag strip
+  were suspected but measured fine in the app.
 - Not taken: #66285 (asynchronous `open_window`). It works around the
   active window being leased during a window update, which breaks cascade
   placement in `default_bounds`. Every fork caller already opens windows

@@ -90,11 +90,12 @@
   whose height comes from its content resolves to `auto`: the child shrinks
   to its own content, and an empty one to 0. `h_flex` centres its items, so
   nothing stretches it either.
-- To match the height of content-sized siblings (dividers, gutters, button
-  columns, drag strips), use `self_stretch()`, which needs the child's height
+- To match the height of content-sized siblings (dividers, gutters), use
+  `self_stretch()`, which needs the child's height
   to be `auto` (`h_auto()` over a preset height such as `Divider`'s `h_4`).
 - A stretched item in a row of definite height has a definite height itself,
-  so `h_full` inside it resolves again (tab bar's start children).
+  so `h_full` inside it resolves again. A row without `items_center` (plain
+  `flex()`) already stretches its items.
 
 ## Pixel snapping
 

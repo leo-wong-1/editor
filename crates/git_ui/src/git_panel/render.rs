@@ -652,7 +652,7 @@ impl GitPanel {
         let editor_is_long =
             self.commit_editor.update(cx, |editor, cx| editor.max_point(cx).row().0 >= MAX_PANEL_EDITOR_LINES as u32);
 
-        let vertical_buttons = v_flex().self_stretch().p_1p5().child({
+        let vertical_buttons = v_flex().h_full().p_1p5().child({
             let expanded = self.commit_editor_expanded;
             let label = if expanded { "Collapse Commit Editor" } else { "Expand Commit Editor" };
             let focus_handle = self.focus_handle.clone();
