@@ -1,4 +1,3 @@
-use gpui::TaskExt as _;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToPoint as _;
@@ -33,7 +32,6 @@ use super::Project;
 use super::ProjectPath;
 use super::Range;
 use super::RangeInclusive;
-use super::ResultExt as _;
 use super::SelectionEffects;
 use super::SelectionGoal;
 use super::Serialize;
@@ -268,10 +266,17 @@ impl Editor {
                     });
 
                     cx.spawn_in(window, async move |editor, cx| {
-                        create_task.await?;
-                        editor.update_in(cx, |editor, window, cx| editor.insert_image_snippet(&filename, window, cx))
+                        let result: anyhow::Result<()> = async {
+                            create_task.await?;
+                            editor
+                                .update_in(cx, |editor, window, cx| editor.insert_image_snippet(&filename, window, cx))
+                        }
+                        .await;
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
                     })
-                    .detach_and_log_err(cx);
+                    .detach();
 
                     Some(())
                 })();
@@ -299,8 +304,12 @@ impl Editor {
     }
 
     fn insert_image_snippet(&mut self, filename: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(snippet) = Snippet::parse(&format!("![$1]({filename})$0")).log_err() else {
-            return;
+        let snippet = match Snippet::parse(&format!("![$1]({filename})$0")) {
+            Ok(snippet) => snippet,
+            Err(error) => {
+                log::error!("{error:#}");
+                return;
+            }
         };
         let display_map = self.display_snapshot(cx);
         let insertion_ranges: Vec<Range<MultiBufferOffset>> = self

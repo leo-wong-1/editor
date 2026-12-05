@@ -92,7 +92,6 @@ use super::Point;
 use super::Range;
 use super::RangeExt as _;
 use super::Result;
-use super::ResultExt as _;
 use super::Reverse;
 use super::SaveLocation;
 use super::ScrollOffset;
@@ -939,8 +938,10 @@ impl Editor {
     ) -> Task<Result<Navigated>> {
         let declaration = self.go_to_definition_of_kind(GotoDefinitionKind::Declaration, window, cx);
         cx.spawn_in(window, async move |editor, cx| {
-            if declaration.await.log_err() == Some(Navigated::Yes) {
-                return Ok(Navigated::Yes);
+            match declaration.await {
+                Ok(Navigated::Yes) => return Ok(Navigated::Yes),
+                Ok(Navigated::No) => {}
+                Err(error) => log::error!("{error:#}"),
             }
             match editor.update_in(cx, |editor, window, cx| {
                 editor.find_all_references(&FindAllReferences::default(), window, cx)
@@ -1756,16 +1757,17 @@ impl Editor {
                 };
                 let selection = [range.start..range.start];
 
-                editor
-                    .update(acx, |editor, ecx| {
-                        editor.change_selections(
-                            SelectionEffects::scroll(Autoscroll::newest()).unfold(),
-                            window,
-                            ecx,
-                            |s| s.select_ranges(selection),
-                        );
-                    })
-                    .log_err();
+                let result = editor.update(acx, |editor, ecx| {
+                    editor.change_selections(
+                        SelectionEffects::scroll(Autoscroll::newest()).unfold(),
+                        window,
+                        ecx,
+                        |s| s.select_ranges(selection),
+                    );
+                });
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })?;
 
             Ok(())

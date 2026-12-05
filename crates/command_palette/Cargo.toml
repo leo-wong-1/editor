@@ -8,11 +8,11 @@ doctest = false
 path = "src/command_palette.rs"
 
 [dependencies]
-gpui_util.workspace = true
 actions.workspace = true
 async-channel.workspace = true
 fuzzy.workspace = true
 gpui.workspace = true
+log.workspace = true
 picker.workspace = true
 theme.workspace = true
 ui.workspace = true

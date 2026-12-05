@@ -14,7 +14,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::Capability;
 use language::Language;
@@ -111,7 +110,9 @@ impl DiffOperations for GitDiffOperations {
             }
             DiffKind::SinceOid(..) => Ok(()),
         });
-        result.and_then(|result| result).log_err();
+        if let Err(error) = result.and_then(|result| result) {
+            log::error!("{error:#}");
+        }
     }
 
     fn unstage(
@@ -128,7 +129,9 @@ impl DiffOperations for GitDiffOperations {
             }
             DiffKind::Unstaged | DiffKind::SinceOid(..) => Ok(()),
         });
-        result.and_then(|result| result).log_err();
+        if let Err(error) = result.and_then(|result| result) {
+            log::error!("{error:#}");
+        }
     }
 }
 

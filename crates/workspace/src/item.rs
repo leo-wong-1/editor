@@ -21,7 +21,6 @@ use gpui::Point;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use language::Capability;
@@ -507,11 +506,16 @@ impl<T: Item> ItemHandle for Entity<T> {
 
                     T::to_item_events(event, &mut |event| match event {
                         ItemEvent::CloseItem => {
-                            pane.update(cx, |pane, cx| {
+                            let task = pane.update(cx, |pane, cx| {
                                 // lint: expect(module_cycle)
                                 pane.close_item_by_id(item.item_id(), crate::SaveIntent::Close, window, cx)
+                            });
+                            cx.spawn(async move |_, _| {
+                                if let Err(error) = task.await {
+                                    log::error!("{error:#}");
+                                }
                             })
-                            .detach_and_log_err(cx);
+                            .detach();
                         }
 
                         ItemEvent::UpdateTab => {

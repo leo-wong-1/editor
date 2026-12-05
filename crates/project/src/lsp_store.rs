@@ -79,7 +79,6 @@ use gpui::PromptLevel;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use gpui_util::defer;
 use itertools::Itertools as _;
 use language::Buffer;
@@ -369,7 +368,11 @@ impl LocalLspStore {
 
         if let Some(diagnostics) = self.diagnostics.get(&worktree_id) {
             for (server_id, diagnostics) in diagnostics.get(file.path()).cloned().unwrap_or_default() {
-                self.update_buffer_diagnostics(buffer_handle, server_id, None, Vec::new(), diagnostics, cx).log_err();
+                if let Err(error) =
+                    self.update_buffer_diagnostics(buffer_handle, server_id, None, Vec::new(), diagnostics, cx)
+                {
+                    log::error!("{error:#}");
+                }
             }
         }
         let Some(language) = language else {
@@ -468,8 +471,12 @@ impl LocalLspStore {
             );
             return;
         }
-        let Some(uri) = file_path_to_lsp_url(&abs_path).log_err() else {
-            return;
+        let uri = match file_path_to_lsp_url(&abs_path) {
+            Ok(uri) => uri,
+            Err(error) => {
+                log::error!("{error:#}");
+                return;
+            }
         };
         let initial_snapshot = buffer.text_snapshot();
         let worktree_id = file.worktree_id(cx);
@@ -1351,7 +1358,13 @@ impl LspStore {
         let local_store = &mut self.local;
         if local_store.registered_buffers.contains_key(&buffer_id)
             && let Some(abs_path) = File::from_dyn(buffer_file.as_ref()).map(|file| file.abs_path(cx))
-            && let Some(file_url) = file_path_to_lsp_url(&abs_path).log_err()
+            && let Some(file_url) = match file_path_to_lsp_url(&abs_path) {
+                Ok(file_url) => Some(file_url),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            }
         {
             detached_servers = local_store.unregister_buffer_from_language_servers(buffer_entity, &file_url, cx);
             detached_abs_path = Some(abs_path);
@@ -1499,7 +1512,7 @@ impl LspStore {
             let progress_token =
                 status.is_some().then(|| ProgressToken::String(SharedString::from(format!("ed-request-{id}"))));
             if let Some(token) = &progress_token {
-                cx.update(|cx| {
+                let result = cx.update(|cx| {
                     this.update(cx, |this, cx| {
                         this.on_lsp_work_start(
                             language_server.server_id(),
@@ -1515,17 +1528,21 @@ impl LspStore {
                             cx,
                         );
                     })
-                })
-                .log_err();
+                });
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             }
             let _cleanup = defer(|| {
                 if let Some(token) = &progress_token {
-                    cx.update(|cx| {
+                    let result = cx.update(|cx| {
                         this.update(cx, |this, cx| {
                             this.on_lsp_work_end(language_server.server_id(), token, cx);
                         })
-                    })
-                    .log_err();
+                    });
+                    if let Err(error) = result {
+                        log::error!("{error:#}");
+                    }
                 }
             });
 
@@ -1639,8 +1656,13 @@ impl LspStore {
             if definitions.is_empty()
                 && let Some(query) = symbol_query
             {
-                let link =
-                    definition_symbols::definition_from_symbols(this, buffer, query, cx).await.log_err().flatten();
+                let link = match definition_symbols::definition_from_symbols(this, buffer, query, cx).await {
+                    Ok(link) => link,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
                 return Ok(Some(link.into_iter().collect()));
             }
             Ok(Some(definitions))
@@ -1979,46 +2001,48 @@ impl LspStore {
                             request_timeout,
                         )
                         .map(move |response| {
-                            let lsp_symbols = response
-                                .into_response()
-                                .context("workspace symbols request")
-                                .log_err()
-                                .flatten()
-                                .map_or_default(|symbol_response| match symbol_response {
-                                    lsp_types::WorkspaceSymbolResponse::Flat(flat_responses) => flat_responses
-                                        .into_iter()
-                                        .map(|lsp_symbol| {
-                                            (
-                                                lsp_symbol.name,
-                                                lsp_to_symbol_kind(lsp_symbol.kind),
-                                                lsp_symbol.location,
-                                                lsp_symbol.container_name,
-                                            )
-                                        })
-                                        .collect::<Vec<_>>(),
-                                    lsp_types::WorkspaceSymbolResponse::Nested(nested_responses) => nested_responses
-                                        .into_iter()
-                                        .filter_map(|lsp_symbol| {
-                                            let location = match lsp_symbol.location {
-                                                OneOf::Left(location) => location,
-                                                OneOf::Right(_) => {
-                                                    log::error!(
-                                                        "Unexpected: client capabilities \
+                            let response = match response.into_response().context("workspace symbols request") {
+                                Ok(response) => response,
+                                Err(error) => {
+                                    log::error!("{error:#}");
+                                    None
+                                }
+                            };
+                            let lsp_symbols = response.map_or_default(|symbol_response| match symbol_response {
+                                lsp_types::WorkspaceSymbolResponse::Flat(flat_responses) => flat_responses
+                                    .into_iter()
+                                    .map(|lsp_symbol| {
+                                        (
+                                            lsp_symbol.name,
+                                            lsp_to_symbol_kind(lsp_symbol.kind),
+                                            lsp_symbol.location,
+                                            lsp_symbol.container_name,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                                lsp_types::WorkspaceSymbolResponse::Nested(nested_responses) => nested_responses
+                                    .into_iter()
+                                    .filter_map(|lsp_symbol| {
+                                        let location = match lsp_symbol.location {
+                                            OneOf::Left(location) => location,
+                                            OneOf::Right(_) => {
+                                                log::error!(
+                                                    "Unexpected: client capabilities \
                                                             forbid symbol resolutions in \
                                                             workspace.symbol.resolveSupport"
-                                                    );
-                                                    return None;
-                                                }
-                                            };
-                                            Some((
-                                                lsp_symbol.name,
-                                                lsp_to_symbol_kind(lsp_symbol.kind),
-                                                location,
-                                                lsp_symbol.container_name,
-                                            ))
-                                        })
-                                        .collect::<Vec<_>>(),
-                                });
+                                                );
+                                                return None;
+                                            }
+                                        };
+                                        Some((
+                                            lsp_symbol.name,
+                                            lsp_to_symbol_kind(lsp_symbol.kind),
+                                            location,
+                                            lsp_symbol.container_name,
+                                        ))
+                                    })
+                                    .collect::<Vec<_>>(),
+                            });
 
                             WorkspaceSymbolsResult {
                                 server_id,
@@ -2093,10 +2117,16 @@ impl LspStore {
         let buffer = buffer.read(cx);
         let file = File::from_dyn(buffer.file())?;
         let abs_path = file.abs_path(cx);
-        let uri = Uri::from_file_path(&abs_path)
+        let uri = match Uri::from_file_path(&abs_path)
             .ok()
             .with_context(|| format!("Failed to convert path to URI: {}", abs_path.display()))
-            .log_err()?;
+        {
+            Ok(uri) => uri,
+            Err(error) => {
+                log::error!("{error:#}");
+                return None;
+            }
+        };
         let next_snapshot = buffer.text_snapshot();
         let line_ending = next_snapshot.line_ending();
 
@@ -2176,7 +2206,14 @@ impl LspStore {
         let file = File::from_dyn(buffer.read(cx).file())?;
         let worktree_id = file.worktree_id(cx);
         let abs_path = file.abs_path(cx);
-        let text_document = lsp_types::TextDocumentIdentifier { uri: file_path_to_lsp_url(&abs_path).log_err()? };
+        let uri = match file_path_to_lsp_url(&abs_path) {
+            Ok(uri) => uri,
+            Err(error) => {
+                log::error!("{error:#}");
+                return None;
+            }
+        };
+        let text_document = lsp_types::TextDocumentIdentifier { uri };
         let local = &self.local;
 
         for server in local.language_servers_for_worktree(worktree_id) {
@@ -2796,7 +2833,13 @@ async fn populate_labels_for_symbols(
             let lsp_adapter =
                 lsp_adapter.clone().or_else(|| language_registry.lsp_adapters(&language.name()).first().cloned());
             if let Some(lsp_adapter) = lsp_adapter {
-                labels = lsp_adapter.labels_for_symbols(&label_params, &language).await.log_err().unwrap_or_default();
+                labels = match lsp_adapter.labels_for_symbols(&label_params, &language).await {
+                    Ok(labels) => labels,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        Vec::default()
+                    }
+                };
             }
         }
 

@@ -13,7 +13,6 @@ use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::BufferEvent;
 use language::Capability;
@@ -350,7 +349,9 @@ impl LocalBufferStore {
                 buffer
             });
             buffer_store.update(cx, |buffer_store, cx| {
-                buffer_store.add_buffer(buffer.clone(), cx).log_err();
+                if let Err(error) = buffer_store.add_buffer(buffer.clone(), cx) {
+                    log::error!("{error:#}");
+                }
                 if !project_searchable {
                     buffer_store.non_searchable_buffers.insert(buffer.read(cx).buffer_id());
                 }

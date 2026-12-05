@@ -35,7 +35,6 @@ mod delegate;
 mod render;
 use delegate::Delegate;
 use delegate::matches_to_multibuffer;
-use gpui_util::ResultExt as _;
 use workspace::WorkspaceActions;
 
 use crate::ProjectSearchView;
@@ -112,24 +111,26 @@ impl TextFinder {
             let search_stream = connected_task.unwrap_or(Task::ready(None)).await;
             let matches = picker.update(cx, |picker, _| mem::take(&mut picker.delegate.matches));
 
-            project_search_view
-                .update_in(cx, |view, window, cx| {
-                    view.adopt_text_finder_state(search_options, query, window, cx);
-                })
-                .log_err();
+            if let Err(error) = project_search_view.update_in(cx, |view, window, cx| {
+                view.adopt_text_finder_state(search_options, query, window, cx);
+            }) {
+                log::error!("{error:#}");
+            }
 
-            this.update(cx, |_, cx| cx.emit(DismissEvent)).log_err();
-            workspace
-                .update_in(cx, |workspace, window, cx| {
-                    workspace.add_item_to_active_pane(
-                        Box::new(project_search_view.clone()),
-                        None,
-                        true, // focus item
-                        window,
-                        cx,
-                    );
-                })
-                .log_err();
+            if let Err(error) = this.update(cx, |_, cx| cx.emit(DismissEvent)) {
+                log::error!("{error:#}");
+            }
+            if let Err(error) = workspace.update_in(cx, |workspace, window, cx| {
+                workspace.add_item_to_active_pane(
+                    Box::new(project_search_view.clone()),
+                    None,
+                    true, // focus item
+                    window,
+                    cx,
+                );
+            }) {
+                log::error!("{error:#}");
+            }
 
             if matches!(
                 matches_to_multibuffer(&project_search_view, &matches, cx).await,

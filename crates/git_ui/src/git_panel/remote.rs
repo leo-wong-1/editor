@@ -9,7 +9,6 @@ use git_ui_core::notifications::open_output;
 use gpui::App;
 use gpui::Context;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::Window;
 use notifications::status_toast::StatusToast;
 use ui::Color;
@@ -40,22 +39,28 @@ impl GitPanel {
         let this = cx.weak_entity();
         window
             .spawn(cx, async move |cx| {
-                let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
-                    this.clear_remote_operation(cx);
-                });
+                let result: anyhow::Result<()> = async {
+                    let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
+                        this.clear_remote_operation(cx);
+                    });
 
-                let remote_message = repo.update(cx, |repo, cx| repo.fetch(FetchOptions::All, cx)).await?;
-                this.update(cx, |this, cx| match remote_message {
-                    Ok(remote_message) => this.show_remote_output(&RemoteAction::Fetch, remote_message, cx),
-                    Err(e) => {
-                        log::error!("Error while fetching {e:?}");
-                        this.show_error_toast(RemoteAction::Fetch.name(), &e, cx);
-                    }
-                })
-                .ok();
-                anyhow::Ok(())
+                    let remote_message = repo.update(cx, |repo, cx| repo.fetch(FetchOptions::All, cx)).await?;
+                    this.update(cx, |this, cx| match remote_message {
+                        Ok(remote_message) => this.show_remote_output(&RemoteAction::Fetch, remote_message, cx),
+                        Err(e) => {
+                            log::error!("Error while fetching {e:?}");
+                            this.show_error_toast(RemoteAction::Fetch.name(), &e, cx);
+                        }
+                    })
+                    .ok();
+                    anyhow::Ok(())
+                }
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
     }
 
     pub(crate) fn pull(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -74,45 +79,51 @@ impl GitPanel {
 
         let remote = self.get_remote(false, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
-                this.clear_remote_operation(cx);
-            });
+            let result: anyhow::Result<()> = async {
+                let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
+                    this.clear_remote_operation(cx);
+                });
 
-            let remote = match remote.await {
-                Ok(remote) => remote,
-                Err(e) => {
-                    log::error!("Failed to get current remote: {e}");
-                    this.update(cx, |this, cx| this.show_error_toast("pull", &e, cx)).ok();
+                let remote = match remote.await {
+                    Ok(remote) => remote,
+                    Err(e) => {
+                        log::error!("Failed to get current remote: {e}");
+                        this.update(cx, |this, cx| this.show_error_toast("pull", &e, cx)).ok();
+                        return Ok(());
+                    }
+                };
+
+                // Autostash rewrites files on disk, which would leave dirty buffers
+                // in conflict with them.
+                let saved = this.update_in(cx, |this, window, cx| this.save_dirty_files(window, cx))??;
+                if !saved.await? {
                     return Ok(());
                 }
-            };
 
-            // Autostash rewrites files on disk, which would leave dirty buffers
-            // in conflict with them.
-            let saved = this.update_in(cx, |this, window, cx| this.save_dirty_files(window, cx))??;
-            if !saved.await? {
-                return Ok(());
+                let branch_name = branch.upstream.is_none().then(|| branch.name().to_owned().into());
+
+                let pull = repo.update(cx, |repo, cx| repo.pull(branch_name, remote.name.clone(), cx));
+
+                let remote_message = pull.await?;
+
+                let action = RemoteAction::Pull(remote);
+                this.update(cx, |this, cx| match remote_message {
+                    Ok(remote_message) => this.show_remote_output(&action, remote_message, cx),
+                    Err(e) => {
+                        log::error!("Error while pulling {e:?}");
+                        this.show_error_toast(action.name(), &e, cx);
+                    }
+                })
+                .ok();
+
+                anyhow::Ok(())
             }
-
-            let branch_name = branch.upstream.is_none().then(|| branch.name().to_owned().into());
-
-            let pull = repo.update(cx, |repo, cx| repo.pull(branch_name, remote.name.clone(), cx));
-
-            let remote_message = pull.await?;
-
-            let action = RemoteAction::Pull(remote);
-            this.update(cx, |this, cx| match remote_message {
-                Ok(remote_message) => this.show_remote_output(&action, remote_message, cx),
-                Err(e) => {
-                    log::error!("Error while pulling {e:?}");
-                    this.show_error_toast(action.name(), &e, cx);
-                }
-            })
-            .ok();
-
-            anyhow::Ok(())
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     pub(crate) fn push(&mut self, tags: bool, window: &Window, cx: &mut Context<Self>) {
@@ -133,51 +144,57 @@ impl GitPanel {
         let remote = self.get_remote(true, cx);
 
         cx.spawn_in(window, async move |this, cx| {
-            let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
-                this.clear_remote_operation(cx);
-            });
+            let result: anyhow::Result<()> = async {
+                let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
+                    this.clear_remote_operation(cx);
+                });
 
-            let remote = match remote.await {
-                Ok(remote) => remote,
-                Err(e) => {
-                    log::error!("Failed to get current remote: {e}");
-                    this.update(cx, |this, cx| this.show_error_toast("push", &e, cx)).ok();
-                    return Ok(());
-                }
-            };
+                let remote = match remote.await {
+                    Ok(remote) => remote,
+                    Err(e) => {
+                        log::error!("Failed to get current remote: {e}");
+                        this.update(cx, |this, cx| this.show_error_toast("push", &e, cx)).ok();
+                        return Ok(());
+                    }
+                };
 
-            let push = repo.update(cx, |repo, cx| {
-                repo.push(
-                    branch.name().to_owned().into(),
-                    branch
-                        .upstream
-                        .as_ref()
-                        .filter(|u| matches!(u.tracking, UpstreamTracking::Tracked(_)))
-                        .and_then(|u| u.branch_name())
-                        .unwrap_or_else(|| branch.name())
-                        .to_owned()
-                        .into(),
-                    remote.name.clone(),
-                    set_upstream,
-                    tags,
-                    cx,
-                )
-            });
+                let push = repo.update(cx, |repo, cx| {
+                    repo.push(
+                        branch.name().to_owned().into(),
+                        branch
+                            .upstream
+                            .as_ref()
+                            .filter(|u| matches!(u.tracking, UpstreamTracking::Tracked(_)))
+                            .and_then(|u| u.branch_name())
+                            .unwrap_or_else(|| branch.name())
+                            .to_owned()
+                            .into(),
+                        remote.name.clone(),
+                        set_upstream,
+                        tags,
+                        cx,
+                    )
+                });
 
-            let remote_output = push.await?;
+                let remote_output = push.await?;
 
-            let action = RemoteAction::Push(branch.name().to_owned().into(), remote);
-            this.update(cx, |this, cx| match remote_output {
-                Ok(remote_message) => this.show_remote_output(&action, remote_message, cx),
-                Err(e) => {
-                    log::error!("Error while pushing {e:?}");
-                    this.show_error_toast(action.name(), &e, cx);
-                }
-            })?;
+                let action = RemoteAction::Push(branch.name().to_owned().into(), remote);
+                this.update(cx, |this, cx| match remote_output {
+                    Ok(remote_message) => this.show_remote_output(&action, remote_message, cx),
+                    Err(e) => {
+                        log::error!("Error while pushing {e:?}");
+                        this.show_error_toast(action.name(), &e, cx);
+                    }
+                })?;
 
-            anyhow::Ok(())
+                anyhow::Ok(())
+            }
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     /// Adds the worktree to `safe.directory`, so the repository is readable even
@@ -234,26 +251,32 @@ impl GitPanel {
         }
 
         cx.spawn_in(window, async move |this, cx| {
-            let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
-                this.clear_remote_operation(cx);
-            });
+            let result: anyhow::Result<()> = async {
+                let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
+                    this.clear_remote_operation(cx);
+                });
 
-            // Both ways out rewrite files on disk.
-            let saved = this.update_in(cx, |this, window, cx| this.save_dirty_files(window, cx))??;
-            if !saved.await? {
-                return Ok(());
+                // Both ways out rewrite files on disk.
+                let saved = this.update_in(cx, |this, window, cx| this.save_dirty_files(window, cx))??;
+                if !saved.await? {
+                    return Ok(());
+                }
+
+                let output = repo.update(cx, |repo, _| repo.rebase(action)).await?;
+                this.update(cx, |this, cx| match output {
+                    Ok(output) => this.show_remote_output(&RemoteAction::Rebase(action), output, cx),
+                    Err(e) => this.show_error_toast(action.name(), &e, cx),
+                })
+                .ok();
+
+                anyhow::Ok(())
             }
-
-            let output = repo.update(cx, |repo, _| repo.rebase(action)).await?;
-            this.update(cx, |this, cx| match output {
-                Ok(output) => this.show_remote_output(&RemoteAction::Rebase(action), output, cx),
-                Err(e) => this.show_error_toast(action.name(), &e, cx),
-            })
-            .ok();
-
-            anyhow::Ok(())
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     fn start_remote_operation(&mut self, kind: RemoteOperationKind, cx: &mut Context<Self>) -> bool {

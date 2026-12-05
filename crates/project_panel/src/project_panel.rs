@@ -61,7 +61,6 @@ use gpui::PromptLevel;
 use gpui::ScrollStrategy;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::UniformListScrollHandle;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -69,7 +68,6 @@ use gpui::actions;
 use gpui::point;
 use gpui::px;
 use gpui::size;
-use gpui_util::ResultExt as _;
 use icons::SvgIcon;
 use language::WorktreeId;
 use lsp_types::DiagnosticSeverity;
@@ -718,8 +716,9 @@ impl ProjectPanel {
                     }
                 }
                 project::Event::RevealInProjectPanel(entry_id) => {
-                    if this.reveal_entry(project.clone(), *entry_id, false, window, cx).log_err() == Some(()) {
-                        cx.emit(PanelEvent::Activate);
+                    match this.reveal_entry(project.clone(), *entry_id, false, window, cx) {
+                        Ok(()) => cx.emit(PanelEvent::Activate),
+                        Err(error) => log::error!("{error:#}"),
                     }
                 }
                 project::Event::ActivateProjectPanel => {
@@ -728,12 +727,13 @@ impl ProjectPanel {
                 project::Event::DiskBasedDiagnosticsFinished { .. } | project::Event::DiagnosticsUpdated { .. } => {
                     this.diagnostic_summary_update = cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(Duration::from_millis(30)).await;
-                        this.update(cx, |this, cx| {
+                        if let Err(error) = this.update(cx, |this, cx| {
                             if this.update_diagnostics(cx) {
                                 cx.notify();
                             }
-                        })
-                        .log_err();
+                        }) {
+                            log::error!("{error:#}");
+                        }
                     });
                 }
                 project::Event::WorktreeRemoved(id) => {
@@ -882,15 +882,19 @@ impl ProjectPanel {
                     if let Some(worktree) = project.read(cx).worktree_for_entry(entry_id, cx)
                         && let Some(entry) = worktree.read(cx).entry_for_id(entry_id)
                     {
-                        workspace
-                            .split_path_preview(
-                                ProjectPath { worktree_id: worktree.read(cx).id(), path: Arc::clone(&entry.path) },
-                                allow_preview,
-                                split_direction,
-                                window,
-                                cx,
-                            )
-                            .detach_and_log_err(cx);
+                        let task = workspace.split_path_preview(
+                            ProjectPath { worktree_id: worktree.read(cx).id(), path: Arc::clone(&entry.path) },
+                            allow_preview,
+                            split_direction,
+                            window,
+                            cx,
+                        );
+                        cx.spawn(async move |_, _| {
+                            if let Err(error) = task.await {
+                                log::error!("{error:#}");
+                            }
+                        })
+                        .detach();
                     }
                 }
             }
@@ -1770,11 +1774,15 @@ impl ProjectPanel {
     }
 
     fn undo(&mut self, _: &Undo, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.undo_manager.undo().log_err();
+        if let Err(error) = self.undo_manager.undo() {
+            log::error!("{error:#}");
+        }
     }
 
     fn redo(&mut self, _: &Redo, _window: &mut Window, _cx: &mut Context<Self>) {
-        self.undo_manager.redo().log_err();
+        if let Err(error) = self.undo_manager.redo() {
+            log::error!("{error:#}");
+        }
     }
 
     fn restore_file(&mut self, action: &git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -1808,52 +1816,58 @@ impl ProjectPanel {
             };
 
             cx.spawn_in(window, async move |panel, cx| {
-                if let Some(answer) = answer
-                    && answer.await != Ok(0)
-                {
-                    return anyhow::Ok(());
-                }
+                let result: Result<()> = async {
+                    if let Some(answer) = answer
+                        && answer.await != Ok(0)
+                    {
+                        return anyhow::Ok(());
+                    }
 
-                let task = panel.update(cx, |_panel, cx| {
-                    repository.update(cx, |repo, cx| repo.checkout_files("HEAD", vec![repo_path], cx))
-                })?;
+                    let task = panel.update(cx, |_panel, cx| {
+                        repository.update(cx, |repo, cx| repo.checkout_files("HEAD", vec![repo_path], cx))
+                    })?;
 
-                if let Err(e) = task.await {
+                    if let Err(e) = task.await {
+                        panel
+                            .update(cx, |panel, cx| {
+                                let message = format!("Failed to restore {file_name}: {e}");
+                                let toast = StatusToast::new(message, cx, |this, _| {
+                                    this.icon(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error))
+                                        .dismiss_button(true)
+                                });
+                                panel
+                                    .workspace
+                                    .update(cx, |workspace, cx| {
+                                        workspace.toggle_status_toast(toast, cx);
+                                    })
+                                    .ok();
+                            })
+                            .ok();
+                    }
+
                     panel
                         .update(cx, |panel, cx| {
-                            let message = format!("Failed to restore {file_name}: {e}");
-                            let toast = StatusToast::new(message, cx, |this, _| {
-                                this.icon(Icon::new(icons::X_CIRCLE).size(IconSize::Small).color(Color::Error))
-                                    .dismiss_button(true)
+                            panel.project.update(cx, |project, cx| {
+                                if let Some(buffer_id) =
+                                    project.buffer_store().read(cx).buffer_id_for_project_path(&project_path)
+                                    && let Some(buffer) = project.buffer_for_id(*buffer_id, cx)
+                                {
+                                    buffer.update(cx, |buffer, cx| {
+                                        drop(buffer.reload(cx));
+                                    });
+                                }
                             });
-                            panel
-                                .workspace
-                                .update(cx, |workspace, cx| {
-                                    workspace.toggle_status_toast(toast, cx);
-                                })
-                                .ok();
                         })
                         .ok();
+
+                    anyhow::Ok(())
                 }
-
-                panel
-                    .update(cx, |panel, cx| {
-                        panel.project.update(cx, |project, cx| {
-                            if let Some(buffer_id) =
-                                project.buffer_store().read(cx).buffer_id_for_project_path(&project_path)
-                                && let Some(buffer) = project.buffer_for_id(*buffer_id, cx)
-                            {
-                                buffer.update(cx, |buffer, cx| {
-                                    drop(buffer.reload(cx));
-                                });
-                            }
-                        });
-                    })
-                    .ok();
-
-                anyhow::Ok(())
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
 
             Some(())
         })();
@@ -1875,22 +1889,28 @@ impl ProjectPanel {
             let receiver = repository.update(cx, |repo, _| repo.add_path_to_gitignore(&repo_path, is_dir));
 
             cx.spawn(async move |_, cx| {
-                if let Err(e) = receiver.await?
-                    && let Some(workspace) = workspace.upgrade()
-                {
-                    cx.update(|cx| {
-                        let message = format!("Failed to add to .gitignore: {e}");
-                        let toast = StatusToast::new(message, cx, |this, _| {
-                            this.icon(Icon::new(icons::X_CIRCLE).color(Color::Error)).dismiss_button(true)
+                let result: Result<()> = async {
+                    if let Err(e) = receiver.await?
+                        && let Some(workspace) = workspace.upgrade()
+                    {
+                        cx.update(|cx| {
+                            let message = format!("Failed to add to .gitignore: {e}");
+                            let toast = StatusToast::new(message, cx, |this, _| {
+                                this.icon(Icon::new(icons::X_CIRCLE).color(Color::Error)).dismiss_button(true)
+                            });
+                            workspace.update(cx, |workspace, cx| {
+                                workspace.toggle_status_toast(toast, cx);
+                            });
                         });
-                        workspace.update(cx, |workspace, cx| {
-                            workspace.toggle_status_toast(toast, cx);
-                        });
-                    });
+                    }
+                    anyhow::Ok(())
                 }
-                anyhow::Ok(())
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
 
             Some(())
         })();
@@ -1912,22 +1932,28 @@ impl ProjectPanel {
             let receiver = repository.update(cx, |repo, _| repo.add_path_to_git_info_exclude(&repo_path, is_dir));
 
             cx.spawn(async move |_, cx| {
-                if let Err(e) = receiver.await?
-                    && let Some(workspace) = workspace.upgrade()
-                {
-                    cx.update(|cx| {
-                        let message = format!("Failed to add to .git/info/exclude: {e}");
-                        let toast = StatusToast::new(message, cx, |this, _| {
-                            this.icon(Icon::new(icons::X_CIRCLE).color(Color::Error)).dismiss_button(true)
+                let result: Result<()> = async {
+                    if let Err(e) = receiver.await?
+                        && let Some(workspace) = workspace.upgrade()
+                    {
+                        cx.update(|cx| {
+                            let message = format!("Failed to add to .git/info/exclude: {e}");
+                            let toast = StatusToast::new(message, cx, |this, _| {
+                                this.icon(Icon::new(icons::X_CIRCLE).color(Color::Error)).dismiss_button(true)
+                            });
+                            workspace.update(cx, |workspace, cx| {
+                                workspace.toggle_status_toast(toast, cx);
+                            });
                         });
-                        workspace.update(cx, |workspace, cx| {
-                            workspace.toggle_status_toast(toast, cx);
-                        });
-                    });
+                    }
+                    anyhow::Ok(())
                 }
-                anyhow::Ok(())
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
 
             Some(())
         })();
@@ -2323,8 +2349,13 @@ impl ProjectPanel {
         if let Some((file_path1, file_path2)) = selected_files {
             self.workspace
                 .update(cx, |workspace, cx| {
-                    FileDiffView::open(file_path1, file_path2, None, workspace.weak_handle(), window, cx)
-                        .detach_and_log_err(cx);
+                    let task = FileDiffView::open(file_path1, file_path2, None, workspace.weak_handle(), window, cx);
+                    cx.spawn(async move |_, _| {
+                        if let Err(error) = task.await {
+                            log::error!("{error:#}");
+                        }
+                    })
+                    .detach();
                 })
                 .ok();
         }
@@ -2471,9 +2502,11 @@ impl ProjectPanel {
         let workspace = self.workspace.clone();
         // Deferred: the opener updates the workspace, which may read this panel.
         window.defer(cx, move |window, cx| {
-            workspace
+            if let Err(error) = workspace
                 .update(cx, |workspace, cx| git_ui_core::open_file_history(workspace, &project_path, window, cx))
-                .log_err();
+            {
+                log::error!("{error:#}");
+            }
         });
     }
 

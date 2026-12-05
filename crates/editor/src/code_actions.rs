@@ -40,7 +40,6 @@ use super::Range;
 use super::Rc;
 use super::ResolvedTasks;
 use super::Result;
-use super::ResultExt as _;
 use super::RunnableTaskStatus;
 use super::Task;
 use super::Tooltip;
@@ -247,11 +246,13 @@ impl Editor {
                 let workspace = workspace.map(|workspace| workspace.downgrade());
                 Some(cx.spawn_in(window, async move |editor, cx| {
                     let action = match whole_file {
-                        Some(actions) => actions
-                            .await
-                            .log_err()
-                            .and_then(|actions| actions.into_iter().find(is_remove_unused_imports))
-                            .unwrap_or(action),
+                        Some(actions) => match actions.await {
+                            Ok(actions) => actions.into_iter().find(is_remove_unused_imports).unwrap_or(action),
+                            Err(error) => {
+                                log::error!("{error:#}");
+                                action
+                            }
+                        },
                         None => action,
                     };
                     let project_transaction = editor
@@ -368,12 +369,15 @@ impl Editor {
 
                 let mut actions = Vec::new();
                 for (provider, provider_actions) in providers.into_iter().zip(future::join_all(tasks).await) {
-                    if let Some(provider_actions) = provider_actions.log_err() {
-                        actions.extend(
-                            provider_actions
-                                .into_iter()
-                                .map(|action| AvailableCodeAction { action, provider: Rc::clone(&provider) }),
-                        );
+                    match provider_actions {
+                        Ok(provider_actions) => {
+                            actions.extend(
+                                provider_actions
+                                    .into_iter()
+                                    .map(|action| AvailableCodeAction { action, provider: Rc::clone(&provider) }),
+                            );
+                        }
+                        Err(error) => log::error!("{error:#}"),
                     }
                 }
 

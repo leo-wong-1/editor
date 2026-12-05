@@ -14,10 +14,7 @@ use gpui::Entity;
 use gpui::ExternalPaths;
 use gpui::PromptLevel;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::Window;
-use gpui_util::ResultExt as _;
-use gpui_util::TryFutureExt as _;
 use path::rel_path::RelPath;
 use project::ProjectPath;
 use util::markdown::MarkdownInlineCode;
@@ -165,7 +162,7 @@ impl ProjectPanel {
         }
 
         cx.spawn_in(window, async move |this, cx| {
-            async move {
+            let result = async move {
                 for (filename, original_path) in &paths_to_replace {
                     let prompt_message = format!(
                         concat!(
@@ -219,11 +216,15 @@ impl ProjectPanel {
                         })
                         .collect();
 
-                    this.undo_manager.record(changes).log_err();
+                    if let Err(error) = this.undo_manager.record(changes) {
+                        log::error!("{error:#}");
+                    }
                 })
             }
-            .log_err()
-            .await
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
         .detach();
     }
@@ -289,60 +290,68 @@ impl ProjectPanel {
         let workspace = self.workspace.clone();
 
         cx.spawn_in(window, async move |project_panel, cx| {
-            let mut last_succeed = None;
-            let mut changes = Vec::new();
+            let result: Result<()> = async {
+                let mut last_succeed = None;
+                let mut changes = Vec::new();
 
-            for task in transfer_tasks {
-                match task {
-                    EntryTransferTask::Rename { task, from, to } => {
-                        if let Some(CreatedEntry::Included(entry)) =
-                            task.await.notify_workspace_async_err(workspace.clone(), cx)
-                        {
-                            changes.push(Change::Renamed(from, to));
-                            last_succeed = Some(entry);
+                for task in transfer_tasks {
+                    match task {
+                        EntryTransferTask::Rename { task, from, to } => {
+                            if let Some(CreatedEntry::Included(entry)) =
+                                task.await.notify_workspace_async_err(workspace.clone(), cx)
+                            {
+                                changes.push(Change::Renamed(from, to));
+                                last_succeed = Some(entry);
+                            }
                         }
-                    }
-                    EntryTransferTask::Copy { task, destination } => {
-                        if let Some(Some(entry)) = task.await.notify_workspace_async_err(workspace.clone(), cx) {
-                            changes.push(Change::Created(destination));
-                            last_succeed = Some(entry);
+                        EntryTransferTask::Copy { task, destination } => {
+                            if let Some(Some(entry)) = task.await.notify_workspace_async_err(workspace.clone(), cx) {
+                                changes.push(Change::Created(destination));
+                                last_succeed = Some(entry);
+                            }
                         }
                     }
                 }
-            }
 
-            project_panel
-                .update(cx, |this, _| {
-                    this.undo_manager.record(changes).log_err();
-                })
-                .ok();
-
-            // update selection
-            if let Some(entry) = last_succeed {
                 project_panel
-                    .update_in(cx, |project_panel, window, cx| {
-                        project_panel.selection = Some(SelectedEntry { worktree_id, entry_id: entry.id });
-
-                        if item_count == 1 {
-                            // open entry if not dir, setting is enabled, and only focus if rename is not pending
-                            if !entry.is_dir() {
-                                project_panel.open_entry(entry.id, disambiguation_range.is_none(), false, cx);
-                            }
-
-                            // if only one entry was pasted and it was disambiguated, open the rename editor
-                            if disambiguation_range.is_some() {
-                                cx.defer_in(window, |this, window, cx| {
-                                    this.rename_impl(disambiguation_range, window, cx);
-                                });
-                            }
+                    .update(cx, |this, _| {
+                        if let Err(error) = this.undo_manager.record(changes) {
+                            log::error!("{error:#}");
                         }
                     })
                     .ok();
-            }
 
-            anyhow::Ok(())
+                // update selection
+                if let Some(entry) = last_succeed {
+                    project_panel
+                        .update_in(cx, |project_panel, window, cx| {
+                            project_panel.selection = Some(SelectedEntry { worktree_id, entry_id: entry.id });
+
+                            if item_count == 1 {
+                                // open entry if not dir, setting is enabled, and only focus if rename is not pending
+                                if !entry.is_dir() {
+                                    project_panel.open_entry(entry.id, disambiguation_range.is_none(), false, cx);
+                                }
+
+                                // if only one entry was pasted and it was disambiguated, open the rename editor
+                                if disambiguation_range.is_some() {
+                                    cx.defer_in(window, |this, window, cx| {
+                                        this.rename_impl(disambiguation_range, window, cx);
+                                    });
+                                }
+                            }
+                        })
+                        .ok();
+                }
+
+                anyhow::Ok(())
+            }
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
 
         self.expand_entry(worktree_id, entry.id, cx);
         Some(())

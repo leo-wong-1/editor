@@ -23,7 +23,6 @@ use gpui::Render;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::LanguageMatcher;
 use language::LanguageName;
@@ -241,7 +240,7 @@ impl PickerDelegate for LanguageSelectorDelegate {
                 .await
             };
 
-            this.update_in(cx, |this, window, cx| {
+            if let Err(error) = this.update_in(cx, |this, window, cx| {
                 if matches.is_empty() {
                     this.delegate.matches = matches;
                     this.delegate.selected_index = 0;
@@ -263,8 +262,9 @@ impl PickerDelegate for LanguageSelectorDelegate {
                 this.delegate.matches = matches;
                 this.set_selected_index(selected_index, None, false, window, cx);
                 cx.notify();
-            })
-            .log_err();
+            }) {
+                log::error!("{error:#}");
+            }
         })
     }
 

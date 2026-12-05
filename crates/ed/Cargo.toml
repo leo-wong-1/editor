@@ -11,7 +11,6 @@ path = "src/main.rs"
 
 [dependencies]
 rope.workspace = true
-gpui_util.workspace = true
 multi_buffer.workspace = true
 actions.workspace = true
 async_macos.workspace = true

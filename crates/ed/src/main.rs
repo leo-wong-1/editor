@@ -36,9 +36,7 @@ use gpui::AppContext as _;
 use gpui::Application;
 use gpui::AsyncApp;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::UpdateGlobal as _;
-use gpui_util::ResultExt as _;
 use language::LanguageRegistry;
 use rustc_hash::FxHashMap;
 use workspace::SessionWorkspace;
@@ -80,17 +78,23 @@ fn files_not_created_on_launch(errors: FxHashMap<io::ErrorKind, Vec<&Path>>) {
     eprintln!("{message}: {error_details}");
     build_application().run(move |cx| {
         if let Ok(window) = cx.open_window(gpui::WindowOptions::default(), |_, cx| cx.new(|_| gpui::Empty)) {
-            window
-                .update(cx, |_, window, cx| {
-                    let response = window.prompt(gpui::PromptLevel::Critical, message, Some(&error_details), &["Exit"]);
+            if let Err(error) = window.update(cx, |_, window, cx| {
+                let response = window.prompt(gpui::PromptLevel::Critical, message, Some(&error_details), &["Exit"]);
 
-                    cx.spawn_in(window, async move |_, cx| {
+                cx.spawn_in(window, async move |_, cx| {
+                    let result = async {
                         response.await?;
                         cx.update(|_, cx| cx.quit())
-                    })
-                    .detach_and_log_err(cx);
+                    }
+                    .await;
+                    if let Err(error) = result {
+                        log::error!("{error:#}");
+                    }
                 })
-                .log_err();
+                .detach();
+            }) {
+                log::error!("{error:#}");
+            }
         } else {
             fail_to_open_window(&anyhow::anyhow!("{message}: {error_details}"), cx);
         }
@@ -143,7 +147,9 @@ fn main() {
     }
     install_panic_hook();
 
-    util::increase_open_file_limit().log_err();
+    if let Err(error) = util::increase_open_file_limit() {
+        log::error!("{error:#}");
+    }
 
     log::info!("========== starting ed version {} ==========", env!("CARGO_PKG_VERSION"));
 
@@ -169,7 +175,9 @@ fn main() {
     if !stdout_is_a_pty() {
         app.background_executor()
             .spawn(async {
-                util::load_login_shell_environment().await.log_err();
+                if let Err(error) = util::load_login_shell_environment().await {
+                    log::error!("{error:#}");
+                }
             })
             .detach();
     }

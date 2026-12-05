@@ -1,6 +1,5 @@
 use std::fmt;
 use std::fmt::Debug;
-use std::fmt::Display;
 use std::fmt::Formatter;
 use std::marker::PhantomData;
 use std::mem;
@@ -20,10 +19,7 @@ use std::time::Instant;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_util::TryFutureExt as _;
 
-// lint: expect(module_cycle)
-use crate::App;
 // lint: expect(module_cycle)
 use crate::PlatformDispatcher;
 // lint: expect(module_cycle)
@@ -110,27 +106,6 @@ pub struct ForegroundExecutor {
     // lint: expect(module_cycle)
     dispatcher: Arc<dyn PlatformDispatcher>,
     not_send: PhantomData<Rc<()>>,
-}
-
-/// Adds `detach_and_log_err` with an `&App` context to every `Task<Result<T, E>>`.
-pub trait TaskExt<T, E> {
-    /// Run the task to completion in the background and log any errors that occur.
-    // lint: expect(module_cycle)
-    fn detach_and_log_err(self, cx: &App);
-}
-
-impl<T, E> TaskExt<T, E> for Task<Result<T, E>>
-where
-    T: 'static,
-    E: 'static + Display,
-{
-    #[track_caller]
-    // lint: expect(module_cycle)
-    fn detach_and_log_err(self, cx: &App) {
-        let location = Location::caller();
-        // lint: expect(module_cycle)
-        cx.foreground_executor().spawn(self.log_tracked_err(*location)).detach();
-    }
 }
 
 impl BackgroundExecutor {

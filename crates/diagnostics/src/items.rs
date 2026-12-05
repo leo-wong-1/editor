@@ -15,7 +15,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use language::Diagnostic;
 use multi_buffer::MultiBufferOffset;
 use project::project_settings::GoToDiagnosticSeverityFilter;
@@ -126,14 +125,15 @@ impl DiagnosticIndicator {
             project::Event::DiagnosticsUpdated { .. } => {
                 this.diagnostic_summary_update = cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(Duration::from_millis(30)).await;
-                    this.update(cx, |this, cx| {
+                    if let Err(error) = this.update(cx, |this, cx| {
                         let summary = project.read(cx).diagnostic_summary(false, cx);
                         if summary != this.summary {
                             this.summary = summary;
                             cx.notify();
                         }
-                    })
-                    .log_err();
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 });
             }
 

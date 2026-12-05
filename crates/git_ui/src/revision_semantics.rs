@@ -19,7 +19,6 @@ use gpui::AsyncApp;
 use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::BufferRow;
 use language::BufferSnapshot;
@@ -276,8 +275,12 @@ async fn definitions_by_name(
     let mut links = Vec::new();
     for symbol in matches {
         let open = project.update(cx, |project, cx| project.open_buffer_for_symbol(&symbol, cx));
-        let Some(buffer) = open.await.log_err() else {
-            continue;
+        let buffer = match open.await {
+            Ok(buffer) => buffer,
+            Err(error) => {
+                log::error!("{error:#}");
+                continue;
+            }
         };
         let range = buffer.read_with(cx, |buffer, _| {
             let start = buffer.clip_point_utf16(symbol.range.start, Bias::Left);
@@ -367,7 +370,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         let revision_buffer = buffer.clone();
         Some(cx.spawn(async move |cx| {
             if let Some(live_buffer) = live_buffer {
-                let links = definitions_at_live_line(
+                let result = definitions_at_live_line(
                     project.clone(),
                     live_buffer,
                     revision_buffer.clone(),
@@ -376,9 +379,14 @@ impl SemanticsProvider for RevisionSemanticsProvider {
                     kind,
                     cx,
                 )
-                .await
-                .log_err()
-                .flatten();
+                .await;
+                let links = match result {
+                    Ok(links) => links,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
                 if links.is_some() {
                     return Ok(links);
                 }
@@ -404,10 +412,14 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         let revision_buffer = buffer.clone();
         Some(cx.spawn(async move |cx| {
             if let Some(live_buffer) = live_buffer {
-                let locations = references_at_live_line(project.clone(), live_buffer, revision.clone(), point, cx)
-                    .await
-                    .log_err()
-                    .flatten();
+                let result = references_at_live_line(project.clone(), live_buffer, revision.clone(), point, cx).await;
+                let locations = match result {
+                    Ok(locations) => locations,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
                 if locations.is_some() {
                     return Ok(locations);
                 }

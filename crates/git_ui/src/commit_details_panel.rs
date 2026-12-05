@@ -54,7 +54,6 @@ use gpui::deferred;
 use gpui::div;
 use gpui::px;
 use gpui::uniform_list;
-use gpui_util::ResultExt as _;
 use icons::SvgIcon;
 use language::LanguageRegistry;
 use language::line_diff;
@@ -230,13 +229,14 @@ impl CommitDetailsPanel {
             CommitDataState::Loaded(data) => self.set_message(data.message.clone(), cx),
             CommitDataState::Loading(Some(receiver)) => {
                 self.message_task = Some(cx.spawn(async move |this, cx| {
-                    if let Ok(data) = receiver.await {
-                        this.update(cx, |this, cx| {
+                    if let Ok(data) = receiver.await
+                        && let Err(error) = this.update(cx, |this, cx| {
                             if this.sha == Some(data.sha) {
                                 this.set_message(data.message.clone(), cx);
                             }
                         })
-                        .log_err();
+                    {
+                        log::error!("{error:#}");
                     }
                 }));
             }

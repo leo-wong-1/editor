@@ -32,7 +32,6 @@ use gpui::Window;
 use gpui::deferred;
 use gpui::div;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use serde::Deserialize;
 use serde::Serialize;
 use ui::ButtonCommon as _;
@@ -872,11 +871,17 @@ impl Render for PanelButtons {
             .enumerate()
             .filter_map(|(i, entry)| {
                 let icon = entry.panel.icon(window, cx)?;
-                let icon_tooltip = entry
+                let icon_tooltip = match entry
                     .panel
                     .icon_tooltip(window, cx)
                     .ok_or_else(|| anyhow::anyhow!("can't render a panel button without an icon tooltip"))
-                    .log_err()?;
+                {
+                    Ok(icon_tooltip) => icon_tooltip,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        return None;
+                    }
+                };
                 let name = entry.panel.persistent_name();
 
                 let is_active_button = Some(i) == active_index && is_open;

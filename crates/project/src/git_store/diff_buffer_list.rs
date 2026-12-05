@@ -17,7 +17,6 @@ use gpui::EventEmitter;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
@@ -153,7 +152,9 @@ impl DiffBufferList {
     }
 
     async fn handle_status_updates(this: WeakEntity<Self>, mut recv: watch::Receiver<()>, cx: &mut AsyncApp) {
-        this.update(cx, DiffBufferList::spawn_reload_tree_diff).log_err();
+        if let Err(error) = this.update(cx, DiffBufferList::spawn_reload_tree_diff) {
+            log::error!("{error:#}");
+        }
         while recv.changed().await.is_ok() {
             let Ok(()) = this.update(cx, |this, cx| {
                 if this.repo.is_none() {
@@ -189,7 +190,9 @@ impl DiffBufferList {
         }
 
         let task = cx.spawn(async move |this, cx| {
-            Self::reload_tree_diff(this, cx).await.log_err();
+            if let Err(error) = Self::reload_tree_diff(this, cx).await {
+                log::error!("{error:#}");
+            }
         });
 
         self.tree_diff_base_task = Some(task);

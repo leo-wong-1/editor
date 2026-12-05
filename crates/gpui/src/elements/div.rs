@@ -13,7 +13,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_util::ResultExt as _;
 use refineable::Refineable as _;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
@@ -1334,8 +1333,9 @@ pub trait InteractiveElement: Sized {
         C: TryInto<KeyContext, Error = E>,
         E: fmt::Display,
     {
-        if let Some(key_context) = key_context.try_into().log_err() {
-            self.interactivity().key_context = Some(key_context);
+        match key_context.try_into() {
+            Ok(key_context) => self.interactivity().key_context = Some(key_context),
+            Err(error) => log::error!("{error:#}"),
         }
         self
     }

@@ -44,7 +44,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferRow;
@@ -163,10 +162,11 @@ impl ProjectDiagnosticsEditor {
                 this.paths_to_update.extend(paths.clone());
                 this.diagnostic_summary_update = cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(DIAGNOSTICS_SUMMARY_UPDATE_DEBOUNCE).await;
-                    this.update(cx, |this, cx| {
+                    if let Err(error) = this.update(cx, |this, cx| {
                         this.update_diagnostic_summary(cx);
-                    })
-                    .log_err();
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 });
 
                 log::debug!(
@@ -281,9 +281,15 @@ impl ProjectDiagnosticsEditor {
                     break;
                 };
 
-                if let Some(buffer) =
-                    project_handle.update(cx, |project, cx| project.open_buffer(path.clone(), cx)).await.log_err()
+                let buffer = match project_handle.update(cx, |project, cx| project.open_buffer(path.clone(), cx)).await
                 {
+                    Ok(buffer) => Some(buffer),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
+                if let Some(buffer) = buffer {
                     this.update_in(cx, |this, window, cx| {
                         let focused = this.editor.focus_handle(cx).contains_focused(window, cx)
                             || this.focus_handle.contains_focused(window, cx);

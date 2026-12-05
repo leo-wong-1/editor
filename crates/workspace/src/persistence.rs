@@ -18,7 +18,6 @@ use gpui::AsyncApp;
 use gpui::Entity;
 use gpui::Global;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use parking_lot::Mutex;
 use path::rel_path::RelPath;
 use project::Project;
@@ -215,7 +214,9 @@ impl ProjectsStore {
                 fs.atomic_write(path.clone(), json).await
             }
             .await;
-            result.with_context(|| format!("writing {path:?}")).log_err();
+            if let Err(error) = result.with_context(|| format!("writing {path:?}")) {
+                log::error!("{error:#}");
+            }
         })
     }
 }
@@ -294,7 +295,13 @@ fn workspace_state_path(root: &Path) -> PathBuf {
 
 /// Parses a `workspace.json`, ignoring unreadable contents.
 fn parse_workspace_state(text: &str) -> Option<SerializedWorkspace> {
-    serde_json::from_str(text).log_err()
+    match serde_json::from_str(text) {
+        Ok(state) => Some(state),
+        Err(error) => {
+            log::error!("{error:#}");
+            None
+        }
+    }
 }
 
 pub(crate) async fn load_local_workspace_state(fs: &Fs, root: &Path) -> Option<SerializedWorkspace> {

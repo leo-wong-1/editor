@@ -16,7 +16,6 @@ use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::Global;
 use gpui::Subscription;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use language::WorktreeId;
 use lsp::IoKind;
@@ -336,9 +335,8 @@ impl LogStore {
                     });
                 }
             }
-            anyhow::Ok(())
         })
-        .detach_and_log_err(cx);
+        .detach();
 
         log_store
     }

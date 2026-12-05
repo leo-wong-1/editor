@@ -28,10 +28,8 @@ use gpui::Render;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::Window;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use multi_buffer::MultiBufferOffset;
 use project::search::SearchQuery;
 use project::search_history::SearchHistory;
@@ -760,17 +758,17 @@ impl BufferSearchBar {
 
         if let Some(search) = search {
             cx.spawn_in(window, async move |this, cx| {
-                if search.await.is_ok() {
-                    this.update_in(cx, |this, window, cx| {
+                if search.await.is_ok()
+                    && let Err(error) = this.update_in(cx, |this, window, cx| {
                         if !this.dismissed {
                             this.activate_current_match(window, cx);
                         }
                     })
-                } else {
-                    Ok(())
+                {
+                    log::error!("{error:#}");
                 }
             })
-            .detach_and_log_err(cx);
+            .detach();
         }
     }
 
@@ -941,16 +939,17 @@ impl BufferSearchBar {
                 let search = self.update_matches(false, true, window, cx);
 
                 cx.spawn_in(window, async move |this, cx| {
-                    if search.await.is_ok() {
-                        this.update_in(cx, |this, window, cx| {
+                    if search.await.is_ok()
+                        && let Err(error) = this.update_in(cx, |this, window, cx| {
                             this.activate_current_match(window, cx);
 
                             this.update_find_pasteboard(cx);
-                        })?;
+                        })
+                    {
+                        log::error!("{error:#}");
                     }
-                    anyhow::Ok(())
                 })
-                .detach_and_log_err(cx);
+                .detach();
             }
             // lint: expect(wildcard_match) only some variants matter here
             _ => {}
@@ -1083,7 +1082,7 @@ impl BufferSearchBar {
                 self.pending_search = Some(cx.spawn_in(window, async move |this, cx| {
                     let (matches, token) = matches_with_token.await;
 
-                    this.update_in(cx, |this, window, cx| {
+                    if let Err(error) = this.update_in(cx, |this, window, cx| {
                         if let Some(active_searchable_item) =
                             WeakSearchableItemHandle::upgrade(active_searchable_item.as_ref(), cx)
                         {
@@ -1113,8 +1112,9 @@ impl BufferSearchBar {
                             done_tx.send(()).ok();
                             cx.notify();
                         }
-                    })
-                    .log_err();
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 }));
             }
         }

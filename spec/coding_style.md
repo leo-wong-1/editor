@@ -7,6 +7,7 @@
 - When a bug comes from messy structure (re-entrancy, unclear ownership, stale state), fix the structure: run workspace-level operations at workspace level, scope ownership to the pending operation instead of self-references.
 - Deferring (e.g. `window.defer`) to dodge re-entrancy is a hack, not a fix.
 - Prefer strict code over defensive design. A state unreachable by design panics (plain indexing, `unwrap`/`expect`) instead of taking a fallback branch; no untestable dead fallback code.
+- Log a swallowed error where it is handled, with plain `match` / `if let Err` and `log::error!("{error:#}")`; no logging extension traits on `Result` or `Task`. A detached task logs its own error inside its body before `detach`.
 
 ## Lint
 

@@ -61,7 +61,6 @@ use gpui::point;
 use gpui::px;
 use gpui::relative;
 use gpui::size;
-use gpui_util::ResultExt as _;
 use language::File as _;
 use project::ImageItem;
 use project::Project;
@@ -139,7 +138,9 @@ struct DisplayedImage {
 
 impl DisplayedImage {
     fn drop_atlas_entry(&self, window: &mut Window) {
-        window.drop_image(&self.render_image).log_err();
+        if let Err(error) = window.drop_image(&self.render_image) {
+            log::error!("{error:#}");
+        }
     }
 
     fn release(self, window: &mut Window, cx: &mut App) {
@@ -603,7 +604,13 @@ impl SerializableItem for ImageView {
 
     fn serialize(&self, _workspace: &Workspace, cx: &App) -> Option<serde_json::Value> {
         let abs_path = self.image_item.read(cx).abs_path(cx)?;
-        serde_json::to_value(SerializedImageView { abs_path }).log_err()
+        match serde_json::to_value(SerializedImageView { abs_path }) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        }
     }
 
     fn should_serialize(&self, _event: &Self::Event) -> bool {

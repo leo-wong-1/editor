@@ -83,12 +83,10 @@ use gpui::img;
 use gpui::point;
 use gpui::quad;
 use gpui::size;
-use gpui_util::ResultExt;
 use language::CharClassifier;
 use language::Language;
 use language::LanguageName;
 use language::LanguageRegistry;
-use log::Level;
 use parser::MarkdownEvent;
 use parser::MarkdownTag;
 use parser::MarkdownTagEnd;
@@ -636,9 +634,14 @@ impl Markdown {
                         continue;
                     };
                     let is_base64 = encoding == "base64";
-                    if is_base64 && let Some(bytes) = BASE64_STANDARD.decode(data).log_with_level(Level::Debug) {
-                        let image = Arc::new(Image::from_bytes(format, bytes));
-                        images_by_source_offset.insert(range.start, image);
+                    if is_base64 {
+                        match BASE64_STANDARD.decode(data) {
+                            Ok(bytes) => {
+                                let image = Arc::new(Image::from_bytes(format, bytes));
+                                images_by_source_offset.insert(range.start, image);
+                            }
+                            Err(error) => log::debug!("{error:#}"),
+                        }
                     }
                 }
             }

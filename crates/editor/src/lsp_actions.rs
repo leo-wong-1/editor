@@ -22,7 +22,6 @@ use gpui::Task;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
-use gpui_util::TryFutureExt as _;
 use itertools::Itertools as _;
 use language::LanguageAwareStyling;
 use lsp_types::CodeActionKind;
@@ -473,7 +472,13 @@ impl Editor {
 
         cx.spawn_in(window, async move |editor, cx| {
             let transaction = futures::select_biased! {
-                transaction = format.log_err().fuse() => transaction,
+                transaction = format.fuse() => match transaction {
+                    Ok(transaction) => Some(transaction),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                },
                 () = timeout => {
                     log::warn!("timed out waiting for formatting");
                     None
@@ -539,7 +544,13 @@ impl Editor {
                     log::warn!("timed out waiting for executing code action");
                     None
                 }
-                transaction = apply_action.log_err().fuse() => transaction,
+                transaction = apply_action.fuse() => match transaction {
+                    Ok(transaction) => Some(transaction),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                },
             };
             buffer.update(cx, |buffer, cx| {
                 // check if we need this

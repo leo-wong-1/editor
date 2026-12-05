@@ -30,7 +30,6 @@ use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 use anyhow::Result;
-use gpui_util::ResultExt as _;
 use itertools::Either;
 use regex::Regex;
 
@@ -188,7 +187,9 @@ fn get_shell_safe_ed_path(shell_kind: shell::ShellKind) -> Result<String> {
 pub async fn load_login_shell_environment() -> Result<()> {
     use anyhow::Context as _;
 
-    load_shell_from_passwd().log_err();
+    if let Err(error) = load_shell_from_passwd() {
+        log::error!("{error:#}");
+    }
 
     // `cd` into `$HOME` so tools hooking `cd` (direnv, asdf, mise) adjust the env as a
     // shell spawned there would have it.

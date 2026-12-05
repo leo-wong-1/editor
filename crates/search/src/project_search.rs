@@ -63,7 +63,6 @@ use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::UpdateGlobal as _;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -1971,7 +1970,13 @@ impl ProjectSearchView {
     fn confirm_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.debounced_search = None;
         if self.is_dirty(cx) {
-            self.prompt_to_save_if_dirty_then_search(SearchMode::Manual, window, cx).detach_and_log_err(cx);
+            let task = self.prompt_to_save_if_dirty_then_search(SearchMode::Manual, window, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
             return;
         }
         let model = self.entity.read(cx);
@@ -2398,7 +2403,12 @@ impl ProjectSearchBar {
         if let Some(search_view) = &self.active_project_search
             && let Some(task) = search_view.update(cx, |search_view, cx| search_view.refresh(window, cx))
         {
-            task.detach_and_log_err(cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
     }
 

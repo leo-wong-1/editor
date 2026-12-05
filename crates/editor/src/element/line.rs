@@ -29,7 +29,6 @@ use gpui::point;
 use gpui::px;
 use gpui::size;
 use gpui::underline_y_offset;
-use gpui_util::ResultExt as _;
 use smallvec::SmallVec;
 use smallvec::smallvec;
 use ui::utils::ensure_highlight_contrast;
@@ -532,7 +531,7 @@ impl LineWithInvisibles {
                 LineFragment::Text(line) => {
                     if has_points {
                         let mut glyphs = line.runs.iter().flat_map(|run| &run.glyphs).peekable();
-                        line.paint_with_underline_handler(
+                        let result = line.paint_with_underline_handler(
                             fragment_origin,
                             line_height,
                             TextAlign::Left,
@@ -604,10 +603,14 @@ impl LineWithInvisibles {
                                     span_start = span_end;
                                 }
                             },
-                        )
-                        .log_err();
-                    } else {
-                        line.paint(fragment_origin, line_height, TextAlign::Left, None, window, cx).log_err();
+                        );
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
+                    } else if let Err(error) =
+                        line.paint(fragment_origin, line_height, TextAlign::Left, None, window, cx)
+                    {
+                        log::error!("{error:#}");
                     }
                     (line.len(), line.width, Some(line))
                 }
@@ -683,7 +686,11 @@ impl LineWithInvisibles {
         for fragment in &self.fragments {
             match fragment {
                 LineFragment::Text(line) => {
-                    line.paint_background(fragment_origin, line_height, TextAlign::Left, None, window, cx).log_err();
+                    if let Err(error) =
+                        line.paint_background(fragment_origin, line_height, TextAlign::Left, None, window, cx)
+                    {
+                        log::error!("{error:#}");
+                    }
                     fragment_origin.x += line.width;
                 }
                 LineFragment::Element { size, .. } => {
@@ -726,7 +733,9 @@ impl LineWithInvisibles {
             let glyph_width = (self.x_for_index(token_end_offset) - token_x).max(Pixels::ZERO);
             let invisible_offset = (glyph_width - invisible_symbol.width).max(Pixels::ZERO) / 2.0;
             let origin = line_origin + point(token_x + invisible_offset, Pixels::ZERO);
-            invisible_symbol.paint(origin, line_height, TextAlign::Left, None, window, cx).log_err();
+            if let Err(error) = invisible_symbol.paint(origin, line_height, TextAlign::Left, None, window, cx) {
+                log::error!("{error:#}");
+            }
         }
     }
 

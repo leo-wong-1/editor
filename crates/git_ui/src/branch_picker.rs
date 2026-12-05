@@ -41,7 +41,6 @@ use gpui::actions;
 use gpui::div;
 use gpui::px;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use picker::Picker;
 use picker::PickerDelegate;
 use picker::PickerEditorPosition;
@@ -291,12 +290,13 @@ impl BranchList {
         let load_default_branch = default_branch_request.map(|default_branch_request| {
             cx.spawn(async move |this, cx| {
                 let default_branch = default_branch_request.await.ok().and_then(Result::ok).flatten();
-                this.update(cx, |this, cx| {
+                if let Err(error) = this.update(cx, |this, cx| {
                     this.picker.update(cx, |picker, _| {
                         picker.delegate.default_branch = default_branch;
                     });
-                })
-                .log_err();
+                }) {
+                    log::error!("{error:#}");
+                }
             })
         });
 
@@ -1154,60 +1154,58 @@ impl PickerDelegate for BranchListDelegate {
 
                 matches
             };
-            picker
-                .update(cx, |picker, _| {
-                    if let PickerState::CreateRemote(url) = &picker.delegate.state {
-                        let query = normalize_branch_name(&query);
-                        if query.is_empty() {
-                            picker.delegate.matches = Vec::new();
-                        } else {
-                            picker.delegate.matches =
-                                vec![Entry::NewRemoteName { name: query.clone(), url: url.clone() }];
-                        }
-                        picker.delegate.selected_index = 0;
-                        picker.delegate.last_query = query;
-                        return;
+            if let Err(error) = picker.update(cx, |picker, _| {
+                if let PickerState::CreateRemote(url) = &picker.delegate.state {
+                    let query = normalize_branch_name(&query);
+                    if query.is_empty() {
+                        picker.delegate.matches = Vec::new();
+                    } else {
+                        picker.delegate.matches = vec![Entry::NewRemoteName { name: query.clone(), url: url.clone() }];
                     }
+                    picker.delegate.selected_index = 0;
+                    picker.delegate.last_query = query;
+                    return;
+                }
 
-                    if !picker.delegate.is_select_only()
-                        && !query.is_empty()
-                        && !all_branches.iter().any(|branch| branch.name() == query)
-                    {
-                        let query = normalize_branch_name(&query);
-                        let is_url = query.trim_start_matches("git@").parse::<Url>().is_ok();
-                        let entry =
-                            if is_url { Entry::NewUrl { url: query } } else { Entry::NewBranch { name: query } };
-                        // Only transition to NewBranch/NewRemote states when we only show their list item
-                        // Otherwise, stay in List state so footer buttons remain visible
-                        picker.delegate.state = if matches.is_empty() {
-                            if is_url { PickerState::NewRemote } else { PickerState::NewBranch }
-                        } else {
-                            PickerState::List
-                        };
-                        matches.push(entry);
+                if !picker.delegate.is_select_only()
+                    && !query.is_empty()
+                    && !all_branches.iter().any(|branch| branch.name() == query)
+                {
+                    let query = normalize_branch_name(&query);
+                    let is_url = query.trim_start_matches("git@").parse::<Url>().is_ok();
+                    let entry = if is_url { Entry::NewUrl { url: query } } else { Entry::NewBranch { name: query } };
+                    // Only transition to NewBranch/NewRemote states when we only show their list item
+                    // Otherwise, stay in List state so footer buttons remain visible
+                    picker.delegate.state = if matches.is_empty() {
+                        if is_url { PickerState::NewRemote } else { PickerState::NewBranch }
                     } else {
-                        picker.delegate.state = PickerState::List;
-                    }
-                    let delegate = &mut picker.delegate;
-                    delegate.matches = matches;
-                    if delegate.matches.is_empty() {
-                        delegate.selected_index = 0;
-                    } else if let Some(ref_name) = delegate.restore_selected_branch.take() {
-                        delegate.selected_index = delegate
-                            .matches
-                            .iter()
-                            .position(|entry| {
-                                entry.as_branch().is_some_and(|branch| {
-                                    branch.ref_name == ref_name || branch.name() == ref_name.as_ref()
-                                })
-                            })
-                            .unwrap_or(0);
-                    } else {
-                        delegate.selected_index = cmp::min(delegate.selected_index, delegate.matches.len() - 1);
-                    }
-                    delegate.last_query = query;
-                })
-                .log_err();
+                        PickerState::List
+                    };
+                    matches.push(entry);
+                } else {
+                    picker.delegate.state = PickerState::List;
+                }
+                let delegate = &mut picker.delegate;
+                delegate.matches = matches;
+                if delegate.matches.is_empty() {
+                    delegate.selected_index = 0;
+                } else if let Some(ref_name) = delegate.restore_selected_branch.take() {
+                    delegate.selected_index = delegate
+                        .matches
+                        .iter()
+                        .position(|entry| {
+                            entry
+                                .as_branch()
+                                .is_some_and(|branch| branch.ref_name == ref_name || branch.name() == ref_name.as_ref())
+                        })
+                        .unwrap_or(0);
+                } else {
+                    delegate.selected_index = cmp::min(delegate.selected_index, delegate.matches.len() - 1);
+                }
+                delegate.last_query = query;
+            }) {
+                log::error!("{error:#}");
+            }
         })
     }
 

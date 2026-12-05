@@ -16,7 +16,6 @@ use futures::Stream;
 use futures::StreamExt as _;
 use gpui::BackgroundExecutor;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use util::paths::SanitizedPath;
@@ -60,8 +59,10 @@ pub(crate) async fn watch(
             }
         }
         watcher.add(&target).ok();
-        if let Some(parent) = target.parent() {
-            watcher.add(parent).log_err();
+        if let Some(parent) = target.parent()
+            && let Err(error) = watcher.add(parent)
+        {
+            log::error!("{error:#}");
         }
     }
 

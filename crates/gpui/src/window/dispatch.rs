@@ -3,7 +3,6 @@ use std::fmt::Debug;
 use std::mem;
 use std::time::Duration;
 
-use gpui_util::ResultExt as _;
 use smallvec::SmallVec;
 
 use super::DispatchPhase;
@@ -331,7 +330,7 @@ impl Window {
     fn start_pending_input_timeout(&self, cx: &App) -> Task<()> {
         self.spawn(cx, async move |cx| {
             cx.background_executor.timer(PENDING_INPUT_TIMEOUT).await;
-            cx.update(move |window, cx| {
+            if let Err(error) = cx.update(move |window, cx| {
                 let Some(currently_pending) =
                     window.pending_input.take().filter(|pending| pending.focus == window.focus)
                 else {
@@ -346,8 +345,9 @@ impl Window {
 
                 window.pending_input_changed(cx);
                 window.replay_pending_input(to_replay, cx);
-            })
-            .log_err();
+            }) {
+                log::error!("{error:#}");
+            }
         })
     }
 

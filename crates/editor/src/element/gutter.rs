@@ -35,7 +35,6 @@ use gpui::quad;
 use gpui::rems;
 use gpui::size;
 use gpui::transparent_black;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use multi_buffer::ExpandExcerptDirection;
 use multi_buffer::ExpandInfo;
@@ -478,16 +477,18 @@ impl EditorElement {
                     continue;
                 };
 
-                let Some(()) = (if !is_singleton && hitbox.is_hovered(window) {
+                let result = if !is_singleton && hitbox.is_hovered(window) {
                     let color = theme::theme().colors().editor_hover_line_number;
 
                     let line = self.shape_line_number(shaped_line.text.clone(), color, window);
-                    line.paint(hitbox.origin, line_height, TextAlign::Left, None, window, cx).log_err()
+                    line.paint(hitbox.origin, line_height, TextAlign::Left, None, window, cx)
                 } else {
-                    shaped_line.paint(hitbox.origin, line_height, TextAlign::Left, None, window, cx).log_err()
-                }) else {
-                    continue;
+                    shaped_line.paint(hitbox.origin, line_height, TextAlign::Left, None, window, cx)
                 };
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                    continue;
+                }
 
                 // In singleton buffers, we select corresponding lines on the line number click, so use | -like cursor.
                 // In multi buffers, we open file at the line number clicked, so use a pointing hand cursor.

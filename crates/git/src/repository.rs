@@ -36,7 +36,6 @@ use gpui::AsyncApp;
 use gpui::BackgroundExecutor;
 use gpui::SharedString;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use path::rel_path::RelPath;
 use rope::Rope;
 use rustc_hash::FxHashMap;
@@ -1016,8 +1015,12 @@ impl GitRepository for RealGitRepository {
                 let change = change?;
                 let path = change.path;
                 // git-show outputs `/`-delimited paths even on Windows.
-                let Some(rel_path) = RelPath::from_unix_str(path).log_err() else {
-                    continue;
+                let rel_path = match RelPath::from_unix_str(path) {
+                    Ok(rel_path) => rel_path,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        continue;
+                    }
                 };
 
                 let objects = [change.new_object, change.old_object];
@@ -2288,7 +2291,9 @@ impl GitRepository for RealGitRepository {
             let status = child.status().await?;
             if !status.success() {
                 let mut stderr_output = String::new();
-                BufReader::new(stderr).read_to_string(&mut stderr_output).await.log_err();
+                if let Err(error) = BufReader::new(stderr).read_to_string(&mut stderr_output).await {
+                    log::error!("{error:#}");
+                }
 
                 if stderr_output.is_empty() {
                     anyhow::bail!("git log command failed with {status}");

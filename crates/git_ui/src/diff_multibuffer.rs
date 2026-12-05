@@ -36,7 +36,6 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::Capability;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -515,7 +514,14 @@ impl DiffMultibuffer {
             // Buffered loads can already be complete when we poll them, in which
             // case this loop never awaits and starves the foreground thread.
             yield_now().await;
-            if let Some(loaded_buffer) = loaded.log_err() {
+            let loaded_buffer = match loaded {
+                Ok(loaded_buffer) => Some(loaded_buffer),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
+            if let Some(loaded_buffer) = loaded_buffer {
                 cx.update(|window, cx| {
                     this.update(cx, |this, cx| {
                         if let Some(buffer_id) = this.register_buffer(

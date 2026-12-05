@@ -48,7 +48,6 @@ use gpui::px;
 use gpui::size;
 use gpui::transparent_white;
 use gpui::uniform_list;
-use gpui_util::ResultExt as _;
 use icons::SvgIcon;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
@@ -1443,11 +1442,11 @@ impl Render for ProjectPanel {
                     KeyBinding::for_action_in(&workspace::Open::default(), &focus_handle, cx),
                 )
                 .on_open_project(move |_, window, cx| {
-                    workspace
-                        .update(cx, |_, cx| {
-                            window.dispatch_action(workspace::Open::default().boxed_clone(), cx);
-                        })
-                        .log_err();
+                    if let Err(error) = workspace.update(cx, |_, cx| {
+                        window.dispatch_action(workspace::Open::default().boxed_clone(), cx);
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 }),
             )
         }

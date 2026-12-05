@@ -12,9 +12,7 @@ use fs::TrashId;
 use gpui::Context;
 use gpui::PromptLevel;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use language::WorktreeId;
 use multi_buffer::MultiBufferOffset;
 use notifications::status_toast::StatusToast;
@@ -231,7 +229,9 @@ impl ProjectPanel {
                     project_panel.update_in(cx, |project_panel, window, cx| {
                         // Record only included files: `Worktree::entry_for_path` returns `None` for
                         // excluded paths, so undoing them would fail.
-                        project_panel.undo_manager.record(changes).log_err();
+                        if let Err(error) = project_panel.undo_manager.record(changes) {
+                            log::error!("{error:#}");
+                        }
 
                         if let Some(selection) = &mut project_panel.selection
                             && selection.entry_id == edited_entry_id
@@ -491,55 +491,63 @@ impl ProjectPanel {
             };
             let next_selection = self.find_next_selection_after_deletion(&items_to_delete, cx);
             cx.spawn_in(window, async move |panel, cx| {
-                if let Some(answer) = answer
-                    && answer.await != Ok(0)
-                {
-                    return anyhow::Ok(());
+                let result: Result<()> = async {
+                    if let Some(answer) = answer
+                        && answer.await != Ok(0)
+                    {
+                        return anyhow::Ok(());
+                    }
+
+                    let mut changes = Vec::new();
+                    let total_count = file_paths.len();
+                    let mut failed_count = 0;
+
+                    let tasks = panel.update(cx, |panel, cx| {
+                        panel.project.update(cx, |project, cx| {
+                            file_paths
+                                .into_iter()
+                                .map(|(entry_id, worktree_id, _)| (worktree_id, project.trash_entry(entry_id, cx)))
+                                .collect::<Vec<_>>()
+                        })
+                    })?;
+
+                    for (worktree_id, task) in tasks {
+                        match ProjectPanel::resolve_trash_entry(task, worktree_id).await {
+                            TrashEntryOutcome::Missing => {}
+                            TrashEntryOutcome::Trashed(change) => changes.push(change),
+                            TrashEntryOutcome::Failed => failed_count += 1,
+                        }
+                    }
+
+                    panel.update_in(cx, |panel, window, cx| {
+                        if let Err(error) = panel.undo_manager.record(changes) {
+                            log::error!("{error:#}");
+                        }
+
+                        if failed_count > 0 {
+                            panel.show_remove_failure_toast(total_count, failed_count, cx);
+                        }
+
+                        if let Some(next_selection) = next_selection {
+                            panel.update_visible_entries(
+                                Some((next_selection.worktree_id, next_selection.entry_id)),
+                                false,
+                                true,
+                                window,
+                                cx,
+                            );
+                        } else {
+                            panel.select_last(&SelectLast {}, window, cx);
+                        }
+                    })?;
+                    Ok(())
                 }
-
-                let mut changes = Vec::new();
-                let total_count = file_paths.len();
-                let mut failed_count = 0;
-
-                let tasks = panel.update(cx, |panel, cx| {
-                    panel.project.update(cx, |project, cx| {
-                        file_paths
-                            .into_iter()
-                            .map(|(entry_id, worktree_id, _)| (worktree_id, project.trash_entry(entry_id, cx)))
-                            .collect::<Vec<_>>()
-                    })
-                })?;
-
-                for (worktree_id, task) in tasks {
-                    match ProjectPanel::resolve_trash_entry(task, worktree_id).await {
-                        TrashEntryOutcome::Missing => {}
-                        TrashEntryOutcome::Trashed(change) => changes.push(change),
-                        TrashEntryOutcome::Failed => failed_count += 1,
-                    }
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
                 }
-
-                panel.update_in(cx, |panel, window, cx| {
-                    panel.undo_manager.record(changes).log_err();
-
-                    if failed_count > 0 {
-                        panel.show_remove_failure_toast(total_count, failed_count, cx);
-                    }
-
-                    if let Some(next_selection) = next_selection {
-                        panel.update_visible_entries(
-                            Some((next_selection.worktree_id, next_selection.entry_id)),
-                            false,
-                            true,
-                            window,
-                            cx,
-                        );
-                    } else {
-                        panel.select_last(&SelectLast {}, window, cx);
-                    }
-                })?;
-                Ok(())
             })
-            .detach_and_log_err(cx);
+            .detach();
             Some(())
         })();
     }

@@ -4,7 +4,6 @@ use anyhow::Result;
 use editor::items::open_resolved_target;
 use gpui::Context;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use terminal::PathLikeTarget;
@@ -67,7 +66,13 @@ pub(super) fn open_path_like_target(
     window: &Window,
     cx: &Context<TerminalView>,
 ) {
-    possibly_open_target(workspace, terminal_view, path_like_target, window, cx).detach_and_log_err(cx);
+    let task = possibly_open_target(workspace, terminal_view, path_like_target, window, cx);
+    cx.spawn(async move |_, _| {
+        if let Err(error) = task.await {
+            log::error!("{error:#}");
+        }
+    })
+    .detach();
 }
 
 fn possibly_open_target(

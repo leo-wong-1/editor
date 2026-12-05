@@ -16,7 +16,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Focusable as _;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use icons::SvgIcon;
 use itertools::Itertools as _;
 use language::WorktreeId;
@@ -225,13 +224,16 @@ impl ProjectPanel {
                                 let depth = 0;
                                 (depth, path_name.to_string_lossy().chars().count())
                             } else if entry.is_file() {
-                                let Some(path_name) = entry
+                                let path_name = match entry
                                     .path
                                     .file_name()
                                     .with_context(|| format!("Non-root entry has no file name: {entry:?}"))
-                                    .log_err()
-                                else {
-                                    continue;
+                                {
+                                    Ok(path_name) => path_name,
+                                    Err(error) => {
+                                        log::error!("{error:#}");
+                                        continue;
+                                    }
                                 };
                                 let depth = entry.path.ancestors().count() - 1;
                                 (depth, path_name.chars().count())

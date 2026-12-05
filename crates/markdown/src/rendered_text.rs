@@ -22,7 +22,6 @@ use super::Pixels;
 use super::Point;
 use super::Range;
 use super::Rc;
-use super::ResultExt as _;
 use super::Rope;
 use super::SharedString;
 use super::SmallVec;
@@ -82,9 +81,13 @@ impl Element for RenderedLineElement {
     ) {
         let layout = self.text.layout();
         self.line.paint_code_chips(window);
-        layout.paint_background(window, cx).log_err();
+        if let Err(error) = layout.paint_background(window, cx) {
+            log::error!("{error:#}");
+        }
         self.line.paint_highlights(window);
-        layout.paint_foreground(window, cx).log_err();
+        if let Err(error) = layout.paint_foreground(window, cx) {
+            log::error!("{error:#}");
+        }
     }
 }
 

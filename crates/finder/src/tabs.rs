@@ -17,7 +17,6 @@ use gpui::ParentElement as _;
 use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
@@ -109,7 +108,13 @@ impl TabsDelegate {
         tab_match
             .pane
             .update(cx, |pane, cx| {
-                pane.close_item_by_id(item_id, SaveIntent::Close, window, cx).detach_and_log_err(cx);
+                let task = pane.close_item_by_id(item_id, SaveIntent::Close, window, cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             })
             .ok();
     }

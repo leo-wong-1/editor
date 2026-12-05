@@ -18,7 +18,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::SharedString;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::BufferSnapshot;
 use language::CachedLspAdapter;
@@ -82,7 +81,13 @@ async fn populate_labels_for_completions(
         .collect::<Vec<_>>();
 
     let mut labels = if let Some((language, lsp_adapter)) = language.as_ref().zip(lsp_adapter) {
-        lsp_adapter.labels_for_completions(&lsp_completions, language).await.log_err().unwrap_or_default()
+        match lsp_adapter.labels_for_completions(&lsp_completions, language).await {
+            Ok(labels) => labels,
+            Err(error) => {
+                log::error!("{error:#}");
+                Vec::default()
+            }
+        }
     } else {
         Vec::new()
     }
@@ -428,7 +433,7 @@ impl LspStore {
                         continue;
                     };
 
-                    let resolved = Self::resolve_completion_local(
+                    let resolved = match Self::resolve_completion_local(
                         server,
                         Rc::clone(&completions),
                         completion_index,
@@ -436,17 +441,24 @@ impl LspStore {
                         true,
                     )
                     .await
-                    .log_err()
-                    .is_some();
+                    {
+                        Ok(()) => true,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            false
+                        }
+                    };
                     if resolved {
-                        Self::regenerate_completion_labels(
+                        if let Err(error) = Self::regenerate_completion_labels(
                             adapter,
                             &buffer_snapshot,
                             Rc::clone(&completions),
                             completion_index,
                         )
                         .await
-                        .log_err();
+                        {
+                            log::error!("{error:#}");
+                        }
                         did_resolve = true;
                     }
                 } else {

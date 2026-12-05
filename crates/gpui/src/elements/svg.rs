@@ -1,8 +1,6 @@
 use std::f32::consts::TAU;
 use std::time::Duration;
 
-use gpui_util::ResultExt as _;
-
 use crate::App;
 use crate::Bounds;
 use crate::Element;
@@ -118,9 +116,17 @@ impl Element for Svg {
                 .filter(|period| !period.is_zero())
                 .map(|period| SpriteAnimation::new(base, period, center, scale_factor));
 
-            window
-                .paint_svg_sprite(bounds, SharedString::new_static(path), bytes, transformation, animation, color, cx)
-                .log_err();
+            if let Err(error) = window.paint_svg_sprite(
+                bounds,
+                SharedString::new_static(path),
+                bytes,
+                transformation,
+                animation,
+                color,
+                cx,
+            ) {
+                log::error!("{error:#}");
+            }
         });
     }
 }

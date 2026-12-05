@@ -27,12 +27,10 @@ use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use language::BinaryStatus;
 use language::LanguageServerStatusUpdate;
 use language::ServerHealth;
@@ -461,7 +459,13 @@ impl LanguageServerState {
                                         let worktree = servers.worktree.as_ref()?.upgrade()?;
                                         let worktree_ref = worktree.read(cx);
                                         let relative_path = abs_path.strip_prefix(worktree_ref.abs_path()).ok()?;
-                                        let relative_path = RelPath::new(relative_path).log_err()?;
+                                        let relative_path = match RelPath::new(relative_path) {
+                                            Ok(relative_path) => relative_path,
+                                            Err(error) => {
+                                                log::error!("{error:#}");
+                                                return None;
+                                            }
+                                        };
                                         let entry = worktree_ref.entry_for_path(&relative_path)?;
                                         let project_path = project.read(cx).path_for_entry(entry.id, cx)?;
 
@@ -501,13 +505,17 @@ impl LanguageServerState {
                         submenu = submenu.entry("Stop Server", None, move |_window, cx| {
                             lsp_store_for_stop
                                 .update(cx, |lsp_store, cx| {
-                                    lsp_store
-                                        .stop_language_servers_for_buffers(
-                                            &[],
-                                            FxHashSet::from_iter([server_selector_for_stop.clone()]),
-                                            cx,
-                                        )
-                                        .detach_and_log_err(cx);
+                                    let task = lsp_store.stop_language_servers_for_buffers(
+                                        &[],
+                                        FxHashSet::from_iter([server_selector_for_stop.clone()]),
+                                        cx,
+                                    );
+                                    cx.spawn(async move |_, _| {
+                                        if let Err(error) = task.await {
+                                            log::error!("{error:#}");
+                                        }
+                                    })
+                                    .detach();
                                 })
                                 .ok();
                         });

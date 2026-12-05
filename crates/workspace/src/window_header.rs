@@ -12,13 +12,11 @@ use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::Render;
 use gpui::Styled as _;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use icons::SvgIcon;
 use project::Project;
 use project::git_store::GitStoreEvent;
@@ -198,7 +196,18 @@ fn render_nav_buttons(workspace: &WeakEntity<Workspace>, state: WindowHeaderStat
         .disabled(!state.can_go_back)
         .tooltip(|_window, cx| Tooltip::for_action("Go Back", &GoBack, cx))
         .on_click(move |_, window, cx| {
-            back_workspace.update(cx, |workspace, cx| workspace.go_back(window, cx).detach_and_log_err(cx)).log_err();
+            let result = back_workspace.update(cx, |workspace, cx| {
+                let task = workspace.go_back(window, cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         });
 
     let forward_workspace = workspace.clone();
@@ -206,9 +215,18 @@ fn render_nav_buttons(workspace: &WeakEntity<Workspace>, state: WindowHeaderStat
         .disabled(!state.can_go_forward)
         .tooltip(|_window, cx| Tooltip::for_action("Go Forward", &GoForward, cx))
         .on_click(move |_, window, cx| {
-            forward_workspace
-                .update(cx, |workspace, cx| workspace.go_forward(window, cx).detach_and_log_err(cx))
-                .log_err();
+            let result = forward_workspace.update(cx, |workspace, cx| {
+                let task = workspace.go_forward(window, cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         });
 
     h_flex().gap_1().child(go_back).child(go_forward)
@@ -347,9 +365,11 @@ impl Workspace {
                         "left" => false,
                         _ => return,
                     };
-                    workspace
-                        .update(cx, |workspace, cx| workspace.move_titlebar_item_focus(forward, window, cx))
-                        .log_err();
+                    if let Err(error) =
+                        workspace.update(cx, |workspace, cx| workspace.move_titlebar_item_focus(forward, window, cx))
+                    {
+                        log::error!("{error:#}");
+                    }
                     cx.stop_propagation();
                 })
                 // Clicks on the project controls must not move the window.

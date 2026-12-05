@@ -7,7 +7,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::Buffer;
 use rustc_hash::FxHashMap;
@@ -92,7 +91,13 @@ pub(super) fn refresh_linked_ranges(editor: &mut Editor, window: &Window, cx: &C
                     let linked_edits_task = project.linked_edits(buffer, *start, cx);
                     let cx = cx.to_async();
                     let highlights = async move {
-                        let edits = linked_edits_task.await.log_err()?;
+                        let edits = match linked_edits_task.await {
+                            Ok(edits) => edits,
+                            Err(error) => {
+                                log::error!("{error:#}");
+                                return None;
+                            }
+                        };
                         let snapshot = cx.read_entity(buffer, |buffer, _| buffer.snapshot());
                         let buffer_id = snapshot.buffer_id();
 

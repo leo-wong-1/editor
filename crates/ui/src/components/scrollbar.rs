@@ -60,7 +60,6 @@ use gpui::px;
 use gpui::quad;
 use gpui::relative;
 use gpui::size;
-use gpui_util::ResultExt as _;
 use smallvec::SmallVec;
 
 use crate::scrollbars::ScrollbarAutoHide;
@@ -598,14 +597,14 @@ impl<T: ScrollableHandle> ScrollbarState<T> {
             self.auto_hide_task = (self.visible() && self.show_behavior == ShowBehavior::Autohide).then(|| {
                 cx.spawn_in(window, async move |scrollbar_state, cx| {
                     cx.background_executor().timer(SCROLLBAR_HIDE_DELAY_INTERVAL).await;
-                    scrollbar_state
-                        .update(cx, |state, cx| {
-                            if state.thumb_state == ThumbState::Inactive {
-                                state.set_visibility(VisibilityState::for_autohide(), cx);
-                            }
-                            state.auto_hide_task.take();
-                        })
-                        .log_err();
+                    if let Err(error) = scrollbar_state.update(cx, |state, cx| {
+                        if state.thumb_state == ThumbState::Inactive {
+                            state.set_visibility(VisibilityState::for_autohide(), cx);
+                        }
+                        state.auto_hide_task.take();
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 })
             });
         }

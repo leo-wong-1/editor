@@ -32,14 +32,12 @@ use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
 use gpui::px;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use language::WorktreeId;
 use picker::Picker;
 use picker::PickerDelegate;
@@ -210,19 +208,19 @@ pub fn init(cx: &mut App) {
         match cx.active_window().and_then(|w| w.downcast::<Workspace>()) {
             Some(workspace) => {
                 cx.defer(move |cx| {
-                    workspace
-                        .update(cx, |workspace, window, cx| {
-                            let Some(recent_projects) = workspace.active_modal::<RecentProjects>(cx) else {
-                                let focus_handle = workspace.focus_handle(cx);
-                                RecentProjects::open(workspace, create_new_window, window, focus_handle, cx);
-                                return;
-                            };
+                    if let Err(error) = workspace.update(cx, |workspace, window, cx| {
+                        let Some(recent_projects) = workspace.active_modal::<RecentProjects>(cx) else {
+                            let focus_handle = workspace.focus_handle(cx);
+                            RecentProjects::open(workspace, create_new_window, window, focus_handle, cx);
+                            return;
+                        };
 
-                            recent_projects.update(cx, |recent_projects, cx| {
-                                recent_projects.picker.update(cx, |picker, cx| picker.cycle_selection(window, cx));
-                            });
-                        })
-                        .log_err();
+                        recent_projects.update(cx, |recent_projects, cx| {
+                            recent_projects.picker.update(cx, |picker, cx| picker.cycle_selection(window, cx));
+                        });
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 });
             }
             None => {
@@ -497,13 +495,17 @@ impl RecentProjectsDelegate {
             if replace_current_window {
                 if let Some(handle) = window.window_handle().downcast::<Workspace>() {
                     cx.defer(move |cx| {
-                        if let Some(task) = handle
-                            .update(cx, |workspace, window, cx| {
-                                workspace.open_project(paths, OpenMode::Activate, window, cx)
-                            })
-                            .log_err()
-                        {
-                            task.detach_and_log_err(cx);
+                        match handle.update(cx, |workspace, window, cx| {
+                            workspace.open_project(paths, OpenMode::Activate, window, cx)
+                        }) {
+                            Ok(task) => cx
+                                .spawn(async move |_| {
+                                    if let Err(error) = task.await {
+                                        log::error!("{error:#}");
+                                    }
+                                })
+                                .detach(),
+                            Err(error) => log::error!("{error:#}"),
                         }
                     });
                 }
@@ -1321,25 +1323,36 @@ fn open_local_project(workspace: WeakEntity<Workspace>, create_new_window: bool,
     let workspace_window = window.window_handle().downcast::<Workspace>();
     window
         .spawn(cx, async move |cx| {
-            let Some(paths) = paths.await.log_err().flatten() else {
-                return;
+            let paths = match paths.await {
+                Ok(Some(paths)) => paths,
+                Ok(None) => return,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return;
+                }
             };
             if !create_new_window && let Some(handle) = workspace_window {
-                if let Some(task) = handle
+                match handle
                     .update(cx, |workspace, window, cx| workspace.open_project(paths, OpenMode::Activate, window, cx))
-                    .log_err()
                 {
-                    task.await.log_err();
+                    Ok(task) => {
+                        if let Err(error) = task.await {
+                            log::error!("{error:#}");
+                        }
+                    }
+                    Err(error) => log::error!("{error:#}"),
                 }
                 return;
             }
-            if let Some(task) = workspace
-                .update_in(cx, |workspace, window, cx| {
-                    workspace.open_workspace_for_paths(OpenMode::NewWindow, paths, window, cx)
-                })
-                .log_err()
-            {
-                task.await.log_err();
+            match workspace.update_in(cx, |workspace, window, cx| {
+                workspace.open_workspace_for_paths(OpenMode::NewWindow, paths, window, cx)
+            }) {
+                Ok(task) => {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                }
+                Err(error) => log::error!("{error:#}"),
             }
         })
         .detach();

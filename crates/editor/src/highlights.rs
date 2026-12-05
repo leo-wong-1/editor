@@ -11,7 +11,6 @@ use gpui::HighlightStyle;
 use gpui::Hsla;
 use gpui::Task;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use gpui_util::post_inc;
 use lsp::LanguageServerId;
 use multi_buffer::Anchor;
@@ -100,7 +99,7 @@ impl Editor {
             };
 
             if let Some(highlights) = highlights {
-                this.update(cx, |this, cx| {
+                let result = this.update(cx, |this, cx| {
                     if this.pending_rename.is_some()
                         || this.has_background_highlights(HighlightKey::BufferSearchHighlights)
                     {
@@ -140,8 +139,10 @@ impl Editor {
                         |_, theme| theme.colors().editor_document_highlight_write_background,
                         cx,
                     );
-                })
-                .log_err();
+                });
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             }
         }));
         None
@@ -268,24 +269,25 @@ impl Editor {
                 match_ranges
             });
             let match_ranges = match_task.await;
-            editor
-                .update_in(cx, |editor, _, cx| {
-                    if use_debounce {
-                        editor.clear_background_highlights(HighlightKey::SelectedTextHighlight, cx);
-                        editor.debounced_selection_highlight_complete = true;
-                    } else if editor.debounced_selection_highlight_complete {
-                        return;
-                    }
-                    if !match_ranges.is_empty() {
-                        editor.highlight_background(
-                            HighlightKey::SelectedTextHighlight,
-                            &match_ranges,
-                            |_, theme| theme.colors().editor_document_highlight_bracket_background,
-                            cx,
-                        );
-                    }
-                })
-                .log_err();
+            let result = editor.update_in(cx, |editor, _, cx| {
+                if use_debounce {
+                    editor.clear_background_highlights(HighlightKey::SelectedTextHighlight, cx);
+                    editor.debounced_selection_highlight_complete = true;
+                } else if editor.debounced_selection_highlight_complete {
+                    return;
+                }
+                if !match_ranges.is_empty() {
+                    editor.highlight_background(
+                        HighlightKey::SelectedTextHighlight,
+                        &match_ranges,
+                        |_, theme| theme.colors().editor_document_highlight_bracket_background,
+                        cx,
+                    );
+                }
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
     }
 

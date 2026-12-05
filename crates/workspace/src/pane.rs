@@ -57,7 +57,6 @@ use gpui::StyleRefinement;
 use gpui::Styled;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::WeakFocusHandle;
 use gpui::Window;
@@ -65,7 +64,6 @@ use gpui::actions;
 use gpui::div;
 use gpui::px;
 use gpui::relative;
-use gpui_util::ResultExt as _;
 use icons::SvgIcon;
 use itertools::Itertools as _;
 use language::WorktreeId;
@@ -830,7 +828,13 @@ impl Pane {
             window.defer(cx, move |window, cx| {
                 workspace.update(cx, |workspace, cx| {
                     // lint: expect(module_cycle)
-                    workspace.navigate_tag_history(TagNavigationMode::Older, window, cx).detach_and_log_err(cx);
+                    let task = workspace.navigate_tag_history(TagNavigationMode::Older, window, cx);
+                    cx.spawn(async move |_, _| {
+                        if let Err(error) = task.await {
+                            log::error!("{error:#}");
+                        }
+                    })
+                    .detach();
                 });
             });
         }
@@ -841,7 +845,13 @@ impl Pane {
             window.defer(cx, move |window, cx| {
                 workspace.update(cx, |workspace, cx| {
                     // lint: expect(module_cycle)
-                    workspace.navigate_tag_history(TagNavigationMode::Newer, window, cx).detach_and_log_err(cx);
+                    let task = workspace.navigate_tag_history(TagNavigationMode::Newer, window, cx);
+                    cx.spawn(async move |_, _| {
+                        if let Err(error) = task.await {
+                            log::error!("{error:#}");
+                        }
+                    })
+                    .detach();
                 });
             });
         }
@@ -1769,8 +1779,10 @@ impl Pane {
         if save_intent == SaveIntent::Skip {
             let is_saveable_singleton =
                 cx.update(|_window, cx| item.can_save(cx) && item.buffer_kind(cx) == ItemBufferKind::Singleton)?;
-            if is_saveable_singleton {
-                pane.update_in(cx, |_, window, cx| item.reload(project, window, cx))?.await.log_err();
+            if is_saveable_singleton
+                && let Err(error) = pane.update_in(cx, |_, window, cx| item.reload(project, window, cx))?.await
+            {
+                log::error!("{error:#}");
             }
             return Ok(true);
         }
@@ -1879,16 +1891,20 @@ impl Pane {
                             Ok(0) => {}
                             Ok(1) => {
                                 // Don't save this file - reload from disk to discard changes
-                                pane.update_in(cx, |pane, _, cx| {
+                                if let Err(error) = pane.update_in(cx, |pane, _, cx| {
                                     if pane.is_tab_pinned(item_ix) && !item.can_save(cx) {
                                         pane.pinned_tab_count -= 1;
                                     }
-                                })
-                                .log_err();
+                                }) {
+                                    log::error!("{error:#}");
+                                }
                                 if can_save && is_singleton {
-                                    pane.update_in(cx, |_, window, cx| item.reload(project.clone(), window, cx))?
-                                        .await
-                                        .log_err();
+                                    let reload = pane
+                                        .update_in(cx, |_, window, cx| item.reload(project.clone(), window, cx))?
+                                        .await;
+                                    if let Err(error) = reload {
+                                        log::error!("{error:#}");
+                                    }
                                 }
                                 return Ok(true);
                             }
@@ -2239,7 +2255,13 @@ impl Pane {
                     return;
                 }
 
-                pane.close_item_by_id(item_id, SaveIntent::Close, window, cx).detach_and_log_err(cx);
+                let task = pane.close_item_by_id(item_id, SaveIntent::Close, window, cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
                 cx.stop_propagation();
             }))
             .overlay(self.render_tab_drop_marker(TabDropSide::Before, Some(ix), cx))
@@ -2295,7 +2317,13 @@ impl Pane {
                         .size(ButtonSize::None)
                         .icon_size(IconSize::Small)
                         .on_click(cx.listener(move |pane, _, window, cx| {
-                            pane.close_item_by_id(item_id, SaveIntent::Close, window, cx).detach_and_log_err(cx);
+                            let task = pane.close_item_by_id(item_id, SaveIntent::Close, window, cx);
+                            cx.spawn(async move |_, _| {
+                                if let Err(error) = task.await {
+                                    log::error!("{error:#}");
+                                }
+                            })
+                            .detach();
                         }))
                 };
                 this.end_slot(end_slot)
@@ -2352,8 +2380,13 @@ impl Pane {
                                 .action(Box::new(close_active_item_action))
                                 .disabled(is_permanent)
                                 .handler(window.handler_for(&pane, move |pane, window, cx| {
-                                    pane.close_item_by_id(item_id, SaveIntent::Close, window, cx)
-                                        .detach_and_log_err(cx);
+                                    let task = pane.close_item_by_id(item_id, SaveIntent::Close, window, cx);
+                                    cx.spawn(async move |_, _| {
+                                        if let Err(error) = task.await {
+                                            log::error!("{error:#}");
+                                        }
+                                    })
+                                    .detach();
                                 })),
                         ))
                         .item(ContextMenuItem::Entry(
@@ -2361,8 +2394,14 @@ impl Pane {
                                 .action(Box::new(close_inactive_items_action.clone()))
                                 .disabled(total_items == 1)
                                 .handler(window.handler_for(&pane, move |pane, window, cx| {
-                                    pane.close_other_items(&close_inactive_items_action, Some(item_id), window, cx)
-                                        .detach_and_log_err(cx);
+                                    let task =
+                                        pane.close_other_items(&close_inactive_items_action, Some(item_id), window, cx);
+                                    cx.spawn(async move |_, _| {
+                                        if let Err(error) = task.await {
+                                            log::error!("{error:#}");
+                                        }
+                                    })
+                                    .detach();
                                 })),
                         ))
                         // Optional rather than disabled, to not crowd the context menu
@@ -2371,8 +2410,13 @@ impl Pane {
                                 ContextMenuEntry::new("Close Multibuffers")
                                     .action(Box::new(close_multibuffers_action.clone()))
                                     .handler(window.handler_for(&pane, move |pane, window, cx| {
-                                        pane.close_multibuffer_items(&close_multibuffers_action, window, cx)
-                                            .detach_and_log_err(cx);
+                                        let task = pane.close_multibuffer_items(&close_multibuffers_action, window, cx);
+                                        cx.spawn(async move |_, _| {
+                                            if let Err(error) = task.await {
+                                                log::error!("{error:#}");
+                                            }
+                                        })
+                                        .detach();
                                     })),
                             )
                         }))
@@ -2380,7 +2424,13 @@ impl Pane {
                             "Close All",
                             Some(Box::new(close_all_items_action.clone())),
                             window.handler_for(&pane, move |pane, window, cx| {
-                                pane.close_all_items(&close_all_items_action, window, cx).detach_and_log_err(cx);
+                                let task = pane.close_all_items(&close_all_items_action, window, cx);
+                                cx.spawn(async move |_, _| {
+                                    if let Err(error) = task.await {
+                                        log::error!("{error:#}");
+                                    }
+                                })
+                                .detach();
                             }),
                         );
 
@@ -2765,45 +2815,44 @@ impl Pane {
 
         let from_pane = dragged_tab.pane.clone();
 
-        self.workspace
-            .update(cx, |_, cx| {
-                cx.defer_in(window, move |workspace, window, cx| {
-                    if let Some(split_direction) = split_direction {
-                        // lint: expect(module_cycle)
-                        to_pane = workspace.split_pane(to_pane, split_direction, window, cx);
-                    }
-                    let was_pinned_in_from_pane = from_pane.read_with(cx, |pane, _| {
-                        pane.index_for_item_id(item_id).is_some_and(|ix| pane.is_tab_pinned(ix))
-                    });
-                    let to_pane_old_length = to_pane.read(cx).items.len();
-                    move_item(&from_pane, &to_pane, item_id, ix, true, window, cx);
-                    to_pane.update(cx, |this, _| {
-                        if to_pane == from_pane {
-                            let actual_ix = this.items.iter().position(|item| item.item_id() == item_id).unwrap_or(0);
+        if let Err(error) = self.workspace.update(cx, |_, cx| {
+            cx.defer_in(window, move |workspace, window, cx| {
+                if let Some(split_direction) = split_direction {
+                    // lint: expect(module_cycle)
+                    to_pane = workspace.split_pane(to_pane, split_direction, window, cx);
+                }
+                let was_pinned_in_from_pane = from_pane
+                    .read_with(cx, |pane, _| pane.index_for_item_id(item_id).is_some_and(|ix| pane.is_tab_pinned(ix)));
+                let to_pane_old_length = to_pane.read(cx).items.len();
+                move_item(&from_pane, &to_pane, item_id, ix, true, window, cx);
+                to_pane.update(cx, |this, _| {
+                    if to_pane == from_pane {
+                        let actual_ix = this.items.iter().position(|item| item.item_id() == item_id).unwrap_or(0);
 
-                            let is_pinned_in_to_pane = this.is_tab_pinned(actual_ix);
+                        let is_pinned_in_to_pane = this.is_tab_pinned(actual_ix);
 
-                            if !was_pinned_in_from_pane && is_pinned_in_to_pane {
-                                this.pinned_tab_count += 1;
-                            } else if was_pinned_in_from_pane && !is_pinned_in_to_pane {
-                                this.pinned_tab_count -= 1;
-                            }
-                        } else if this.items.len() >= to_pane_old_length {
-                            let is_pinned_in_to_pane = this.is_tab_pinned(ix);
-                            let item_created_pane = to_pane_old_length == 0;
-                            let is_first_position = ix == 0;
-                            let was_dropped_at_beginning = item_created_pane || is_first_position;
-                            let should_remain_pinned =
-                                is_pinned_in_to_pane || (was_pinned_in_from_pane && was_dropped_at_beginning);
-
-                            if should_remain_pinned {
-                                this.pinned_tab_count += 1;
-                            }
+                        if !was_pinned_in_from_pane && is_pinned_in_to_pane {
+                            this.pinned_tab_count += 1;
+                        } else if was_pinned_in_from_pane && !is_pinned_in_to_pane {
+                            this.pinned_tab_count -= 1;
                         }
-                    });
+                    } else if this.items.len() >= to_pane_old_length {
+                        let is_pinned_in_to_pane = this.is_tab_pinned(ix);
+                        let item_created_pane = to_pane_old_length == 0;
+                        let is_first_position = ix == 0;
+                        let was_dropped_at_beginning = item_created_pane || is_first_position;
+                        let should_remain_pinned =
+                            is_pinned_in_to_pane || (was_pinned_in_from_pane && was_dropped_at_beginning);
+
+                        if should_remain_pinned {
+                            this.pinned_tab_count += 1;
+                        }
+                    }
                 });
-            })
-            .log_err();
+            });
+        }) {
+            log::error!("{error:#}");
+        }
     }
 
     fn handle_dragged_selection_drop(
@@ -2837,57 +2886,61 @@ impl Pane {
 
         let mut to_pane = cx.entity();
         let split_direction = self.drag_split_direction;
-        self.workspace
-            .update(cx, |_, cx| {
-                cx.defer_in(window, move |workspace, window, cx| {
-                    if let Some(project_path) = workspace.project().read(cx).path_for_entry(project_entry_id, cx) {
-                        // lint: expect(module_cycle)
-                        let load_path_task = workspace.load_path(&project_path, window, cx);
-                        cx.spawn_in(window, async move |workspace, cx| {
-                            if let Some((project_entry_id, build_item)) =
-                                load_path_task.await.notify_workspace_async_err(workspace.clone(), cx)
-                            {
-                                let (to_pane, new_item_handle) = workspace
-                                    .update_in(cx, |workspace, window, cx| {
-                                        if let Some(split_direction) = split_direction {
-                                            // lint: expect(module_cycle)
-                                            to_pane = workspace.split_pane(to_pane, split_direction, window, cx);
-                                        }
-                                        let new_item_handle = to_pane.update(cx, |pane, cx| {
-                                            pane.open_item(
-                                                project_entry_id,
-                                                &project_path,
-                                                true,
-                                                false,
-                                                true,
-                                                target,
-                                                window,
-                                                cx,
-                                                build_item,
-                                            )
-                                        });
-                                        (to_pane, new_item_handle)
-                                    })
-                                    .log_err()?;
-                                to_pane
-                                    .update_in(cx, |this, window, cx| {
-                                        let Some(index) = this.index_for_item(&*new_item_handle) else {
-                                            return;
-                                        };
+        if let Err(error) = self.workspace.update(cx, |_, cx| {
+            cx.defer_in(window, move |workspace, window, cx| {
+                if let Some(project_path) = workspace.project().read(cx).path_for_entry(project_entry_id, cx) {
+                    // lint: expect(module_cycle)
+                    let load_path_task = workspace.load_path(&project_path, window, cx);
+                    cx.spawn_in(window, async move |workspace, cx| {
+                        if let Some((project_entry_id, build_item)) =
+                            load_path_task.await.notify_workspace_async_err(workspace.clone(), cx)
+                        {
+                            let (to_pane, new_item_handle) = match workspace.update_in(cx, |workspace, window, cx| {
+                                if let Some(split_direction) = split_direction {
+                                    // lint: expect(module_cycle)
+                                    to_pane = workspace.split_pane(to_pane, split_direction, window, cx);
+                                }
+                                let new_item_handle = to_pane.update(cx, |pane, cx| {
+                                    pane.open_item(
+                                        project_entry_id,
+                                        &project_path,
+                                        true,
+                                        false,
+                                        true,
+                                        target,
+                                        window,
+                                        cx,
+                                        build_item,
+                                    )
+                                });
+                                (to_pane, new_item_handle)
+                            }) {
+                                Ok(pair) => pair,
+                                Err(error) => {
+                                    log::error!("{error:#}");
+                                    return None;
+                                }
+                            };
+                            to_pane
+                                .update_in(cx, |this, window, cx| {
+                                    let Some(index) = this.index_for_item(&*new_item_handle) else {
+                                        return;
+                                    };
 
-                                        if target.is_some_and(|target| this.is_tab_pinned(target)) {
-                                            this.pin_tab_at(index, window, cx);
-                                        }
-                                    })
-                                    .ok()?;
-                            }
-                            Some(())
-                        })
-                        .detach();
-                    }
-                });
-            })
-            .log_err();
+                                    if target.is_some_and(|target| this.is_tab_pinned(target)) {
+                                        this.pin_tab_at(index, window, cx);
+                                    }
+                                })
+                                .ok()?;
+                        }
+                        Some(())
+                    })
+                    .detach();
+                }
+            });
+        }) {
+            log::error!("{error:#}");
+        }
     }
 
     fn pinned_item_ids(&self) -> Vec<EntityId> {
@@ -3127,37 +3180,61 @@ fn add_actions(t: &mut ActionTable<Pane>) {
         }
     });
     t.add(|pane, action: &CloseActiveItem, window, cx| {
-        pane.close_active_item(action, window, cx).detach_and_log_err(cx);
+        let task = pane.close_active_item(action, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
     t.add(|pane, action: &CloseOtherItems, window, cx| {
-        pane.close_other_items(action, None, window, cx).detach_and_log_err(cx);
+        let task = pane.close_other_items(action, None, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
     t.add(|pane, action: &CloseAllItems, window, cx| {
-        pane.close_all_items(action, window, cx).detach_and_log_err(cx);
+        let task = pane.close_all_items(action, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
     t.add(|pane, action: &CloseMultibufferItems, window, cx| {
-        pane.close_multibuffer_items(action, window, cx).detach_and_log_err(cx);
+        let task = pane.close_multibuffer_items(action, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
     t.add(|pane, action: &RevealInProjectPanel, _, cx| {
         let entry_id = action.entry_id.map(|id| ProjectEntryId::from_usize(id as usize));
         let active_project_path = pane.active_item().and_then(|item| item.project_path(cx));
 
-        pane.project
-            .update(cx, |project, cx| {
-                let entry_id = entry_id.or_else(|| {
-                    active_project_path.as_ref().and_then(|path| project.entry_for_path(path, cx)).map(|entry| entry.id)
-                });
-                if let Some(entry_id) = entry_id
-                    && project.worktree_for_entry(entry_id, cx).is_some_and(|worktree| worktree.read(cx).is_visible())
-                {
-                    return cx.emit(project::Event::RevealInProjectPanel(entry_id));
-                }
+        if let Err(error) = pane.project.update(cx, |project, cx| {
+            let entry_id = entry_id.or_else(|| {
+                active_project_path.as_ref().and_then(|path| project.entry_for_path(path, cx)).map(|entry| entry.id)
+            });
+            if let Some(entry_id) = entry_id
+                && project.worktree_for_entry(entry_id, cx).is_some_and(|worktree| worktree.read(cx).is_visible())
+            {
+                return cx.emit(project::Event::RevealInProjectPanel(entry_id));
+            }
 
-                // No entry (unsaved buffer, or file outside the open project): still activate the
-                // project panel.
-                cx.emit(project::Event::ActivateProjectPanel);
-            })
-            .log_err();
+            // No entry (unsaved buffer, or file outside the open project): still activate the
+            // project panel.
+            cx.emit(project::Event::ActivateProjectPanel);
+        }) {
+            log::error!("{error:#}");
+        }
     });
     t.add(|_, _: &menu::Cancel, window, cx| {
         if !cx.stop_active_drag(window) {
@@ -3306,8 +3383,16 @@ impl Render for Pane {
                 cx.listener(|pane, _, window, cx| {
                     if let Some(workspace) = pane.workspace.upgrade() {
                         window.defer(cx, move |window, cx| {
-                            // lint: expect(module_cycle)
-                            workspace.update(cx, |workspace, cx| workspace.go_back(window, cx).detach_and_log_err(cx));
+                            workspace.update(cx, |workspace, cx| {
+                                // lint: expect(module_cycle)
+                                let task = workspace.go_back(window, cx);
+                                cx.spawn(async move |_, _| {
+                                    if let Err(error) = task.await {
+                                        log::error!("{error:#}");
+                                    }
+                                })
+                                .detach();
+                            });
                         });
                     }
                 }),
@@ -3317,9 +3402,16 @@ impl Render for Pane {
                 cx.listener(|pane, _, window, cx| {
                     if let Some(workspace) = pane.workspace.upgrade() {
                         window.defer(cx, move |window, cx| {
-                            workspace
+                            workspace.update(cx, |workspace, cx| {
                                 // lint: expect(module_cycle)
-                                .update(cx, |workspace, cx| workspace.go_forward(window, cx).detach_and_log_err(cx));
+                                let task = workspace.go_forward(window, cx);
+                                cx.spawn(async move |_, _| {
+                                    if let Err(error) = task.await {
+                                        log::error!("{error:#}");
+                                    }
+                                })
+                                .detach();
+                            });
                         });
                     }
                 }),

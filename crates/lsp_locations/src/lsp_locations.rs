@@ -32,14 +32,12 @@ use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::StyledText;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::TextStyle;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui::relative;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::HighlightId;
 use language::LanguageAwareStyling;
@@ -122,7 +120,9 @@ async fn run_picker_query(
         Ok(locations) => Some(locations),
         Err(error) => {
             log::error!("LSP {kind:?} query failed: {error:#}");
-            workspace.update(cx, |workspace, cx| workspace.show_error(&error, cx)).log_err();
+            if let Err(error) = workspace.update(cx, |workspace, cx| workspace.show_error(&error, cx)) {
+                log::error!("{error:#}");
+            }
             None
         }
     }
@@ -140,13 +140,12 @@ async fn run_picker_matches(
 }
 
 fn show_no_results_toast(workspace: &WeakEntity<Workspace>, kind: LspPickerKind, cx: &mut AsyncWindowContext) {
-    workspace
-        .update(cx, |workspace, cx| {
-            struct NoLspResults;
-            workspace
-                .show_toast(Toast::new(NotificationId::unique::<NoLspResults>(), kind.empty_message()).autohide(), cx);
-        })
-        .log_err();
+    if let Err(error) = workspace.update(cx, |workspace, cx| {
+        struct NoLspResults;
+        workspace.show_toast(Toast::new(NotificationId::unique::<NoLspResults>(), kind.empty_message()).autohide(), cx);
+    }) {
+        log::error!("{error:#}");
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,18 +230,19 @@ impl LspLocationsPicker {
                     let location = Location { buffer: location_match.buffer, range: location_match.anchor_range };
                     if let Ok(task) =
                         editor.update_in(cx, |editor, window, cx| editor.open_location(location, false, window, cx))
+                        && let Err(error) = task.await
                     {
-                        task.await.log_err();
+                        log::error!("{error:#}");
                     }
                 }
                 return;
             }
 
-            workspace
-                .update_in(cx, |workspace, window, cx| {
-                    workspace.toggle_modal(window, cx, |window, cx| Self::new(kind, matches, editor, None, window, cx));
-                })
-                .log_err();
+            if let Err(error) = workspace.update_in(cx, |workspace, window, cx| {
+                workspace.toggle_modal(window, cx, |window, cx| Self::new(kind, matches, editor, None, window, cx));
+            }) {
+                log::error!("{error:#}");
+            }
         })
         .detach();
     }
@@ -388,22 +388,26 @@ impl LspLocationsDelegate {
         let Some(editor) = self.editor.upgrade() else {
             return;
         };
-        editor
-            .update(cx, |editor, cx| {
-                if let Some(origin) = self.origin.take() {
-                    editor.navigate_to_hover_links(
-                        None,
-                        vec![HoverLink::Text(LocationLink { origin: None, target: location })],
-                        Some(origin),
-                        split,
-                        window,
-                        cx,
-                    )
-                } else {
-                    editor.open_location(location, split, window, cx)
-                }
-            })
-            .detach_and_log_err(cx);
+        let task = editor.update(cx, |editor, cx| {
+            if let Some(origin) = self.origin.take() {
+                editor.navigate_to_hover_links(
+                    None,
+                    vec![HoverLink::Text(LocationLink { origin: None, target: location })],
+                    Some(origin),
+                    split,
+                    window,
+                    cx,
+                )
+            } else {
+                editor.open_location(location, split, window, cx)
+            }
+        });
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
         cx.emit(DismissEvent);
     }
 }

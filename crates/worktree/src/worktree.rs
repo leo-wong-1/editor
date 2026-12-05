@@ -90,7 +90,6 @@ use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::Priority;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 pub(crate) use ignore::IgnoreKind;
 pub(crate) use ignore::IgnoreStack;
 use language::DiskState;
@@ -443,10 +442,17 @@ impl Worktree {
         let fs_case_sensitive = fs.is_case_sensitive().await;
 
         let root_file_handle = if metadata.as_ref().is_some() {
-            fs.open_sync(&abs_path)
+            match fs
+                .open_sync(&abs_path)
                 .map(Arc::new)
                 .with_context(|| format!("failed to open local worktree root at {}", abs_path.display()))
-                .log_err()
+            {
+                Ok(handle) => Some(handle),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            }
         } else {
             None
         };
@@ -1015,7 +1021,9 @@ impl Worktree {
                 (this.refresh_entry(path, None, cx), refreshes)
             })?;
             for refresh in refreshes {
-                refresh.await.log_err();
+                if let Err(error) = refresh.await {
+                    log::error!("{error:#}");
+                }
             }
 
             Ok(result.await?.map_or_else(|| CreatedEntry::Excluded { abs_path }, CreatedEntry::Included))
@@ -1140,31 +1148,37 @@ impl Worktree {
             .collect::<Vec<_>>();
 
         cx.spawn(async move |this, cx| {
-            cx.background_spawn(async move {
-                for (source, target) in paths {
-                    copy_recursive(
-                        fs.as_ref(),
-                        &source,
-                        &target,
-                        fs::CopyOptions { overwrite: true, ..Default::default() },
-                    )
-                    .await
-                    .with_context(|| format!("Failed to copy file from {source:?} to {target:?}"))?;
-                }
-                anyhow::Ok(())
-            })
-            .await
-            .log_err();
+            let copy_result = cx
+                .background_spawn(async move {
+                    for (source, target) in paths {
+                        copy_recursive(
+                            fs.as_ref(),
+                            &source,
+                            &target,
+                            fs::CopyOptions { overwrite: true, ..Default::default() },
+                        )
+                        .await
+                        .with_context(|| format!("Failed to copy file from {source:?} to {target:?}"))?;
+                    }
+                    anyhow::Ok(())
+                })
+                .await;
+            if let Err(error) = copy_result {
+                log::error!("{error:#}");
+            }
             let refresh = cx.read_entity(&this.upgrade().with_context(|| "Dropped worktree")?, |this, _| {
                 anyhow::Ok::<oneshot::Receiver<()>>(this.refresh_entries_for_paths(paths_to_refresh.clone()))
             })?;
 
-            cx.background_spawn(async move {
-                refresh.await.ok();
-                anyhow::Ok(())
-            })
-            .await
-            .log_err();
+            let refresh_result = cx
+                .background_spawn(async move {
+                    refresh.await.ok();
+                    anyhow::Ok(())
+                })
+                .await;
+            if let Err(error) = refresh_result {
+                log::error!("{error:#}");
+            }
 
             let this = this.upgrade().with_context(|| "Dropped worktree")?;
             Ok(cx.read_entity(&this, |this, _| {
@@ -1718,13 +1732,17 @@ impl BackgroundScannerState {
             if repository_watches_to_preserve.contains(removed_dir_abs_path.as_path()) {
                 continue;
             }
-            watcher.remove(&removed_dir_abs_path).log_err();
+            if let Err(error) = watcher.remove(&removed_dir_abs_path) {
+                log::error!("{error:#}");
+            }
         }
 
         self.snapshot.external_canonical_to_relative.retain(|canonical, relative| {
             if relative.starts_with(path) {
-                if !repository_watches_to_preserve.contains(canonical.as_ref()) {
-                    watcher.remove(canonical.as_ref()).log_err();
+                if !repository_watches_to_preserve.contains(canonical.as_ref())
+                    && let Err(error) = watcher.remove(canonical.as_ref())
+                {
+                    log::error!("{error:#}");
                 }
                 false
             } else {
@@ -1806,14 +1824,17 @@ impl BackgroundScannerState {
 
         let dot_git_abs_path = Arc::from(self.snapshot.absolutize(&dot_git_path).as_ref());
 
-        self.insert_git_repository_for_path(
-            WorkDirectory::InProject { relative_path: work_dir_path },
-            dot_git_abs_path,
-            fs,
-            watcher,
-        )
-        .await
-        .log_err();
+        let result = self
+            .insert_git_repository_for_path(
+                WorkDirectory::InProject { relative_path: work_dir_path },
+                dot_git_abs_path,
+                fs,
+                watcher,
+            )
+            .await;
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     }
 
     async fn insert_git_repository_for_path(
@@ -1830,8 +1851,14 @@ impl BackgroundScannerState {
         let work_directory_abs_path = self.snapshot.work_directory_abs_path(&work_directory);
 
         let (repository_dir_abs_path, common_dir_abs_path) = discover_git_paths(&dot_git_abs_path, fs).await;
-        watcher.add(&common_dir_abs_path).context("failed to add common directory to watcher").log_err();
-        watcher.add(&repository_dir_abs_path).context("failed to add repository directory to watcher").log_err();
+        if let Err(error) = watcher.add(&common_dir_abs_path).context("failed to add common directory to watcher") {
+            log::error!("{error:#}");
+        }
+        if let Err(error) =
+            watcher.add(&repository_dir_abs_path).context("failed to add repository directory to watcher")
+        {
+            log::error!("{error:#}");
+        }
 
         watch_git_dir_subdirectories(&common_dir_abs_path, fs, watcher).await;
         if repository_dir_abs_path != common_dir_abs_path {
@@ -1869,8 +1896,10 @@ impl BackgroundScannerState {
 /// `reftable`; recursive platforms dedupe these against the existing registration.
 async fn watch_git_dir_subdirectories(git_dir_abs_path: &Path, fs: &Fs, watcher: &dyn Watcher) {
     let reftable_dir_abs_path = git_dir_abs_path.join(REFTABLE_DIR);
-    if fs.is_dir(&reftable_dir_abs_path).await {
-        watcher.add(&reftable_dir_abs_path).context("failed to add reftable directory to watcher").log_err();
+    if fs.is_dir(&reftable_dir_abs_path).await
+        && let Err(error) = watcher.add(&reftable_dir_abs_path).context("failed to add reftable directory to watcher")
+    {
+        log::error!("{error:#}");
     }
 
     watch_dir_tree(git_dir_abs_path.join(REFS_DIR), fs, watcher).await;
@@ -1883,13 +1912,25 @@ async fn watch_dir_tree(root_abs_path: PathBuf, fs: &Fs, watcher: &dyn Watcher) 
         if !fs.is_dir(&dir_abs_path).await {
             continue;
         }
-        watcher.add(&dir_abs_path).with_context(|| format!("failed to watch directory {dir_abs_path:?}")).log_err();
-        let Some(mut children) = fs.read_dir(&dir_abs_path).await.log_err() else {
-            continue;
+        if let Err(error) =
+            watcher.add(&dir_abs_path).with_context(|| format!("failed to watch directory {dir_abs_path:?}"))
+        {
+            log::error!("{error:#}");
+        }
+        let mut children = match fs.read_dir(&dir_abs_path).await {
+            Ok(children) => children,
+            Err(error) => {
+                log::error!("{error:#}");
+                continue;
+            }
         };
         while let Some(child_abs_path) = children.next().await {
-            let Some(child_abs_path) = child_abs_path.log_err() else {
-                continue;
+            let child_abs_path = match child_abs_path {
+                Ok(child_abs_path) => child_abs_path,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    continue;
+                }
             };
             if fs.is_dir(&child_abs_path).await {
                 dirs_to_watch.push(child_abs_path);
@@ -2441,7 +2482,8 @@ impl BackgroundScanner {
             && self.track_git_repositories
         {
             async {
-                self.state
+                let result = self
+                    .state
                     .lock()
                     .await
                     .insert_git_repository_for_path(
@@ -2450,8 +2492,11 @@ impl BackgroundScanner {
                         self.fs.as_ref(),
                         self.watcher.as_ref(),
                     )
-                    .await
-                    .log_err()?;
+                    .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                    return None;
+                }
                 Some(ancestor_dot_git)
             }
             .await
@@ -2576,7 +2621,14 @@ impl BackgroundScanner {
                             state.snapshot.absolutize(&request.path)
                         };
 
-                        if let Some(abs_path) = self.fs.canonicalize(&abs_path).await.log_err() {
+                        let abs_path = match self.fs.canonicalize(&abs_path).await {
+                            Ok(abs_path) => Some(abs_path),
+                            Err(error) => {
+                                log::error!("{error:#}");
+                                None
+                            }
+                        };
+                        if let Some(abs_path) = abs_path {
                             self.process_events(vec![PathEvent {
                                 path: abs_path,
                                 kind: Some(PathEventKind::Changed),
@@ -3077,7 +3129,13 @@ impl BackgroundScanner {
     }
 
     async fn update_global_gitignore(&self, abs_path: &Path) {
-        let ignore = build_gitignore(abs_path, self.fs.as_ref()).await.log_err().map(Arc::new);
+        let ignore = match build_gitignore(abs_path, self.fs.as_ref()).await {
+            Ok(ignore) => Some(Arc::new(ignore)),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        };
         let (prev_snapshot, ignore_stack, abs_path) = {
             let mut state = self.state.lock().await;
             state.snapshot.global_gitignore = ignore;
@@ -3118,7 +3176,9 @@ impl BackgroundScanner {
             drop(scan_job_tx);
         }
         while let Ok(job) = scan_job_rx.recv().await {
-            self.scan_dir(&job).await.log_err();
+            if let Err(error) = self.scan_dir(&job).await {
+                log::error!("{error:#}");
+            }
         }
 
         !mem::take(&mut self.state.lock().await.paths_to_scan).is_empty()
@@ -3234,11 +3294,15 @@ impl BackgroundScanner {
         let watched_abs_path: Option<Arc<Path>> = if job.is_external {
             self.fs.canonicalize(job.abs_path.as_ref()).await.ok().map(|canonical| {
                 let canonical: Arc<Path> = canonical.into();
-                self.watcher.add(&canonical).log_err();
+                if let Err(error) = self.watcher.add(&canonical) {
+                    log::error!("{error:#}");
+                }
                 canonical
             })
         } else {
-            self.watcher.add(job.abs_path.as_ref()).log_err();
+            if let Err(error) = self.watcher.add(job.abs_path.as_ref()) {
+                log::error!("{error:#}");
+            }
             Some(Arc::clone(&job.abs_path))
         };
 
@@ -3555,15 +3619,17 @@ impl BackgroundScanner {
                                     .repo_exclude_by_work_dir_abs_path
                                     .insert(work_directory_abs_path.into(), (exclude, false));
                             }
-                            state
+                            let result = state
                                 .insert_git_repository_for_path(
                                     work_directory,
                                     ancestor_dot_git.into(),
                                     self.fs.as_ref(),
                                     self.watcher.as_ref(),
                                 )
-                                .await
-                                .log_err();
+                                .await;
+                            if let Err(error) = result {
+                                log::error!("{error:#}");
+                            }
                         }
                     }
                 }
@@ -3681,7 +3747,13 @@ impl BackgroundScanner {
 
             snapshot.ignores_by_parent_abs_path.retain(|parent_abs_path, (_, needs_update)| {
                 if let Ok(parent_path) = parent_abs_path.strip_prefix(abs_path.as_path())
-                    && let Some(parent_path) = RelPath::new(parent_path).log_err()
+                    && let Some(parent_path) = match RelPath::new(parent_path) {
+                        Ok(parent_path) => Some(parent_path),
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            None
+                        }
+                    }
                 {
                     if *needs_update {
                         *needs_update = false;
@@ -3753,23 +3825,26 @@ impl BackgroundScanner {
         }
 
         let mut ignore_changes = Vec::new();
-        let Some(path) = job
-            .abs_path
-            .strip_prefix(snapshot.abs_path.as_path())
-            .with_context(|| {
-                format!(
-                    "Failed to strip prefix '{}' from path '{}'",
-                    snapshot.abs_path.as_path().display(),
-                    job.abs_path.display()
-                )
-            })
-            .log_err()
-        else {
-            return;
+        let path = match job.abs_path.strip_prefix(snapshot.abs_path.as_path()).with_context(|| {
+            format!(
+                "Failed to strip prefix '{}' from path '{}'",
+                snapshot.abs_path.as_path().display(),
+                job.abs_path.display()
+            )
+        }) {
+            Ok(path) => path,
+            Err(error) => {
+                log::error!("{error:#}");
+                return;
+            }
         };
 
-        let Some(path) = RelPath::new(path).log_err() else {
-            return;
+        let path = match RelPath::new(path) {
+            Ok(path) => path,
+            Err(error) => {
+                log::error!("{error:#}");
+                return;
+            }
         };
 
         if let Ok(Some(_)) = self.fs.metadata(&job.abs_path.join(DOT_GIT)).await {
@@ -4000,9 +4075,12 @@ async fn discover_ancestor_git_repo(
         if fs.metadata(&ancestor_dot_git).await.is_ok_and(|metadata| metadata.is_some()) {
             let dot_git_abs_path = if index != 0 {
                 // We canonicalize, since the FS events use the canonicalized path.
-                match fs.canonicalize(&ancestor_dot_git).await.log_err() {
-                    Some(path) => path,
-                    None => continue,
+                match fs.canonicalize(&ancestor_dot_git).await {
+                    Ok(path) => path,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        continue;
+                    }
                 }
             } else {
                 ancestor_dot_git.clone()
@@ -4485,23 +4563,32 @@ async fn discover_git_paths(dot_git_abs_path: &Arc<Path>, fs: &Fs) -> (Arc<Path>
     let mut repository_dir_abs_path = Arc::clone(dot_git_abs_path);
     let mut common_dir_abs_path = Arc::clone(dot_git_abs_path);
 
-    if let Some(path) = fs
-        .load_regular_file(dot_git_abs_path)
-        .await
-        .ok()
-        .as_ref()
-        .and_then(|contents| parse_gitfile(contents).log_err())
+    if let Some(path) =
+        fs.load_regular_file(dot_git_abs_path).await.ok().as_ref().and_then(|contents| match parse_gitfile(contents) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        })
     {
         let path = resolve_gitfile_path(dot_git_abs_path, path);
-        if let Some(path) = fs.canonicalize(&path).await.log_err() {
+        let canonical_path = match fs.canonicalize(&path).await {
+            Ok(path) => Some(path),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        };
+        if let Some(path) = canonical_path {
             repository_dir_abs_path = Path::new(&path).into();
             common_dir_abs_path = Arc::clone(&repository_dir_abs_path);
 
-            if let Some(commondir_contents) = fs.load_regular_file(&path.join("commondir")).await.ok()
-                && let Some(commondir_path) =
-                    fs.canonicalize(&resolve_commondir_path(&path, &commondir_contents)).await.log_err()
-            {
-                common_dir_abs_path = commondir_path.as_path().into();
+            if let Ok(commondir_contents) = fs.load_regular_file(&path.join("commondir")).await {
+                match fs.canonicalize(&resolve_commondir_path(&path, &commondir_contents)).await {
+                    Ok(commondir_path) => common_dir_abs_path = commondir_path.as_path().into(),
+                    Err(error) => log::error!("{error:#}"),
+                }
             }
         }
     }

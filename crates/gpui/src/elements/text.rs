@@ -5,7 +5,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use smallvec::SmallVec;
 
@@ -543,12 +542,17 @@ impl TextLayout {
         let mut line_origin = bounds.origin;
         let text_style = window.text_style();
         for line in &element_state.lines {
-            if matches!(pass, TextPaintPass::All | TextPaintPass::Background) {
-                line.paint_background(line_origin, line_height, text_style.text_align, Some(bounds), window, cx)
-                    .log_err();
+            if matches!(pass, TextPaintPass::All | TextPaintPass::Background)
+                && let Err(error) =
+                    line.paint_background(line_origin, line_height, text_style.text_align, Some(bounds), window, cx)
+            {
+                log::error!("{error:#}");
             }
-            if matches!(pass, TextPaintPass::All | TextPaintPass::Foreground) {
-                line.paint(line_origin, line_height, text_style.text_align, Some(bounds), window, cx).log_err();
+            if matches!(pass, TextPaintPass::All | TextPaintPass::Foreground)
+                && let Err(error) =
+                    line.paint(line_origin, line_height, text_style.text_align, Some(bounds), window, cx)
+            {
+                log::error!("{error:#}");
             }
             line_origin.y += line.size(line_height).height;
         }

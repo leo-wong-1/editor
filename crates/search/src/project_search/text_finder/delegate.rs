@@ -39,7 +39,6 @@ use gpui::Window;
 use gpui::div;
 use gpui::relative;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::LanguageAwareStyling;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -483,14 +482,19 @@ impl Delegate {
         let open_task = workspace
             .update(cx, |workspace, cx| workspace.open_path_preview(path, pane, focus, false, true, window, cx));
         cx.spawn_in(window, async move |_, cx| {
-            let item = open_task.await.log_err()?;
-            if let Some(active_editor) = item.downcast::<Editor>() {
-                active_editor
-                    .downgrade()
-                    .update_in(cx, |editor, window, cx| {
-                        editor.go_to_singleton_buffer_point(rope::Point::new(row, column), window, cx);
-                    })
-                    .log_err();
+            let item = match open_task.await {
+                Ok(item) => item,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return None;
+                }
+            };
+            if let Some(active_editor) = item.downcast::<Editor>()
+                && let Err(error) = active_editor.downgrade().update_in(cx, |editor, window, cx| {
+                    editor.go_to_singleton_buffer_point(rope::Point::new(row, column), window, cx);
+                })
+            {
+                log::error!("{error:#}");
             }
             Some(())
         })
@@ -534,14 +538,19 @@ impl Delegate {
             .update(cx, |workspace, cx| workspace.split_path_preview(path, false, Some(direction), window, cx));
         let row = line_number.saturating_sub(1);
         cx.spawn_in(window, async move |_, cx| {
-            let item = open_task.await.log_err()?;
-            if let Some(active_editor) = item.downcast::<Editor>() {
-                active_editor
-                    .downgrade()
-                    .update_in(cx, |editor, window, cx| {
-                        editor.go_to_singleton_buffer_point(rope::Point::new(row, column), window, cx);
-                    })
-                    .log_err();
+            let item = match open_task.await {
+                Ok(item) => item,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return None;
+                }
+            };
+            if let Some(active_editor) = item.downcast::<Editor>()
+                && let Err(error) = active_editor.downgrade().update_in(cx, |editor, window, cx| {
+                    editor.go_to_singleton_buffer_point(rope::Point::new(row, column), window, cx);
+                })
+            {
+                log::error!("{error:#}");
             }
             Some(())
         })
@@ -569,9 +578,14 @@ impl Delegate {
         let match_full_paths = self.project(cx).read(cx).visible_worktrees(cx).count() > 1;
         let open_buffers = None;
 
-        self.search_options
-            .build_query(query, files_to_include, files_to_exclude, match_full_paths, open_buffers)
-            .log_err()
+        match self.search_options.build_query(query, files_to_include, files_to_exclude, match_full_paths, open_buffers)
+        {
+            Ok(query) => Some(query),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        }
     }
 
     /// Create things from MB.
@@ -1094,25 +1108,25 @@ async fn stream_results_to_picker(
 
         total_matches += batch_matches.len();
 
-        picker
-            .update(cx, |picker, cx| {
-                let delegate = &mut picker.delegate;
+        if let Err(error) = picker.update(cx, |picker, cx| {
+            let delegate = &mut picker.delegate;
 
-                if clear_existing {
-                    delegate.clear_results();
-                    clear_existing = false;
-                }
+            if clear_existing {
+                delegate.clear_results();
+                clear_existing = false;
+            }
 
-                delegate.unique_files.extend(batch_matches.iter().map(|m| &m.path).cloned());
-                delegate.matches.extend(batch_matches);
-                delegate.prepend_selected_matches();
-                // Rebuild the grouped view and resnap the selection onto a
-                // selectable row (the header/separator rows are not selectable).
-                delegate.rebuild_entries();
+            delegate.unique_files.extend(batch_matches.iter().map(|m| &m.path).cloned());
+            delegate.matches.extend(batch_matches);
+            delegate.prepend_selected_matches();
+            // Rebuild the grouped view and resnap the selection onto a
+            // selectable row (the header/separator rows are not selectable).
+            delegate.rebuild_entries();
 
-                cx.notify();
-            })
-            .log_err();
+            cx.notify();
+        }) {
+            log::error!("{error:#}");
+        }
 
         if limit_reached {
             break;
@@ -1129,15 +1143,16 @@ async fn stream_results_to_picker(
 
     // An empty stream never enters the loop above, leaving the previous results
     // visible. Clear them unless this search was cancelled.
-    if clear_existing && !cancel_flag.load(Ordering::SeqCst) {
-        picker
-            .update(cx, |picker, cx| {
-                picker.delegate.clear_results();
-                picker.delegate.prepend_selected_matches();
-                picker.delegate.rebuild_entries();
-                cx.notify();
-            })
-            .log_err();
+    if clear_existing
+        && !cancel_flag.load(Ordering::SeqCst)
+        && let Err(error) = picker.update(cx, |picker, cx| {
+            picker.delegate.clear_results();
+            picker.delegate.prepend_selected_matches();
+            picker.delegate.rebuild_entries();
+            cx.notify();
+        })
+    {
+        log::error!("{error:#}");
     }
 
     None

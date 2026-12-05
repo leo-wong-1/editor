@@ -16,7 +16,6 @@ dispatch2.workspace = true
 futures.workspace = true
 git.workspace = true
 gpui.workspace = true
-gpui_util.workspace = true
 libc.workspace = true
 log.workspace = true
 objc2-core-foundation = { workspace = true, features = ["CFArray", "CFString", "std"] }

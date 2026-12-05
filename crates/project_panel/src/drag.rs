@@ -9,7 +9,6 @@ use gpui::Entity;
 use gpui::Modifiers;
 use gpui::Task;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use path::rel_path::RelPath;
 use path::rel_path::RelPathBuf;
 use project::ProjectPath;
@@ -41,7 +40,9 @@ impl ProjectPanel {
             let worktree_id = worktree_to_move.read(cx).id();
             let destination_id = destination_worktree.read(cx).id();
 
-            project.move_worktree(worktree_id, destination_id, cx).log_err();
+            if let Err(error) = project.move_worktree(worktree_id, destination_id, cx) {
+                log::error!("{error:#}");
+            }
         });
     }
 
@@ -180,24 +181,28 @@ impl ProjectPanel {
                     let mut last_succeed = None;
                     let mut changes = Vec::new();
                     for task in copy_tasks {
-                        if let Some(Some(entry)) = task.await.log_err() {
-                            last_succeed = Some(entry.id);
-                            changes.push(Change::Created((worktree_id, entry.path).into()));
+                        match task.await {
+                            Ok(Some(entry)) => {
+                                last_succeed = Some(entry.id);
+                                changes.push(Change::Created((worktree_id, entry.path).into()));
+                            }
+                            Ok(None) => {}
+                            Err(error) => log::error!("{error:#}"),
                         }
                     }
                     // update selection
-                    if let Some(entry_id) = last_succeed {
-                        project_panel
-                            .update_in(cx, |project_panel, window, cx| {
-                                project_panel.selection = Some(SelectedEntry { worktree_id, entry_id });
-                                // if only one entry was dragged and it was disambiguated, open the rename editor
-                                if item_count == 1 && disambiguation_range.is_some() {
-                                    project_panel.rename_impl(disambiguation_range, window, cx);
-                                }
+                    if let Some(entry_id) = last_succeed
+                        && let Err(error) = project_panel.update_in(cx, |project_panel, window, cx| {
+                            project_panel.selection = Some(SelectedEntry { worktree_id, entry_id });
+                            // if only one entry was dragged and it was disambiguated, open the rename editor
+                            if item_count == 1 && disambiguation_range.is_some() {
+                                project_panel.rename_impl(disambiguation_range, window, cx);
+                            }
 
-                                project_panel.undo_manager.record(changes)
-                            })?
-                            .log_err();
+                            project_panel.undo_manager.record(changes)
+                        })?
+                    {
+                        log::error!("{error:#}");
                     }
 
                     Ok::<(), anyhow::Error>(())
@@ -293,7 +298,9 @@ impl ProjectPanel {
                     }
                     project_panel
                         .update(cx, |this, _| {
-                            this.undo_manager.record(changes).log_err();
+                            if let Err(error) = this.undo_manager.record(changes) {
+                                log::error!("{error:#}");
+                            }
                         })
                         .ok();
                 })
@@ -327,7 +334,9 @@ impl ProjectPanel {
 
                     project_panel
                         .update(cx, |this, _| {
-                            this.undo_manager.record(operations).log_err();
+                            if let Err(error) = this.undo_manager.record(operations) {
+                                log::error!("{error:#}");
+                            }
                         })
                         .ok();
 
@@ -357,7 +366,9 @@ impl ProjectPanel {
                         .collect();
 
                     for task in refresh_tasks {
-                        task.await.log_err();
+                        if let Err(error) = task.await {
+                            log::error!("{error:#}");
+                        }
                     }
 
                     if update_marks && !folded_selection_entries.is_empty() {

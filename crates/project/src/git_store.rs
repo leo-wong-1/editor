@@ -99,7 +99,6 @@ use gpui::SharedString;
 use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use gpui_util::post_inc;
 use language::Buffer;
 use language::BufferEvent;
@@ -1132,7 +1131,7 @@ impl GitStore {
                     let is_symlink = Self::buffer_is_symlink(&buffer, cx);
 
                     cx.spawn(async move |_git_store, cx| {
-                        async {
+                        let result = async {
                             let diff_bases_change = if is_symlink {
                                 DiffBasesChange::Both(None)
                             } else {
@@ -1145,8 +1144,10 @@ impl GitStore {
                             });
                             anyhow::Ok(())
                         }
-                        .await
-                        .log_err();
+                        .await;
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
                     })
                     .detach();
                 }
@@ -1439,12 +1440,15 @@ impl MergeDetails {
                 "REVERT_HEAD".into(),
                 "APPLY_HEAD".into(),
             ])
-            .await
-            .log_err()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|opt| opt.map(SharedString::from))
-            .collect::<Vec<_>>();
+            .await;
+        let heads = match heads {
+            Ok(heads) => heads,
+            Err(error) => {
+                log::error!("{error:#}");
+                Vec::default()
+            }
+        };
+        let heads = heads.into_iter().map(|opt| opt.map(SharedString::from)).collect::<Vec<_>>();
 
         let rebase_in_progress = rebase_in_progress(repository_dir);
         let mut conflicts_changed = self.rebase_in_progress != rebase_in_progress;
@@ -1667,20 +1671,36 @@ impl Repository {
                         repo_diff_state_updates.iter().zip(loaded_groups)
                     {
                         // A buffer whose texts fail to load keeps its current diff bases.
-                        let Some(loaded_revisions) = loaded_revisions.log_err() else {
-                            changes.push((buffer.clone(), None));
-                            continue;
+                        let loaded_revisions = match loaded_revisions {
+                            Ok(loaded_revisions) => loaded_revisions,
+                            Err(error) => {
+                                log::error!("{error:#}");
+                                changes.push((buffer.clone(), None));
+                                continue;
+                            }
                         };
                         let mut loaded_revisions = loaded_revisions.into_iter();
                         let index_text = (current_index_text.is_some() && !*is_symlink)
                             .then(|| loaded_revisions.next().flatten())
                             .flatten()
-                            .and_then(|bytes| decode_git_text(bytes).log_err());
+                            .and_then(|bytes| match decode_git_text(bytes) {
+                                Ok(text) => Some(text),
+                                Err(error) => {
+                                    log::error!("{error:#}");
+                                    None
+                                }
+                            });
 
                         let head_text = (current_head_text.is_some() && !*is_symlink)
                             .then(|| loaded_revisions.next().flatten())
                             .flatten()
-                            .and_then(|bytes| decode_git_text(bytes).log_err());
+                            .and_then(|bytes| match decode_git_text(bytes) {
+                                Ok(text) => Some(text),
+                                Err(error) => {
+                                    log::error!("{error:#}");
+                                    None
+                                }
+                            });
 
                         let change = match (current_index_text.as_ref(), current_head_text.as_ref()) {
                             (Some(current_index), Some(current_head)) => {
@@ -2519,7 +2539,13 @@ impl Repository {
 
                 backend.remove_worktree(path.clone(), force).await?;
 
-                let managed_worktree_base = worktrees_directory_for_repo(&repository_anchor_path).log_err();
+                let managed_worktree_base = match worktrees_directory_for_repo(&repository_anchor_path) {
+                    Ok(base) => Some(base),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
 
                 if let Some(managed_worktree_base) = managed_worktree_base {
                     remove_empty_managed_worktree_ancestors(fs.as_ref(), &path, &managed_worktree_base).await;
@@ -2644,8 +2670,12 @@ impl Repository {
         let (job_tx, mut job_rx) = mpsc::unbounded::<GitJob>();
 
         let worker_task = cx.spawn(async move |_, cx| {
-            let Some(state) = state.await.log_err() else {
-                return;
+            let state = match state.await {
+                Ok(state) => state,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return;
+                }
             };
             let state = state;
             let mut jobs = VecDeque::new();
@@ -3063,7 +3093,15 @@ async fn compute_snapshot(
 
     let branches_future = {
         let backend = Arc::clone(&backend);
-        async move { backend.branches().await.log_err().unwrap_or_default() }
+        async move {
+            match backend.branches().await {
+                Ok(branches) => branches,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    BranchesScanResult::default()
+                }
+            }
+        }
     };
     let head_commit_future = {
         let backend = Arc::clone(&backend);
@@ -3071,7 +3109,15 @@ async fn compute_snapshot(
     };
     let worktrees_future = {
         let backend = Arc::clone(&backend);
-        async move { backend.worktrees().await.log_err().unwrap_or_default() }
+        async move {
+            match backend.worktrees().await {
+                Ok(worktrees) => worktrees,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    Vec::default()
+                }
+            }
+        }
     };
     let (branches, head_commit, all_worktrees) =
         future::join3(branches_future, head_commit_future, worktrees_future).await;
@@ -3128,11 +3174,16 @@ async fn compute_snapshot(
     let statuses_future = {
         let backend = Arc::clone(&backend);
         async move {
-            backend
+            let statuses = backend
                 .status(&[RepoPath::from_rel_path(&RelPath::new(".".as_ref()).expect("'.' is a valid relative path"))])
-                .await
-                .log_err()
-                .unwrap_or_default()
+                .await;
+            match statuses {
+                Ok(statuses) => statuses,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    status::GitStatus::default()
+                }
+            }
         }
     };
     let diff_stats_future = {
@@ -3148,12 +3199,26 @@ async fn compute_snapshot(
     };
     let stash_entries_future = {
         let backend = Arc::clone(&backend);
-        async move { backend.stash_entries().await.log_err().unwrap_or_default() }
+        async move {
+            match backend.stash_entries().await {
+                Ok(stash_entries) => stash_entries,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    GitStash::default()
+                }
+            }
+        }
     };
 
     let (statuses, diff_stats, stash_entries) =
         future::join3(statuses_future, diff_stats_future, stash_entries_future).await;
-    let diff_stats = diff_stats.log_err().unwrap_or_default();
+    let diff_stats = match diff_stats {
+        Ok(diff_stats) => diff_stats,
+        Err(error) => {
+            log::error!("{error:#}");
+            status::GitDiffStat::default()
+        }
+    };
     log::debug!("fetched statuses, diff stats, stash entries");
 
     let diff_stat_map: FxHashMap<&RepoPath, DiffStat> = diff_stats.entries.iter().map(|(p, s)| (p, *s)).collect();

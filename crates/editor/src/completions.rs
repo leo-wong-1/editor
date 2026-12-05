@@ -56,7 +56,6 @@ use super::RangeToAnchorExt as _;
 use super::Rc;
 use super::RefCell;
 use super::Result;
-use super::ResultExt as _;
 use super::Reverse;
 use super::ShowCompletions;
 use super::ShowWordCompletions;
@@ -432,9 +431,14 @@ impl Editor {
             let mut completions = Vec::new();
             let mut is_incomplete = false;
             let mut display_options: Option<CompletionDisplayOptions> = None;
-            if let Some(provider_responses) = provider_responses.await.log_err()
-                && !provider_responses.is_empty()
-            {
+            let provider_responses = match provider_responses.await {
+                Ok(provider_responses) => provider_responses,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    Vec::new()
+                }
+            };
+            if !provider_responses.is_empty() {
                 for response in provider_responses {
                     completions.extend(response.completions);
                     is_incomplete = is_incomplete || response.is_incomplete;
@@ -1142,9 +1146,12 @@ fn process_completion_for_edit(
         {
             snippet_source = label;
         }
-        match Snippet::parse(&snippet_source).log_err() {
-            Some(parsed_snippet) => (Some(parsed_snippet.clone()), parsed_snippet.text),
-            None => (None, completion.new_text.clone()),
+        match Snippet::parse(&snippet_source) {
+            Ok(parsed_snippet) => (Some(parsed_snippet.clone()), parsed_snippet.text),
+            Err(error) => {
+                log::error!("{error:#}");
+                (None, completion.new_text.clone())
+            }
         }
     } else {
         (None, completion.new_text.clone())

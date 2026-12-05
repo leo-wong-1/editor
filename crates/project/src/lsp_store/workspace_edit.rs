@@ -11,7 +11,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::CachedLspAdapter;
 use language::range_from_lsp;
@@ -397,9 +396,15 @@ impl LocalLspStore {
             .read_with(cx, |this, _| this.language_server_for_id(server_id))
             .context("language server not found")?;
         let transaction =
-            Self::deserialize_workspace_edit(this.clone(), params.edit, true, Arc::clone(&language_server), cx)
+            match Self::deserialize_workspace_edit(this.clone(), params.edit, true, Arc::clone(&language_server), cx)
                 .await
-                .log_err();
+            {
+                Ok(transaction) => Some(transaction),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
         this.update(cx, |this, cx| {
             if let Some(transaction) = transaction {
                 cx.emit(LspStoreEvent::WorkspaceEditApplied(transaction.clone()));

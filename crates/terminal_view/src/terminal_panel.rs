@@ -26,12 +26,10 @@ use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use gpui_util::defer;
 use icons::SvgIcon;
 use itertools::Itertools as _;
@@ -255,13 +253,19 @@ impl TerminalPanel {
             .or_else(|| default_working_directory(workspace, cx));
         let is_zoomed = active_pane.read(cx).is_zoomed();
         cx.spawn_in(window, async move |panel, cx| {
-            let terminal = project
+            let terminal = match project
                 .update(cx, |project, cx| match terminal_view {
                     Some(view) => project.clone_terminal(&view.read(cx).terminal.clone(), cx, working_directory),
                     None => project.create_terminal_shell(working_directory, cx),
                 })
                 .await
-                .log_err()?;
+            {
+                Ok(terminal) => terminal,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return None;
+                }
+            };
 
             panel
                 .update_in(cx, move |_, window, cx| {
@@ -326,9 +330,14 @@ impl TerminalPanel {
                 // Opening an empty panel already starts a shell.
                 if visible || !has_no_terminals {
                     let working_directory = default_working_directory(workspace, cx);
-                    terminal_panel
-                        .update(cx, |panel, cx| panel.add_terminal_shell(working_directory, window, cx))
-                        .detach_and_log_err(cx);
+                    let task =
+                        terminal_panel.update(cx, |panel, cx| panel.add_terminal_shell(working_directory, window, cx));
+                    cx.spawn(async move |_, _| {
+                        if let Err(error) = task.await {
+                            log::error!("{error:#}");
+                        }
+                    })
+                    .detach();
                 }
             }
         }
@@ -398,9 +407,14 @@ impl TerminalPanel {
             return;
         };
 
-        terminal_panel
-            .update(cx, |this, cx| this.add_terminal_shell(default_working_directory(workspace, cx), window, cx))
-            .detach_and_log_err(cx);
+        let task = terminal_panel
+            .update(cx, |this, cx| this.add_terminal_shell(default_working_directory(workspace, cx), window, cx));
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     }
 
     fn terminals_for_task(&self, label: &str, cx: &App) -> Vec<(usize, Entity<Pane>, Entity<TerminalView>)> {
@@ -966,7 +980,13 @@ impl Panel for TerminalPanel {
                 return;
             };
 
-            this.add_terminal_shell(kind, window, cx).detach_and_log_err(cx);
+            let task = this.add_terminal_shell(kind, window, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         });
     }
 

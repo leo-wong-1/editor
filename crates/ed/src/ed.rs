@@ -45,7 +45,6 @@ use gpui::SharedString;
 use gpui::Size;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::TitlebarOptions;
 use gpui::VisualContext as _;
 use gpui::WeakEntity;
@@ -58,7 +57,6 @@ use gpui::actions;
 use gpui::img;
 use gpui::point;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use image_viewer::ImageInfo;
 use language::Capability;
 use language_tools::lsp_button::LspButton;
@@ -217,12 +215,15 @@ fn initialize_panels(window: &Window, cx: &Context<Workspace>) -> Task<anyhow::R
             workspace_handle: &WeakEntity<Workspace>,
             cx: &mut gpui::AsyncWindowContext,
         ) {
-            if let Some(panel) = panel.context("failed to load panel").log_err() {
-                workspace_handle
-                    .update_in(cx, |workspace, window, cx| {
+            match panel.context("failed to load panel") {
+                Ok(panel) => {
+                    if let Err(error) = workspace_handle.update_in(cx, |workspace, window, cx| {
                         workspace.add_panel(panel, window, cx);
-                    })
-                    .log_err();
+                    }) {
+                        log::error!("{error:#}");
+                    }
+                }
+                Err(error) => log::error!("{error:#}"),
             }
         }
 
@@ -307,20 +308,32 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
                 return;
             };
             cx.spawn_in(window, async move |workspace, cx| {
-                let should_continue = workspace
-                    .update_in(cx, |workspace, window, cx| {
-                        workspace.prepare_to_close(CloseIntent::ReplaceWindow, window, cx)
-                    })?
-                    .await?;
-                if should_continue {
-                    cx.update(|_, cx| {
-                        Workspace::new_local(Vec::new(), Some(window_handle), None, workspace::OpenMode::Activate, cx)
-                    })?
-                    .await?;
+                let result = async {
+                    let should_continue = workspace
+                        .update_in(cx, |workspace, window, cx| {
+                            workspace.prepare_to_close(CloseIntent::ReplaceWindow, window, cx)
+                        })?
+                        .await?;
+                    if should_continue {
+                        cx.update(|_, cx| {
+                            Workspace::new_local(
+                                Vec::new(),
+                                Some(window_handle),
+                                None,
+                                workspace::OpenMode::Activate,
+                                cx,
+                            )
+                        })?
+                        .await?;
+                    }
+                    anyhow::Ok(())
                 }
-                anyhow::Ok(())
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         }
     });
 }
@@ -422,12 +435,12 @@ fn open_about_window(cx: &mut App) {
 
     // Don't open about window twice
     if let Some(existing) = cx.windows().into_iter().find_map(|w| w.downcast::<AboutWindow>()) {
-        existing
-            .update(cx, |about_window, window, cx| {
-                window.activate_window();
-                about_window.ok_focus_handle.focus(window, cx);
-            })
-            .log_err();
+        if let Err(error) = existing.update(cx, |about_window, window, cx| {
+            window.activate_window();
+            about_window.ok_focus_handle.focus(window, cx);
+        }) {
+            log::error!("{error:#}");
+        }
         return;
     }
 
@@ -435,7 +448,7 @@ fn open_about_window(cx: &mut App) {
     // Open on the display the user is working on rather than the primary one.
     let display_id = cx.main_display().map(|display| display.id());
 
-    cx.open_window(
+    if let Err(error) = cx.open_window(
         WindowOptions {
             titlebar: Some(TitlebarOptions {
                 title: Some("About ed".into()),
@@ -456,8 +469,9 @@ fn open_about_window(cx: &mut App) {
             focus_handle.focus(window, cx);
             about_window
         },
-    )
-    .log_err();
+    ) {
+        log::error!("{error:#}");
+    }
 }
 
 fn quit(_: &Quit, cx: &mut App) {
@@ -473,13 +487,12 @@ fn quit(_: &Quit, cx: &mut App) {
         });
 
         if !workspace::prepare_windows_to_quit(&workspace_windows, cx).await {
-            return Ok(());
+            return;
         }
 
         cx.update(|cx| cx.quit());
-        anyhow::Ok(())
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 fn open_log_file(window: &Window, cx: &Context<Workspace>) {
@@ -613,28 +626,34 @@ fn open_bundled_file(
     let project = workspace.project().clone();
     let buffer = project.update(cx, move |project, cx| project.create_buffer(language, false, cx));
     cx.spawn_in(window, async move |workspace, cx| {
-        let buffer = buffer.await?;
-        buffer.update(cx, |buffer, cx| {
-            buffer.set_text(text.into_owned(), cx);
-            buffer.set_capability(Capability::ReadOnly, cx);
-        });
-        let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx).with_title(title.into()));
-        workspace.update_in(cx, |workspace, window, cx| {
-            workspace.add_item_to_active_pane(
-                Box::new(cx.new(|cx| {
-                    let mut editor = Editor::for_multibuffer(buffer, Some(project.clone()), window, cx);
-                    editor.set_read_only(true);
-                    editor.set_should_serialize(false);
-                    editor
-                })),
-                None,
-                true,
-                window,
-                cx,
-            );
-        })
+        let result = async {
+            let buffer = buffer.await?;
+            buffer.update(cx, |buffer, cx| {
+                buffer.set_text(text.into_owned(), cx);
+                buffer.set_capability(Capability::ReadOnly, cx);
+            });
+            let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx).with_title(title.into()));
+            workspace.update_in(cx, |workspace, window, cx| {
+                workspace.add_item_to_active_pane(
+                    Box::new(cx.new(|cx| {
+                        let mut editor = Editor::for_multibuffer(buffer, Some(project.clone()), window, cx);
+                        editor.set_read_only(true);
+                        editor.set_should_serialize(false);
+                        editor
+                    })),
+                    None,
+                    true,
+                    window,
+                    cx,
+                );
+            })
+        }
+        .await;
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 #[cfg(test)]

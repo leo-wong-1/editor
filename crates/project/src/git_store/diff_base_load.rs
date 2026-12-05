@@ -4,7 +4,6 @@ use anyhow::Context as _;
 use anyhow::Result;
 use futures::channel::oneshot;
 use git::RepoPath;
-use gpui_util::ResultExt as _;
 
 use super::buffer_git_state::DiffBasesChange;
 use super::decode_git_text;
@@ -47,10 +46,13 @@ impl DiffBaseLoad {
             // Like `GitRepository::load_index_text`, treats an unreadable index entry as a
             // missing one, so the unstaged diff still opens.
             DiffBaseLoadKind::Staged(result_tx) => {
-                let index = texts
-                    .context("failed to load index text")
-                    .log_err()
-                    .and_then(|texts| texts.into_iter().next().flatten());
+                let index = match texts.context("failed to load index text") {
+                    Ok(texts) => texts.into_iter().next().flatten(),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
                 result_tx.send(index.map(decode_git_text).transpose()).ok();
             }
         }

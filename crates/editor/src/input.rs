@@ -1,5 +1,4 @@
 use anyhow::Context as _;
-use gpui::TaskExt as _;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
 use multi_buffer::MultiBufferOffset;
@@ -60,7 +59,6 @@ use super::Point;
 use super::Range;
 use super::Regex;
 use super::Result;
-use super::ResultExt as _;
 use super::RewrapOptions;
 use super::RowExt as _;
 use super::ScrollOffset;
@@ -430,7 +428,12 @@ impl Editor {
             if !bracket_inserted
                 && let Some(on_type_format_task) = this.trigger_on_type_formatting(text.to_string(), cx)
             {
-                on_type_format_task.detach_and_log_err(cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = on_type_format_task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             }
 
             let trigger_in_words = true;
@@ -619,7 +622,12 @@ impl Editor {
             this.change_selections(SelectionEffects::default(), window, cx, |s| s.select(new_selections));
 
             if let Some(task) = this.trigger_on_type_formatting("\n".to_owned(), cx) {
-                task.detach_and_log_err(cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             }
         });
     }
@@ -685,7 +693,12 @@ impl Editor {
             }
             editor.edit(indent_edits, cx);
             if let Some(format) = editor.trigger_on_type_formatting("\n".to_owned(), cx) {
-                format.detach_and_log_err(cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = format.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             }
         });
     }
@@ -767,7 +780,12 @@ impl Editor {
             }
             editor.edit(indent_edits, cx);
             if let Some(format) = editor.trigger_on_type_formatting("\n".to_owned(), cx) {
-                format.detach_and_log_err(cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = format.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             }
         });
     }
@@ -980,7 +998,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.try_insert_snippet_at_selections(action, window, cx).log_err();
+        if let Err(error) = self.try_insert_snippet_at_selections(action, window, cx) {
+            log::error!("{error:#}");
+        }
     }
 
     pub(crate) fn toggle_block_comments(

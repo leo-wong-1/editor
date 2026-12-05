@@ -21,11 +21,9 @@ use gpui::IntoElement as _;
 use gpui::ParentElement as _;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use project::Project;
 
 use crate::ActivateNextPane;
@@ -241,7 +239,13 @@ impl Workspace {
             self.show_terminal_mode(false, window, cx);
         }
         let pane = self.active_terminal_pane.clone();
-        delegate.open_shell(self, pane, working_directory, true, window, cx).detach_and_log_err(cx);
+        let task = delegate.open_shell(self, pane, working_directory, true, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     }
 
     /// The active terminal mode pane.
@@ -336,7 +340,13 @@ impl Workspace {
             self.terminal_center.split(&pane, &new_pane, direction);
             self.set_active_terminal_pane(&new_pane, cx);
             window.focus(&new_pane.focus_handle(cx), cx);
-            delegate.open_shell(self, new_pane, working_directory, true, window, cx).detach_and_log_err(cx);
+            let task = delegate.open_shell(self, new_pane, working_directory, true, window, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
         self.notify_mode(WorkspaceMode::Terminal, cx);
         self.serialize_workspace(window, cx);
@@ -366,7 +376,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if !self.terminal_center.remove(pane).log_err().unwrap_or(false) {
+        let removed = match self.terminal_center.remove(pane) {
+            Ok(removed) => removed,
+            Err(error) => {
+                log::error!("{error:#}");
+                false
+            }
+        };
+        if !removed {
             return;
         }
         if self.active_terminal_pane == *pane {
@@ -545,21 +562,29 @@ impl Workspace {
             let delegate = Rc::clone(&delegate);
             let is_active_pane = pane == active_pane;
             cx.spawn_in(window, async move |workspace, cx| {
-                // One after another, so tabs keep their saved order.
-                for tab in saved_pane.tabs {
-                    let pane = pane.clone();
-                    let task = workspace.update_in(cx, |workspace, window, cx| {
-                        delegate.open_shell(workspace, pane, tab.working_directory, false, window, cx)
-                    })?;
-                    task.await.log_err();
+                let result = async {
+                    // One after another, so tabs keep their saved order.
+                    for tab in saved_pane.tabs {
+                        let pane = pane.clone();
+                        let task = workspace.update_in(cx, |workspace, window, cx| {
+                            delegate.open_shell(workspace, pane, tab.working_directory, false, window, cx)
+                        })?;
+                        if let Err(error) = task.await {
+                            log::error!("{error:#}");
+                        }
+                    }
+                    workspace.update_in(cx, |workspace, window, cx| {
+                        let focus = is_active_pane && workspace.mode == WorkspaceMode::Terminal;
+                        let active_tab = saved_pane.active_tab.min(pane.read(cx).items_len().saturating_sub(1));
+                        pane.update(cx, |pane, cx| pane.activate_item(active_tab, true, focus, window, cx));
+                    })
                 }
-                workspace.update_in(cx, |workspace, window, cx| {
-                    let focus = is_active_pane && workspace.mode == WorkspaceMode::Terminal;
-                    let active_tab = saved_pane.active_tab.min(pane.read(cx).items_len().saturating_sub(1));
-                    pane.update(cx, |pane, cx| pane.activate_item(active_tab, true, focus, window, cx));
-                })
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         }
         self.notify_mode(WorkspaceMode::Terminal, cx);
     }

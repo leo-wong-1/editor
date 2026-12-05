@@ -51,8 +51,6 @@ use gpui::AsyncApp;
 use gpui::BackgroundExecutor;
 use gpui::SharedString;
 use gpui::Task;
-use gpui_util::ResultExt as _;
-use gpui_util::TryFutureExt as _;
 use lsp_types::CancelParams;
 use lsp_types::ClientCapabilities;
 use lsp_types::ClientInfo;
@@ -445,7 +443,13 @@ impl ResponseError {
             && self
                 .data
                 .clone()
-                .and_then(|data| serde_json::from_value::<DiagnosticServerCancellationData>(data).log_err())
+                .and_then(|data| match serde_json::from_value::<DiagnosticServerCancellationData>(data) {
+                    Ok(data) => Some(data),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                })
                 .is_none_or(|data| data.retrigger_request)
     }
 }
@@ -664,18 +668,22 @@ impl LanguageServer {
             let response_handlers = Arc::clone(&response_handlers);
             let io_handlers = Arc::clone(&io_handlers);
             let pending_respond_tasks = Arc::clone(&pending_respond_tasks);
-            async move |cx| {
-                Self::handle_incoming_messages(
-                    stdout,
-                    unhandled_notification_wrapper,
-                    notification_handlers,
-                    response_handlers,
-                    pending_respond_tasks,
-                    io_handlers,
-                    cx,
-                )
-                .log_err()
-                .await
+            async move |cx| match Self::handle_incoming_messages(
+                stdout,
+                unhandled_notification_wrapper,
+                notification_handlers,
+                response_handlers,
+                pending_respond_tasks,
+                io_handlers,
+                cx,
+            )
+            .await
+            {
+                Ok(value) => Some(value),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
             }
         });
         let stderr_input_task = stderr.map_or_else(
@@ -683,9 +691,15 @@ impl LanguageServer {
             |stderr| {
                 let io_handlers = Arc::clone(&io_handlers);
                 let stderr_captures = Arc::clone(stderr_capture);
-                cx.background_spawn(
-                    async move { Self::handle_stderr(stderr, io_handlers, stderr_captures).log_err().await },
-                )
+                cx.background_spawn(async move {
+                    match Self::handle_stderr(stderr, io_handlers, stderr_captures).await {
+                        Ok(value) => Some(value),
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            None
+                        }
+                    }
+                })
             },
         );
         let input_task = cx.background_spawn(async move {
@@ -693,14 +707,22 @@ impl LanguageServer {
             stdout.or(stderr)
         });
         let output_task = cx.background_spawn({
-            Self::handle_outgoing_messages(
+            let outgoing = Self::handle_outgoing_messages(
                 stdin,
                 serialized_rx,
                 output_done_tx,
                 Arc::clone(&response_handlers),
                 Arc::clone(&io_handlers),
-            )
-            .log_err()
+            );
+            async move {
+                match outgoing.await {
+                    Ok(value) => Some(value),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                }
+            }
         });
 
         let configuration = DidChangeConfigurationParams { settings: Value::Null }.into();
@@ -1235,10 +1257,9 @@ impl LanguageServer {
     {
         let prev_handler = self.notification_handlers.lock().insert(
             method,
-            Box::new(move |_, params, cx| {
-                if let Some(params) = deserialize_params(params).log_err() {
-                    f(params, cx);
-                }
+            Box::new(move |_, params, cx| match deserialize_params(params) {
+                Ok(params) => f(params, cx),
+                Err(error) => log::error!("{error:#}"),
             }),
         );
         assert!(prev_handler.is_none(), "registered multiple handlers for the same LSP method");
@@ -1285,8 +1306,11 @@ impl LanguageServer {
                                             })),
                                         },
                                     };
-                                    if let Some(response) = serde_json::to_string(&response).log_err() {
-                                        outbound_tx.try_send(OutboundMessage::Serialized(response)).ok();
+                                    match serde_json::to_string(&response) {
+                                        Ok(response) => {
+                                            outbound_tx.try_send(OutboundMessage::Serialized(response)).ok();
+                                        }
+                                        Err(error) => log::error!("{error:#}"),
                                     }
                                     pending_respond_tasks.lock().remove(&id);
                                 }
@@ -1302,8 +1326,11 @@ impl LanguageServer {
                                 result: None,
                                 error: Some(ResponseError::new(ResponseErrorCode::ParseError, error.to_string())),
                             };
-                            if let Some(response) = serde_json::to_string(&response).log_err() {
-                                outbound_tx.try_send(OutboundMessage::Serialized(response)).ok();
+                            match serde_json::to_string(&response) {
+                                Ok(response) => {
+                                    outbound_tx.try_send(OutboundMessage::Serialized(response)).ok();
+                                }
+                                Err(error) => log::error!("{error:#}"),
                             }
                         }
                     }

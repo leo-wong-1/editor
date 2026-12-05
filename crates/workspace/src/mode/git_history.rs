@@ -19,7 +19,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use project::Project;
 use ui::h_flex;
 use ui::utils::CARD_GAP;
@@ -238,7 +237,14 @@ impl Workspace {
 
     /// Drops an emptied history pane, unless it is the last one.
     fn remove_git_history_pane(&mut self, pane: &Entity<Pane>, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.git_history_center.remove(pane).log_err().unwrap_or(false) {
+        let removed = match self.git_history_center.remove(pane) {
+            Ok(removed) => removed,
+            Err(error) => {
+                log::error!("{error:#}");
+                false
+            }
+        };
+        if !removed {
             return;
         }
         if self.active_git_history_pane == *pane {

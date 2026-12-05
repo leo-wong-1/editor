@@ -12,7 +12,6 @@ use gpui::Entity;
 use gpui::Task;
 use gpui::Window;
 use gpui::WindowHandle;
-use gpui_util::ResultExt as _;
 use project::ProjectPath;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
@@ -69,8 +68,12 @@ impl Workspace {
             terminal: self.terminal_layout_to_save(cx),
             border_color: self.border_color,
         };
-        let Some(json) = serde_json::to_string_pretty(&serialized_workspace).log_err() else {
-            return Task::ready(());
+        let json = match serde_json::to_string_pretty(&serialized_workspace) {
+            Ok(json) => json,
+            Err(error) => {
+                log::error!("{error:#}");
+                return Task::ready(());
+            }
         };
         if self.last_serialized_state.as_ref() == Some(&json) {
             return Task::ready(());
@@ -79,7 +82,9 @@ impl Workspace {
 
         let write = persistence::write_workspace_state(&self.project, &root, json, cx);
         cx.background_spawn(async move {
-            write.await.with_context(|| format!("saving workspace state for {root:?}")).log_err();
+            if let Err(error) = write.await.with_context(|| format!("saving workspace state for {root:?}")) {
+                log::error!("{error:#}");
+            }
         })
     }
 
@@ -264,15 +269,16 @@ pub(super) fn open_items(
                 if let Ok(task) = abs_path_task
                     && task.await.is_none_or(|p| p.is_file())
                 {
-                    return Some((
-                        ix,
-                        workspace
-                            .update_in(cx, |workspace, window, cx| {
-                                workspace.open_path(file_project_path, None, true, window, cx)
-                            })
-                            .log_err()?
-                            .await,
-                    ));
+                    let open_task = match workspace.update_in(cx, |workspace, window, cx| {
+                        workspace.open_path(file_project_path, None, true, window, cx)
+                    }) {
+                        Ok(open_task) => open_task,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            return None;
+                        }
+                    };
+                    return Some((ix, open_task.await));
                 }
                 None
             })
@@ -402,12 +408,14 @@ pub(super) fn flush_windows_serialization_on_quit(cx: &mut App) -> impl Future<O
 fn collect_flush_tasks(workspace_windows: &[WindowHandle<Workspace>], cx: &mut impl AppContext) -> Vec<Task<()>> {
     let mut flush_tasks = Vec::new();
     for window in workspace_windows {
-        window
+        if let Err(error) = window
             .update(cx, |workspace, window, cx| {
                 flush_tasks.push(workspace.flush_serialization(window, cx));
             })
             .with_context(|| format!("flushing pending serialization for window {:?}", window.window_id()))
-            .log_err();
+        {
+            log::error!("{error:#}");
+        }
     }
     flush_tasks
 }

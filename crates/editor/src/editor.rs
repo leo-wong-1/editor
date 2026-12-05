@@ -377,7 +377,6 @@ use gpui::StatefulInteractiveElement as _;
 use gpui::Styled;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::TextRun;
 use gpui::TextStyle;
 use gpui::TextStyleRefinement;
@@ -394,7 +393,6 @@ use gpui::px;
 use gpui::relative;
 use gpui::rems;
 use gpui::size;
-use gpui_util::ResultExt;
 use gpui_util::TypeIdHashBuilder;
 use gpui_util::post_inc;
 use hover_links::HoverLink;
@@ -625,17 +623,27 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     .detach();
 
     cx.on_action(move |_: &workspace::NewFile, cx| {
-        workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
+        let task = workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
             Editor::new_file(workspace, &workspace::NewFile, window, cx);
+        });
+        cx.spawn(async move |_| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     })
     .on_action(move |_: &workspace::NewWindow, cx| {
-        workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
+        let task = workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
             cx.activate(true);
             Editor::new_file(workspace, &workspace::NewFile, window, cx);
+        });
+        cx.spawn(async move |_| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     });
 }
 
@@ -1789,7 +1797,12 @@ impl Editor {
                         && editor.focus_handle(cx).is_focused(window)
                         && let Some(rename) = editor.rename(&Rename, window, cx)
                     {
-                        rename.detach_and_log_err(cx);
+                        cx.spawn(async move |_, _| {
+                            if let Err(error) = rename.await {
+                                log::error!("{error:#}");
+                            }
+                        })
+                        .detach();
                     }
                 }
                 project::Event::LanguageServerBufferRegistered { buffer_id, .. } => {
@@ -2286,7 +2299,12 @@ impl Editor {
         if let Some(workspace) = self.workspace() {
             task.detach_and_notify_err(workspace.downgrade(), window, cx);
         } else {
-            task.detach_and_log_err(cx);
+            cx.spawn(async move |_| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
     }
 
@@ -2733,11 +2751,12 @@ impl Editor {
                     this.entry("Clear Run Status", None, {
                         let weak_editor = weak_editor.clone();
                         move |_window, cx| {
-                            weak_editor
-                                .update(cx, |this, cx| {
-                                    this.clear_runnable_task_status(buffer_id, buffer_row, cx);
-                                })
-                                .log_err();
+                            let result = weak_editor.update(cx, |this, cx| {
+                                this.clear_runnable_task_status(buffer_id, buffer_row, cx);
+                            });
+                            if let Err(error) = result {
+                                log::error!("{error:#}");
+                            }
                         }
                     })
                     .separator()
@@ -2745,20 +2764,22 @@ impl Editor {
                 .entry(git_blame_msg, Some(Blame.boxed_clone()), {
                     let weak_editor = weak_editor.clone();
                     move |window, cx| {
-                        weak_editor
-                            .update(cx, |this, cx| {
-                                this.toggle_git_blame(&Blame, window, cx);
-                            })
-                            .log_err();
+                        let result = weak_editor.update(cx, |this, cx| {
+                            this.toggle_git_blame(&Blame, window, cx);
+                        });
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
                     }
                 })
                 .entry("Copy File Location", Some(CopyFileLocation.boxed_clone()), {
                     move |_window, cx| {
-                        weak_editor
-                            .update(cx, |this, cx| {
-                                this.copy_file_location_at_row(display_row, cx);
-                            })
-                            .log_err();
+                        let result = weak_editor.update(cx, |this, cx| {
+                            this.copy_file_location_at_row(display_row, cx);
+                        });
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
                     }
                 })
         })
@@ -3239,8 +3260,12 @@ impl Editor {
             lines.push(line);
         }
 
-        let Some(lines) = serde_json::to_string_pretty(&lines).log_err() else {
-            return;
+        let lines = match serde_json::to_string_pretty(&lines) {
+            Ok(lines) => lines,
+            Err(error) => {
+                log::error!("{error:#}");
+                return;
+            }
         };
         cx.write_to_clipboard(ClipboardItem::new_string(lines));
     }

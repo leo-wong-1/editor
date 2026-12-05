@@ -30,7 +30,6 @@ use super::LspDataKind;
 use super::PULL_DIAGNOSTICS_DEBOUNCE;
 use super::Point;
 use super::Range;
-use super::ResultExt as _;
 use super::Selection;
 use super::SelectionEffects;
 use super::SharedString;
@@ -520,16 +519,18 @@ impl Editor {
                 cx.background_executor().timer(PULL_DIAGNOSTICS_DEBOUNCE).await;
                 if let Ok(task) = project.update(cx, |project, cx| {
                     project.lsp_store().update(cx, |lsp_store, cx| lsp_store.pull_diagnostics_for_buffer(buffer, cx))
-                }) {
-                    task.await.log_err();
+                }) && let Err(error) = task.await
+                {
+                    log::error!("{error:#}");
                 }
-                project
-                    .update(cx, |project, cx| {
-                        project.lsp_store().update(cx, |lsp_store, cx| {
-                            lsp_store.pull_document_diagnostics_for_buffer_edit(buffer_id, cx);
-                        });
-                    })
-                    .log_err();
+                let result = project.update(cx, |project, cx| {
+                    project.lsp_store().update(cx, |lsp_store, cx| {
+                        lsp_store.pull_document_diagnostics_for_buffer_edit(buffer_id, cx);
+                    });
+                });
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
         });
 

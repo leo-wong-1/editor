@@ -8,7 +8,6 @@ doctest = false
 path = "src/diagnostics.rs"
 
 [dependencies]
-gpui_util.workspace = true
 icons.workspace = true
 rope.workspace = true
 sum_tree.workspace = true

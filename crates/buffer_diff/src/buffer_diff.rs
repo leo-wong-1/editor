@@ -13,7 +13,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use imara_diff::Algorithm;
 use imara_diff::Diff;
 use imara_diff::InternedInput;
@@ -1605,52 +1604,56 @@ impl BufferDiff {
         cx.spawn(async move |this, cx| {
             let base_text_exists = base_text.is_some();
             let base_text = base_text.unwrap_or_default();
-            let Some(base_text_diff) = this
-                .update(cx, |this, cx| {
-                    this.base_text_buffer
-                        .update(cx, |base_text_buffer, cx| base_text_buffer.diff(Arc::clone(&base_text), cx))
-                })
-                .log_err()
-            else {
-                return;
+            let base_text_diff = match this.update(cx, |this, cx| {
+                this.base_text_buffer
+                    .update(cx, |base_text_buffer, cx| base_text_buffer.diff(Arc::clone(&base_text), cx))
+            }) {
+                Ok(base_text_diff) => base_text_diff,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return;
+                }
             };
             let base_text_diff = base_text_diff.await;
-            let Some(edited_base_text) = this
-                .update(cx, |this, cx| {
-                    if this.base_text_buffer.read(cx).version() != base_text_diff.base_version {
-                        log::warn!("dropping concurrent diff update");
-                        log::error!("incorrect concurrent call to set_base_text");
-                        return None;
-                    }
-                    let edited_base_text = this.base_text_buffer.update(cx, |base_text_buffer, cx| {
-                        base_text_buffer.set_line_ending(base_text_diff.line_ending, cx);
-                        assert!(base_text_buffer.version() == base_text_diff.base_version);
-                        base_text_buffer.snapshot_with_edits(base_text_diff.edits, cx)
-                    });
-                    Some(edited_base_text)
-                })
-                .log_err()
-                .flatten()
-            else {
-                return;
+            let result = this.update(cx, |this, cx| {
+                if this.base_text_buffer.read(cx).version() != base_text_diff.base_version {
+                    log::warn!("dropping concurrent diff update");
+                    log::error!("incorrect concurrent call to set_base_text");
+                    return None;
+                }
+                let edited_base_text = this.base_text_buffer.update(cx, |base_text_buffer, cx| {
+                    base_text_buffer.set_line_ending(base_text_diff.line_ending, cx);
+                    assert!(base_text_buffer.version() == base_text_diff.base_version);
+                    base_text_buffer.snapshot_with_edits(base_text_diff.edits, cx)
+                });
+                Some(edited_base_text)
+            });
+            let edited_base_text = match result {
+                Ok(Some(edited_base_text)) => edited_base_text,
+                Ok(None) => return,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return;
+                }
             };
             let edited_base_text = edited_base_text.await;
             let base_text_snapshot = edited_base_text.snapshot().clone();
-            let Some(state) = this
-                .update(cx, |this, cx| {
-                    this.update_diff(
-                        buffer.clone(),
-                        &base_text_snapshot,
-                        base_text_exists.then(|| Arc::clone(&base_text)),
-                        cx,
-                    )
-                })
-                .log_err()
-            else {
-                return;
+            let state = match this.update(cx, |this, cx| {
+                this.update_diff(
+                    buffer.clone(),
+                    &base_text_snapshot,
+                    base_text_exists.then(|| Arc::clone(&base_text)),
+                    cx,
+                )
+            }) {
+                Ok(state) => state,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return;
+                }
             };
             let state = state.await;
-            this.update(cx, |this, cx| {
+            let result = this.update(cx, |this, cx| {
                 if &this.base_text_buffer.read(cx).version() != edited_base_text.base_version() {
                     log::warn!("dropping concurrent diff update");
                     log::error!("incorrect concurrent call to set_base_text");
@@ -1660,8 +1663,10 @@ impl BufferDiff {
                 this.base_text_buffer
                     .update(cx, |base_text_buffer, cx| base_text_buffer.fast_forward(edited_base_text, cx));
                 this.set_snapshot(state, cx);
-            })
-            .log_err();
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
     }
 

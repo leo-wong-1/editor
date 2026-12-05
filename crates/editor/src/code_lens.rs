@@ -4,7 +4,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::SharedString;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::Window;
 use itertools::Itertools as _;
 use language::Buffer;
@@ -83,7 +82,13 @@ fn try_show_references(
     let nav_entry = editor.navigation_entry(editor.selections.newest_anchor().head(), cx);
     let links = locations.into_iter().map(|location| HoverLink::LspLocation(location, server_id)).collect();
     // lint: expect(module_cycle)
-    editor.navigate_to_hover_links(None, links, nav_entry, false, window, cx).detach_and_log_err(cx);
+    let task = editor.navigate_to_hover_links(None, links, nav_entry, false, window, cx);
+    cx.spawn(async move |_, _| {
+        if let Err(error) = task.await {
+            log::error!("{error:#}");
+        }
+    })
+    .detach();
 
     true
 }
@@ -177,9 +182,13 @@ impl Editor {
         }
         let project = workspace.read(cx).project().clone();
         if let Some(buffer) = self.buffer().read(cx).buffer(action.range.start.buffer_id) {
-            project
-                .update(cx, |project, cx| project.apply_code_action(buffer, action, true, cx))
-                .detach_and_log_err(cx);
+            let task = project.update(cx, |project, cx| project.apply_code_action(buffer, action, true, cx));
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
     }
 }

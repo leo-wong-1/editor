@@ -19,6 +19,7 @@ gpui.workspace = true
 gpui_util.workspace = true
 icons.workspace = true
 language.workspace = true
+log.workspace = true
 ordered-float.workspace = true
 path.workspace = true
 picker.workspace = true

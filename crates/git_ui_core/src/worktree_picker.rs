@@ -33,12 +33,10 @@ use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use picker::Picker;
 use picker::PickerDelegate;
 use picker::PickerEditorPosition;
@@ -178,35 +176,42 @@ impl WorktreePicker {
         {
             let picker_handle = picker.downgrade();
             cx.spawn_in(window, async move |_this, cx| {
-                let all_worktrees: Vec<_> = match all_worktrees_request {
-                    Some(req) => match req.await {
-                        Ok(Ok(worktrees)) => worktrees.into_iter().filter(|wt| !wt.is_bare).collect(),
-                        Ok(Err(err)) => {
-                            log::warn!("WorktreePicker: git worktree list failed: {err}");
-                            return anyhow::Ok(());
-                        }
-                        Err(_) => {
-                            log::warn!("WorktreePicker: worktree request was cancelled");
-                            return anyhow::Ok(());
-                        }
-                    },
-                    None => Vec::new(),
-                };
+                let result: anyhow::Result<()> = async {
+                    let all_worktrees: Vec<_> = match all_worktrees_request {
+                        Some(req) => match req.await {
+                            Ok(Ok(worktrees)) => worktrees.into_iter().filter(|wt| !wt.is_bare).collect(),
+                            Ok(Err(err)) => {
+                                log::warn!("WorktreePicker: git worktree list failed: {err}");
+                                return anyhow::Ok(());
+                            }
+                            Err(_) => {
+                                log::warn!("WorktreePicker: worktree request was cancelled");
+                                return anyhow::Ok(());
+                            }
+                        },
+                        None => Vec::new(),
+                    };
 
-                let default_branch = match default_branch_request {
-                    Some(req) => req.await.ok().and_then(Result::ok).flatten(),
-                    None => None,
-                };
+                    let default_branch = match default_branch_request {
+                        Some(req) => req.await.ok().and_then(Result::ok).flatten(),
+                        None => None,
+                    };
 
-                picker_handle.update_in(cx, |picker, window, cx| {
-                    picker.delegate.all_worktrees = all_worktrees;
-                    picker.delegate.default_branch = default_branch.and_then(|branch| RemoteBranchName::parse(&branch));
-                    picker.refresh(window, cx);
-                })?;
+                    picker_handle.update_in(cx, |picker, window, cx| {
+                        picker.delegate.all_worktrees = all_worktrees;
+                        picker.delegate.default_branch =
+                            default_branch.and_then(|branch| RemoteBranchName::parse(&branch));
+                        picker.refresh(window, cx);
+                    })?;
 
-                anyhow::Ok(())
+                    anyhow::Ok(())
+                }
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         }
 
         if let Some(repo) = &repository {
@@ -216,15 +221,21 @@ impl WorktreePicker {
                     let worktrees_request = repo.update(cx, |repo, _| repo.worktrees());
                     let picker = picker_entity.clone();
                     cx.spawn_in(window, async move |_, cx| {
-                        let all_worktrees: Vec<_> =
-                            worktrees_request.await??.into_iter().filter(|wt| !wt.is_bare).collect();
-                        picker.update_in(cx, |picker, window, cx| {
-                            picker.delegate.all_worktrees = all_worktrees;
-                            picker.refresh(window, cx);
-                        })?;
-                        anyhow::Ok(())
+                        let result: anyhow::Result<()> = async {
+                            let all_worktrees: Vec<_> =
+                                worktrees_request.await??.into_iter().filter(|wt| !wt.is_bare).collect();
+                            picker.update_in(cx, |picker, window, cx| {
+                                picker.delegate.all_worktrees = all_worktrees;
+                                picker.refresh(window, cx);
+                            })?;
+                            anyhow::Ok(())
+                        }
+                        .await;
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
                     })
-                    .detach_and_log_err(cx);
+                    .detach();
                 }
             })
             .detach();
@@ -490,114 +501,123 @@ impl WorktreePickerDelegate {
         cx.notify();
 
         cx.spawn_in(window, async move |picker, cx| {
-            let initial_result = match repo.update(cx, |repo, _| repo.remove_worktree(path.clone(), force)).await {
-                Ok(result) => result,
-                Err(error) => {
-                    picker.update_in(cx, |picker, _window, cx| {
-                        if picker.delegate.deleting_worktree_paths.remove(&path) {
-                            cx.notify();
-                        }
-                    })?;
-                    return Err(error.into());
-                }
-            };
-
-            let (result, attempted_force) = match initial_result {
-                Ok(()) => (Ok(()), force),
-                Err(error) => {
-                    log::error!("Failed to remove worktree: {error}");
-
-                    let force_delete_prompt = (!force)
-                        .then(|| force_delete_prompt_for_worktree_remove_error(&error, &display_name))
-                        .flatten();
-
-                    if let Some(prompt_message) = force_delete_prompt {
+            let result: anyhow::Result<()> = async {
+                let initial_result = match repo.update(cx, |repo, _| repo.remove_worktree(path.clone(), force)).await {
+                    Ok(result) => result,
+                    Err(error) => {
                         picker.update_in(cx, |picker, _window, cx| {
                             if picker.delegate.deleting_worktree_paths.remove(&path) {
                                 cx.notify();
                             }
                         })?;
+                        return Err(error.into());
+                    }
+                };
 
-                        let answer = cx.update(|window, _| {
-                            window.prompt(PromptLevel::Warning, &prompt_message, None, &["Force Delete", "Cancel"])
-                        })?;
+                let (result, attempted_force) = match initial_result {
+                    Ok(()) => (Ok(()), force),
+                    Err(error) => {
+                        log::error!("Failed to remove worktree: {error}");
 
-                        if answer.await != Ok(0) {
-                            return Ok(());
-                        }
+                        let force_delete_prompt = (!force)
+                            .then(|| force_delete_prompt_for_worktree_remove_error(&error, &display_name))
+                            .flatten();
 
-                        let should_retry = picker.update_in(cx, |picker, _window, cx| {
-                            let worktree_still_exists =
-                                picker.delegate.all_worktrees.iter().any(|worktree| worktree.path == path);
-                            if !worktree_still_exists || !picker.delegate.deleting_worktree_paths.insert(path.clone()) {
-                                return false;
+                        if let Some(prompt_message) = force_delete_prompt {
+                            picker.update_in(cx, |picker, _window, cx| {
+                                if picker.delegate.deleting_worktree_paths.remove(&path) {
+                                    cx.notify();
+                                }
+                            })?;
+
+                            let answer = cx.update(|window, _| {
+                                window.prompt(PromptLevel::Warning, &prompt_message, None, &["Force Delete", "Cancel"])
+                            })?;
+
+                            if answer.await != Ok(0) {
+                                return Ok(());
                             }
+
+                            let should_retry = picker.update_in(cx, |picker, _window, cx| {
+                                let worktree_still_exists =
+                                    picker.delegate.all_worktrees.iter().any(|worktree| worktree.path == path);
+                                if !worktree_still_exists
+                                    || !picker.delegate.deleting_worktree_paths.insert(path.clone())
+                                {
+                                    return false;
+                                }
+                                cx.notify();
+                                true
+                            })?;
+
+                            if !should_retry {
+                                return Ok(());
+                            }
+
+                            let retry = match repo.update(cx, |repo, _| repo.remove_worktree(path.clone(), true)).await
+                            {
+                                Ok(result) => result,
+                                Err(error) => {
+                                    picker.update_in(cx, |picker, _window, cx| {
+                                        if picker.delegate.deleting_worktree_paths.remove(&path) {
+                                            cx.notify();
+                                        }
+                                    })?;
+                                    return Err(error.into());
+                                }
+                            };
+
+                            if let Err(error) = &retry {
+                                log::error!("Failed to force remove worktree: {error}");
+                            }
+
+                            (retry, true)
+                        } else {
+                            (Err(error), force)
+                        }
+                    }
+                };
+
+                if let Err(error) = result {
+                    picker.update_in(cx, |picker, _window, cx| {
+                        if picker.delegate.deleting_worktree_paths.remove(&path) {
                             cx.notify();
-                            true
+                        }
+                    })?;
+
+                    if let Some(workspace) = workspace.upgrade() {
+                        cx.update(|_window, cx| {
+                            show_error_toast(workspace, remove_worktree_command(&path, attempted_force), &error, cx);
                         })?;
-
-                        if !should_retry {
-                            return Ok(());
-                        }
-
-                        let retry = match repo.update(cx, |repo, _| repo.remove_worktree(path.clone(), true)).await {
-                            Ok(result) => result,
-                            Err(error) => {
-                                picker.update_in(cx, |picker, _window, cx| {
-                                    if picker.delegate.deleting_worktree_paths.remove(&path) {
-                                        cx.notify();
-                                    }
-                                })?;
-                                return Err(error.into());
-                            }
-                        };
-
-                        if let Err(error) = &retry {
-                            log::error!("Failed to force remove worktree: {error}");
-                        }
-
-                        (retry, true)
-                    } else {
-                        (Err(error), force)
                     }
+
+                    return Ok(());
                 }
-            };
 
-            if let Err(error) = result {
                 picker.update_in(cx, |picker, _window, cx| {
-                    if picker.delegate.deleting_worktree_paths.remove(&path) {
-                        cx.notify();
+                    picker.delegate.deleting_worktree_paths.remove(&path);
+                    picker
+                        .delegate
+                        .matches
+                        .retain(|e| !matches!(e, WorktreeEntry::Worktree { worktree, .. } if worktree.path == path));
+                    picker.delegate.all_worktrees.retain(|w| w.path != path);
+                    if picker.delegate.matches.is_empty() {
+                        picker.delegate.selected_index = 0;
+                    } else if picker.delegate.selected_index >= picker.delegate.matches.len() {
+                        picker.delegate.selected_index = picker.delegate.matches.len() - 1;
                     }
+                    picker.delegate.hovered_delete_index = None;
+                    cx.notify();
                 })?;
 
-                if let Some(workspace) = workspace.upgrade() {
-                    cx.update(|_window, cx| {
-                        show_error_toast(workspace, remove_worktree_command(&path, attempted_force), &error, cx);
-                    })?;
-                }
-
-                return Ok(());
+                anyhow::Ok(())
             }
-
-            picker.update_in(cx, |picker, _window, cx| {
-                picker.delegate.deleting_worktree_paths.remove(&path);
-                picker
-                    .delegate
-                    .matches
-                    .retain(|e| !matches!(e, WorktreeEntry::Worktree { worktree, .. } if worktree.path == path));
-                picker.delegate.all_worktrees.retain(|w| w.path != path);
-                if picker.delegate.matches.is_empty() {
-                    picker.delegate.selected_index = 0;
-                } else if picker.delegate.selected_index >= picker.delegate.matches.len() {
-                    picker.delegate.selected_index = picker.delegate.matches.len() - 1;
-                }
-                picker.delegate.hovered_delete_index = None;
-                cx.notify();
-            })?;
-
-            anyhow::Ok(())
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     fn sync_selected_index(&mut self, has_query: bool) {
@@ -734,42 +754,42 @@ impl PickerDelegate for WorktreePickerDelegate {
         cx.spawn_in(window, async move |picker, cx| {
             let fuzzy_matches = task.await;
 
-            picker
-                .update_in(cx, |picker, _window, cx| {
-                    let mut new_matches: Vec<WorktreeEntry> = Vec::new();
+            if let Err(error) = picker.update_in(cx, |picker, _window, cx| {
+                let mut new_matches: Vec<WorktreeEntry> = Vec::new();
 
-                    for candidate in &fuzzy_matches {
-                        new_matches.push(WorktreeEntry::Worktree {
-                            worktree: repo_worktrees_clone[candidate.candidate_id].clone(),
-                            positions: candidate.positions.clone(),
-                        });
-                    }
+                for candidate in &fuzzy_matches {
+                    new_matches.push(WorktreeEntry::Worktree {
+                        worktree: repo_worktrees_clone[candidate.candidate_id].clone(),
+                        positions: candidate.positions.clone(),
+                    });
+                }
 
-                    if !new_matches.is_empty() {
-                        new_matches.push(WorktreeEntry::Separator);
-                    }
-                    if show_default_branch_create {
-                        if let Some(ref default_branch) = default_branch {
-                            new_matches.push(WorktreeEntry::CreateNamed {
-                                name: normalized_query.clone(),
-                                from_branch: Some(default_branch.clone()),
-                                disabled_reason: create_named_disabled_reason.clone(),
-                            });
-                        }
-                    } else {
+                if !new_matches.is_empty() {
+                    new_matches.push(WorktreeEntry::Separator);
+                }
+                if show_default_branch_create {
+                    if let Some(ref default_branch) = default_branch {
                         new_matches.push(WorktreeEntry::CreateNamed {
                             name: normalized_query.clone(),
-                            from_branch: None,
+                            from_branch: Some(default_branch.clone()),
                             disabled_reason: create_named_disabled_reason.clone(),
                         });
                     }
+                } else {
+                    new_matches.push(WorktreeEntry::CreateNamed {
+                        name: normalized_query.clone(),
+                        from_branch: None,
+                        disabled_reason: create_named_disabled_reason.clone(),
+                    });
+                }
 
-                    picker.delegate.matches = new_matches;
-                    picker.delegate.sync_selected_index(true);
+                picker.delegate.matches = new_matches;
+                picker.delegate.sync_selected_index(true);
 
-                    cx.notify();
-                })
-                .log_err();
+                cx.notify();
+            }) {
+                log::error!("{error:#}");
+            }
         })
     }
 

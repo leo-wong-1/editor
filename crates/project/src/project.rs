@@ -66,7 +66,6 @@ use gpui::EventEmitter;
 use gpui::Hsla;
 use gpui::SharedString;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 pub use image_store::ImageItem;
@@ -1452,7 +1451,13 @@ impl Project {
         }
 
         if matches!(event, BufferEvent::ReloadNeeded) {
-            self.reload_buffers(std::iter::once(buffer).collect(), true, cx).detach_and_log_err(cx);
+            let task = self.reload_buffers(std::iter::once(buffer).collect(), true, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
 
         None
@@ -1460,7 +1465,13 @@ impl Project {
 
     fn on_image_event(&self, image: Entity<ImageItem>, event: &ImageItemEvent, cx: &mut Context<Self>) -> Option<()> {
         if matches!(event, ImageItemEvent::ReloadNeeded) {
-            self.reload_images(std::iter::once(image).collect(), cx).detach_and_log_err(cx);
+            let task = self.reload_images(std::iter::once(image).collect(), cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
 
         None
@@ -1534,9 +1545,15 @@ impl Project {
         also_restart_servers: FxHashSet<LanguageServerSelector>,
         cx: &mut Context<Self>,
     ) {
-        self.lsp_store
-            .update(cx, |lsp_store, cx| lsp_store.stop_language_servers_for_buffers(buffers, also_restart_servers, cx))
-            .detach_and_log_err(cx);
+        let task = self
+            .lsp_store
+            .update(cx, |lsp_store, cx| lsp_store.stop_language_servers_for_buffers(buffers, also_restart_servers, cx));
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     }
 
     pub fn cancel_language_server_work_for_buffers(

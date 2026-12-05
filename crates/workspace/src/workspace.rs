@@ -89,7 +89,6 @@ use gpui::StyleRefinement;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::TitlebarOptions;
 use gpui::WeakEntity;
 use gpui::Window;
@@ -101,7 +100,6 @@ use gpui::actions;
 use gpui::div;
 use gpui::point;
 use gpui::px;
-use gpui_util::ResultExt as _;
 pub use item::Item;
 pub use item::ItemHandle;
 pub use item::ProjectItem;
@@ -1101,14 +1099,12 @@ impl Workspace {
             let mut project_paths: Vec<(PathBuf, Option<ProjectPath>)> = Vec::with_capacity(paths_to_open.len());
 
             for path in paths_to_open {
-                if let Some((_, project_entry)) = cx
-                    .update(|cx| Workspace::project_path_for_path(project_handle.clone(), &path, true, cx))
-                    .await
-                    .log_err()
-                {
-                    project_paths.push((path, Some(project_entry)));
-                } else {
-                    project_paths.push((path, None));
+                match cx.update(|cx| Workspace::project_path_for_path(project_handle.clone(), &path, true, cx)).await {
+                    Ok((_, project_entry)) => project_paths.push((path, Some(project_entry))),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        project_paths.push((path, None));
+                    }
                 }
             }
 
@@ -1158,12 +1154,12 @@ impl Workspace {
                 .await
                 .unwrap_or_default();
 
-            window
-                .update(cx, |workspace, window, cx| {
-                    workspace.update_history(cx);
-                    window.activate_window();
-                })
-                .log_err();
+            if let Err(error) = window.update(cx, |workspace, window, cx| {
+                workspace.update_history(cx);
+                window.activate_window();
+            }) {
+                log::error!("{error:#}");
+            }
 
             Ok(OpenResult { window, workspace, opened_items })
         })
@@ -1296,11 +1292,12 @@ impl Workspace {
         if self.scheduled_serialize.is_none() {
             self.scheduled_serialize = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(SERIALIZATION_THROTTLE_TIME).await;
-                this.update_in(cx, |this, window, cx| {
+                if let Err(error) = this.update_in(cx, |this, window, cx| {
                     this.serialize_task = Some(this.serialize_workspace_internal(window, cx));
                     this.scheduled_serialize.take();
-                })
-                .log_err();
+                }) {
+                    log::error!("{error:#}");
+                }
             }));
         }
     }
@@ -1383,11 +1380,27 @@ impl Workspace {
     }
 
     fn save_all(&mut self, action: &SaveAll, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_all_internal(action.intent.unwrap_or(SaveIntent::SaveAll), window, cx).detach_and_log_err(cx);
+        let task = self.save_all_internal(action.intent.unwrap_or(SaveIntent::SaveAll), window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     }
 
     fn send_keystrokes(&mut self, action: &SendKeystrokes, window: &mut Window, cx: &mut Context<Self>) {
-        let keystrokes: Vec<Keystroke> = action.0.split(' ').filter_map(|k| Keystroke::parse(k).log_err()).collect();
+        let keystrokes: Vec<Keystroke> = action
+            .0
+            .split(' ')
+            .filter_map(|k| match Keystroke::parse(k) {
+                Ok(keystroke) => Some(keystroke),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            })
+            .collect();
         drop(self.send_keystrokes_impl(keystrokes, window, cx));
     }
 
@@ -1505,11 +1518,12 @@ impl Workspace {
                             &["Save all", "Discard all", "Cancel"],
                         )
                     })?;
-                    match answer.await.log_err() {
-                        Some(0) => save_intent = SaveIntent::SaveAll,
-                        Some(1) => save_intent = SaveIntent::Skip,
-                        Some(2) => return Ok(false),
-                        _ => {}
+                    match answer.await {
+                        Ok(0) => save_intent = SaveIntent::SaveAll,
+                        Ok(1) => save_intent = SaveIntent::Skip,
+                        Ok(2) => return Ok(false),
+                        Ok(_) => {}
+                        Err(error) => log::error!("{error:#}"),
                     }
                 }
             }
@@ -1586,7 +1600,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(task) = self.close_all_internal(true, action.save_intent.unwrap_or(SaveIntent::Close), window, cx) {
-            task.detach_and_log_err(cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
     }
 
@@ -1598,7 +1617,12 @@ impl Workspace {
     ) {
         if let Some(task) = self.close_all_internal(false, action.save_intent.unwrap_or(SaveIntent::Close), window, cx)
         {
-            task.detach_and_log_err(cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
     }
 
@@ -1617,7 +1641,13 @@ impl Workspace {
         } else if close_pinned || !self.active_pane().read(cx).is_active_item_pinned() {
             let item_id = active_item.item_id();
             self.active_pane().update(cx, |pane, cx| {
-                pane.close_item_by_id(item_id, save_intent, window, cx).detach_and_log_err(cx);
+                let task = pane.close_item_by_id(item_id, save_intent, window, cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             });
         }
     }
@@ -1634,8 +1664,13 @@ impl Workspace {
         let panes = self.panes().to_vec();
         for pane in panes {
             pane.update(cx, |pane, cx| {
-                pane.close_items_for_project_path(project_path, save_intent, close_pinned, window, cx)
-                    .detach_and_log_err(cx);
+                let task = pane.close_items_for_project_path(project_path, save_intent, close_pinned, window, cx);
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             });
         }
     }
@@ -1711,7 +1746,13 @@ impl Workspace {
             if focus_handle.contains_focused(window, cx) {
                 continue;
             }
-            Pane::autosave_item(item.as_ref(), self.project.clone(), window, cx).detach_and_log_err(cx);
+            let task = Pane::autosave_item(item.as_ref(), self.project.clone(), window, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         }
     }
 
@@ -1884,7 +1925,13 @@ impl Workspace {
                         item.workspace_deactivated(window, cx);
                     }
                     for item in pane.items() {
-                        Pane::autosave_item(item.as_ref(), self.project.clone(), window, cx).detach_and_log_err(cx);
+                        let task = Pane::autosave_item(item.as_ref(), self.project.clone(), window, cx);
+                        cx.spawn(async move |_, _| {
+                            if let Err(error) = task.await {
+                                log::error!("{error:#}");
+                            }
+                        })
+                        .detach();
                     }
                 });
             }
@@ -1917,9 +1964,23 @@ impl Workspace {
 
     /// Adds the actions every workspace handles itself.
     fn add_built_in_actions(t: &mut ActionTable<Self>) {
-        t.add(|workspace, _: &GoBack, window, cx| workspace.go_back(window, cx).detach_and_log_err(cx));
+        t.add(|workspace, _: &GoBack, window, cx| {
+            let task = workspace.go_back(window, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
+        });
         t.add(|workspace, _: &GoForward, window, cx| {
-            workspace.go_forward(window, cx).detach_and_log_err(cx);
+            let task = workspace.go_forward(window, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         });
         t.add(Self::close_window);
         t.add(Self::close_inactive_items_and_panes);
@@ -2200,7 +2261,13 @@ impl Workspace {
                 {
                     let active_pane = workspace.active_pane().clone();
                     active_pane.update(cx, |pane, cx| {
-                        pane.close_active_item(action, window, cx).detach_and_log_err(cx);
+                        let task = pane.close_active_item(action, window, cx);
+                        cx.spawn(async move |_, _| {
+                            if let Err(error) = task.await {
+                                log::error!("{error:#}");
+                            }
+                        })
+                        .detach();
                     });
                     return;
                 }
@@ -2379,24 +2446,30 @@ impl Workspace {
             return;
         };
         cx.spawn(async move |_, cx| {
-            if !prepare_window_to_close(window_handle, CloseIntent::CloseWindow, cx)
-                .await
-                .context("preparing the window to close")?
-            {
-                return anyhow::Ok(());
+            let result = async {
+                if !prepare_window_to_close(window_handle, CloseIntent::CloseWindow, cx)
+                    .await
+                    .context("preparing the window to close")?
+                {
+                    return anyhow::Ok(());
+                }
+
+                flush_windows_serialization(&[window_handle], cx).await;
+
+                window_handle
+                    .update(cx, |_, window, _cx| {
+                        window.remove_window();
+                    })
+                    .context("removing the closed window")?;
+
+                anyhow::Ok(())
             }
-
-            flush_windows_serialization(&[window_handle], cx).await;
-
-            window_handle
-                .update(cx, |_, window, _cx| {
-                    window.remove_window();
-                })
-                .context("removing the closed window")?;
-
-            anyhow::Ok(())
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     pub const fn zoomed_item(&self) -> Option<&AnyWeakView> {
@@ -2671,11 +2744,11 @@ pub async fn prepare_windows_to_quit(workspace_windows: &[WindowHandle<Workspace
     if cancelled {
         flush_windows_serialization(&prepared_windows, cx).await;
         for window in prepared_windows {
-            window
-                .update(cx, |_, window, _cx| {
-                    window.remove_window();
-                })
-                .log_err();
+            if let Err(error) = window.update(cx, |_, window, _cx| {
+                window.remove_window();
+            }) {
+                log::error!("{error:#}");
+            }
         }
         return false;
     }
@@ -2691,25 +2764,26 @@ pub(crate) async fn prepare_window_to_close(
     close_intent: CloseIntent,
     cx: &mut AsyncApp,
 ) -> Result<bool> {
-    let prepared = window
-        .update(cx, |workspace, window, cx| {
-            if close_intent == CloseIntent::Quit {
-                window.activate_window();
-            }
-            workspace.prepare_to_close(close_intent, window, cx)
-        })
-        .log_err();
-    let Some(prepared) = prepared else {
-        return Ok(true);
+    let prepared = match window.update(cx, |workspace, window, cx| {
+        if close_intent == CloseIntent::Quit {
+            window.activate_window();
+        }
+        workspace.prepare_to_close(close_intent, window, cx)
+    }) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            log::error!("{error:#}");
+            return Ok(true);
+        }
     };
     let prepared = prepared.await.with_context(|| format!("preparing window {:?} to close", window.window_id()));
 
-    if !matches!(prepared, Ok(true)) {
-        window
-            .update(cx, |workspace, _, _| {
-                workspace.removing = false;
-            })
-            .log_err();
+    if !matches!(prepared, Ok(true))
+        && let Err(error) = window.update(cx, |workspace, _, _| {
+            workspace.removing = false;
+        })
+    {
+        log::error!("{error:#}");
     }
 
     prepared
@@ -2721,15 +2795,20 @@ pub fn with_active_or_new_workspace(
 ) {
     if let Some(workspace) = cx.active_window().and_then(|w| w.downcast::<Workspace>()) {
         cx.defer(move |cx| {
-            workspace
-                .update(cx, |workspace, window, cx| {
-                    f(workspace, window, cx);
-                })
-                .log_err();
+            if let Err(error) = workspace.update(cx, |workspace, window, cx| {
+                f(workspace, window, cx);
+            }) {
+                log::error!("{error:#}");
+            }
         });
     } else {
-        open_new(&OpenOptions::default(), cx, move |workspace, window, cx| f(workspace, window, cx))
-            .detach_and_log_err(cx);
+        let task = open_new(&OpenOptions::default(), cx, move |workspace, window, cx| f(workspace, window, cx));
+        cx.spawn(async move |_| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     }
 }
 

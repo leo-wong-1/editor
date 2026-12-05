@@ -25,7 +25,6 @@ use gpui::PromptLevel;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::Buffer;
 use multi_buffer::MultiBufferOffset;
@@ -76,15 +75,16 @@ impl GitPanel {
         let recent_sha = head_commit.sha.to_string();
         let detail_task = self.load_commit_details(recent_sha, cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(message) = detail_task.await.map(|detail| detail.message) {
-                this.update(cx, |this, cx| {
+            if let Ok(message) = detail_task.await.map(|detail| detail.message)
+                && let Err(error) = this.update(cx, |this, cx| {
                     this.commit_message_buffer(cx).update(cx, |buffer, cx| {
                         let start = buffer.anchor_before(0);
                         let end = buffer.anchor_after(buffer.len());
                         buffer.edit([(start..end, message)], None, cx);
                     });
                 })
-                .log_err();
+            {
+                log::error!("{error:#}");
             }
         })
         .detach();
@@ -374,7 +374,9 @@ impl GitPanel {
             }
             .await;
 
-            result.log_err();
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         });
     }
 

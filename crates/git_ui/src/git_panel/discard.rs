@@ -6,7 +6,6 @@ use git::RestoreTrackedFiles;
 use git_ui_core::notifications::show_error_toast;
 use gpui::Context;
 use gpui::PromptLevel;
-use gpui::TaskExt as _;
 use gpui::Window;
 use itertools::Itertools as _;
 use util::markdown::MarkdownInlineCode;
@@ -97,16 +96,22 @@ impl GitPanel {
         for receiver in receivers {
             let workspace = self.workspace.clone();
             cx.spawn(async move |_, cx| {
-                if let Err(error) = receiver.await?
-                    && let Some(workspace) = workspace.upgrade()
-                {
-                    cx.update(|cx| {
-                        show_error_toast(workspace, "add to .gitignore", &error, cx);
-                    });
+                let result: anyhow::Result<()> = async {
+                    if let Err(error) = receiver.await?
+                        && let Some(workspace) = workspace.upgrade()
+                    {
+                        cx.update(|cx| {
+                            show_error_toast(workspace, "add to .gitignore", &error, cx);
+                        });
+                    }
+                    anyhow::Ok(())
                 }
-                anyhow::Ok(())
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         }
     }
 
@@ -135,16 +140,22 @@ impl GitPanel {
         for receiver in receivers {
             let workspace = self.workspace.clone();
             cx.spawn(async move |_, cx| {
-                if let Err(error) = receiver.await?
-                    && let Some(workspace) = workspace.upgrade()
-                {
-                    cx.update(|cx| {
-                        show_error_toast(workspace, "add to .git/info/exclude", &error, cx);
-                    });
+                let result: anyhow::Result<()> = async {
+                    if let Err(error) = receiver.await?
+                        && let Some(workspace) = workspace.upgrade()
+                    {
+                        cx.update(|cx| {
+                            show_error_toast(workspace, "add to .git/info/exclude", &error, cx);
+                        });
+                    }
+                    anyhow::Ok(())
                 }
-                anyhow::Ok(())
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         }
     }
 

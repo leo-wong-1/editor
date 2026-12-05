@@ -7,7 +7,6 @@ use gpui::AsyncWindowContext;
 use gpui::Axis;
 use gpui::Entity;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use project::Project;
 use serde::Deserialize;
 use serde::Serialize;
@@ -182,18 +181,37 @@ impl SerializedPaneGroup {
                 Some((Member::Axis(PaneAxis::load(axis, members, flexes)), current_active_pane, items))
             }
             SerializedPaneGroup::Pane(serialized_pane) => {
-                let pane = workspace
+                let pane = match workspace
                     // lint: expect(module_cycle)
                     .update_in(cx, |workspace, window, cx| workspace.add_pane(window, cx).downgrade())
-                    .log_err()?;
+                {
+                    Ok(pane) => pane,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        return None;
+                    }
+                };
                 let active = serialized_pane.active;
-                let new_items = serialized_pane
+                let new_items = match serialized_pane
                     .deserialize_to(project, &pane, workspace.clone(), cx)
                     .await
                     .context("Could not deserialize pane)")
-                    .log_err()?;
+                {
+                    Ok(new_items) => new_items,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        return None;
+                    }
+                };
 
-                if pane.read_with(cx, |pane, _| pane.items_len() != 0).log_err()? {
+                let has_items = match pane.read_with(cx, |pane, _| pane.items_len() != 0) {
+                    Ok(has_items) => has_items,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        return None;
+                    }
+                };
+                if has_items {
                     let pane = pane.upgrade()?;
                     if serialized_pane.zoomed {
                         pane.update(cx, |pane, cx| pane.set_zoomed(true, cx));
@@ -201,10 +219,12 @@ impl SerializedPaneGroup {
                     Some((Member::Pane(pane.clone()), active.then_some(pane), new_items))
                 } else {
                     let pane = pane.upgrade()?;
-                    workspace
+                    if let Err(error) = workspace
                         // lint: expect(module_cycle)
                         .update_in(cx, |workspace, window, cx| workspace.force_remove_pane(&pane, None, window, cx))
-                        .log_err()?;
+                    {
+                        log::error!("{error:#}");
+                    }
                     None
                 }
             }
@@ -262,7 +282,13 @@ impl SerializedPane {
 
         let mut items = Vec::new();
         for item_handle in future::join_all(item_tasks).await {
-            let item_handle = item_handle.log_err();
+            let item_handle = match item_handle {
+                Ok(item_handle) => Some(item_handle),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
             items.push(item_handle.clone());
 
             if let Some(item_handle) = item_handle {

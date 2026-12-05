@@ -7,7 +7,6 @@ use gpui::Focusable as _;
 use gpui::Pixels;
 use gpui::Window;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use ui::font;
 
 use super::Event;
@@ -144,8 +143,12 @@ impl Workspace {
             dock.set_open(!was_visible, window, cx);
 
             if dock.active_panel().is_none() {
-                let Some(panel_ix) = dock.first_enabled_panel_idx(cx).log_with_level(log::Level::Info) else {
-                    return;
+                let panel_ix = match dock.first_enabled_panel_idx(cx) {
+                    Ok(panel_ix) => panel_ix,
+                    Err(error) => {
+                        log::info!("{error:#}");
+                        return;
+                    }
                 };
                 dock.activate_panel(panel_ix, window, cx);
             }

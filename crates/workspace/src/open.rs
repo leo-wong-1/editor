@@ -13,11 +13,9 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::PathPromptOptions;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
-use gpui_util::ResultExt as _;
 use path::rel_path::RelPath;
 use project::DirectoryLister;
 use project::Project;
@@ -195,26 +193,38 @@ impl Workspace {
                 let visible = match options.visible.as_ref().unwrap_or(&OpenVisible::None) {
                     OpenVisible::All => Some(true),
                     OpenVisible::None => Some(false),
-                    OpenVisible::OnlyFiles => match fs.metadata(abs_path).await.log_err() {
-                        Some(Some(metadata)) => Some(!metadata.is_dir),
-                        Some(None) => Some(true),
-                        None => None,
+                    OpenVisible::OnlyFiles => match fs.metadata(abs_path).await {
+                        Ok(Some(metadata)) => Some(!metadata.is_dir),
+                        Ok(None) => Some(true),
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            None
+                        }
                     },
-                    OpenVisible::OnlyDirectories => match fs.metadata(abs_path).await.log_err() {
-                        Some(Some(metadata)) => Some(metadata.is_dir),
-                        Some(None) => Some(false),
-                        None => None,
+                    OpenVisible::OnlyDirectories => match fs.metadata(abs_path).await {
+                        Ok(Some(metadata)) => Some(metadata.is_dir),
+                        Ok(None) => Some(false),
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            None
+                        }
                     },
                 };
                 let project_path = match visible {
-                    Some(visible) => match this
-                        .update(cx, |this, cx| {
-                            Workspace::project_path_for_path(this.project.clone(), abs_path, visible, cx)
-                        })
-                        .log_err()
-                    {
-                        Some(project_path) => project_path.await.log_err(),
-                        None => None,
+                    Some(visible) => match this.update(cx, |this, cx| {
+                        Workspace::project_path_for_path(this.project.clone(), abs_path, visible, cx)
+                    }) {
+                        Ok(project_path) => match project_path.await {
+                            Ok(project_path) => Some(project_path),
+                            Err(error) => {
+                                log::error!("{error:#}");
+                                None
+                            }
+                        },
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            None
+                        }
                     },
                     None => None,
                 };
@@ -260,7 +270,14 @@ impl Workspace {
             // Determine the winner using the fake/abstract FS metadata, not `Path::is_dir`.
             let mut winner: Option<(PathBuf, bool)> = None;
             for abs_path in caller_ordered_abs_paths.into_iter().rev() {
-                if let Some(Some(metadata)) = fs.metadata(&abs_path).await.log_err() {
+                let metadata = match fs.metadata(&abs_path).await {
+                    Ok(metadata) => metadata,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
+                if let Some(metadata) = metadata {
                     if !metadata.is_dir {
                         winner = Some((abs_path, false));
                         break;
@@ -308,7 +325,13 @@ impl Workspace {
                             worktree.root_entry()
                         } else {
                             winner_abs_path.strip_prefix(worktree_abs_path.as_ref()).ok().and_then(|relative_path| {
-                                let relative_path = RelPath::new(relative_path).log_err()?;
+                                let relative_path = match RelPath::new(relative_path) {
+                                    Ok(relative_path) => relative_path,
+                                    Err(error) => {
+                                        log::error!("{error:#}");
+                                        return None;
+                                    }
+                                };
                                 worktree.entry_for_path(&relative_path)
                             })
                         }?;
@@ -362,25 +385,40 @@ impl Workspace {
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            if let Some(paths) = paths.await.log_err().flatten() {
-                let results = this
-                    .update_in(cx, |this, window, cx| {
-                        this.open_paths(
-                            paths,
-                            OpenOptions { visible: Some(OpenVisible::All), ..Default::default() },
-                            None,
-                            window,
-                            cx,
-                        )
-                    })?
-                    .await;
-                for result in results.into_iter().flatten() {
-                    result.log_err();
+            let result = async {
+                let paths = match paths.await {
+                    Ok(paths) => paths,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
+                if let Some(paths) = paths {
+                    let results = this
+                        .update_in(cx, |this, window, cx| {
+                            this.open_paths(
+                                paths,
+                                OpenOptions { visible: Some(OpenVisible::All), ..Default::default() },
+                                None,
+                                window,
+                                cx,
+                            )
+                        })?
+                        .await;
+                    for result in results.into_iter().flatten() {
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
+                    }
                 }
+                anyhow::Ok(())
             }
-            anyhow::Ok(())
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
@@ -862,14 +900,20 @@ pub(super) fn prompt_and_open_paths(options: PathPromptOptions, create_new_windo
     } else {
         let task = Workspace::new_local(Vec::new(), None, None, OpenMode::Activate, cx);
         cx.spawn(async move |cx| {
-            let OpenResult { window, .. } = task.await?;
-            window.update(cx, |workspace, window, cx| {
-                window.activate_window();
-                prompt_for_open_path_and_open(workspace, options, create_new_window, window, cx);
-            })?;
-            anyhow::Ok(())
+            let result = async {
+                let OpenResult { window, .. } = task.await?;
+                window.update(cx, |workspace, window, cx| {
+                    window.activate_window();
+                    prompt_for_open_path_and_open(workspace, options, create_new_window, window, cx);
+                })?;
+                anyhow::Ok(())
+            }
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 }
 
@@ -883,23 +927,36 @@ pub fn prompt_for_open_path_and_open(
     let paths = workspace.prompt_for_open_path(options, DirectoryLister(workspace.project().clone()), window, cx);
     let workspace_window = window.window_handle().downcast::<Workspace>();
     cx.spawn_in(window, async move |this, cx| {
-        let Some(paths) = paths.await.log_err().flatten() else {
-            return;
+        let paths = match paths.await {
+            Ok(Some(paths)) => paths,
+            Ok(None) => return,
+            Err(error) => {
+                log::error!("{error:#}");
+                return;
+            }
         };
         if !create_new_window && let Some(handle) = workspace_window {
-            if let Some(task) = handle
+            match handle
                 .update(cx, |workspace, window, cx| workspace.open_project(paths, OpenMode::Activate, window, cx))
-                .log_err()
             {
-                task.await.log_err();
+                Ok(task) => {
+                    if let Err(error) = task.await {
+                        log::error!("{error:#}");
+                    }
+                }
+                Err(error) => log::error!("{error:#}"),
             }
             return;
         }
-        if let Some(task) = this
+        match this
             .update_in(cx, |this, window, cx| this.open_workspace_for_paths(OpenMode::NewWindow, paths, window, cx))
-            .log_err()
         {
-            task.await.log_err();
+            Ok(task) => {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            }
+            Err(error) => log::error!("{error:#}"),
         }
     })
     .detach();
@@ -1038,13 +1095,12 @@ pub fn open_paths(abs_paths: &[PathBuf], open_options: OpenOptions, cx: &mut App
                 })
                 .await;
 
-            if let Ok(ref result) = result {
-                result
-                    .window
-                    .update(cx, |_, window, _cx| {
-                        window.activate_window();
-                    })
-                    .log_err();
+            if let Ok(ref result) = result
+                && let Err(error) = result.window.update(cx, |_, window, _cx| {
+                    window.activate_window();
+                })
+            {
+                log::error!("{error:#}");
             }
 
             result

@@ -13,8 +13,6 @@ use gpui::Task;
 use gpui::UnderlineStyle;
 use gpui::Window;
 use gpui::px;
-use gpui_util::ResultExt as _;
-use gpui_util::TryFutureExt as _;
 use linkify::LinkFinder;
 use linkify::LinkKind;
 use lsp::LanguageServerId;
@@ -253,7 +251,13 @@ impl Editor {
         if let Some(definitions) = definitions {
             let workspace = self.workspace().map(|workspace| workspace.downgrade());
             cx.spawn_in(window, async move |editor, cx| {
-                let definitions = definitions.await.log_err().flatten().unwrap_or_default();
+                let definitions = match definitions.await {
+                    Ok(definitions) => definitions.unwrap_or_default(),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        Vec::default()
+                    }
+                };
                 editor
                     .update_in(cx, |editor, window, cx| {
                         if editor.workspace().map(|workspace| workspace.downgrade()) != workspace
@@ -293,8 +297,10 @@ impl Editor {
         // lint: expect(module_cycle)
         let navigation = self.navigate_to_hover_links(Some(kind), links, origin, split, window, cx);
         cx.spawn_in(window, async move |editor, cx| {
-            if navigation.await.log_err().unwrap_or(Navigated::No) == Navigated::Yes {
-                return;
+            match navigation.await {
+                Ok(Navigated::Yes) => return,
+                Ok(Navigated::No) => {}
+                Err(error) => log::error!("{error:#}"),
             }
             let fallback = editor
                 .update_in(cx, |editor, window, cx| {
@@ -303,8 +309,10 @@ impl Editor {
                 })
                 .ok()
                 .flatten();
-            if let Some(fallback) = fallback {
-                fallback.await.log_err();
+            if let Some(fallback) = fallback
+                && let Err(error) = fallback.await
+            {
+                log::error!("{error:#}");
             }
         })
         .detach();
@@ -382,7 +390,7 @@ pub(crate) fn show_link_definition(
     hovered_link_state.last_trigger_point = trigger_point.clone();
 
     hovered_link_state.task = Some(cx.spawn_in(window, async move |this, cx| {
-        async move {
+        let result = async move {
             // LSP document links take priority since the server declares the clickable ranges. `LspStore` dedupes
             // resolution, so this only waits for the cached entry or the in-flight task.
             let resolved_document_links =
@@ -521,8 +529,14 @@ pub(crate) fn show_link_definition(
 
             anyhow::Ok(())
         }
-        .log_err()
-        .await
+        .await;
+        match result {
+            Ok(()) => Some(()),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        }
     }));
 
     editor.hovered_link_state = Some(hovered_link_state);
@@ -652,19 +666,19 @@ impl ResolvedFileTarget {
         if let Some(row) = self.row {
             let col = self.column.unwrap_or(0);
             if let Some(active_editor) = item.downcast::<Editor>() {
-                active_editor
-                    .downgrade()
-                    .update_in(cx, |editor, window, cx| {
-                        let row = row.saturating_sub(1);
-                        let col = col.saturating_sub(1);
-                        let Some(buffer) = editor.buffer().read(cx).as_singleton() else {
-                            return;
-                        };
-                        let point = buffer.read(cx).snapshot().point_from_external_input(row, col);
-                        // lint: expect(module_cycle)
-                        editor.go_to_singleton_buffer_point_silently(point, window, cx);
-                    })
-                    .log_err();
+                let result = active_editor.downgrade().update_in(cx, |editor, window, cx| {
+                    let row = row.saturating_sub(1);
+                    let col = col.saturating_sub(1);
+                    let Some(buffer) = editor.buffer().read(cx).as_singleton() else {
+                        return;
+                    };
+                    let point = buffer.read(cx).snapshot().point_from_external_input(row, col);
+                    // lint: expect(module_cycle)
+                    editor.go_to_singleton_buffer_point_silently(point, window, cx);
+                });
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             }
         }
     }

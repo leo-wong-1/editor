@@ -688,7 +688,6 @@ mod element {
     use gpui::px;
     use gpui::relative;
     use gpui::size;
-    use gpui_util::ResultExt as _;
     use parking_lot::Mutex;
     use smallvec::SmallVec;
 
@@ -854,7 +853,9 @@ mod element {
                 proposed_current_pixel_change -= current_pixel_change;
             }
 
-            workspace.update(cx, |this, cx| this.serialize_workspace(window, cx)).log_err();
+            if let Err(error) = workspace.update(cx, |this, cx| this.serialize_workspace(window, cx)) {
+                log::error!("{error:#}");
+            }
             cx.stop_propagation();
             window.refresh();
         }
@@ -1024,7 +1025,11 @@ mod element {
                                 if e.click_count >= 2 {
                                     let mut borrow = flexes.lock();
                                     *borrow = vec![1.; borrow.len()];
-                                    workspace.update(cx, |this, cx| this.serialize_workspace(window, cx)).log_err();
+                                    if let Err(error) =
+                                        workspace.update(cx, |this, cx| this.serialize_workspace(window, cx))
+                                    {
+                                        log::error!("{error:#}");
+                                    }
 
                                     window.refresh();
                                 }

@@ -50,12 +50,10 @@ use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::Capability;
 use language::DiskState;
@@ -268,7 +266,13 @@ pub(crate) fn open_file_in_project(
     let project_path = project_file_path(workspace.read(cx).project(), repository, repo_path, cx);
     workspace.update(cx, |workspace, cx| {
         if let Some(project_path) = project_path {
-            workspace.open_path_preview(project_path, None, true, false, true, window, cx).detach_and_log_err(cx);
+            let task = workspace.open_path_preview(project_path, None, true, false, true, window, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         } else {
             let message = project_file_not_found_message(repo_path);
             workspace.show_toast(Toast::new(NotificationId::unique::<ProjectFileNotFound>(), message), cx);
@@ -327,69 +331,83 @@ pub(crate) fn open_commit_file(
 ) {
     window
         .spawn(cx, async move |cx| {
-            let workspace = workspace.upgrade().context("workspace dropped")?;
-            let activated = workspace.update_in(cx, |workspace, window, cx| {
-                workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
-                activate_commit_file_tab(workspace, &repository, &sha, &repo_path, file_diff, window, cx)
-            })?;
-            if activated {
-                return Ok(());
-            }
-            let Some(file) = commit_diff.files.iter().find(|file| file.path == repo_path) else {
-                return Ok(());
-            };
-            if file.is_binary && !file_diff {
-                return Ok(());
-            }
-            let (project, language_registry) = workspace.read_with(cx, |workspace, cx| {
-                let project = workspace.project().clone();
-                let language_registry = Arc::clone(project.read(cx).languages());
-                (project, language_registry)
-            });
-            let loaded = load_commit_file(file, &sha, &repository, &project, &language_registry, cx.clone()).await?;
-            cx.update(|window, cx| {
-                let semantics_provider: Rc<dyn SemanticsProvider> =
-                    Rc::new(RevisionSemanticsProvider::new(project.downgrade(), repository.downgrade()));
-                let pane = workspace.read(cx).git_history_pane().clone();
-                // `open_or_focus_commit_file` checks for a tab opened meanwhile itself.
-                if file_diff {
-                    let source = CommitFileSource { sha, diff_stat: file_diff_stats(file) };
-                    let file_diff = SoloDiffView::open_or_focus_commit_file(
-                        source,
-                        repository,
-                        repo_path,
-                        loaded.buffer,
-                        loaded.buffer_diff,
-                        semantics_provider,
-                        pane,
-                        workspace,
-                        window,
-                        cx,
-                    );
-                    window.focus(&file_diff.focus_handle(cx), cx);
-                } else {
-                    workspace.update(cx, |workspace, cx| {
-                        if activate_revision_tab(workspace, repository.read(cx).id, &sha, &repo_path, false, window, cx)
-                        {
-                            return;
-                        }
-                        let offset = first_change_offset(&loaded.buffer, &loaded.buffer_diff, cx);
-                        Editor::open_buffer_in_workspace(
-                            workspace,
+            let result: Result<()> = async {
+                let workspace = workspace.upgrade().context("workspace dropped")?;
+                let activated = workspace.update_in(cx, |workspace, window, cx| {
+                    workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
+                    activate_commit_file_tab(workspace, &repository, &sha, &repo_path, file_diff, window, cx)
+                })?;
+                if activated {
+                    return Ok(());
+                }
+                let Some(file) = commit_diff.files.iter().find(|file| file.path == repo_path) else {
+                    return Ok(());
+                };
+                if file.is_binary && !file_diff {
+                    return Ok(());
+                }
+                let (project, language_registry) = workspace.read_with(cx, |workspace, cx| {
+                    let project = workspace.project().clone();
+                    let language_registry = Arc::clone(project.read(cx).languages());
+                    (project, language_registry)
+                });
+                let loaded =
+                    load_commit_file(file, &sha, &repository, &project, &language_registry, cx.clone()).await?;
+                cx.update(|window, cx| {
+                    let semantics_provider: Rc<dyn SemanticsProvider> =
+                        Rc::new(RevisionSemanticsProvider::new(project.downgrade(), repository.downgrade()));
+                    let pane = workspace.read(cx).git_history_pane().clone();
+                    // `open_or_focus_commit_file` checks for a tab opened meanwhile itself.
+                    if file_diff {
+                        let source = CommitFileSource { sha, diff_stat: file_diff_stats(file) };
+                        let file_diff = SoloDiffView::open_or_focus_commit_file(
+                            source,
+                            repository,
+                            repo_path,
                             loaded.buffer,
-                            vec![offset..offset],
-                            None,
-                            false,
-                            &pane,
-                            Some(semantics_provider),
+                            loaded.buffer_diff,
+                            semantics_provider,
+                            pane,
+                            workspace,
                             window,
                             cx,
                         );
-                    });
-                }
-            })
+                        window.focus(&file_diff.focus_handle(cx), cx);
+                    } else {
+                        workspace.update(cx, |workspace, cx| {
+                            if activate_revision_tab(
+                                workspace,
+                                repository.read(cx).id,
+                                &sha,
+                                &repo_path,
+                                false,
+                                window,
+                                cx,
+                            ) {
+                                return;
+                            }
+                            let offset = first_change_offset(&loaded.buffer, &loaded.buffer_diff, cx);
+                            Editor::open_buffer_in_workspace(
+                                workspace,
+                                loaded.buffer,
+                                vec![offset..offset],
+                                None,
+                                false,
+                                &pane,
+                                Some(semantics_provider),
+                                window,
+                                cx,
+                            );
+                        });
+                    }
+                })
+            }
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
 }
 
 /// Brings forward the revision tab, or the file diff for `file_diff`, already
@@ -505,9 +523,11 @@ impl Addon for CommitDiffAddon {
                     ContextMenuEntry::new(REVEAL_FILE_IN_PROJECT)
                         .action(Box::new(RevealInProjectPanel::default()))
                         .handler(move |window, cx| {
-                            commit_view
-                                .update(cx, |view, cx| view.reveal_file_in_project(&repo_path, window, cx))
-                                .log_err();
+                            if let Err(error) =
+                                commit_view.update(cx, |view, cx| view.reveal_file_in_project(&repo_path, window, cx))
+                            {
+                                log::error!("{error:#}");
+                            }
                         })
                 })
                 .into_iter()
@@ -610,47 +630,67 @@ impl CommitView {
                         }),
                     };
                     let (commit_diff, commit_details) = futures::join!(commit_diff, commit_details);
-                    let commit_diff = commit_diff.log_err()?;
-                    let commit_details = commit_details.log_err()?;
+                    let commit_diff = match commit_diff {
+                        Ok(commit_diff) => commit_diff,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            return None;
+                        }
+                    };
+                    let commit_details = match commit_details {
+                        Ok(commit_details) => commit_details,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            return None;
+                        }
+                    };
                     let first_file = scroll_to.as_ref().map(|(repo_path, _)| repo_path.clone());
-                    workspace
-                        .update_in(cx, |workspace, window, cx| {
-                            let project = workspace.project().clone();
-                            let workspace_entity = cx.entity();
-                            let workspace_handle = cx.weak_entity();
-                            cx.new(|cx| {
-                                CommitView::new(
-                                    commit_details,
-                                    commit_diff,
-                                    repo,
-                                    project,
-                                    workspace_entity,
-                                    workspace_handle,
-                                    stash,
-                                    file_filter,
-                                    first_file,
-                                    window,
-                                    cx,
-                                )
-                            })
+                    let result = workspace.update_in(cx, |workspace, window, cx| {
+                        let project = workspace.project().clone();
+                        let workspace_entity = cx.entity();
+                        let workspace_handle = cx.weak_entity();
+                        cx.new(|cx| {
+                            CommitView::new(
+                                commit_details,
+                                commit_diff,
+                                repo,
+                                project,
+                                workspace_entity,
+                                workspace_handle,
+                                stash,
+                                file_filter,
+                                first_file,
+                                window,
+                                cx,
+                            )
                         })
-                        .log_err()?
+                    });
+                    match result {
+                        Ok(commit_view) => commit_view,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            return None;
+                        }
+                    }
                 };
-                workspace
-                    .update_in(cx, |workspace, window, cx| {
-                        Self::show_tab(&commit_view, workspace, window, cx);
-                        workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
-                    })
-                    .log_err()?;
+                if let Err(error) = workspace.update_in(cx, |workspace, window, cx| {
+                    Self::show_tab(&commit_view, workspace, window, cx);
+                    workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
+                }) {
+                    log::error!("{error:#}");
+                    return None;
+                }
                 if let Some((repo_path, focus_sidebar)) = scroll_to {
                     let ready = commit_view.update(cx, |view, cx| view.file_ready(&repo_path, cx));
                     ready.await.ok();
-                    cx.update(|window, cx| {
+                    if let Err(error) = cx.update(|window, cx| {
                         let details = commit_view.read(cx).details.clone();
                         details.update(cx, |details, cx| details.reveal_file(&repo_path, cx));
                         Self::scroll_to_file(&commit_view, &repo_path, focus_sidebar, window, cx);
-                    })
-                    .log_err()?;
+                    }) {
+                        log::error!("{error:#}");
+                        return None;
+                    }
                 }
                 Some(())
             })
@@ -927,6 +967,7 @@ impl CommitView {
                                     let file_filter = file_filter.clone();
                                     window
                                         .spawn(cx, async move |cx| {
+                                            let result: Result<()> = async {
                                             fetch.await?;
                                             cx.update(|window, cx| {
                                                 Self::open_with_options(
@@ -942,8 +983,13 @@ impl CommitView {
                                                     cx,
                                                 );
                                             })
+                                            }
+                                            .await;
+                                            if let Err(error) = result {
+                                                log::error!("{error:#}");
+                                            }
                                         })
-                                        .detach_and_log_err(cx);
+                                        .detach();
                                 }),
                         )
                     })

@@ -52,7 +52,6 @@ use gpui::actions;
 use gpui::anchored;
 use gpui::deferred;
 use gpui::div;
-use gpui_util::ResultExt as _;
 use project::Project;
 use project::search::SearchQuery;
 use task::SpawnInTerminal;
@@ -598,10 +597,13 @@ impl TerminalView {
     }
 
     fn send_keystroke(&mut self, text: &SendKeystroke, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(keystroke) = Keystroke::parse(&text.0).log_err() {
-            self.clear_bell(cx);
-            self.blink_manager.update(cx, BlinkManager::pause_blinking);
-            self.process_keystroke(&keystroke, cx);
+        match Keystroke::parse(&text.0) {
+            Ok(keystroke) => {
+                self.clear_bell(cx);
+                self.blink_manager.update(cx, BlinkManager::pause_blinking);
+                self.process_keystroke(&keystroke, cx);
+            }
+            Err(error) => log::error!("{error:#}"),
         }
     }
 
@@ -1132,8 +1134,12 @@ impl Item for TerminalView {
                                 return;
                             };
 
-                            let Some(new_pane) = new_pane.log_err() else {
-                                return;
+                            let new_pane = match new_pane {
+                                Ok(new_pane) => new_pane,
+                                Err(error) => {
+                                    log::error!("{error:#}");
+                                    return;
+                                }
                             };
 
                             workspace::move_item(

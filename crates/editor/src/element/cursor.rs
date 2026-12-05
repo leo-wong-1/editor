@@ -27,7 +27,6 @@ use gpui::outline;
 use gpui::point;
 use gpui::px;
 use gpui::size;
-use gpui_util::ResultExt as _;
 use multi_buffer::ToOffset as _;
 use multi_buffer::ToPoint;
 use rustc_hash::FxHashMap;
@@ -566,7 +565,10 @@ impl CursorLayout {
         }
 
         if let Some(block_text) = &self.block_text {
-            block_text.paint(self.origin + origin, self.line_height, TextAlign::Left, None, window, cx).log_err();
+            let result = block_text.paint(self.origin + origin, self.line_height, TextAlign::Left, None, window, cx);
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         }
     }
 }

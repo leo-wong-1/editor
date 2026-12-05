@@ -43,13 +43,11 @@ use gpui::RenderOnce;
 use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use icons::SvgIcon;
 use notifications::status_toast::StatusToast;
 use project::git_store::Repository;
@@ -174,7 +172,13 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
 
     workspace_actions.register_action(|workspace, action: &git::OpenWorktreeInNewWindow, window, cx| {
         let path = action.path.clone();
-        workspace.open_workspace_for_paths(OpenMode::NewWindow, vec![path], window, cx).detach_and_log_err(cx);
+        let task = workspace.open_workspace_for_paths(OpenMode::NewWindow, vec![path], window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
 
     workspace_actions.register_action(|workspace, _: &git::Fetch, window, cx| {
@@ -497,12 +501,12 @@ impl CreateTagModal {
         cx.spawn(async move |_, cx| {
             repo.update(cx, |repo, _| repo.create_tag(&tag_name, commit)).await??;
 
-            workspace
-                .update(cx, |workspace, cx| {
-                    let toast = StatusToast::new(success_message, cx, |this, _| this);
-                    workspace.toggle_status_toast(toast, cx);
-                })
-                .log_err();
+            if let Err(error) = workspace.update(cx, |workspace, cx| {
+                let toast = StatusToast::new(success_message, cx, |this, _| this);
+                workspace.toggle_status_toast(toast, cx);
+            }) {
+                log::error!("{error:#}");
+            }
             Ok(())
         })
         .detach_and_prompt_err("Failed to create tag", window, cx, |error| Some(error.to_string()));
@@ -608,12 +612,12 @@ pub(crate) fn delete_tag(
         .spawn(cx, async move |cx| {
             repo.update(cx, |repo, _| repo.delete_tag(tag_name.to_string())).await??;
 
-            workspace
-                .update(cx, |workspace, cx| {
-                    let toast = StatusToast::new(format!("Deleted tag \"{tag_name}\""), cx, |this, _| this);
-                    workspace.toggle_status_toast(toast, cx);
-                })
-                .log_err();
+            if let Err(error) = workspace.update(cx, |workspace, cx| {
+                let toast = StatusToast::new(format!("Deleted tag \"{tag_name}\""), cx, |this, _| this);
+                workspace.toggle_status_toast(toast, cx);
+            }) {
+                log::error!("{error:#}");
+            }
             anyhow::Ok(())
         })
         .detach_and_prompt_err("Failed to delete tag", window, cx, |error| Some(error.to_string()));

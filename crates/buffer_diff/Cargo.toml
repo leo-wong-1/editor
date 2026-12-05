@@ -10,7 +10,6 @@ path = "src/buffer_diff.rs"
 [dependencies]
 clock.workspace = true
 gpui.workspace = true
-gpui_util.workspace = true
 imara-diff.workspace = true
 language.workspace = true
 log.workspace = true

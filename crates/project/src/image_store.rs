@@ -19,7 +19,6 @@ use gpui::EventEmitter;
 use gpui::Img;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use image::ExtendedColorType;
 use image::GenericImageView as _;
 pub use image::ImageFormat as RasterImageFormat;
@@ -208,14 +207,21 @@ impl ImageItem {
 
         let content = local_file.load_bytes(cx);
         self.reload_task = Some(cx.spawn(async move |this, cx| {
-            if let Some(image) =
-                content.await.context("Failed to load image content").and_then(create_gpui_image).log_err()
-            {
-                this.update(cx, |this, cx| {
+            let image = match content.await.context("Failed to load image content").and_then(create_gpui_image) {
+                Ok(image) => Some(image),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
+            if let Some(image) = image {
+                let result = this.update(cx, |this, cx| {
                     this.image = image;
                     cx.emit(ImageItemEvent::Reloaded);
-                })
-                .log_err();
+                });
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             }
             _ = tx.send(());
         }));

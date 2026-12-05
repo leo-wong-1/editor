@@ -39,7 +39,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use markdown::Markdown;
 use markdown::MarkdownElement;
 use markdown::MarkdownStyle;
@@ -282,7 +281,7 @@ impl LanguageServerPrompt {
     }
 
     async fn select_option(this: Entity<Self>, ix: usize, cx: &mut AsyncWindowContext) {
-        async move {
+        let result = async move {
             let potential_future = this.update(cx, |this, _| this.request.take().map(|request| request.respond(ix)));
 
             potential_future.context("Response already sent")?.await.context("Stream already closed")?;
@@ -293,8 +292,10 @@ impl LanguageServerPrompt {
 
             anyhow::Ok(())
         }
-        .await
-        .log_err();
+        .await;
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     }
 
     fn dismiss_notification(&mut self, cx: &mut Context<Self>) {

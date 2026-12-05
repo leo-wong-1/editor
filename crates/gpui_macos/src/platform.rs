@@ -38,7 +38,6 @@ use gpui::Result;
 use gpui::SystemMenuType;
 use gpui::WindowAppearance;
 use gpui::WindowParams;
-use gpui_util::ResultExt as _;
 use gpui_util::new_std_command;
 use itertools::Itertools as _;
 use objc2::ClassType as _;
@@ -763,7 +762,11 @@ impl Platform for MacPlatform {
             .background_executor
             .spawn(async move {
                 #[allow(clippy::disallowed_methods, reason = "running on a background thread, so blocking is fine")]
-                new_std_command("open").arg("--").arg(path).status().context("invoking open command").log_err();
+                if let Err(error) =
+                    new_std_command("open").arg("--").arg(path).status().context("invoking open command")
+                {
+                    log::error!("{error:#}");
+                }
             })
             .detach();
     }

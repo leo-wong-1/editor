@@ -5,7 +5,6 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Result;
-use gpui_util::ResultExt as _;
 
 use super::Stateful;
 use super::StatefulInteractiveElement;
@@ -326,16 +325,16 @@ impl Element for Img {
                 }
                 let new_bounds = contain_bounds(bounds, data.size(layout_state.frame_index));
                 let corner_radii = style.corner_radii.to_pixels(window.rem_size());
-                window
-                    .paint_image(
-                        bounds,
-                        new_bounds,
-                        corner_radii,
-                        &data,
-                        layout_state.frame_index,
-                        self.style.grayscale,
-                    )
-                    .log_err();
+                if let Err(error) = window.paint_image(
+                    bounds,
+                    new_bounds,
+                    corner_radii,
+                    &data,
+                    layout_state.frame_index,
+                    self.style.grayscale,
+                ) {
+                    log::error!("{error:#}");
+                }
             } else if let Some(replacement) = &mut layout_state.replacement {
                 replacement.paint(window, cx);
             }

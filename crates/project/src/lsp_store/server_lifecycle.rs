@@ -25,7 +25,6 @@ use gpui::PromptLevel;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::BinaryStatus;
 use language::Buffer;
@@ -481,7 +480,7 @@ impl LocalLspStore {
                         this.update(cx, |this, cx| {
                             adapter.process_diagnostics(&mut params, server_id);
 
-                            this.merge_lsp_diagnostics(
+                            if let Err(error) = this.merge_lsp_diagnostics(
                                 DiagnosticSourceKind::Pushed,
                                 vec![DocumentDiagnosticsUpdate {
                                     server_id,
@@ -492,8 +491,9 @@ impl LocalLspStore {
                                 }],
                                 |_, diagnostic, _cx| diagnostic.source_kind == DiagnosticSourceKind::Pulled,
                                 cx,
-                            )
-                            .log_err();
+                            ) {
+                                log::error!("{error:#}");
+                            }
                         });
                     }
                 }
@@ -913,7 +913,7 @@ impl LocalLspStore {
             if other_adapter.name() == adapter.name() {
                 continue;
             }
-            if let Some(target_config) = Arc::clone(&other_adapter)
+            let target_config = Arc::clone(&other_adapter)
                 .additional_initialization_options(adapter.name(), delegate)
                 .await
                 .with_context(|| {
@@ -922,10 +922,15 @@ impl LocalLspStore {
                         adapter.name(),
                         other_adapter.name()
                     )
-                })
-                .log_err()
-                .flatten()
-            {
+                });
+            let target_config = match target_config {
+                Ok(target_config) => target_config,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
+            if let Some(target_config) = target_config {
                 union_json_value_into(
                     target_config,
                     initialization_config.get_or_insert_with(|| serde_json::json!({})),
@@ -948,7 +953,7 @@ impl LocalLspStore {
             if other_adapter.name() == adapter.name() {
                 continue;
             }
-            if let Some(target_config) = Arc::clone(&other_adapter)
+            let target_config = Arc::clone(&other_adapter)
                 .additional_workspace_configuration(adapter.name(), delegate, cx)
                 .await
                 .with_context(|| {
@@ -957,10 +962,15 @@ impl LocalLspStore {
                         adapter.name(),
                         other_adapter.name()
                     )
-                })
-                .log_err()
-                .flatten()
-            {
+                });
+            let target_config = match target_config {
+                Ok(target_config) => target_config,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
+            if let Some(target_config) = target_config {
                 union_json_value_into(target_config, &mut workspace_config);
             }
         }

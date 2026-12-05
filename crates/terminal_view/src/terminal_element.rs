@@ -53,7 +53,6 @@ use gpui::point;
 use gpui::px;
 use gpui::relative;
 use gpui::size;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::CursorShape as EditorCursorShape;
 use rustc_hash::FxHashMap;
@@ -189,7 +188,7 @@ impl BatchedTextRun {
             origin.y + self.start_point.line as f32 * dimensions.line_height,
         );
 
-        window
+        if let Err(error) = window
             .text_system()
             .shape_line(
                 self.text.as_str().into(),
@@ -198,7 +197,9 @@ impl BatchedTextRun {
                 Some(dimensions.cell_width),
             )
             .paint(pos, dimensions.line_height, gpui::TextAlign::Left, None, window, cx)
-            .log_err();
+        {
+            log::error!("{error:#}");
+        }
     }
 }
 
@@ -1395,9 +1396,16 @@ impl Element for TerminalElement {
                         Bounds::new(ime_position, size(shaped_line.width, layout.dimensions.line_height));
                     window.paint_quad(fill(ime_background_bounds, layout.background_color));
 
-                    shaped_line
-                        .paint(ime_position, layout.dimensions.line_height, gpui::TextAlign::Left, None, window, cx)
-                        .log_err();
+                    if let Err(error) = shaped_line.paint(
+                        ime_position,
+                        layout.dimensions.line_height,
+                        gpui::TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    ) {
+                        log::error!("{error:#}");
+                    }
                 }
 
                 if self.cursor_visible

@@ -21,7 +21,6 @@ use gpui::Task;
 use gpui::TouchPhase;
 use gpui::Window;
 use gpui::point;
-use gpui_util::ResultExt as _;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToPoint as _;
@@ -438,12 +437,13 @@ impl ScrollManager {
         if cx.default_global::<ScrollbarAutoHide>().should_hide() {
             self.hide_scrollbar_task = Some(cx.spawn_in(window, async move |editor, cx| {
                 cx.background_executor().timer(SCROLLBAR_SHOW_INTERVAL).await;
-                editor
-                    .update(cx, |editor, cx| {
-                        editor.scroll_manager.show_scrollbars = false;
-                        cx.notify();
-                    })
-                    .log_err();
+                let result = editor.update(cx, |editor, cx| {
+                    editor.scroll_manager.show_scrollbars = false;
+                    cx.notify();
+                });
+                if let Err(error) = result {
+                    log::error!("{error:#}");
+                }
             }));
         } else {
             self.hide_scrollbar_task = None;

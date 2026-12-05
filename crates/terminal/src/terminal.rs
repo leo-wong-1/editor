@@ -67,7 +67,6 @@ use gpui::Window;
 use gpui::actions;
 use gpui::black;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use log::trace;
 use mappings::mouse::alt_scroll;
@@ -2237,8 +2236,10 @@ struct SubprocessHandle {
 
 impl SubprocessHandle {
     fn kill(&self) {
-        if let Some(child) = self.child.lock().as_mut() {
-            child.kill().log_err();
+        if let Some(child) = self.child.lock().as_mut()
+            && let Err(error) = child.kill()
+        {
+            log::error!("{error:#}");
         }
     }
 }

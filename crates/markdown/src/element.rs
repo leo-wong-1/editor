@@ -85,7 +85,6 @@ use super::Rc;
 use super::RenderBlock;
 use super::RenderedMarkdown;
 use super::RenderedText;
-use super::ResultExt as _;
 use super::ScrollAxes;
 use super::ScrollHandle;
 use super::Scrollbars;
@@ -532,7 +531,9 @@ impl MarkdownElement {
         window.on_mouse_event({
             let markdown = self.renderer.markdown.downgrade();
             move |event, phase, window, cx| {
-                markdown.update(cx, |markdown, cx| f(markdown, event, phase, window, cx)).log_err();
+                if let Err(error) = markdown.update(cx, |markdown, cx| f(markdown, event, phase, window, cx)) {
+                    log::error!("{error:#}");
+                }
             }
         });
     }

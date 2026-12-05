@@ -36,7 +36,6 @@ use gpui::AppContext as _;
 use gpui::AsyncApp;
 use gpui::Entity;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::BufferSnapshot;
 use path::rel_path::RelPath;
@@ -422,8 +421,9 @@ impl Search {
                             find_all_matches_tx.send((entryless_buffer, MatchPositionHint::default())).await?;
                         }
                     }
-                    if let Some(buffer) = buffer.log_err() {
-                        find_all_matches_tx.send((buffer, line_hint)).await?;
+                    match buffer {
+                        Ok(buffer) => find_all_matches_tx.send((buffer, line_hint)).await?,
+                        Err(error) => log::error!("{error:#}"),
                     }
                 }
             }
@@ -632,8 +632,12 @@ impl RequestHandler<'_> {
         async move {
             let abs_path = entry.worktree_root.join(entry.path.path.as_std_path());
             let fs = self.fs.context("no filesystem for an open-buffers-only search")?;
-            let Some(mut file) = fs.open_sync(&abs_path).log_err() else {
-                return anyhow::Ok(());
+            let mut file = match fs.open_sync(&abs_path) {
+                Ok(file) => file,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return anyhow::Ok(());
+                }
             };
 
             let mut file_start = Vec::with_capacity(8 * 1024);

@@ -26,10 +26,8 @@ use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use project::Project;
 use project::git_store::Repository;
 use rustc_hash::FxHashSet;
@@ -244,7 +242,12 @@ impl Render for WorktreeFetchFailedToast {
                                     RemoteBranchFetchMode::UseLocal,
                                     cx,
                                 );
-                                task.detach_and_log_err(cx);
+                                cx.spawn(async move |_, _| {
+                                    if let Err(error) = task.await {
+                                        log::error!("{error:#}");
+                                    }
+                                })
+                                .detach();
                             });
                         }
                     })),
@@ -492,7 +495,12 @@ pub fn handle_create_worktree(
         RemoteBranchFetchMode::Fetch,
         cx,
     );
-    task.detach_and_log_err(cx);
+    cx.spawn(async move |_, _| {
+        if let Err(error) = task.await {
+            log::error!("{error:#}");
+        }
+    })
+    .detach();
 }
 
 fn create_worktree_workspace_inner(
@@ -510,7 +518,7 @@ fn create_worktree_workspace_inner(
     }
 
     // A concurrent creation is a hard error here; [`handle_create_worktree`] swallows
-    // it via `detach_and_log_err`.
+    // it by logging the error.
     if workspace.active_worktree_creation().label.is_some() {
         return Task::ready(Err(anyhow!("A worktree creation is already in progress")));
     }
@@ -631,9 +639,11 @@ pub fn handle_switch_worktree(
                 .ok();
         }
 
-        result
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 async fn do_create_worktree(
@@ -664,7 +674,7 @@ async fn do_create_worktree(
                 }
             }
             Ok(Err(err)) => {
-                Err::<(), _>(err).log_err();
+                log::error!("{err:#}");
             }
             Err(_) => {}
         }
@@ -792,8 +802,10 @@ async fn open_worktree_workspace(
 
     let panels_task = new_workspace.update(cx, |workspace, _cx| workspace.take_panels_task());
 
-    if let Some(task) = panels_task {
-        task.await.log_err();
+    if let Some(task) = panels_task
+        && let Err(error) = task.await
+    {
+        log::error!("{error:#}");
     }
 
     new_workspace.update(cx, |workspace, cx| workspace.project().read(cx).wait_for_initial_scan(cx)).await;
@@ -876,17 +888,25 @@ async fn open_worktree_workspace(
                         cx,
                     );
                     cx.spawn_in(window, async move |workspace, cx| {
-                        for item in open_task.await.into_iter().flatten() {
-                            item.log_err();
+                        let result: anyhow::Result<()> = async {
+                            for item in open_task.await.into_iter().flatten() {
+                                if let Err(error) = item {
+                                    log::error!("{error:#}");
+                                }
+                            }
+                            if should_focus_center {
+                                workspace.update_in(cx, |workspace, window, cx| {
+                                    workspace.focus_center_pane(window, cx);
+                                })?;
+                            }
+                            anyhow::Ok(())
                         }
-                        if should_focus_center {
-                            workspace.update_in(cx, |workspace, window, cx| {
-                                workspace.focus_center_pane(window, cx);
-                            })?;
+                        .await;
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
                         }
-                        anyhow::Ok(())
                     })
-                    .detach_and_log_err(cx);
+                    .detach();
                 }
             });
         })?;

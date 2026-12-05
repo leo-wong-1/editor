@@ -13,7 +13,6 @@ use gpui::AsyncApp;
 use gpui::Entity;
 use gpui::FluentBuilder as _;
 use gpui::SharedString;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::BufferSnapshot;
 use language::CachedLspAdapter;
@@ -1708,7 +1707,7 @@ impl LspCommand for InlayHints {
                     ResolveState::Resolved
                 };
                 let (position, bias) = InlayHints::hint_position_and_bias(&lsp_hint, &snapshot);
-                InlayHints::lsp_to_project_hint(
+                let hint = InlayHints::lsp_to_project_hint(
                     lsp_hint,
                     snapshot.anchor_at(position, bias),
                     &snapshot,
@@ -1716,8 +1715,14 @@ impl LspCommand for InlayHints {
                     resolve_state,
                     force_no_type_left_padding,
                 )
-                .context("lsp to project inlay hint conversion")
-                .log_err()
+                .context("lsp to project inlay hint conversion");
+                match hint {
+                    Ok(hint) => Some(hint),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                }
             })
             .collect();
 

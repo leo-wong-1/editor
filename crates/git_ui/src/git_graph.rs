@@ -75,7 +75,6 @@ use gpui::point;
 use gpui::px;
 use gpui::relative;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use indexmap::IndexSet;
 use language::LanguageRegistry;
 use project::ProjectPath;
@@ -1168,7 +1167,9 @@ impl GitGraph {
         };
         let rescan = workspace.read(cx).project().read(cx).worktree_store().read(cx).rescan_worktrees(cx);
         self.refresh_task = Some(cx.spawn(async move |this, cx| {
-            rescan.await.log_err();
+            if let Err(error) = rescan.await {
+                log::error!("{error:#}");
+            }
             this.update(cx, |this, cx| {
                 if let Some(repository) = this.get_repository(cx) {
                     let data_source = this.data_source();

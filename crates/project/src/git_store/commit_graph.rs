@@ -28,7 +28,6 @@ use gpui::Context;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use rustc_hash::FxHashMap;
 
 use super::Repository;
@@ -104,7 +103,9 @@ impl Repository {
 
             match repo_state {
                 Ok(RepositoryState { backend, .. }) => {
-                    backend.search_commits(log_source, search_args, request_tx).await.log_err();
+                    if let Err(error) = backend.search_commits(log_source, search_args, request_tx).await {
+                        log::error!("{error:#}");
+                    }
                 }
 
                 Err(error) => {
@@ -135,32 +136,33 @@ impl Repository {
                     Err(e) => Err(SharedString::from(e)),
                 };
 
-                repository
-                    .update(cx, |repository, cx| {
-                        if let Some(data) = repository.initial_graph_data.get_mut(&(log_source.clone(), log_order)) {
-                            match &result {
-                                Ok(()) => {
-                                    cx.emit(RepositoryEvent::GraphEvent(
-                                        (log_source.clone(), log_order),
-                                        GitGraphEvent::FullyLoaded,
-                                    ));
-                                }
-                                Err(fetch_task_error) => {
-                                    data.subscribers
-                                        .retain(|sender| sender.try_send(Err(fetch_task_error.clone())).is_ok());
-                                    data.error = Some(fetch_task_error.clone());
-                                    cx.emit(RepositoryEvent::GraphEvent(
-                                        (log_source.clone(), log_order),
-                                        GitGraphEvent::LoadingError,
-                                    ));
-                                }
+                let update_result = repository.update(cx, |repository, cx| {
+                    if let Some(data) = repository.initial_graph_data.get_mut(&(log_source.clone(), log_order)) {
+                        match &result {
+                            Ok(()) => {
+                                cx.emit(RepositoryEvent::GraphEvent(
+                                    (log_source.clone(), log_order),
+                                    GitGraphEvent::FullyLoaded,
+                                ));
                             }
-                            data.subscribers.clear();
-                        } else {
-                            log::error!("This task would be dropped if this entry doesn't exist");
+                            Err(fetch_task_error) => {
+                                data.subscribers
+                                    .retain(|sender| sender.try_send(Err(fetch_task_error.clone())).is_ok());
+                                data.error = Some(fetch_task_error.clone());
+                                cx.emit(RepositoryEvent::GraphEvent(
+                                    (log_source.clone(), log_order),
+                                    GitGraphEvent::LoadingError,
+                                ));
+                            }
                         }
-                    })
-                    .log_err();
+                        data.subscribers.clear();
+                    } else {
+                        log::error!("This task would be dropped if this entry doesn't exist");
+                    }
+                });
+                if let Err(error) = update_result {
+                    log::error!("{error:#}");
+                }
             });
 
             InitialGitGraphData {
@@ -188,7 +190,7 @@ impl Repository {
         initial_graph_commit_data: Vec<Arc<InitialGraphCommitData>>,
         cx: &mut AsyncApp,
     ) {
-        this.update(cx, |repository, cx| {
+        let update_result = this.update(cx, |repository, cx| {
             let graph_data = repository.initial_graph_data.entry(graph_data_key.clone()).and_modify(|graph_data| {
                 graph_data.subscribers.retain(|sender| sender.try_send(Ok(initial_graph_commit_data.clone())).is_ok());
 
@@ -208,8 +210,10 @@ impl Repository {
                     log::error!("This task should be dropped if data doesn't exist");
                 }
             }
-        })
-        .log_err();
+        });
+        if let Err(error) = update_result {
+            log::error!("{error:#}");
+        }
     }
 
     async fn local_git_graph_data(

@@ -36,14 +36,12 @@ use gpui::StrikethroughStyle;
 use gpui::Styled;
 use gpui::StyledText;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::UniformListScrollHandle;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
 use gpui::rems;
 use gpui::uniform_list;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::Buffer;
 use language::CodeLabel;
@@ -638,7 +636,14 @@ impl CompletionsMenu {
 
         let completion_id = self.id;
         cx.spawn(async move |editor, cx| {
-            if resolve_task.await.log_err() == Some(true) {
+            let resolved = match resolve_task.await {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    false
+                }
+            };
+            if resolved {
                 editor
                     .update(cx, |editor, cx| {
                         // `resolve_completions` modified state affecting display.
@@ -972,7 +977,12 @@ impl CompletionsMenu {
                                             window,
                                             cx,
                                         ) {
-                                            task.detach_and_log_err(cx);
+                                            cx.spawn(async move |_, _| {
+                                                if let Err(error) = task.await {
+                                                    log::error!("{error:#}");
+                                                }
+                                            })
+                                            .detach();
                                         }
                                     }))
                                     .start_slot::<AnyElement>(start_slot)
@@ -1714,7 +1724,12 @@ impl CodeActionsMenu {
                                     window,
                                     cx,
                                 ) {
-                                    task.detach_and_log_err(cx);
+                                    cx.spawn(async move |_, _| {
+                                        if let Err(error) = task.await {
+                                            log::error!("{error:#}");
+                                        }
+                                    })
+                                    .detach();
                                 }
                             }))
                     })

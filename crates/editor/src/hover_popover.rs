@@ -32,7 +32,6 @@ use gpui::StyleRefinement;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::TextStyleRefinement;
 use gpui::VisualContext as _;
 use gpui::Window;
@@ -40,7 +39,6 @@ use gpui::canvas;
 use gpui::div;
 use gpui::px;
 use gpui::rems;
-use gpui_util::TryFutureExt as _;
 use language::CharKind;
 use language::DiagnosticEntry;
 use language::Language;
@@ -256,7 +254,7 @@ fn show_hover(
 
     let renderer = GlobalDiagnosticRenderer::global(cx);
     let task = cx.spawn_in(window, async move |this, cx| {
-        async move {
+        let result = async move {
             // If we need to delay, delay a set amount initially before making the lsp request
             let delay = if ignore_timeout {
                 None
@@ -507,8 +505,14 @@ fn show_hover(
 
             anyhow::Ok(())
         }
-        .log_err()
-        .await
+        .await;
+        match result {
+            Ok(()) => Some(()),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        }
     });
 
     editor.hover_state.info_task = Some(task);
@@ -914,35 +918,41 @@ pub fn open_markdown_url(workspace: Option<Entity<Workspace>>, link: &str, windo
             );
 
             cx.spawn_in(window, async move |_, cx| {
-                let item = task.await?;
-                // Ruby LSP uses URLs with #L1,1-4,4
-                // we'll just take the first number and assume it's a line number
-                let Some(fragment) = fragment else {
-                    return anyhow::Ok(());
-                };
-                let mut accum = 0_u32;
-                for c in fragment.chars() {
-                    if c.is_ascii_digit() && accum < u32::MAX / 2 {
-                        accum *= 10;
-                        accum += c as u32 - '0' as u32;
-                    } else if accum > 0 {
-                        break;
+                let result: anyhow::Result<()> = async {
+                    let item = task.await?;
+                    // Ruby LSP uses URLs with #L1,1-4,4
+                    // we'll just take the first number and assume it's a line number
+                    let Some(fragment) = fragment else {
+                        return anyhow::Ok(());
+                    };
+                    let mut accum = 0_u32;
+                    for c in fragment.chars() {
+                        if c.is_ascii_digit() && accum < u32::MAX / 2 {
+                            accum *= 10;
+                            accum += c as u32 - '0' as u32;
+                        } else if accum > 0 {
+                            break;
+                        }
                     }
+                    if accum == 0 {
+                        return Ok(());
+                    }
+                    let Some(editor) = cx.update(|_, cx| item.act_as::<Editor>(cx))? else {
+                        return Ok(());
+                    };
+                    editor.update_in(cx, |editor, window, cx| {
+                        // lint: expect(module_cycle)
+                        editor.change_selections(crate::SelectionEffects::default(), window, cx, |selections| {
+                            selections.select_ranges([rope::Point::new(accum - 1, 0)..rope::Point::new(accum - 1, 0)]);
+                        });
+                    })
                 }
-                if accum == 0 {
-                    return Ok(());
+                .await;
+                if let Err(error) = result {
+                    log::error!("{error:#}");
                 }
-                let Some(editor) = cx.update(|_, cx| item.act_as::<Editor>(cx))? else {
-                    return Ok(());
-                };
-                editor.update_in(cx, |editor, window, cx| {
-                    // lint: expect(module_cycle)
-                    editor.change_selections(crate::SelectionEffects::default(), window, cx, |selections| {
-                        selections.select_ranges([rope::Point::new(accum - 1, 0)..rope::Point::new(accum - 1, 0)]);
-                    });
-                })
             })
-            .detach_and_log_err(cx);
+            .detach();
         });
         return;
     }

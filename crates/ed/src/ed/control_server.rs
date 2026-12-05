@@ -46,7 +46,6 @@ use gpui::Window;
 use gpui::point;
 use gpui::px;
 use gpui::size;
-use gpui_util::ResultExt as _;
 use rope::Point;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -96,8 +95,12 @@ pub(crate) fn init(cx: &mut App) {
                 Ok(stream) => {
                     let pressed_button = Rc::clone(&pressed_button);
                     let perf_start = Rc::clone(&perf_start);
-                    cx.spawn(async move |cx| handle_connection(stream, pressed_button, perf_start, cx).await.log_err())
-                        .detach();
+                    cx.spawn(async move |cx| {
+                        if let Err(error) = handle_connection(stream, pressed_button, perf_start, cx).await {
+                            log::error!("{error:#}");
+                        }
+                    })
+                    .detach();
                 }
                 Err(error) => {
                     log::error!("control socket stopped accepting connections: {error}");

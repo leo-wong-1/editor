@@ -42,7 +42,6 @@ use gpui::Window;
 use gpui::actions;
 use gpui::div;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use gpui_util::post_inc;
 use language::BufferSnapshot;
 use language::WorktreeId;
@@ -1109,9 +1108,11 @@ impl FileFinderDelegate {
             .into_iter()
             .map(ProjectPanelOrdMatch);
             let did_cancel = cancel_flag.load(atomic::Ordering::Acquire);
-            picker
+            if let Err(error) = picker
                 .update(cx, |picker, cx| picker.delegate.set_search_matches(search_id, did_cancel, query, matches, cx))
-                .log_err();
+            {
+                log::error!("{error:#}");
+            }
         })
     }
 
@@ -1492,23 +1493,22 @@ impl FileFinderDelegate {
 
         cx.spawn_in(window, async move |_, cx| {
             let item = open_task.await.notify_workspace_async_err(workspace, cx)?;
-            if let Some(active_editor) = item.downcast::<Editor>() {
-                active_editor
-                    .downgrade()
-                    .update_in(cx, |editor, window, cx| {
-                        let Some(buffer) = editor.buffer().read(cx).as_singleton() else {
-                            return;
-                        };
-                        let buffer_snapshot = buffer.read(cx).snapshot();
-                        let Some(selection_query) = selection_query.as_ref() else {
-                            return;
-                        };
-                        let Some(selection_range) = selection_query.selection_range(&buffer_snapshot) else {
-                            return;
-                        };
-                        editor.go_to_singleton_buffer_range(selection_range, window, cx);
-                    })
-                    .log_err();
+            if let Some(active_editor) = item.downcast::<Editor>()
+                && let Err(error) = active_editor.downgrade().update_in(cx, |editor, window, cx| {
+                    let Some(buffer) = editor.buffer().read(cx).as_singleton() else {
+                        return;
+                    };
+                    let buffer_snapshot = buffer.read(cx).snapshot();
+                    let Some(selection_query) = selection_query.as_ref() else {
+                        return;
+                    };
+                    let Some(selection_range) = selection_query.selection_range(&buffer_snapshot) else {
+                        return;
+                    };
+                    editor.go_to_singleton_buffer_range(selection_range, window, cx);
+                })
+            {
+                log::error!("{error:#}");
             }
             if dismiss_after_open {
                 finder.update(cx, |_, cx| cx.emit(DismissEvent)).ok()?;

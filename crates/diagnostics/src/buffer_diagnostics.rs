@@ -28,7 +28,6 @@ use gpui::Render;
 use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
@@ -671,9 +670,19 @@ impl Render for BufferDiagnosticsEditor {
                             .on_click(cx.listener(|buffer_diagnostics, _, window, cx| {
                                 if let Some(workspace) = Workspace::for_window(window, cx) {
                                     workspace.update(cx, |workspace, cx| {
-                                        workspace
-                                            .open_path(buffer_diagnostics.project_path.clone(), None, true, window, cx)
-                                            .detach_and_log_err(cx);
+                                        let task = workspace.open_path(
+                                            buffer_diagnostics.project_path.clone(),
+                                            None,
+                                            true,
+                                            window,
+                                            cx,
+                                        );
+                                        cx.spawn(async move |_, _| {
+                                            if let Err(error) = task.await {
+                                                log::error!("{error:#}");
+                                            }
+                                        })
+                                        .detach();
                                     });
                                 }
                             })),

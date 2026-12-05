@@ -12,7 +12,6 @@ use gpui::FluentBuilder as _;
 use gpui::InteractiveElement as _;
 use gpui::ParentElement as _;
 use gpui::Styled as _;
-use gpui::TaskExt as _;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
 use multi_buffer::MultiBufferOffset;
@@ -70,7 +69,6 @@ use super::Project;
 use super::Range;
 use super::RangeExt as _;
 use super::Result;
-use super::ResultExt as _;
 use super::SelectionEffects;
 use super::Task;
 use super::ToggleAllDiffHunks;
@@ -497,14 +495,20 @@ impl Editor {
         let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(Selection::range).collect();
         let task = self.save_buffers_for_ranges_if_needed(&ranges, cx);
         cx.spawn_in(window, async move |this, cx| {
-            task.await?;
-            this.update_in(cx, |this, window, cx| {
-                let snapshot = this.buffer.read(cx).snapshot(cx);
-                let hunks = this.diff_hunks_in_ranges(&ranges, &snapshot).collect();
-                this.apply_toggle(hunks, window, cx);
-            })
+            let result: Result<()> = async {
+                task.await?;
+                this.update_in(cx, |this, window, cx| {
+                    let snapshot = this.buffer.read(cx).snapshot(cx);
+                    let hunks = this.diff_hunks_in_ranges(&ranges, &snapshot).collect();
+                    this.apply_toggle(hunks, window, cx);
+                })
+            }
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     pub(super) fn stage_and_next(&mut self, _: &::git::StageAndNext, window: &mut Window, cx: &mut Context<Self>) {
@@ -521,11 +525,12 @@ impl Editor {
             return;
         }
         if let Some(target) = self.diff_hunk_action_target.clone() {
-            target
-                .update(cx, |editor, cx| {
-                    editor.toggle_resolved_diff_hunks(hunks, cx);
-                })
-                .log_err();
+            let result = target.update(cx, |editor, cx| {
+                editor.toggle_resolved_diff_hunks(hunks, cx);
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
             return;
         }
         self.toggle_resolved_diff_hunks(hunks, cx);
@@ -564,11 +569,12 @@ impl Editor {
             return;
         }
         if let Some(target) = self.diff_hunk_action_target.clone() {
-            target
-                .update(cx, |editor, cx| {
-                    editor.stage_or_unstage_resolved_diff_hunks(stage, hunks, cx);
-                })
-                .log_err();
+            let result = target.update(cx, |editor, cx| {
+                editor.stage_or_unstage_resolved_diff_hunks(stage, hunks, cx);
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
             return;
         }
         self.stage_or_unstage_resolved_diff_hunks(stage, hunks, cx);
@@ -597,11 +603,12 @@ impl Editor {
             return;
         }
         if let Some(target) = self.diff_hunk_action_target.clone() {
-            target
-                .update(cx, |editor, cx| {
-                    editor.restore_resolved_diff_hunks(hunks, window, cx);
-                })
-                .log_err();
+            let result = target.update(cx, |editor, cx| {
+                editor.restore_resolved_diff_hunks(hunks, window, cx);
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
             return;
         }
         self.restore_resolved_diff_hunks(hunks, window, cx);
@@ -696,14 +703,20 @@ impl Editor {
     ) {
         let task = self.save_buffers_for_ranges_if_needed(&ranges, cx);
         cx.spawn_in(window, async move |this, cx| {
-            task.await?;
-            this.update_in(cx, |this, window, cx| {
-                let snapshot = this.buffer.read(cx).snapshot(cx);
-                let hunks = this.diff_hunks_in_ranges(&ranges, &snapshot).collect();
-                this.apply_stage_or_unstage(stage, hunks, window, cx);
-            })
+            let result: Result<()> = async {
+                task.await?;
+                this.update_in(cx, |this, window, cx| {
+                    let snapshot = this.buffer.read(cx).snapshot(cx);
+                    let hunks = this.diff_hunks_in_ranges(&ranges, &snapshot).collect();
+                    this.apply_stage_or_unstage(stage, hunks, window, cx);
+                })
+            }
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
     }
 
     fn toggle_diff_hunks_in_ranges(&self, ranges: &[Range<Anchor>], cx: &mut Context<Editor>) {

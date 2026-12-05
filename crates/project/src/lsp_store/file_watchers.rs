@@ -26,7 +26,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::ResultExt as _;
 use language::WorktreeId;
 use lsp::LSP_REQUEST_TIMEOUT;
 use lsp::LanguageServerId;
@@ -62,13 +61,33 @@ pub(super) struct RenamePathsWatchedForServer {
 impl RenamePathsWatchedForServer {
     pub(super) fn with_did_rename_patterns(mut self, did_rename: Option<&FileOperationRegistrationOptions>) -> Self {
         if let Some(did_rename) = did_rename {
-            self.did_rename = did_rename.filters.iter().filter_map(|filter| filter.try_into().log_err()).collect();
+            self.did_rename = did_rename
+                .filters
+                .iter()
+                .filter_map(|filter| match filter.try_into() {
+                    Ok(predicate) => Some(predicate),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                })
+                .collect();
         }
         self
     }
     pub(super) fn with_will_rename_patterns(mut self, will_rename: Option<&FileOperationRegistrationOptions>) -> Self {
         if let Some(will_rename) = will_rename {
-            self.will_rename = will_rename.filters.iter().filter_map(|filter| filter.try_into().log_err()).collect();
+            self.will_rename = will_rename
+                .filters
+                .iter()
+                .filter_map(|filter| match filter.try_into() {
+                    Ok(predicate) => Some(predicate),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                })
+                .collect();
         }
         self
     }
@@ -145,7 +164,13 @@ impl LazyGlobSet {
             for glob in self.globs.values().flatten() {
                 builder.add(glob.clone());
             }
-            builder.build().log_err().unwrap_or_default()
+            match builder.build() {
+                Ok(set) => set,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    GlobSet::default()
+                }
+            }
         });
         compiled.is_match(path)
     }
@@ -230,12 +255,15 @@ impl LocalLspStore {
         if let Some((worktree, literal_prefix, pattern)) =
             Self::worktree_and_path_for_file_watcher(worktrees, watcher, cx)
         {
-            if let Some(glob) = Glob::new(&pattern).log_err() {
-                let worktree_id = worktree.read(cx).id();
-                watched.worktree_paths.entry(worktree_id).or_default().add(registration_id, glob);
-                worktree.update(cx, |worktree, _| {
-                    drop(worktree.add_path_prefix_to_scan(literal_prefix));
-                });
+            match Glob::new(&pattern) {
+                Ok(glob) => {
+                    let worktree_id = worktree.read(cx).id();
+                    watched.worktree_paths.entry(worktree_id).or_default().add(registration_id, glob);
+                    worktree.update(cx, |worktree, _| {
+                        drop(worktree.add_path_prefix_to_scan(literal_prefix));
+                    });
+                }
+                Err(error) => log::error!("{error:#}"),
             }
 
             return;
@@ -286,7 +314,14 @@ impl LocalLspStore {
             }
         };
 
-        if let Some(glob) = Glob::new(&pattern).log_err() {
+        let glob = match Glob::new(&pattern) {
+            Ok(glob) => Some(glob),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        };
+        if let Some(glob) = glob {
             if path.components().any(|c| matches!(c, path::Component::Normal(_))) {
                 let abs_path: Arc<Path> = path.into();
                 let fs = Arc::clone(&self.fs);
@@ -476,9 +511,14 @@ impl LspStore {
                                 )
                                 .await
                                 .into_response()
-                                .context("will rename files")
-                                .log_err()
-                                .flatten()?;
+                                .context("will rename files");
+                            let edit = match edit {
+                                Ok(edit) => edit?,
+                                Err(error) => {
+                                    log::error!("{error:#}");
+                                    return None;
+                                }
+                            };
 
                             LocalLspStore::deserialize_workspace_edit(
                                 this.upgrade()?,
@@ -522,7 +562,14 @@ impl LspStore {
                         PathEventKind::Removed => lsp_types::FileChangeType::DELETED,
                         PathEventKind::Changed | PathEventKind::Rescan => lsp_types::FileChangeType::CHANGED,
                     };
-                    Some(lsp_types::FileEvent { uri: file_path_to_lsp_url(&event.path).log_err()?, typ })
+                    let uri = match file_path_to_lsp_url(&event.path) {
+                        Ok(uri) => uri,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            return None;
+                        }
+                    };
+                    Some(lsp_types::FileEvent { uri, typ })
                 })
                 .collect::<Vec<_>>();
             if !changes.is_empty() {

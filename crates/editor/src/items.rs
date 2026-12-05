@@ -34,8 +34,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui_util::ResultExt as _;
-use gpui_util::TryFutureExt as _;
 use language::Buffer;
 use language::BufferRow;
 use language::CharKind;
@@ -381,7 +379,13 @@ impl Item for Editor {
         let buffers = self.buffer.read(cx).all_buffers();
         let reload_buffers = project.update(cx, |project, cx| project.reload_buffers(buffers, true, cx));
         cx.spawn_in(window, async move |this, cx| {
-            let transaction = reload_buffers.log_err().await;
+            let transaction = match reload_buffers.await {
+                Ok(transaction) => Some(transaction),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
             this.update(cx, |editor, cx| editor.request_autoscroll(Autoscroll::fit(), cx))?;
             buffer.update(cx, |buffer, cx| {
                 if let Some(transaction) = transaction
@@ -502,7 +506,13 @@ impl SerializableItem for Editor {
                 let project_path = project.read(cx).find_project_path(&full_path, cx)?;
                 project.read(cx).absolute_path(&project_path, cx)
             })?;
-        serde_json::to_value(SerializedEditor { abs_path }).log_err()
+        match serde_json::to_value(SerializedEditor { abs_path }) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        }
     }
 
     fn should_serialize(&self, event: &Self::Event) -> bool {
@@ -1059,18 +1069,18 @@ pub async fn open_resolved_target(
             && let Some(editor) = opened_item.downcast::<Editor>()
         {
             let column = path_to_open.column.unwrap_or(0);
-            editor
-                .downgrade()
-                .update_in(cx, |editor, window, cx| {
-                    if let Some(buffer) = editor.buffer().read(cx).as_singleton() {
-                        let point = buffer
-                            .read(cx)
-                            .snapshot()
-                            .point_from_external_input(row.saturating_sub(1), column.saturating_sub(1));
-                        editor.go_to_singleton_buffer_point(point, window, cx);
-                    }
-                })
-                .log_err();
+            let result = editor.downgrade().update_in(cx, |editor, window, cx| {
+                if let Some(buffer) = editor.buffer().read(cx).as_singleton() {
+                    let point = buffer
+                        .read(cx)
+                        .snapshot()
+                        .point_from_external_input(row.saturating_sub(1), column.saturating_sub(1));
+                    editor.go_to_singleton_buffer_point(point, window, cx);
+                }
+            });
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         }
         Ok(true)
     } else if open_target.is_dir() {

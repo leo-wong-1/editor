@@ -13,7 +13,6 @@ editor.workspace = true
 file_icons.workspace = true
 fuzzy.workspace = true
 gpui.workspace = true
-gpui_util.workspace = true
 language.workspace = true
 log.workspace = true
 path.workspace = true

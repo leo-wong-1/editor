@@ -16,7 +16,6 @@ use super::Point;
 use super::RangeExt as _;
 use super::RangeInclusive;
 use super::Result;
-use super::ResultExt as _;
 use super::RewrapBehavior;
 use super::RewrapOptions;
 use super::text_diff_with_options;
@@ -262,7 +261,7 @@ impl Editor {
             let selection_text = buffer.text_for_range(start..end).collect::<String>();
             let mut first_line_delimiter = None;
             let mut last_line_delimiter = None;
-            let Some(lines_without_prefixes) = selection_text
+            let lines_without_prefixes = match selection_text
                 .lines()
                 .enumerate()
                 .map(|(ix, line)| {
@@ -298,9 +297,12 @@ impl Editor {
                     }
                 })
                 .collect::<Result<Vec<_>, _>>()
-                .log_err()
-            else {
-                continue;
+            {
+                Ok(lines_without_prefixes) => lines_without_prefixes,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    continue;
+                }
             };
 
             let wrap_column = options.line_length.or(self.hard_wrap).unwrap_or_else(|| {

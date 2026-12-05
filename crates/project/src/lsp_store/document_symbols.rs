@@ -9,7 +9,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferSnapshot;
@@ -108,7 +107,15 @@ impl LspStore {
                 && servers_to_query.as_ref().is_none_or(|missing| missing.is_subset(&running.servers))
             {
                 let running = running.task.clone();
-                return cx.background_spawn(async move { running.await.log_err().unwrap_or_default() });
+                return cx.background_spawn(async move {
+                    match running.await {
+                        Ok(symbols) => symbols,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            Vec::default()
+                        }
+                    }
+                });
             }
         }
 
@@ -195,7 +202,15 @@ impl LspStore {
             task: new_task.clone(),
         });
 
-        cx.background_spawn(async move { new_task.await.log_err().unwrap_or_default() })
+        cx.background_spawn(async move {
+            match new_task.await {
+                Ok(symbols) => symbols,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    Vec::default()
+                }
+            }
+        })
     }
 
     #[allow(clippy::type_complexity)]

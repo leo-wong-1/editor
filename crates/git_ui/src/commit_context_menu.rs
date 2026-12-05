@@ -22,7 +22,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::git_store::Repository;
@@ -111,11 +110,11 @@ pub(crate) fn commit_context_menu(
                     let Some(repository) = repository.as_ref().and_then(WeakEntity::upgrade) else {
                         return;
                     };
-                    workspace
-                        .update(cx, |workspace, cx| {
-                            create_tag_at_commit(sha, false, repository, workspace, window, cx);
-                        })
-                        .log_err();
+                    if let Err(error) = workspace.update(cx, |workspace, cx| {
+                        create_tag_at_commit(sha, false, repository, workspace, window, cx);
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 }
             })
             // Several tags: each ref chip's menu deletes its own.

@@ -18,7 +18,6 @@ use gpui::ScrollHandle;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
@@ -352,13 +351,18 @@ fn shallow_boundary_notice(
                             ))
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
-                                fetch_unshallow(
+                                let task = fetch_unshallow(
                                     repository.clone(),
                                     workspace.clone(),
                                     window,
                                     cx,
-                                )
-                                .detach_and_log_err(cx);
+                                );
+                                cx.spawn(async move |_| {
+                                    if let Err(error) = task.await {
+                                        log::error!("{error:#}");
+                                    }
+                                })
+                                .detach();
                             }),
                         ),
             ),

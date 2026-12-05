@@ -7,7 +7,6 @@ use std::sync::Arc;
 use anyhow::Result;
 use anyhow::anyhow;
 use gpui::SharedString;
-use gpui_util::ResultExt as _;
 use path::rel_path::RelPath;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
@@ -378,9 +377,22 @@ impl FromStr for GitStatus {
                     return None;
                 }
                 let status = entry.as_bytes()[0..2].try_into().expect("slice has length 2");
-                let status = FileStatus::from_bytes(status).log_err()?;
+                let status = match FileStatus::from_bytes(status) {
+                    Ok(status) => status,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        return None;
+                    }
+                };
                 // git-status outputs `/`-delimited repo paths, even on Windows.
-                let path = RepoPath::from_rel_path(RelPath::from_unix_str(path).log_err()?);
+                let rel_path = match RelPath::from_unix_str(path) {
+                    Ok(rel_path) => rel_path,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        return None;
+                    }
+                };
+                let path = RepoPath::from_rel_path(rel_path);
                 Some((path, status))
             })
             .collect::<Vec<_>>();

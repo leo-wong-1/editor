@@ -158,7 +158,6 @@ pub use executor::ForegroundExecutor;
 pub use executor::Priority;
 pub use executor::Scope;
 pub use executor::Task;
-pub use executor::TaskExt;
 pub use frame_stats::DurationSummary;
 pub use frame_stats::FrameStats;
 pub use frame_stats::FrameStatsSummary;

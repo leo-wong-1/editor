@@ -20,7 +20,6 @@ use std::time::Instant;
 
 use anyhow::Result;
 use futures::channel::oneshot;
-use gpui_util::ResultExt as _;
 use gpui_util::post_inc;
 use itertools::FoldWhile::Continue;
 use itertools::FoldWhile::Done;
@@ -842,8 +841,10 @@ impl Window {
                 cx.spawn(async move |cx| {
                     cx.update(|cx| {
                         // App-driven closure may already have removed the window.
-                        if cx.windows.contains_key(window_id) {
-                            handle.update(cx, |_, window, _| window.remove_window()).log_err();
+                        if cx.windows.contains_key(window_id)
+                            && let Err(error) = handle.update(cx, |_, window, _| window.remove_window())
+                        {
+                            log::error!("{error:#}");
                         }
                     });
                 })
@@ -888,11 +889,11 @@ impl Window {
                     // Don't lose a pending forced render to throttling.
                     deferred_force_render |= force_render;
                     // Deferred by throttling: ask demand-driven platforms to retry.
-                    handle
-                        .update(&mut cx, |_, window, _| {
-                            window.platform_window.schedule_frame();
-                        })
-                        .log_err();
+                    if let Err(error) = handle.update(&mut cx, |_, window, _| {
+                        window.platform_window.schedule_frame();
+                    }) {
+                        log::error!("{error:#}");
+                    }
                     // The demand that entered this branch is unserved; platforms that stop requesting frames for idle
                     // windows need a wakeup to deliver the retry.
                     invalidator.wake_platform();
@@ -901,14 +902,14 @@ impl Window {
                 last_frame_time.set(Some(now));
 
                 let pending_next_frame_callbacks = next_frame_callbacks.take();
-                if !pending_next_frame_callbacks.is_empty() {
-                    handle
-                        .update(&mut cx, |_, window, cx| {
-                            for callback in pending_next_frame_callbacks {
-                                callback(window, cx);
-                            }
-                        })
-                        .log_err();
+                if !pending_next_frame_callbacks.is_empty()
+                    && let Err(error) = handle.update(&mut cx, |_, window, cx| {
+                        for callback in pending_next_frame_callbacks {
+                            callback(window, cx);
+                        }
+                    })
+                {
+                    log::error!("{error:#}");
                 }
 
                 // After high-rate input (>= 60fps), keep presenting for 1 second to prevent display underclocking.
@@ -918,35 +919,35 @@ impl Window {
 
                 let should_draw = invalidator.is_dirty() || force_render;
                 if should_draw {
-                    handle
-                        .update(&mut cx, |_, window, cx| {
-                            if force_render {
-                                // Bypass cached view reuse so we don't replay stale
-                                // atlas tile references after a GPU device recovery.
-                                window.refresh();
-                            }
-                            let arena_clear_needed = window.draw(cx);
-                            window.animate_scene(cx);
-                            window.present();
-                            arena_clear_needed.clear(cx);
-                        })
-                        .log_err();
-                } else if needs_present {
-                    handle
-                        .update(&mut cx, |_, window, cx| {
-                            window.animate_scene(cx);
-                            window.present();
-                        })
-                        .log_err();
+                    if let Err(error) = handle.update(&mut cx, |_, window, cx| {
+                        if force_render {
+                            // Bypass cached view reuse so we don't replay stale
+                            // atlas tile references after a GPU device recovery.
+                            window.refresh();
+                        }
+                        let arena_clear_needed = window.draw(cx);
+                        window.animate_scene(cx);
+                        window.present();
+                        arena_clear_needed.clear(cx);
+                    }) {
+                        log::error!("{error:#}");
+                    }
+                } else if needs_present
+                    && let Err(error) = handle.update(&mut cx, |_, window, cx| {
+                        window.animate_scene(cx);
+                        window.present();
+                    })
+                {
+                    log::error!("{error:#}");
                 }
 
-                handle
-                    .update(&mut cx, |_, window, _| {
-                        if window.invalidator.is_dirty() || !window.next_frame_callbacks.borrow().is_empty() {
-                            window.platform_window.schedule_frame();
-                        }
-                    })
-                    .log_err();
+                if let Err(error) = handle.update(&mut cx, |_, window, _| {
+                    if window.invalidator.is_dirty() || !window.next_frame_callbacks.borrow().is_empty() {
+                        window.platform_window.schedule_frame();
+                    }
+                }) {
+                    log::error!("{error:#}");
+                }
 
                 // Platforms that stop requesting frames for idle windows need a wakeup if demand remains after this
                 // frame (re-invalidated mid-draw, or next-frame callbacks scheduled).
@@ -959,13 +960,17 @@ impl Window {
         platform_window.on_resize(Box::new({
             let mut cx = cx.to_async();
             move |_, _| {
-                handle.update(&mut cx, |_, window, cx| window.bounds_changed(cx)).log_err();
+                if let Err(error) = handle.update(&mut cx, |_, window, cx| window.bounds_changed(cx)) {
+                    log::error!("{error:#}");
+                }
             }
         }));
         platform_window.on_moved(Box::new({
             let mut cx = cx.to_async();
             move || {
-                handle.update(&mut cx, |_, window, cx| window.bounds_changed(cx)).log_err();
+                if let Err(error) = handle.update(&mut cx, |_, window, cx| window.bounds_changed(cx)) {
+                    log::error!("{error:#}");
+                }
             }
         }));
         platform_window.on_display_changed(Box::new({
@@ -981,7 +986,9 @@ impl Window {
                 // synchronously invoke this callback while App is already borrowed.
                 foreground_executor
                     .spawn(async move {
-                        handle.update(&mut cx, |_, window, cx| window.appearance_changed(cx)).log_err();
+                        if let Err(error) = handle.update(&mut cx, |_, window, cx| window.appearance_changed(cx)) {
+                            log::error!("{error:#}");
+                        }
                     })
                     .detach();
             }
@@ -989,48 +996,55 @@ impl Window {
         platform_window.on_active_status_change(Box::new({
             let mut cx = cx.to_async();
             move |active| {
-                handle
-                    .update(&mut cx, |_, window, cx| {
-                        window.active.set(active);
-                        window.modifiers = window.platform_window.modifiers();
-                        window.capslock = window.platform_window.capslock();
-                        window.activation_observers.clone().retain(|callback| callback(window, cx));
+                if let Err(error) = handle.update(&mut cx, |_, window, cx| {
+                    window.active.set(active);
+                    window.modifiers = window.platform_window.modifiers();
+                    window.capslock = window.platform_window.capslock();
+                    window.activation_observers.clone().retain(|callback| callback(window, cx));
 
-                        window.bounds_changed(cx);
-                        window.refresh();
-                    })
-                    .log_err();
+                    window.bounds_changed(cx);
+                    window.refresh();
+                }) {
+                    log::error!("{error:#}");
+                }
             }
         }));
         platform_window.on_visibility_change(Box::new({
             let mut cx = cx.to_async();
             move |_| {
-                handle.update(&mut cx, |_, window, _| window.refresh_visibility()).log_err();
+                if let Err(error) = handle.update(&mut cx, |_, window, _| window.refresh_visibility()) {
+                    log::error!("{error:#}");
+                }
             }
         }));
         platform_window.on_input({
             let mut cx = cx.to_async();
-            Box::new(move |event| {
-                handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
-                    .log_err()
-                    .unwrap_or_else(DispatchEventResult::default)
+            Box::new(move |event| match handle.update(&mut cx, |_, window, cx| window.dispatch_event(event, cx)) {
+                Ok(result) => result,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    DispatchEventResult::default()
+                }
             })
         });
         platform_window.on_hit_test_window_control({
             let mut cx = cx.to_async();
             Box::new(move || {
-                handle
-                    .update(&mut cx, |_, window, _cx| {
-                        for (area, hitbox) in &window.rendered_frame.window_control_hitboxes {
-                            if window.mouse_hit_test.ids.contains(&hitbox.id) {
-                                return Some(*area);
-                            }
+                let result = handle.update(&mut cx, |_, window, _cx| {
+                    for (area, hitbox) in &window.rendered_frame.window_control_hitboxes {
+                        if window.mouse_hit_test.ids.contains(&hitbox.id) {
+                            return Some(*area);
                         }
+                    }
+                    None
+                });
+                match result {
+                    Ok(area) => area,
+                    Err(error) => {
+                        log::error!("{error:#}");
                         None
-                    })
-                    .log_err()
-                    .unwrap_or(None)
+                    }
+                }
             })
         });
 
@@ -1245,12 +1259,12 @@ impl Window {
 
         let window = self.handle;
         cx.defer(move |cx| {
-            window
-                .update(cx, |_, window, cx| {
-                    let node_id = window.focus_node_id_in_rendered_frame(focus_id);
-                    window.dispatch_action_on_node(node_id, action.as_ref(), cx);
-                })
-                .log_err();
+            if let Err(error) = window.update(cx, |_, window, cx| {
+                let node_id = window.focus_node_id_in_rendered_frame(focus_id);
+                window.dispatch_action_on_node(node_id, action.as_ref(), cx);
+            }) {
+                log::error!("{error:#}");
+            }
         });
     }
 
@@ -1350,17 +1364,19 @@ impl Window {
     }
 
     fn display_changed(handle: AnyWindowHandle, cx: &mut App) {
-        let moved_to = handle
-            .update(cx, |_, window, _| {
-                let display_id = window.platform_window.display().map(|display| display.id());
-                let moved = display_id != window.display_id;
-                window.display_id = display_id;
-                moved.then_some(display_id)
-            })
-            .log_err()
-            .flatten();
-        let Some(display_id) = moved_to else {
-            return;
+        let result = handle.update(cx, |_, window, _| {
+            let display_id = window.platform_window.display().map(|display| display.id());
+            let moved = display_id != window.display_id;
+            window.display_id = display_id;
+            moved.then_some(display_id)
+        });
+        let display_id = match result {
+            Ok(Some(display_id)) => display_id,
+            Ok(None) => return,
+            Err(error) => {
+                log::error!("{error:#}");
+                return;
+            }
         };
         // The platform's notifications about the window and about displays
         // arrive in no guaranteed order, so make sure App knows the display.

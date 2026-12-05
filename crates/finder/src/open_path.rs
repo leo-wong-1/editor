@@ -20,7 +20,6 @@ use gpui::SharedString;
 use gpui::StyledText;
 use gpui::Task;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::DirectoryItem;
@@ -494,14 +493,16 @@ impl PickerDelegate for OpenPathDelegate {
                 let confirmed_path = if parent_path == &self.prompt_root && candidate.path.string.is_empty() {
                     PathBuf::from(&self.prompt_root)
                 } else {
-                    let Some(confirmed_path) = path::join_path_preserving_components(
+                    match path::join_path_preserving_components(
                         Path::new(util::paths::expand_tilde(parent_path).as_ref()),
                         candidate.path.string.as_str(),
-                    )
-                    .log_err() else {
-                        return;
-                    };
-                    confirmed_path
+                    ) {
+                        Ok(confirmed_path) => confirmed_path,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            return;
+                        }
+                    }
                 };
                 if let Some(tx) = self.tx.take() {
                     tx.send(Some(vec![confirmed_path])).ok();
@@ -516,14 +517,16 @@ impl PickerDelegate for OpenPathDelegate {
                     let prompted_path = if parent_path == &self.prompt_root && user_input.file.string.is_empty() {
                         PathBuf::from(&self.prompt_root)
                     } else {
-                        let Some(prompted_path) = path::join_path_preserving_components(
+                        match path::join_path_preserving_components(
                             Path::new(util::paths::expand_tilde(parent_path).as_ref()),
                             user_input.file.string.as_str(),
-                        )
-                        .log_err() else {
-                            return;
-                        };
-                        prompted_path
+                        ) {
+                            Ok(prompted_path) => prompted_path,
+                            Err(error) => {
+                                log::error!("{error:#}");
+                                return;
+                            }
+                        }
                     };
                     if user_input.exists {
                         self.should_dismiss = false;

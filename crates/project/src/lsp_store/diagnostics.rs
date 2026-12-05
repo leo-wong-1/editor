@@ -23,7 +23,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::SharedString;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use gpui_util::post_inc;
 use language::Buffer;
 use language::Diagnostic;
@@ -522,7 +521,9 @@ impl LspStore {
                 let Ok(Some(task)) = this.update(cx, LspStore::refresh_next_buffer) else {
                     return;
                 };
-                task.await.log_err();
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
             }
         })
     }
@@ -680,22 +681,22 @@ impl LspStore {
 
                 for diagnostic_updates in server_diagnostics_updates.into_values() {
                     for (registration_id, diagnostic_updates) in diagnostic_updates {
-                        lsp_store
-                            .merge_lsp_diagnostics(
-                                DiagnosticSourceKind::Pulled,
-                                diagnostic_updates,
-                                |document_uri, old_diagnostic, _| match old_diagnostic.source_kind {
-                                    DiagnosticSourceKind::Pulled => {
-                                        old_diagnostic.registration_id != registration_id
-                                            || unchanged_buffers.get(&old_diagnostic.registration_id).is_some_and(
-                                                |unchanged_buffers| unchanged_buffers.contains(document_uri),
-                                            )
-                                    }
-                                    DiagnosticSourceKind::Other | DiagnosticSourceKind::Pushed => true,
-                                },
-                                cx,
-                            )
-                            .log_err();
+                        if let Err(error) = lsp_store.merge_lsp_diagnostics(
+                            DiagnosticSourceKind::Pulled,
+                            diagnostic_updates,
+                            |document_uri, old_diagnostic, _| match old_diagnostic.source_kind {
+                                DiagnosticSourceKind::Pulled => {
+                                    old_diagnostic.registration_id != registration_id
+                                        || unchanged_buffers
+                                            .get(&old_diagnostic.registration_id)
+                                            .is_some_and(|unchanged_buffers| unchanged_buffers.contains(document_uri))
+                                }
+                                DiagnosticSourceKind::Other | DiagnosticSourceKind::Pushed => true,
+                            },
+                            cx,
+                        ) {
+                            log::error!("{error:#}");
+                        }
                     }
                 }
             })
@@ -816,9 +817,12 @@ impl LspStore {
                 disk_based_sources: Cow::Borrowed(&[]),
             })
             .collect::<Vec<_>>();
-        self.merge_diagnostic_entries(diagnostic_updates, retain_diagnostic, cx)
+        if let Err(error) = self
+            .merge_diagnostic_entries(diagnostic_updates, retain_diagnostic, cx)
             .context("clearing path diagnostics")
-            .log_err();
+        {
+            log::error!("{error:#}");
+        }
     }
 
     fn merge_diagnostic_entries(
@@ -1385,7 +1389,7 @@ impl LspStore {
 
         for diagnostic_updates in workspace_diagnostics_updates.into_values() {
             for (registration_id, diagnostic_updates) in diagnostic_updates {
-                self.merge_lsp_diagnostics(
+                if let Err(error) = self.merge_lsp_diagnostics(
                     DiagnosticSourceKind::Pulled,
                     diagnostic_updates,
                     |document_uri, old_diagnostic, _| match old_diagnostic.source_kind {
@@ -1398,8 +1402,9 @@ impl LspStore {
                         DiagnosticSourceKind::Other | DiagnosticSourceKind::Pushed => true,
                     },
                     cx,
-                )
-                .log_err();
+                ) {
+                    log::error!("{error:#}");
+                }
             }
         }
     }

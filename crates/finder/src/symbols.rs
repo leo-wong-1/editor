@@ -17,12 +17,10 @@ use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::StyledText;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::TextStyle;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::relative;
-use gpui_util::ResultExt as _;
 use ordered_float::OrderedFloat;
 use picker::Picker;
 use picker::PickerDelegate;
@@ -126,8 +124,14 @@ impl PickerDelegate for SymbolsDelegate {
             let symbol = symbol.clone();
             let workspace = self.workspace.clone();
             cx.spawn_in(window, async move |_, cx| {
-                let buffer = buffer.await?;
-                workspace.update_in(cx, |workspace, window, cx| {
+                let buffer = match buffer.await {
+                    Ok(buffer) => buffer,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        return;
+                    }
+                };
+                if let Err(error) = workspace.update_in(cx, |workspace, window, cx| {
                     let position = buffer.read(cx).clip_point_utf16(symbol.range.start, Bias::Left);
                     let pane =
                         if secondary { workspace.adjacent_pane(window, cx) } else { workspace.active_pane().clone() };
@@ -159,10 +163,11 @@ impl PickerDelegate for SymbolsDelegate {
                             |s| s.select_ranges([anchor..anchor]),
                         );
                     });
-                })?;
-                anyhow::Ok(())
+                }) {
+                    log::error!("{error:#}");
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
             cx.emit(DismissEvent);
         }
     }
@@ -188,9 +193,15 @@ impl PickerDelegate for SymbolsDelegate {
         self.show_worktree_root_name = self.project.read(cx).visible_worktrees(cx).count() > 1;
         let symbols = self.project.update(cx, |project, cx| project.symbols(&query, cx));
         cx.spawn_in(window, async move |this, cx| {
-            let symbols = symbols.await.log_err();
-            if let Some(symbols) = symbols {
-                this.update_in(cx, |this, window, cx| {
+            let symbols = match symbols.await {
+                Ok(symbols) => Some(symbols),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            };
+            if let Some(symbols) = symbols
+                && let Err(error) = this.update_in(cx, |this, window, cx| {
                     let delegate = &mut this.delegate;
                     let project = delegate.project.read(cx);
                     let (visible_match_candidates, external_match_candidates) = symbols
@@ -210,7 +221,8 @@ impl PickerDelegate for SymbolsDelegate {
                     delegate.symbols = symbols;
                     delegate.filter(&query_filter, window, cx);
                 })
-                .log_err();
+            {
+                log::error!("{error:#}");
             }
         })
     }

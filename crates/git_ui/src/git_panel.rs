@@ -54,7 +54,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use itertools::Itertools as _;
 use language::Buffer;
 use multi_buffer::ExcerptBoundaryInfo;
@@ -749,13 +748,15 @@ impl GitPanel {
             .collect::<Vec<_>>();
 
         for project_path in project_paths {
-            self.workspace
-                .update(cx, |workspace, cx| {
+            if let Err(error) =
+                self.workspace.update(cx, |workspace, cx| {
                     workspace
                         .open_path_preview(project_path, None, false, false, true, window, cx)
                         .detach_and_notify_err(self.workspace.clone(), window, cx);
                 })
-                .log_err();
+            {
+                log::error!("{error:#}");
+            }
         }
     }
 
@@ -769,44 +770,44 @@ impl GitPanel {
                 return;
             };
             let repository_id = repository.read(cx).id;
-            self.workspace
-                .update(cx, |workspace, cx| {
-                    // lint: expect(module_cycle)
-                    git_graph::open_or_reuse_graph(
-                        workspace,
-                        repository_id,
-                        git_store,
-                        LogSource::Path(repo_path),
-                        None,
-                        window,
-                        cx,
-                    );
-                })
-                .log_err();
+            if let Err(error) = self.workspace.update(cx, |workspace, cx| {
+                // lint: expect(module_cycle)
+                git_graph::open_or_reuse_graph(
+                    workspace,
+                    repository_id,
+                    git_store,
+                    LogSource::Path(repo_path),
+                    None,
+                    window,
+                    cx,
+                );
+            }) {
+                log::error!("{error:#}");
+            }
             return;
         }
         let Some(repository) = self.active_repository.as_ref() else {
             return;
         };
         let repository_id = repository.read(cx).id;
-        self.workspace
-            .update(cx, |workspace, cx| {
-                for entry in entries {
-                    if !entry.status.is_created() {
-                        // lint: expect(module_cycle)
-                        git_graph::open_or_reuse_graph(
-                            workspace,
-                            repository_id,
-                            git_store.clone(),
-                            LogSource::Path(entry.repo_path),
-                            None,
-                            window,
-                            cx,
-                        );
-                    }
+        if let Err(error) = self.workspace.update(cx, |workspace, cx| {
+            for entry in entries {
+                if !entry.status.is_created() {
+                    // lint: expect(module_cycle)
+                    git_graph::open_or_reuse_graph(
+                        workspace,
+                        repository_id,
+                        git_store.clone(),
+                        LogSource::Path(entry.repo_path),
+                        None,
+                        window,
+                        cx,
+                    );
                 }
-            })
-            .log_err();
+            }
+        }) {
+            log::error!("{error:#}");
+        }
         cx.stop_propagation();
     }
 

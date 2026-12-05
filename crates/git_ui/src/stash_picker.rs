@@ -29,11 +29,9 @@ use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
-use gpui_util::ResultExt as _;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::git_store::Repository;
@@ -121,18 +119,24 @@ impl StashList {
         }
 
         cx.spawn_in(window, async move |this, cx| {
-            let stash_entries = stash_request.map_or_default(|git_stash| git_stash.entries.to_vec());
+            let result: anyhow::Result<()> = async {
+                let stash_entries = stash_request.map_or_default(|git_stash| git_stash.entries.to_vec());
 
-            this.update_in(cx, |this, window, cx| {
-                this.picker.update(cx, |picker, cx| {
-                    picker.delegate.all_stash_entries = Some(stash_entries);
-                    picker.refresh(window, cx);
-                });
-            })?;
+                this.update_in(cx, |this, window, cx| {
+                    this.picker.update(cx, |picker, cx| {
+                        picker.delegate.all_stash_entries = Some(stash_entries);
+                        picker.refresh(window, cx);
+                    });
+                })?;
 
-            anyhow::Ok(())
+                anyhow::Ok(())
+            }
+            .await;
+            if let Err(error) = result {
+                log::error!("{error:#}");
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
 
         let delegate = StashListDelegate::new(repository, workspace, window, cx);
         let picker = cx.new(|cx| {
@@ -416,18 +420,18 @@ impl PickerDelegate for StashListDelegate {
                 .collect()
             };
 
-            picker
-                .update(cx, |picker, _| {
-                    let delegate = &mut picker.delegate;
-                    delegate.matches = matches;
-                    if delegate.matches.is_empty() {
-                        delegate.selected_index = 0;
-                    } else {
-                        delegate.selected_index = cmp::min(delegate.selected_index, delegate.matches.len() - 1);
-                    }
-                    delegate.last_query = query;
-                })
-                .log_err();
+            if let Err(error) = picker.update(cx, |picker, _| {
+                let delegate = &mut picker.delegate;
+                delegate.matches = matches;
+                if delegate.matches.is_empty() {
+                    delegate.selected_index = 0;
+                } else {
+                    delegate.selected_index = cmp::min(delegate.selected_index, delegate.matches.len() - 1);
+                }
+                delegate.last_query = query;
+            }) {
+                log::error!("{error:#}");
+            }
         })
     }
 

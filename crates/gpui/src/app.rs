@@ -41,7 +41,6 @@ use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future;
 use futures::future::LocalBoxFuture;
-use gpui_util::ResultExt as _;
 use gpui_util::TypeIdHashBuilder;
 use parking_lot::RwLock;
 use rustc_hash::FxHashMap;
@@ -1220,8 +1219,12 @@ impl App {
     /// See [`crate::Action`] for more information on how actions work.
     pub fn dispatch_action(&mut self, action: &dyn Action) {
         if let Some(active_window) = self.active_window() {
-            // lint: expect(module_cycle)
-            active_window.update(self, |_, window, cx| window.dispatch_action(action.boxed_clone(), cx)).log_err();
+            if let Err(error) =
+                // lint: expect(module_cycle)
+                active_window.update(self, |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+            {
+                log::error!("{error:#}");
+            }
         } else {
             self.dispatch_global_action(action);
         }

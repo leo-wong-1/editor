@@ -7,9 +7,7 @@ use gpui::App;
 use gpui::Context;
 use gpui::DispatchPhase;
 use gpui::ModifiersChangedEvent;
-use gpui::TaskExt as _;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use workspace::item::Item as _;
 use workspace::item::ItemBufferKind;
 
@@ -169,7 +167,9 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::select_to_end);
     t.add(Editor::select_all);
     t.add(|editor, action, window, cx| {
-        editor.select_all_matches(action, window, cx).log_err();
+        if let Err(error) = editor.select_all_matches(action, window, cx) {
+            log::error!("{error:#}");
+        }
     });
     t.add(Editor::select_line);
     t.add(Editor::split_selection_into_lines);
@@ -177,16 +177,24 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::add_selection_below);
     t.add(Editor::insert_snippet_at_selections);
     t.add(|editor, action, window, cx| {
-        editor.select_next(action, window, cx).log_err();
+        if let Err(error) = editor.select_next(action, window, cx) {
+            log::error!("{error:#}");
+        }
     });
     t.add(|editor, action, window, cx| {
-        editor.select_previous(action, window, cx).log_err();
+        if let Err(error) = editor.select_previous(action, window, cx) {
+            log::error!("{error:#}");
+        }
     });
     t.add(|editor, action, window, cx| {
-        editor.find_next_match(action, window, cx).log_err();
+        if let Err(error) = editor.find_next_match(action, window, cx) {
+            log::error!("{error:#}");
+        }
     });
     t.add(|editor, action, window, cx| {
-        editor.find_previous_match(action, window, cx).log_err();
+        if let Err(error) = editor.find_previous_match(action, window, cx) {
+            log::error!("{error:#}");
+        }
     });
     t.add(Editor::select_larger_syntax_node);
     t.add(Editor::select_smaller_syntax_node);
@@ -207,13 +215,31 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::go_to_next_document_highlight);
     t.add(Editor::go_to_prev_document_highlight);
     t.add(|editor, action, window, cx| {
-        editor.go_to_definition(action, window, cx).detach_and_log_err(cx);
+        let task = editor.go_to_definition(action, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
     t.add(|editor, action, window, cx| {
-        editor.go_to_implementation(action, window, cx).detach_and_log_err(cx);
+        let task = editor.go_to_implementation(action, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
     t.add(|editor, action, window, cx| {
-        editor.go_to_type_definition(action, window, cx).detach_and_log_err(cx);
+        let task = editor.go_to_type_definition(action, window, cx);
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
     });
     t.add(Editor::open_url);
     t.add(Editor::open_selected_filename);
@@ -271,7 +297,12 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     });
     t.add(|editor, action, window, cx| {
         if let Some(task) = editor.find_all_references(action, window, cx) {
-            task.detach_and_log_err(cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = task.await {
+                    log::error!("{error:#}");
+                }
+            })
+            .detach();
         } else {
             cx.propagate();
         }

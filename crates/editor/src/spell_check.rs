@@ -20,7 +20,6 @@ use gpui::UnderlineStyle;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::BufferEvent;
 use language::BufferSnapshot;
@@ -173,8 +172,12 @@ impl Editor {
 
     fn load_project_words(&mut self, worktree_id: WorktreeId, open: Task<Result<Entity<Buffer>>>, cx: &Context<Self>) {
         let load = cx.spawn(async move |editor, cx| {
-            let Some(buffer) = open.await.log_err() else {
-                return;
+            let buffer = match open.await {
+                Ok(buffer) => buffer,
+                Err(error) => {
+                    log::error!("{error:#}");
+                    return;
+                }
             };
             editor
                 .update(cx, |editor, cx| {

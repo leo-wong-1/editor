@@ -13,7 +13,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::Pixels;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::Window;
 use itertools::Itertools as _;
 use language::BufferRow;
@@ -710,7 +709,13 @@ impl Editor {
             return false;
         };
         let action = state.action.clone();
-        project.update(cx, |project, cx| project.apply_code_action(buffer, action, true, cx)).detach_and_log_err(cx);
+        let task = project.update(cx, |project, cx| project.apply_code_action(buffer, action, true, cx));
+        cx.spawn(async move |_, _| {
+            if let Err(error) = task.await {
+                log::error!("{error:#}");
+            }
+        })
+        .detach();
         true
     }
 

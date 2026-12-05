@@ -9,7 +9,6 @@ use gpui::AppContext as _;
 use gpui::AsyncWindowContext;
 use gpui::Context;
 use gpui::Entity;
-use gpui::TaskExt as _;
 use gpui::Window;
 use itertools::Itertools as _;
 use language::Buffer;
@@ -103,44 +102,50 @@ pub(crate) fn go_to_related_tests(
 
     let project = project.clone();
     cx.spawn_in(window, async move |editor, cx| {
-        let location_links = {
-            let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
-            let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
-            project
-                .update(cx, |project, cx| {
-                    project.request_lsp(
-                        buffer,
-                        project::LanguageServerToQuery::Other(server_to_query),
-                        lsp_ext_command::RelatedTests { position, server_id: server_to_query },
+        let result: anyhow::Result<()> = async {
+            let location_links = {
+                let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
+                let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
+                project
+                    .update(cx, |project, cx| {
+                        project.request_lsp(
+                            buffer,
+                            project::LanguageServerToQuery::Other(server_to_query),
+                            lsp_ext_command::RelatedTests { position, server_id: server_to_query },
+                            cx,
+                        )
+                    })
+                    .await
+                    .context("related tests")?
+            };
+
+            if location_links.is_empty() {
+                if let Some(workspace) = editor.read_with(cx, |editor, _| editor.workspace())? {
+                    show_nothing_found(&workspace, "related tests", cx);
+                }
+                return Ok(());
+            }
+
+            editor
+                .update_in(cx, |editor, window, cx| {
+                    editor.navigate_to_hover_links(
+                        None,
+                        location_links.into_iter().map(HoverLink::Text).collect(),
+                        nav_entry,
+                        false,
+                        window,
                         cx,
                     )
-                })
-                .await
-                .context("related tests")?
-        };
-
-        if location_links.is_empty() {
-            if let Some(workspace) = editor.read_with(cx, |editor, _| editor.workspace())? {
-                show_nothing_found(&workspace, "related tests", cx);
-            }
-            return Ok(());
+                })?
+                .await?;
+            anyhow::Ok(())
         }
-
-        editor
-            .update_in(cx, |editor, window, cx| {
-                editor.navigate_to_hover_links(
-                    None,
-                    location_links.into_iter().map(HoverLink::Text).collect(),
-                    nav_entry,
-                    false,
-                    window,
-                    cx,
-                )
-            })?
-            .await?;
-        anyhow::Ok(())
+        .await;
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 pub(crate) fn expand_macro_recursively(
@@ -163,31 +168,44 @@ pub(crate) fn expand_macro_recursively(
     };
     let project = project.clone();
     cx.spawn_in(window, async move |_editor, cx| {
-        let macro_expansion = {
-            let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
-            let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
-            project
-                .update(cx, |project, cx| {
-                    project.request_lsp(
-                        buffer,
-                        project::LanguageServerToQuery::Other(server_to_query),
-                        ExpandMacro { position, server_id: server_to_query },
-                        cx,
-                    )
-                })
-                .await
-                .context("expand macro")?
-        };
+        let result: anyhow::Result<()> = async {
+            let macro_expansion = {
+                let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
+                let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
+                project
+                    .update(cx, |project, cx| {
+                        project.request_lsp(
+                            buffer,
+                            project::LanguageServerToQuery::Other(server_to_query),
+                            ExpandMacro { position, server_id: server_to_query },
+                            cx,
+                        )
+                    })
+                    .await
+                    .context("expand macro")?
+            };
 
-        if macro_expansion.is_empty() {
-            show_nothing_found(&workspace, "macro expansion", cx);
-            return Ok(());
-        }
+            if macro_expansion.is_empty() {
+                show_nothing_found(&workspace, "macro expansion", cx);
+                return Ok(());
+            }
 
-        open_read_only(&project, &workspace, macro_expansion.name, macro_expansion.expansion, Some(rust_language), cx)
+            open_read_only(
+                &project,
+                &workspace,
+                macro_expansion.name,
+                macro_expansion.expansion,
+                Some(rust_language),
+                cx,
+            )
             .await
+        }
+        .await;
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 pub(crate) fn view_hir(editor: &mut Editor, _: &ViewHir, window: &mut Window, cx: &mut Context<Editor>) {
@@ -255,31 +273,40 @@ fn view_text<R>(
     };
     let project = project.clone();
     cx.spawn_in(window, async move |_editor, cx| {
-        let (position, symbol) = buffer.read_with(cx, |buffer, _| {
-            let snapshot = buffer.snapshot();
-            (trigger_anchor.to_point_utf16(&snapshot), symbol_path(&snapshot.symbols_containing(trigger_anchor, None)))
-        });
-        let response = project
-            .update(cx, |project, cx| {
-                project.request_lsp(
-                    buffer,
-                    project::LanguageServerToQuery::Other(server_to_query),
-                    PositionRequest::<R>::new(position, server_to_query),
-                    cx,
+        let result: anyhow::Result<()> = async {
+            let (position, symbol) = buffer.read_with(cx, |buffer, _| {
+                let snapshot = buffer.snapshot();
+                (
+                    trigger_anchor.to_point_utf16(&snapshot),
+                    symbol_path(&snapshot.symbols_containing(trigger_anchor, None)),
                 )
-            })
-            .await
-            .context(R::METHOD)?;
+            });
+            let response = project
+                .update(cx, |project, cx| {
+                    project.request_lsp(
+                        buffer,
+                        project::LanguageServerToQuery::Other(server_to_query),
+                        PositionRequest::<R>::new(position, server_to_query),
+                        cx,
+                    )
+                })
+                .await
+                .context(R::METHOD)?;
 
-        let (title, text) = to_view(response, &symbol);
-        if text.is_empty() {
-            show_nothing_found(&workspace, &title, cx);
-            return Ok(());
+            let (title, text) = to_view(response, &symbol);
+            if text.is_empty() {
+                show_nothing_found(&workspace, &title, cx);
+                return Ok(());
+            }
+
+            open_read_only(&project, &workspace, title, text, highlight_as_rust.then_some(rust_language), cx).await
         }
-
-        open_read_only(&project, &workspace, title, text, highlight_as_rust.then_some(rust_language), cx).await
+        .await;
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 /// Tells the user rust-analyzer had no answer, so the action doesn't look broken.
@@ -385,47 +412,53 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
 
     let project = project.clone();
     cx.spawn_in(window, async move |_editor, cx| {
-        let docs_urls = {
-            let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
-            let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
-            project
-                .update(cx, |project, cx| {
-                    project.request_lsp(
-                        buffer,
-                        project::LanguageServerToQuery::Other(server_to_query),
-                        lsp_ext_command::OpenDocs { position, server_id: server_to_query },
-                        cx,
-                    )
-                })
-                .await
-                .context("open docs")?
-        };
+        let result: anyhow::Result<()> = async {
+            let docs_urls = {
+                let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
+                let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
+                project
+                    .update(cx, |project, cx| {
+                        project.request_lsp(
+                            buffer,
+                            project::LanguageServerToQuery::Other(server_to_query),
+                            lsp_ext_command::OpenDocs { position, server_id: server_to_query },
+                            cx,
+                        )
+                    })
+                    .await
+                    .context("open docs")?
+            };
 
-        if docs_urls.is_empty() {
-            log::debug!("Empty docs urls for position {trigger_anchor:?}");
-            return Ok(());
-        }
-
-        // Check if the local document exists, otherwise fallback to the online document.
-        let url = if let Some(local_url) = docs_urls.local
-            && let Ok(url) = Url::parse(&local_url)
-            && url.scheme() == "file"
-            && let Ok(path) = url.to_file_path()
-            && cx.background_spawn(async move { fs::metadata(path).is_ok() }).await
-        {
-            Some(local_url)
-        } else {
-            docs_urls.web
-        };
-
-        workspace.update(cx, |_workspace, cx| {
-            if let Some(url) = url {
-                cx.open_url(&url);
+            if docs_urls.is_empty() {
+                log::debug!("Empty docs urls for position {trigger_anchor:?}");
+                return Ok(());
             }
-        });
-        anyhow::Ok(())
+
+            // Check if the local document exists, otherwise fallback to the online document.
+            let url = if let Some(local_url) = docs_urls.local
+                && let Ok(url) = Url::parse(&local_url)
+                && url.scheme() == "file"
+                && let Ok(path) = url.to_file_path()
+                && cx.background_spawn(async move { fs::metadata(path).is_ok() }).await
+            {
+                Some(local_url)
+            } else {
+                docs_urls.web
+            };
+
+            workspace.update(cx, |_workspace, cx| {
+                if let Some(url) = url {
+                    cx.open_url(&url);
+                }
+            });
+            anyhow::Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 #[cfg(test)]

@@ -42,12 +42,10 @@ use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Task;
-use gpui::TaskExt as _;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::LanguageRegistry;
 use markdown::Markdown;
@@ -652,8 +650,13 @@ impl MarkdownPreviewView {
                     workspace.add_item(pane.clone(), Box::new(editor), None, true, true, window, cx);
                 }
 
-                pane.update(cx, |pane, cx| pane.close_item_by_id(preview_id, SaveIntent::Skip, window, cx))
-                    .detach_and_log_err(cx);
+                let close = pane.update(cx, |pane, cx| pane.close_item_by_id(preview_id, SaveIntent::Skip, window, cx));
+                cx.spawn(async move |_, _| {
+                    if let Err(error) = close.await {
+                        log::error!("{error:#}");
+                    }
+                })
+                .detach();
             });
         });
     }
@@ -715,14 +718,14 @@ impl MarkdownPreviewView {
             .on_url_hover({
                 let view_handle = cx.entity().downgrade();
                 move |hovered_url, _window, cx| {
-                    view_handle
-                        .update(cx, |view, cx| {
-                            if view.hovered_url != hovered_url {
-                                view.hovered_url = hovered_url;
-                                cx.notify();
-                            }
-                        })
-                        .log_err();
+                    if let Err(error) = view_handle.update(cx, |view, cx| {
+                        if view.hovered_url != hovered_url {
+                            view.hovered_url = hovered_url;
+                            cx.notify();
+                        }
+                    }) {
+                        log::error!("{error:#}");
+                    }
                 }
             });
 
@@ -1515,7 +1518,13 @@ impl SerializableItem for MarkdownPreviewView {
         let file = buffer.read(cx).file()?;
         let worktree_id = file.worktree_id(cx);
         let abs_path = workspace.project().read(cx).worktree_for_id(worktree_id, cx)?.read(cx).absolutize(file.path());
-        serde_json::to_value(SerializedMarkdownPreview { abs_path }).log_err()
+        match serde_json::to_value(SerializedMarkdownPreview { abs_path }) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                log::error!("{error:#}");
+                None
+            }
+        }
     }
 
     fn should_serialize(&self, event: &Self::Event) -> bool {

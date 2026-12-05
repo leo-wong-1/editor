@@ -7,7 +7,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Task;
 use gpui::Window;
-use gpui_util::ResultExt as _;
 use language::language_settings::INDENT_GUIDES;
 use multi_buffer::IndentGuide;
 use multi_buffer::MultiBufferRow;
@@ -98,12 +97,13 @@ impl Editor {
                 Err(future) => {
                     state.pending_refresh = Some(cx.spawn_in(window, async move |editor, cx| {
                         let result = cx.background_spawn(future).await;
-                        editor
-                            .update(cx, |editor, _| {
-                                editor.active_indent_guides_state.active_indent_range = result;
-                                editor.active_indent_guides_state.pending_refresh = None;
-                            })
-                            .log_err();
+                        let result = editor.update(cx, |editor, _| {
+                            editor.active_indent_guides_state.active_indent_range = result;
+                            editor.active_indent_guides_state.pending_refresh = None;
+                        });
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
+                        }
                     }));
                     return None;
                 }

@@ -13,7 +13,6 @@ use git_ui_core::file_diff_view::FileDiffView;
 use gpui::AsyncApp;
 use gpui::Global;
 use gpui::WindowHandle;
-use gpui_util::ResultExt as _;
 use util::paths::PathWithPosition;
 use workspace::OpenResult;
 use workspace::Workspace;
@@ -42,8 +41,9 @@ impl OpenRequest {
     }
 
     fn parse_file_path(&mut self, file: &str) {
-        if let Some(decoded) = percent_encoding::percent_decode_str(file).decode_utf8().log_err() {
-            self.open_paths.push(decoded.into_owned());
+        match percent_encoding::percent_decode_str(file).decode_utf8() {
+            Ok(decoded) => self.open_paths.push(decoded.into_owned()),
+            Err(error) => log::error!("{error:#}"),
         }
     }
 }
@@ -67,7 +67,9 @@ impl OpenListener {
     }
 
     pub(crate) fn open(&self, request: RawOpenRequest) {
-        self.0.unbounded_send(request).context("no listener for open requests").log_err();
+        if let Err(error) = self.0.unbounded_send(request).context("no listener for open requests") {
+            log::error!("{error:#}");
+        }
     }
 }
 
@@ -96,9 +98,11 @@ pub(crate) async fn open_paths_with_positions(
         }
         if let Ok(diff_view) =
             window.update(cx, |workspace, window, cx| MultiDiffView::open(diff_pairs, workspace, window, cx))
-            && let Some(diff_view) = diff_view.await.log_err()
         {
-            items.push(Some(Ok(Box::new(diff_view))));
+            match diff_view.await {
+                Ok(diff_view) => items.push(Some(Ok(Box::new(diff_view)))),
+                Err(error) => log::error!("{error:#}"),
+            }
         }
     } else {
         let workspace_weak = window.entity(cx)?.downgrade();
@@ -126,9 +130,11 @@ pub(crate) async fn open_paths_with_positions(
                 .map(|row| rope::Point::new(row.saturating_sub(1), new_parsed.column.unwrap_or(0).saturating_sub(1)));
             if let Ok(diff_view) = window.update(cx, |_, window, cx| {
                 FileDiffView::open(old_path, new_path, target_position, workspace_weak.clone(), window, cx)
-            }) && let Some(diff_view) = diff_view.await.log_err()
-            {
-                items.push(Some(Ok(Box::new(diff_view))));
+            }) {
+                match diff_view.await {
+                    Ok(diff_view) => items.push(Some(Ok(Box::new(diff_view)))),
+                    Err(error) => log::error!("{error:#}"),
+                }
             }
         }
     }

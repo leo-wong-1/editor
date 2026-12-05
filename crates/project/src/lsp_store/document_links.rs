@@ -9,7 +9,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
-use gpui_util::ResultExt as _;
 use language::Buffer;
 use language::point_to_lsp;
 use lsp::LSP_REQUEST_TIMEOUT;
@@ -307,7 +306,13 @@ impl LspStore {
         };
         let request_timeout = LSP_REQUEST_TIMEOUT;
         cx.background_spawn(async move {
-            server.request::<DocumentLinkResolve>(lsp_link, request_timeout).await.into_response().log_err()
+            match server.request::<DocumentLinkResolve>(lsp_link, request_timeout).await.into_response() {
+                Ok(link) => Some(link),
+                Err(error) => {
+                    log::error!("{error:#}");
+                    None
+                }
+            }
         })
     }
 

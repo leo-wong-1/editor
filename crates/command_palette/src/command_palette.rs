@@ -32,7 +32,6 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::rems;
-use gpui_util::ResultExt as _;
 use picker::Picker;
 use picker::PickerDelegate;
 use ui::Button;
@@ -272,7 +271,9 @@ impl PickerDelegate for CommandPaletteDelegate {
                 )
                 .await;
 
-                tx.send((commands, matches)).await.log_err();
+                if let Err(error) = tx.send((commands, matches)).await {
+                    log::error!("{error:#}");
+                }
             }
         });
 
