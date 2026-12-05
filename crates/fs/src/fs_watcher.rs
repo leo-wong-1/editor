@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::collections::btree_map::Entry;
+use std::collections::hash_map;
 use std::mem;
 use std::path::Path;
 use std::path::PathBuf;
@@ -494,19 +495,30 @@ struct WatchPaths {
 }
 
 impl WatchPaths {
-    fn depths_mut(&mut self, key: &WatchKey) -> (usize, &mut BTreeMap<usize, usize>) {
+    /// Takes the depth maps apart from `entries`, so a caller can hold an entry of that meanwhile.
+    fn depths_mut<'a>(
+        key: &WatchKey,
+        exact_depths: &'a mut BTreeMap<usize, usize>,
+        folded_depths: &'a mut BTreeMap<usize, usize>,
+    ) -> (usize, &'a mut BTreeMap<usize, usize>) {
         match key {
-            WatchKey::Exact(path) => (path.components().count(), &mut self.exact_depths),
-            WatchKey::Folded(path) => (Path::new(path.as_ref()).components().count(), &mut self.folded_depths),
+            WatchKey::Exact(path) => (path.components().count(), exact_depths),
+            WatchKey::Folded(path) => (Path::new(path.as_ref()).components().count(), folded_depths),
         }
     }
 
+    /// Replaces the registration of a `key` that is registered already.
     fn insert(&mut self, key: WatchKey, registration: PathRegistrationState) {
-        if !self.entries.contains_key(&key) {
-            let (depth, depths) = self.depths_mut(&key);
-            *depths.entry(depth).or_default() += 1;
+        match self.entries.entry(key) {
+            hash_map::Entry::Occupied(mut entry) => {
+                entry.insert(registration);
+            }
+            hash_map::Entry::Vacant(entry) => {
+                let (depth, depths) = Self::depths_mut(entry.key(), &mut self.exact_depths, &mut self.folded_depths);
+                *depths.entry(depth).or_default() += 1;
+                entry.insert(registration);
+            }
         }
-        self.entries.insert(key, registration);
     }
 
     fn remove(&mut self, key: &WatchKey) -> Option<PathRegistrationState> {
@@ -516,7 +528,7 @@ impl WatchPaths {
     }
 
     fn forget_depth(&mut self, key: &WatchKey) {
-        let (depth, depths) = self.depths_mut(key);
+        let (depth, depths) = Self::depths_mut(key, &mut self.exact_depths, &mut self.folded_depths);
         if let Entry::Occupied(mut entry) = depths.entry(depth) {
             *entry.get_mut() -= 1;
             if *entry.get() == 0 {
@@ -941,6 +953,17 @@ mod tests {
         assert_eq!(covering(&paths, "/"), [] as [u32; 0]);
 
         assert_eq!(paths.exact_depths, BTreeMap::from([(2, 1)]));
+        assert_eq!(paths.folded_depths, BTreeMap::from([(2, 1), (3, 1)]));
+        // Registering a key again replaces its registration and counts its depth once.
+        paths.insert(
+            WatchKey::folded(SanitizedPath::new("/Other")),
+            PathRegistrationState {
+                path: SanitizedPath::new_arc("/Other"),
+                watcher_ids: vec![WatcherRegistrationId(3)],
+                coverage: Coverage::Watched { covered: BTreeSet::new() },
+            },
+        );
+        assert_eq!(covering(&paths, "/OTHER/x"), [3]);
         assert_eq!(paths.folded_depths, BTreeMap::from([(2, 1), (3, 1)]));
         paths.remove(&WatchKey::folded(SanitizedPath::new("/Other")));
         paths.remove(&WatchKey::folded(SanitizedPath::new("/Other")));

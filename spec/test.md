@@ -1,5 +1,8 @@
 # Tests
 
+Use unit tests for expected behavior and error handling for recoverable failures.
+Clippy flags debug assertions. Reserve runtime assertions for invariants that must be enforced in release builds.
+
 ## Where a test goes
 
 - **Unit test**: a `#[cfg(test)]` module next to the code, in the crate that

@@ -254,9 +254,9 @@ impl Scene {
         Some(SceneRecording { operations: operations.to_vec(), moves_with_bounds })
     }
 
-    /// Adds `recording` again, moved by `offset`. The content masks stay.
+    /// Adds `recording` again, moved by `offset`. The content masks stay. Only `PaintRecording::replay_offset`
+    /// decides whether a recording may move: one that doesn't move with its bounds gets a zero offset.
     pub(crate) fn replay_moved(&mut self, recording: &SceneRecording, offset: Point<ScaledPixels>) {
-        debug_assert!(recording.moves_with_bounds || offset == Point::default());
         for operation in &recording.operations {
             match operation {
                 PaintOperation::Primitive(primitive) => {

@@ -1195,7 +1195,7 @@ impl Render for ProjectPanel {
                                                         return;
                                                     };
 
-                                                    this.collapse_entry(target_entry.id, worktree, window, cx);
+                                                    this.collapse_entry(target_entry.id, &worktree, window, cx);
                                                 }
                                             },
                                         ))

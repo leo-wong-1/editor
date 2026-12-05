@@ -396,9 +396,9 @@ impl LineWithInvisibles {
         }))
     }
 
-    /// A line over content laid out earlier.
+    /// A line over content laid out earlier, which [`Self::cacheable_content`] gave: it holds no
+    /// rendered elements.
     pub(super) fn from_content(content: Rc<LineContent>) -> LineWithInvisibles {
-        debug_assert!(content.is_cacheable());
         LineWithInvisibles { content, elements: SmallVec::new(), point_diagnostics: Vec::new() }
     }
 
@@ -935,10 +935,12 @@ fn row_in_ranges(ranges: &[Range<DisplayPoint>], row: DisplayRow) -> bool {
 #[cfg(test)]
 mod tests {
     use std::borrow::Cow;
+    use std::rc::Rc;
 
     use gpui::FontStyle;
     use gpui::FontWeight;
     use gpui::HighlightStyle;
+    use gpui::ShapedLine;
     use gpui::StrikethroughStyle;
     use gpui::TextRun;
     use gpui::TextStyle;
@@ -946,13 +948,52 @@ mod tests {
     use gpui::font;
     use gpui::hsla;
     use gpui::px;
+    use gpui::size;
+    use project::InlayId;
+    use smallvec::SmallVec;
+    use smallvec::smallvec;
     use ui::utils::SPOTLIGHT_DIM;
 
+    use super::LineContent;
+    use super::LineFragment;
+    use super::LineWithInvisibles;
     use super::highlighted_run;
     use super::line_text_runs;
     use super::row_in_ranges;
     use crate::DisplayPoint;
     use crate::DisplayRow;
+    use crate::display_map::ChunkRendererId;
+
+    #[test]
+    fn shaped_line_content_is_cacheable_and_shared() {
+        let line = LineWithInvisibles::from_shaped(ShapedLine::default(), px(14.));
+        let content = line.cacheable_content().unwrap();
+        assert!(line.has_content(&content));
+        let again = LineWithInvisibles::from_content(Rc::clone(&content));
+        assert!(again.has_content(&content));
+        assert!(again.cacheable_content().is_some());
+    }
+
+    #[test]
+    fn line_with_a_rendered_element_is_not_cacheable() {
+        let fragment = |id| LineFragment::Element { id, size: size(px(8.), px(14.)), len: 1 };
+        let line = |fragments| LineWithInvisibles {
+            content: Rc::new(LineContent {
+                fragments,
+                invisibles: Vec::new(),
+                diagnostic_underline_severity_ranges: Vec::new(),
+                len: 1,
+                width: px(8.),
+                font_size: px(14.),
+            }),
+            elements: SmallVec::new(),
+            point_diagnostics: Vec::new(),
+        };
+        assert!(line(smallvec![fragment(ChunkRendererId::Inlay(InlayId::Hint(0)))]).cacheable_content().is_none());
+        let mixed =
+            smallvec![LineFragment::Text(ShapedLine::default()), fragment(ChunkRendererId::Inlay(InlayId::Color(1)))];
+        assert!(line(mixed).cacheable_content().is_none());
+    }
 
     #[test]
     fn highlighted_run_matches_a_highlighted_text_style() {

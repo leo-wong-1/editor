@@ -1257,14 +1257,13 @@ impl ProjectPanel {
         let Some((worktree, entry)) = self.selected_entry_handle(cx) else {
             return;
         };
-        self.collapse_entry(entry.id, worktree, window, cx);
+        self.collapse_entry(entry.id, &worktree, window, cx);
     }
 
-    #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     fn collapse_entry(
         &mut self,
         entry_id: ProjectEntryId,
-        worktree: Entity<Worktree>,
+        worktree: &Entity<Worktree>,
         window: &Window,
         cx: &mut Context<Self>,
     ) {

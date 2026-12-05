@@ -210,11 +210,11 @@ impl EditorElement {
                     None => drop(cache.rows.rows.remove(&row)),
                 }
                 lines.push(line);
-            } else if let Some(cached) = cache.rows.rows.get(&row) {
-                lines.push(LineWithInvisibles::from_content(Rc::clone(&cached.content)));
+            } else {
+                // `missing` left out only rows the cache holds.
+                lines.push(LineWithInvisibles::from_content(Rc::clone(&cache.rows.rows[&row].content)));
             }
         }
-        debug_assert_eq!(lines.len(), row_range.len());
 
         cache.rows.retain_near(row_range.clone(), row_range.len() as u32 * ROW_CACHE_MARGIN);
         self.editor.update(cx, |editor, _| editor.line_cache = cache);

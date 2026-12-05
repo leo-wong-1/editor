@@ -831,7 +831,8 @@ pub struct LspStore {
     pub(crate) languages: Arc<LanguageRegistry>,
     pub language_server_statuses: BTreeMap<LanguageServerId, LanguageServerStatus>,
     active_entry: Option<ProjectEntryId>,
-    maintain_workspace_config: (Task<Result<()>>, watch::Sender<()>),
+    _maintain_workspace_config: Task<Result<()>>,
+    workspace_config_refresh: watch::Sender<()>,
     diagnostic_summaries:
         FxHashMap<WorktreeId, FxHashMap<Arc<RelPath>, FxHashMap<LanguageServerId, DiagnosticSummary>>>,
     pub lsp_server_capabilities: FxHashMap<LanguageServerId, lsp_types::ServerCapabilities>,
@@ -1077,10 +1078,7 @@ impl LspStore {
         cx.subscribe(&worktree_store, Self::on_worktree_store_event).detach();
         let binary_status_task = subscribe_to_binary_statuses(languages, cx);
 
-        let maintain_workspace_config = {
-            let (sender, receiver) = watch::channel(());
-            (Self::maintain_workspace_config(receiver, cx), sender)
-        };
+        let (workspace_config_refresh, workspace_config_refresh_rx) = watch::channel(());
 
         Self {
             local: LocalLspStore {
@@ -1129,7 +1127,8 @@ impl LspStore {
             disk_change_flycheck_tasks: FxHashMap::default(),
             next_hint_id: Arc::default(),
             active_entry: None,
-            maintain_workspace_config,
+            _maintain_workspace_config: Self::maintain_workspace_config(workspace_config_refresh_rx, cx),
+            workspace_config_refresh,
         }
     }
 
@@ -1198,7 +1197,7 @@ impl LspStore {
     }
 
     fn request_workspace_config_refresh(&mut self) {
-        self.maintain_workspace_config.1.send(()).ok();
+        self.workspace_config_refresh.send(()).ok();
     }
 
     fn on_buffer_event(&mut self, buffer: Entity<Buffer>, event: &language::BufferEvent, cx: &mut Context<Self>) {
@@ -1496,9 +1495,10 @@ impl LspStore {
             let lsp_request = language_server.request::<R::LspRequest>(lsp_params, request_timeout);
 
             let id = lsp_request.id();
-            let _cleanup = status.is_some().then(|| {
-                // Its own token, so it can't overwrite or end a numeric progress of the server's.
-                let token = ProgressToken::String(SharedString::from(format!("ed-request-{id}")));
+            // Its own token, so it can't overwrite or end a numeric progress of the server's.
+            let progress_token =
+                status.is_some().then(|| ProgressToken::String(SharedString::from(format!("ed-request-{id}"))));
+            if let Some(token) = &progress_token {
                 cx.update(|cx| {
                     this.update(cx, |this, cx| {
                         this.on_lsp_work_start(
@@ -1517,16 +1517,16 @@ impl LspStore {
                     })
                 })
                 .log_err();
-
-                defer(|| {
-                    let token = token;
+            }
+            let _cleanup = defer(|| {
+                if let Some(token) = &progress_token {
                     cx.update(|cx| {
                         this.update(cx, |this, cx| {
-                            this.on_lsp_work_end(language_server.server_id(), &token, cx);
+                            this.on_lsp_work_end(language_server.server_id(), token, cx);
                         })
                     })
                     .log_err();
-                })
+                }
             });
 
             let result = lsp_request.await.into_response();

@@ -614,9 +614,10 @@ impl Workspace {
         };
 
         if let Ok(url) = Url::parse(url_or_path) {
-            match url.scheme() {
-                "file" => open_abs_path(self, PathBuf::from(url.path()), cx),
-                _ => cx.open_url(url_or_path),
+            if url.scheme() == "file" {
+                open_abs_path(self, PathBuf::from(url.path()), cx);
+            } else {
+                cx.open_url(url_or_path);
             }
             return;
         }
