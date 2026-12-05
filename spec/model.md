@@ -22,13 +22,16 @@ Read the code for details; this only records the shape and the rules.
   - For the subscriber entity's whole life: `.detach()`, no field. The
     `Context<T>` methods (`observe`, `subscribe`, `*_in`, `observe_global`,
     focus and window observers, `observe_release`) hold the subscriber weakly
-    and drop the callback on the next event after it is gone. Not for a
-    callback that captures a strong `Entity`, which would stay alive until
-    then, nor for App-level, `window.*`, `observe_self`/`subscribe_self` ones.
+    and drop the callback on the next event after it is gone. Only when the
+    source dies with the subscriber or fires routinely: a global observed
+    from a per-tab view would pile up callbacks until the global next
+    changes, so hold that one. Never for a callback capturing a strong
+    `Entity`, nor for App-level, `window.*`, `observe_self`/`subscribe_self`.
   - Replaced while the entity lives (re-subscribing to a new active item):
     a named field, e.g. `active_pane_subscription`; assigning drops the old.
   - Bound to a sub-struct that can go away first (a menu or popover state),
-    or a `Task` to cancel on drop: a `_`-prefixed field, set once, never
+    held for that reason above, or a `Task` to cancel on drop: a
+    `_`-prefixed field, set once, never
     touched again (`used_underscore_binding` enforces that).
 - `cx.observe_new::<T>(..)` runs a callback for every new `T`. This is how
   crates that sit above `workspace` attach per-window state (status bar

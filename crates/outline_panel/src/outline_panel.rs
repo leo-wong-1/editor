@@ -1045,11 +1045,6 @@ impl OutlinePanel {
             )
             .detach();
 
-            cx.observe_global::<FileIcons>(|_, cx| {
-                cx.notify();
-            })
-            .detach();
-
             let scroll_handle = UniformListScrollHandle::new();
 
             let mut outline_panel = Self {

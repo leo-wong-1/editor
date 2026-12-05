@@ -98,7 +98,7 @@ pub enum DiffViewStyle {
 }
 
 /// The diff style last picked in any diff view, shared by every diff view for the session.
-pub struct GlobalDiffViewStyle(DiffViewStyle);
+struct GlobalDiffViewStyle(DiffViewStyle);
 
 impl gpui::Global for GlobalDiffViewStyle {}
 
@@ -209,8 +209,8 @@ impl DiffHunkRenderer for SplitLhsDiffHunkRenderer {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub struct ToggleSplitDiff;
+#[derive(Clone, PartialEq, Eq, Default)]
+struct ToggleSplitDiff;
 gpui::action!(editor, ToggleSplitDiff);
 
 /// Unified/split diff view toggle buttons, shared by the toolbars of every
@@ -365,6 +365,8 @@ pub struct SplittableEditor {
     /// mode, regardless of the current diff view style setting.
     too_narrow_for_split: bool,
     last_width: Option<Pixels>,
+    // Held, not detached: a global rarely changes, so a detached observer would outlive closed views
+    _diff_view_style_subscription: Subscription,
 }
 
 /// Whether a search on `searched` has to move when `focused` takes focus.
@@ -488,14 +490,13 @@ impl SplittableEditor {
             }
         })
         .detach();
-        cx.observe_global_in::<GlobalDiffViewStyle>(window, |this, window, cx| {
+        let diff_view_style_subscription = cx.observe_global_in::<GlobalDiffViewStyle>(window, |this, window, cx| {
             let diff_view_style = DiffViewStyle::global(cx);
             if this.diff_view_style() != diff_view_style {
                 this.toggle_split(&ToggleSplitDiff, window, cx);
                 cx.notify();
             }
-        })
-        .detach();
+        });
 
         let this = cx.weak_entity();
         window.defer(cx, {
@@ -532,6 +533,7 @@ impl SplittableEditor {
             search_docked: false,
             too_narrow_for_split: false,
             last_width: None,
+            _diff_view_style_subscription: diff_view_style_subscription,
         }
     }
 
@@ -790,7 +792,7 @@ impl SplittableEditor {
         });
     }
 
-    pub fn toggle_split(&mut self, _: &ToggleSplitDiff, window: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_split(&mut self, _: &ToggleSplitDiff, window: &mut Window, cx: &mut Context<Self>) {
         match self.diff_view_style {
             DiffViewStyle::Unified => {
                 self.diff_view_style = DiffViewStyle::Split;

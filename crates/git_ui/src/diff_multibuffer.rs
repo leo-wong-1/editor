@@ -99,6 +99,8 @@ pub(crate) struct DiffMultibuffer {
     pending_scroll: Option<PathKey>,
     empty_label: SharedString,
     task: Task<Result<()>>,
+    // Held, not detached: a global rarely changes, so a detached observer would outlive closed views
+    _view_options_subscription: Subscription,
 }
 
 impl DiffMultibuffer {
@@ -150,13 +152,12 @@ impl DiffMultibuffer {
         })
         .detach();
 
-        cx.observe_global_in::<GitPanelViewOptions>(window, |this, window, cx| {
+        let view_options_subscription = cx.observe_global_in::<GitPanelViewOptions>(window, |this, window, cx| {
             this.task = window.spawn(cx, {
                 let this = cx.weak_entity();
                 async |cx| Self::refresh(this, cx).await
             });
-        })
-        .detach();
+        });
 
         let task = window.spawn(cx, {
             let this = cx.weak_entity();
@@ -173,6 +174,7 @@ impl DiffMultibuffer {
             pending_scroll: None,
             empty_label: empty_label.into(),
             task,
+            _view_options_subscription: view_options_subscription,
         }
     }
 

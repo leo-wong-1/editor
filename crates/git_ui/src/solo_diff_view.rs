@@ -11,11 +11,9 @@ use editor::DiffStyleControls;
 use editor::DiffViewStyle;
 use editor::Editor;
 use editor::EditorEvent;
-use editor::GlobalDiffViewStyle;
 use editor::HiddenDiffHunkRenderer;
 use editor::SemanticsProvider;
 use editor::SplittableEditor;
-use editor::ToggleSplitDiff;
 use editor::actions::GoToHunk;
 use editor::actions::GoToPreviousHunk;
 use git::Commit;
@@ -257,21 +255,6 @@ impl SoloDiffView {
             });
             editor
         });
-
-        let mut previous_diff_view_style = DiffViewStyle::global(cx);
-        cx.observe_global_in::<GlobalDiffViewStyle>(window, move |this, window, cx| {
-            let diff_view_style = DiffViewStyle::global(cx);
-            if diff_view_style != previous_diff_view_style {
-                this.editor.update(cx, |editor, cx| {
-                    if editor.diff_view_style() != diff_view_style {
-                        editor.toggle_split(&ToggleSplitDiff, window, cx);
-                    }
-                });
-                previous_diff_view_style = diff_view_style;
-                cx.notify();
-            }
-        })
-        .detach();
 
         Self {
             repository,

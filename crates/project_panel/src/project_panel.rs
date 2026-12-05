@@ -36,7 +36,6 @@ use anyhow::Context as _;
 use anyhow::Result;
 use editor::Editor;
 use editor::EditorEvent;
-use file_icons::FileIcons;
 use fuzzy::CharBag;
 use git::status::GitSummary;
 use git_ui_core::file_diff_view::FileDiffView;
@@ -788,11 +787,6 @@ impl ProjectPanel {
                     // lint: expect(wildcard_match) only some variants matter here
                     _ => {}
                 }
-            })
-            .detach();
-
-            cx.observe_global::<FileIcons>(|_, cx| {
-                cx.notify();
             })
             .detach();
 

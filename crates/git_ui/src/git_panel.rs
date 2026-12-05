@@ -13,7 +13,6 @@ use editor::EditorStyle;
 use editor::actions::Copy;
 use editor::actions::Cut;
 use editor::actions::Paste;
-use file_icons::FileIcons;
 use git::Amend;
 use git::Commit;
 use git::OpenFile;
@@ -564,11 +563,6 @@ impl GitPanel {
                 this.bulk_staging.take();
                 this.update_visible_entries(window, cx);
                 was_view_options = view_options;
-            })
-            .detach();
-
-            cx.observe_global::<FileIcons>(|_, cx| {
-                cx.notify();
             })
             .detach();
 
