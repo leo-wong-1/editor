@@ -5,6 +5,7 @@ use crate::LSPAny;
 use crate::Location;
 use crate::OneOf;
 use crate::PartialResultParams;
+use crate::ResolveSupport;
 use crate::SymbolInformation;
 use crate::SymbolKind;
 use crate::SymbolKindCapability;
@@ -30,7 +31,7 @@ pub struct WorkspaceSymbolClientCapabilities {
 
     /// The client resolves additional properties via `workspaceSymbol/resolve`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolve_support: Option<WorkspaceSymbolResolveSupportCapability>,
+    pub resolve_support: Option<ResolveSupport>,
 }
 
 /// The parameters of a Workspace Symbol Request.
@@ -44,13 +45,6 @@ pub struct WorkspaceSymbolParams {
 
     /// A non-empty query string.
     pub query: String,
-}
-
-#[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
-pub struct WorkspaceSymbolResolveSupportCapability {
-    /// The properties that a client can resolve lazily. Usually
-    /// `location.range`.
-    properties: Vec<String>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]

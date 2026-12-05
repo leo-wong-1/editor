@@ -100,7 +100,6 @@ pub mod request;
 
 mod code_action;
 pub use code_action::CodeAction;
-pub use code_action::CodeActionCapabilityResolveSupport;
 pub use code_action::CodeActionClientCapabilities;
 pub use code_action::CodeActionContext;
 pub use code_action::CodeActionKind;
@@ -133,7 +132,6 @@ pub use completion::CompletionClientCapabilities;
 pub use completion::CompletionContext;
 pub use completion::CompletionItem;
 pub use completion::CompletionItemCapability;
-pub use completion::CompletionItemCapabilityResolveSupport;
 pub use completion::CompletionItemKind;
 pub use completion::CompletionItemLabelDetails;
 pub use completion::CompletionItemTag;
@@ -226,7 +224,6 @@ pub use inlay_hint::InlayHintLabel;
 pub use inlay_hint::InlayHintLabelPart;
 pub use inlay_hint::InlayHintLabelPartTooltip;
 pub use inlay_hint::InlayHintParams;
-pub use inlay_hint::InlayHintResolveClientCapabilities;
 pub use inlay_hint::InlayHintServerCapabilities;
 pub use inlay_hint::InlayHintTooltip;
 pub use inlay_hint::InlayHintWorkspaceClientCapabilities;
@@ -1525,55 +1522,15 @@ pub struct ClientCapabilities {
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneralClientCapabilities {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub regular_expressions: Option<RegularExpressionsClientCapabilities>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub markdown: Option<MarkdownClientCapabilities>,
-
-    /// How the client handles stale requests whose response it will no longer process.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stale_request_support: Option<StaleRequestSupportClientCapabilities>,
-
     /// Offsets must be interpreted the same on both sides; UTF-16 is mandatory and the default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position_encodings: Option<Vec<PositionEncodingKind>>,
 }
 
-/// How the client handles stale requests whose response it will no longer process.
-#[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StaleRequestSupportClientCapabilities {
-    /// The client will actively cancel the request.
-    cancel: bool,
-
-    /// Requests the client retries on a `ContentModified` error.
-    retry_on_content_modified: Vec<String>,
-}
-
-#[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RegularExpressionsClientCapabilities {
-    /// The engine's name.
-    engine: String,
-
-    /// The engine's version.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    version: Option<String>,
-}
-
-#[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MarkdownClientCapabilities {
-    /// The name of the parser.
-    parser: String,
-
-    /// The version of the parser.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    version: Option<String>,
-
-    #[serde(skip_serializing_if = "Option::is_none")]
-    allowed_tags: Option<Vec<String>>,
+/// Properties of an item the client can fill in lazily through the matching `resolve` request.
+#[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
+pub struct ResolveSupport {
+    pub properties: Vec<Cow<'static, str>>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize, Serialize)]
@@ -2398,6 +2355,7 @@ mod tests {
     use super::MarkupKind;
     use super::NumberOrString;
     use super::OneOf;
+    use super::ResolveSupport;
     use super::ResourceOperationKind;
     use super::Uri;
     use super::WatchKind;
@@ -2531,6 +2489,15 @@ mod tests {
             },
             r#"{"changes":{"file://test/":[]}}"#,
         );
+    }
+
+    #[test]
+    fn resolve_support() {
+        test_serialization(
+            &ResolveSupport { properties: vec!["tooltip".into(), "label.command".into()] },
+            r#"{"properties":["tooltip","label.command"]}"#,
+        );
+        test_serialization(&ResolveSupport::default(), r#"{"properties":[]}"#);
     }
 
     #[test]

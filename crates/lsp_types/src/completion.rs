@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Debug;
 
@@ -15,6 +16,7 @@ use crate::Documentation;
 use crate::MarkupKind;
 use crate::PartialResultParams;
 use crate::Range;
+use crate::ResolveSupport;
 use crate::TagSupport;
 use crate::TextDocumentPositionParams;
 use crate::TextDocumentRegistrationOptions;
@@ -100,20 +102,13 @@ pub struct CompletionItemCapability {
 
     /// Before 3.16.0 only `documentation` and `details` could be resolved lazily.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolve_support: Option<CompletionItemCapabilityResolveSupport>,
+    pub resolve_support: Option<ResolveSupport>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub insert_text_mode_support: Option<InsertTextModeSupport>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label_details_support: Option<bool>,
-}
-
-#[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CompletionItemCapabilityResolveSupport {
-    /// The properties that a client can resolve lazily.
-    pub properties: Vec<String>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
@@ -158,7 +153,7 @@ pub struct CompletionItemKindCapability {
 pub struct CompletionListCapability {
     /// Supported property names of `CompletionList.itemDefaults`; if omitted none are supported.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub item_defaults: Option<Vec<String>>,
+    pub item_defaults: Option<Vec<Cow<'static, str>>>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
@@ -563,8 +558,19 @@ mod tests {
     use super::CompletionItemCapability;
     use super::CompletionItemKind;
     use super::CompletionItemTag;
+    use super::CompletionListCapability;
     use super::TagSupport;
     use crate::tests::test_deserialization;
+    use crate::tests::test_serialization;
+
+    #[test]
+    fn completion_list_item_defaults() {
+        test_serialization(
+            &CompletionListCapability { item_defaults: Some(vec!["editRange".into(), "data".into()]) },
+            r#"{"itemDefaults":["editRange","data"]}"#,
+        );
+        test_serialization(&CompletionListCapability { item_defaults: None }, "{}");
+    }
 
     #[test]
     fn tag_support_deserialization() {

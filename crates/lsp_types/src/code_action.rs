@@ -8,6 +8,7 @@ use crate::Command;
 use crate::Diagnostic;
 use crate::PartialResultParams;
 use crate::Range;
+use crate::ResolveSupport;
 use crate::TextDocumentIdentifier;
 use crate::WorkDoneProgressOptions;
 use crate::WorkDoneProgressParams;
@@ -53,18 +54,11 @@ pub struct CodeActionClientCapabilities {
     pub data_support: Option<bool>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolve_support: Option<CodeActionCapabilityResolveSupport>,
+    pub resolve_support: Option<ResolveSupport>,
 
     /// Whether the client honors change annotations in `CodeAction#edit`, e.g. by asking for confirmation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub honors_change_annotations: Option<bool>,
-}
-
-#[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeActionCapabilityResolveSupport {
-    /// The properties that a client can resolve lazily.
-    pub properties: Vec<String>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
@@ -78,7 +72,7 @@ pub struct CodeActionLiteralSupport {
 #[serde(rename_all = "camelCase")]
 pub struct CodeActionKindLiteralSupport {
     /// Clients must handle values outside this set gracefully.
-    pub value_set: Vec<String>,
+    pub value_set: Vec<CodeActionKind>,
 }
 
 /// Params for the CodeActionRequest.
@@ -246,9 +240,18 @@ pub struct CodeActionOptions {
 mod tests {
     use super::CodeAction;
     use super::CodeActionKind;
+    use super::CodeActionKindLiteralSupport;
     use super::CodeActionOrCommand;
     use super::Command;
     use crate::tests::test_serialization;
+
+    #[test]
+    fn code_action_kind_literal_support_sends_kind_strings() {
+        test_serialization(
+            &CodeActionKindLiteralSupport { value_set: vec![CodeActionKind::QUICKFIX, CodeActionKind::SOURCE] },
+            r#"{"valueSet":["quickfix","source"]}"#,
+        );
+    }
 
     #[test]
     fn code_action_response() {

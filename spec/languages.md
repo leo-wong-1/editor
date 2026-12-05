@@ -321,6 +321,9 @@
 - The `lsp` crate exposes only its own client types (`LanguageServer`,
   `LanguageServerId`, ...); protocol types are imported from `lsp_types`
   directly, not re-exported through `lsp`.
+- Client-capability strings in `lsp_types` (resolve properties, item defaults)
+  are `Cow<'static, str>`, not `&'static str`: `Request::Params` must be
+  `DeserializeOwned`, and `Cow` still lets `initialize` send literals unallocated.
 - `initialize` sends the workspace as `workspaceFolders` plus `rootUri` (for
   servers that predate workspace folders); the long-deprecated `rootPath` is
   not sent.

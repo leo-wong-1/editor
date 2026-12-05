@@ -7,6 +7,7 @@ use crate::Location;
 use crate::MarkupContent;
 use crate::Position;
 use crate::Range;
+use crate::ResolveSupport;
 use crate::StaticRegistrationOptions;
 use crate::TextDocumentIdentifier;
 use crate::TextDocumentRegistrationOptions;
@@ -32,7 +33,7 @@ pub struct InlayHintClientCapabilities {
     /// Indicates which properties a client can resolve lazily on a inlay
     /// hint.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolve_support: Option<InlayHintResolveClientCapabilities>,
+    pub resolve_support: Option<ResolveSupport>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
@@ -205,13 +206,6 @@ impl InlayHintKind {
     /// An inlay hint that is for a parameter.
     pub const PARAMETER: InlayHintKind = InlayHintKind(2);
 }
-}
-
-#[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InlayHintResolveClientCapabilities {
-    /// The properties that a client can resolve lazily.
-    pub properties: Vec<String>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]

@@ -54,7 +54,6 @@ use gpui::Task;
 use lsp_types::CancelParams;
 use lsp_types::ClientCapabilities;
 use lsp_types::ClientInfo;
-use lsp_types::CodeActionCapabilityResolveSupport;
 use lsp_types::CodeActionClientCapabilities;
 use lsp_types::CodeActionKind;
 use lsp_types::CodeActionKindLiteralSupport;
@@ -63,7 +62,6 @@ use lsp_types::CodeLensClientCapabilities;
 use lsp_types::CodeLensWorkspaceClientCapabilities;
 use lsp_types::CompletionClientCapabilities;
 use lsp_types::CompletionItemCapability;
-use lsp_types::CompletionItemCapabilityResolveSupport;
 use lsp_types::CompletionItemTag;
 use lsp_types::CompletionListCapability;
 use lsp_types::DiagnosticClientCapabilities;
@@ -91,7 +89,6 @@ use lsp_types::HoverClientCapabilities;
 use lsp_types::InitializeParams;
 use lsp_types::InitializedParams;
 use lsp_types::InlayHintClientCapabilities;
-use lsp_types::InlayHintResolveClientCapabilities;
 use lsp_types::InlayHintWorkspaceClientCapabilities;
 use lsp_types::InsertTextMode;
 use lsp_types::InsertTextModeSupport;
@@ -103,6 +100,7 @@ use lsp_types::PositionEncodingKind;
 use lsp_types::PrepareSupportDefaultBehavior;
 use lsp_types::PublishDiagnosticsClientCapabilities;
 use lsp_types::RenameClientCapabilities;
+use lsp_types::ResolveSupport;
 use lsp_types::ResourceOperationKind;
 use lsp_types::SemanticTokenModifier;
 use lsp_types::SemanticTokenType;
@@ -909,7 +907,6 @@ impl LanguageServer {
             capabilities: ClientCapabilities {
                 general: Some(GeneralClientCapabilities {
                     position_encodings: Some(vec![PositionEncodingKind::UTF16]),
-                    ..GeneralClientCapabilities::default()
                 }),
                 workspace: Some(WorkspaceClientCapabilities {
                     configuration: Some(true),
@@ -957,21 +954,21 @@ impl LanguageServer {
                         code_action_literal_support: Some(CodeActionLiteralSupport {
                             code_action_kind: CodeActionKindLiteralSupport {
                                 value_set: vec![
-                                    CodeActionKind::REFACTOR.as_str().into(),
-                                    CodeActionKind::QUICKFIX.as_str().into(),
-                                    CodeActionKind::SOURCE.as_str().into(),
+                                    CodeActionKind::REFACTOR,
+                                    CodeActionKind::QUICKFIX,
+                                    CodeActionKind::SOURCE,
                                 ],
                             },
                         }),
                         data_support: Some(true),
-                        resolve_support: Some(CodeActionCapabilityResolveSupport {
+                        resolve_support: Some(ResolveSupport {
                             properties: vec![
-                                "kind".to_owned(),
-                                "diagnostics".to_owned(),
-                                "isPreferred".to_owned(),
-                                "disabled".to_owned(),
-                                "edit".to_owned(),
-                                "command".to_owned(),
+                                "kind".into(),
+                                "diagnostics".into(),
+                                "isPreferred".into(),
+                                "disabled".into(),
+                                "edit".into(),
+                                "command".into(),
                             ],
                         }),
                         dynamic_registration: Some(true),
@@ -980,12 +977,12 @@ impl LanguageServer {
                     completion: Some(CompletionClientCapabilities {
                         completion_item: Some(CompletionItemCapability {
                             snippet_support: Some(true),
-                            resolve_support: Some(CompletionItemCapabilityResolveSupport {
+                            resolve_support: Some(ResolveSupport {
                                 properties: vec![
-                                    "additionalTextEdits".to_owned(),
-                                    "command".to_owned(),
-                                    "detail".to_owned(),
-                                    "documentation".to_owned(),
+                                    "additionalTextEdits".into(),
+                                    "command".into(),
+                                    "detail".into(),
+                                    "documentation".into(),
                                     // NB: Do not have this resolved, otherwise ed becomes slow to complete things
                                     // "textEdit".to_string(),
                                 ],
@@ -1003,11 +1000,11 @@ impl LanguageServer {
                         insert_text_mode: Some(InsertTextMode::ADJUST_INDENTATION),
                         completion_list: Some(CompletionListCapability {
                             item_defaults: Some(vec![
-                                "commitCharacters".to_owned(),
-                                "editRange".to_owned(),
-                                "insertTextMode".to_owned(),
-                                "insertTextFormat".to_owned(),
-                                "data".to_owned(),
+                                "commitCharacters".into(),
+                                "editRange".into(),
+                                "insertTextMode".into(),
+                                "insertTextFormat".into(),
+                                "data".into(),
                             ]),
                         }),
                         context_support: Some(true),
@@ -1025,13 +1022,13 @@ impl LanguageServer {
                         dynamic_registration: Some(true),
                     }),
                     inlay_hint: Some(InlayHintClientCapabilities {
-                        resolve_support: Some(InlayHintResolveClientCapabilities {
+                        resolve_support: Some(ResolveSupport {
                             properties: vec![
-                                "textEdits".to_owned(),
-                                "tooltip".to_owned(),
-                                "label.tooltip".to_owned(),
-                                "label.location".to_owned(),
-                                "label.command".to_owned(),
+                                "textEdits".into(),
+                                "tooltip".into(),
+                                "label.tooltip".into(),
+                                "label.location".into(),
+                                "label.command".into(),
                             ],
                         }),
                         dynamic_registration: Some(true),
