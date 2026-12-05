@@ -1522,10 +1522,12 @@ impl Window {
         self.default_prevented
     }
 
-    /// Determine whether the given action is available along the dispatch path to the currently focused element.
+    /// Determine whether the given action is available along the dispatch path to the currently
+    /// focused element, or is handled by an app-level action listener.
     pub fn is_action_available(&self, action: &dyn Action, cx: &App) -> bool {
         let node_id = self.focus_node_id_in_rendered_frame(self.focused(cx).map(|handle| handle.id));
         self.rendered_frame.dispatch_tree.is_action_available(action, node_id)
+            || cx.global_action_listeners.contains_key(&action.as_any().type_id())
     }
 
     /// The position of the mouse relative to the window.

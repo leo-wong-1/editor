@@ -1199,13 +1199,10 @@ impl App {
     /// Checks if the given action is bound in the current context, as defined by the app's current focus,
     /// the bindings in the element tree, and any global action listeners.
     pub(crate) fn is_action_available(&mut self, action: &dyn Action) -> bool {
-        let action_available = self
-            .active_window()
+        self.active_window()
             // lint: expect(module_cycle)
             .and_then(|window| window.update(self, |_, window, cx| window.is_action_available(action, cx)).ok())
-            .unwrap_or(false);
-
-        action_available || self.global_action_listeners.contains_key(&action.as_any().type_id())
+            .unwrap_or_else(|| self.global_action_listeners.contains_key(&action.as_any().type_id()))
     }
 
     /// Sets the menu bar for this application. This will replace any existing menu bar.
