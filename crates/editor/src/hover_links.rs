@@ -744,36 +744,38 @@ pub(crate) async fn find_file(
         }
 
         // Try with language-specific suffixes.
-        if let Some(scope) = &scope {
-            for suffix in scope.path_suffixes() {
-                if pattern_candidate.ends_with(format!(".{suffix}").as_str()) {
-                    continue;
-                }
-
-                let suffixed_candidate = format!("{pattern_candidate}.{suffix}");
-                if let Some(existing_path) = check_path(&suffixed_candidate, &project, buffer, cx).await {
-                    return Some((
-                        make_range(pattern_range),
-                        ResolvedFileTarget { resolved_path: existing_path, row: None, column: None },
-                    ));
-                }
+        let Some(scope) = &scope else {
+            continue;
+        };
+        for suffix in scope.path_suffixes() {
+            if pattern_candidate.ends_with(format!(".{suffix}").as_str()) {
+                continue;
             }
 
-            // Try with language-specific suffixes on the stripped path.
-            if parsed.row.is_some() {
-                for suffix in scope.path_suffixes() {
-                    if parsed_path.ends_with(&format!(".{suffix}")) {
-                        continue;
-                    }
+            let suffixed_candidate = format!("{pattern_candidate}.{suffix}");
+            if let Some(existing_path) = check_path(&suffixed_candidate, &project, buffer, cx).await {
+                return Some((
+                    make_range(pattern_range),
+                    ResolvedFileTarget { resolved_path: existing_path, row: None, column: None },
+                ));
+            }
+        }
 
-                    let suffixed_candidate = format!("{parsed_path}.{suffix}");
-                    if let Some(existing_path) = check_path(&suffixed_candidate, &project, buffer, cx).await {
-                        return Some((
-                            make_range(pattern_range),
-                            ResolvedFileTarget { resolved_path: existing_path, row: parsed.row, column: parsed.column },
-                        ));
-                    }
-                }
+        // Try with language-specific suffixes on the stripped path.
+        if parsed.row.is_none() {
+            continue;
+        }
+        for suffix in scope.path_suffixes() {
+            if parsed_path.ends_with(&format!(".{suffix}")) {
+                continue;
+            }
+
+            let suffixed_candidate = format!("{parsed_path}.{suffix}");
+            if let Some(existing_path) = check_path(&suffixed_candidate, &project, buffer, cx).await {
+                return Some((
+                    make_range(pattern_range),
+                    ResolvedFileTarget { resolved_path: existing_path, row: parsed.row, column: parsed.column },
+                ));
             }
         }
     }

@@ -360,10 +360,9 @@ impl LspAdapter for RustLspAdapter {
                         let start_pos = range.start as usize;
                         let end_pos = range.end as usize;
 
-                        while let Some(placeholder) = open_placeholders.last() {
-                            if placeholder.snippet_text_end > start_pos {
-                                break;
-                            }
+                        while let Some(placeholder) = open_placeholders.last()
+                            && placeholder.snippet_text_end <= start_pos
+                        {
                             label.push_str(&snippet.text[text_pos..placeholder.snippet_text_end]);
                             text_pos = placeholder.snippet_text_end;
                             runs.push((placeholder.label_run_start..label.len(), HighlightId::TABSTOP_REPLACE_ID));

@@ -117,11 +117,7 @@ pub(crate) async fn open_paths_with_positions(
             let (old_path, new_path) = match futures::join!(canonicalize(old_parsed), canonicalize(new_parsed)) {
                 (Ok(old), Ok(new)) => (old, new),
                 (old, new) => {
-                    for result in [old, new] {
-                        if let Err(err) = result {
-                            items.push(Some(Err(err)));
-                        }
-                    }
+                    items.extend([old, new].into_iter().filter_map(Result::err).map(|err| Some(Err(err))));
                     continue;
                 }
             };

@@ -1,4 +1,3 @@
-use std::cmp;
 use std::ops::Range;
 
 use gpui::Context;
@@ -201,55 +200,37 @@ impl Editor {
                                 a: new_color.color.alpha,
                             };
 
-                            loop {
-                                if let Some((existing_range, existing_color, existing_inlay_id)) =
-                                    existing_buffer_colors.peek()
-                                {
-                                    match existing_range
-                                        .start
-                                        .cmp(&new_range.start, &multi_buffer_snapshot)
-                                        .then_with(|| existing_range.end.cmp(&new_range.end, &multi_buffer_snapshot))
-                                    {
-                                        cmp::Ordering::Less => {
-                                            colors_splice.to_remove.push(*existing_inlay_id);
-                                            existing_buffer_colors.next();
-                                            continue;
-                                        }
-                                        cmp::Ordering::Equal => {
-                                            if existing_color == &new_color {
-                                                new_buffer_color_inlays.push((
-                                                    new_range,
-                                                    new_color,
-                                                    *existing_inlay_id,
-                                                ));
-                                            } else {
-                                                colors_splice.to_remove.push(*existing_inlay_id);
-
-                                                let inlay = Inlay::color(
-                                                    post_inc(&mut editor.next_color_inlay_id),
-                                                    new_range.start,
-                                                    rgba_color,
-                                                );
-                                                let inlay_id = inlay.id;
-                                                colors_splice.to_insert.push(inlay);
-                                                new_buffer_color_inlays.push((new_range, new_color, inlay_id));
-                                            }
-                                            existing_buffer_colors.next();
-                                            break;
-                                        }
-                                        cmp::Ordering::Greater => {}
-                                    }
-                                }
-                                let inlay = Inlay::color(
-                                    post_inc(&mut editor.next_color_inlay_id),
-                                    new_range.start,
-                                    rgba_color,
-                                );
-                                let inlay_id = inlay.id;
-                                colors_splice.to_insert.push(inlay);
-                                new_buffer_color_inlays.push((new_range, new_color, inlay_id));
-                                break;
+                            let cmp_existing = |existing_range: &Range<Anchor>| {
+                                existing_range
+                                    .start
+                                    .cmp(&new_range.start, &multi_buffer_snapshot)
+                                    .then_with(|| existing_range.end.cmp(&new_range.end, &multi_buffer_snapshot))
+                            };
+                            while let Some((_, _, existing_inlay_id)) =
+                                existing_buffer_colors.next_if(|(range, _, _)| cmp_existing(range).is_lt())
+                            {
+                                colors_splice.to_remove.push(*existing_inlay_id);
                             }
+                            let inlay_id =
+                                match existing_buffer_colors.next_if(|(range, _, _)| cmp_existing(range).is_eq()) {
+                                    Some((_, existing_color, existing_inlay_id)) if existing_color == &new_color => {
+                                        *existing_inlay_id
+                                    }
+                                    existing => {
+                                        if let Some((_, _, existing_inlay_id)) = existing {
+                                            colors_splice.to_remove.push(*existing_inlay_id);
+                                        }
+                                        let inlay = Inlay::color(
+                                            post_inc(&mut editor.next_color_inlay_id),
+                                            new_range.start,
+                                            rgba_color,
+                                        );
+                                        let inlay_id = inlay.id;
+                                        colors_splice.to_insert.push(inlay);
+                                        inlay_id
+                                    }
+                                };
+                            new_buffer_color_inlays.push((new_range, new_color, inlay_id));
                         }
 
                         if existing_buffer_colors.peek().is_some() {

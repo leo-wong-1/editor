@@ -185,33 +185,25 @@ impl Element for Img {
 
                         if let Some(state) = &mut state {
                             state.frame_index = state.frame_index.min(max_frame_index);
-                            if frame_count > 1 {
-                                if window.is_window_active() {
-                                    let current_time = Instant::now();
-                                    if let Some(last_frame_time) = state.last_frame_time {
-                                        let elapsed = current_time - last_frame_time;
-                                        let frame_duration = Duration::from(data.delay(state.frame_index));
+                            if frame_count <= 1 || !window.is_window_active() {
+                                state.last_frame_time = None;
+                            } else if let Some(last_frame_time) = state.last_frame_time {
+                                let current_time = Instant::now();
+                                let elapsed = current_time - last_frame_time;
+                                let frame_duration = Duration::from(data.delay(state.frame_index));
 
-                                        if elapsed >= frame_duration {
-                                            state.frame_index = (state.frame_index + 1) % frame_count;
-                                            state.last_frame_time = Some(
-                                                current_time
-                                                    .checked_sub(
-                                                        elapsed
-                                                            .checked_sub(frame_duration)
-                                                            .expect("elapsed >= frame duration"),
-                                                    )
-                                                    .expect("overshoot is within elapsed time"),
-                                            );
-                                        }
-                                    } else {
-                                        state.last_frame_time = Some(current_time);
-                                    }
-                                } else {
-                                    state.last_frame_time = None;
+                                if elapsed >= frame_duration {
+                                    state.frame_index = (state.frame_index + 1) % frame_count;
+                                    state.last_frame_time = Some(
+                                        current_time
+                                            .checked_sub(
+                                                elapsed.checked_sub(frame_duration).expect("elapsed >= frame duration"),
+                                            )
+                                            .expect("overshoot is within elapsed time"),
+                                    );
                                 }
                             } else {
-                                state.last_frame_time = None;
+                                state.last_frame_time = Some(Instant::now());
                             }
                             state.started_loading = None;
                             frame_index = state.frame_index;

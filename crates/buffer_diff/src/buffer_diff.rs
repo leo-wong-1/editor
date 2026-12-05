@@ -795,27 +795,26 @@ impl BufferDiffSnapshot {
                     pending_hunks_cursor.seek_forward(&start_anchor, Bias::Left);
                 }
 
-                if let Some(pending_hunk) = pending_hunks_cursor.item() {
+                let matching_pending_hunk = pending_hunks_cursor.item().filter(|pending_hunk| {
                     let mut pending_range = pending_hunk.buffer_range.to_point(buffer);
                     if pending_range.end.column > 0 {
                         pending_range.end.row += 1;
                         pending_range.end.column = 0;
                     }
-
-                    if pending_range == (start_point..end_point)
+                    pending_range == (start_point..end_point)
                         && !buffer.has_edits_since_in_range(&pending_hunk.buffer_version, start_anchor..end_anchor)
-                    {
-                        match pending_hunk.sense {
-                            PendingSense::SetSecondaryStatus { stage } => {
-                                has_pending = true;
-                                secondary_status = if stage {
-                                    DiffHunkSecondaryStatus::SecondaryHunkRemovalPending
-                                } else {
-                                    DiffHunkSecondaryStatus::SecondaryHunkAdditionPending
-                                };
-                            }
-                            PendingSense::Suppress => continue,
+                });
+                if let Some(pending_hunk) = matching_pending_hunk {
+                    match pending_hunk.sense {
+                        PendingSense::SetSecondaryStatus { stage } => {
+                            has_pending = true;
+                            secondary_status = if stage {
+                                DiffHunkSecondaryStatus::SecondaryHunkRemovalPending
+                            } else {
+                                DiffHunkSecondaryStatus::SecondaryHunkAdditionPending
+                            };
                         }
+                        PendingSense::Suppress => continue,
                     }
                 }
 
@@ -1076,11 +1075,11 @@ fn compare_hunks(
                             base_text_start.get_or_insert_with(|| {
                                 new_base_text.anchor_before(new_hunk.diff_base_byte_range.start)
                             });
-                            if old_hunk.buffer_range.end.cmp(&new_hunk.buffer_range.end, new_snapshot).is_ge() {
-                                end.replace(old_hunk.buffer_range.end);
-                            } else {
-                                end.replace(new_hunk.buffer_range.end);
-                            }
+                            end.replace(std::cmp::max_by(
+                                new_hunk.buffer_range.end,
+                                old_hunk.buffer_range.end,
+                                |a, b| a.cmp(b, new_snapshot),
+                            ));
 
                             let old_hunk_diff_base_range_end =
                                 old_base_text.anchor_after(old_hunk.diff_base_byte_range.end);

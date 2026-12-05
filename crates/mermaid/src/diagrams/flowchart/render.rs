@@ -284,11 +284,13 @@ pub(crate) fn render(db: &FlowDb, config: &Value, options: &Options) -> Rendered
                 *count += 1;
             }
             let sideways = flows_sideways(&cnodes, src);
+            let loop_h = 2.0 * (LOOP + if label.height > 0.0 { label.height + 8.0 } else { 0.0 });
+            let loop_w = 2.0 * (LOOP + if label.width > 0.0 { label.width + 12.0 } else { 0.0 });
             if let Some(c) = cnodes.get_mut(src) {
                 if sideways {
-                    c.h += 2.0 * (LOOP + if label.height > 0.0 { label.height + 8.0 } else { 0.0 });
+                    c.h += loop_h;
                 } else {
-                    c.w += 2.0 * (LOOP + if label.width > 0.0 { label.width + 12.0 } else { 0.0 });
+                    c.w += loop_w;
                 }
             }
         }

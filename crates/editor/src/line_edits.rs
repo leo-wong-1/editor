@@ -596,25 +596,9 @@ impl Editor {
                             let all_prefixes = comment_prefixes
                                 .chain(language_scope.unordered_list().iter().map(|prefix| (prefix.as_ref(), true)));
 
-                            let mut longest_prefix_len = None;
-                            for (prefix, is_unordered_list) in all_prefixes {
-                                let trimmed = prefix.trim_end();
-                                let matches_full_prefix = line_text_after_indent.starts_with(prefix);
-                                let nextline_is_bare_prefix = line_text_after_indent == trimmed;
-                                if matches_full_prefix
-                                    || (!is_unordered_list && line_text_after_indent.starts_with(trimmed))
-                                    || nextline_is_bare_prefix
-                                {
-                                    let candidate_len = if matches_full_prefix { prefix.len() } else { trimmed.len() };
-                                    if longest_prefix_len.is_none_or(|len| candidate_len > len) {
-                                        longest_prefix_len = Some(candidate_len);
-                                    }
-                                }
-                            }
-
-                            if let Some(prefix_len) = longest_prefix_len {
-                                join_start_column = join_start_column.saturating_add(prefix_len as u32);
-                            }
+                            let prefix_len =
+                                longest_matching_prefix_len(&line_text_after_indent, all_prefixes).unwrap_or(0);
+                            join_start_column = join_start_column.saturating_add(prefix_len as u32);
                         }
                     }
 
@@ -1297,6 +1281,26 @@ fn ending_row(next_selection: &Selection<Point>, display_map: &DisplaySnapshot) 
     }
 }
 
+fn longest_matching_prefix_len<'a>(
+    line_text_after_indent: &str,
+    prefixes: impl Iterator<Item = (&'a str, bool)>,
+) -> Option<usize> {
+    prefixes
+        .filter_map(|(prefix, is_unordered_list)| {
+            let trimmed = prefix.trim_end();
+            let matches_full_prefix = line_text_after_indent.starts_with(prefix);
+            let nextline_is_bare_prefix = line_text_after_indent == trimmed;
+            if matches_full_prefix {
+                Some(prefix.len())
+            } else if (!is_unordered_list && line_text_after_indent.starts_with(trimmed)) || nextline_is_bare_prefix {
+                Some(trimmed.len())
+            } else {
+                None
+            }
+        })
+        .max()
+}
+
 struct LineManipulationResult {
     new_text: String,
     line_count_before: usize,
@@ -1313,6 +1317,7 @@ fn sort_case_insensitive(lines: &mut [&str]) {
 
 #[cfg(test)]
 mod tests {
+    use super::longest_matching_prefix_len;
     use super::sort_by_length;
     use super::sort_case_insensitive;
 
@@ -1328,5 +1333,15 @@ mod tests {
         let mut lines = vec!["b", "B", "a", "C", "A"];
         sort_case_insensitive(&mut lines);
         assert_eq!(lines, ["a", "A", "b", "B", "C"]);
+    }
+
+    #[test]
+    fn longest_matching_prefix_len_picks_longest_match() {
+        let prefixes = || [("// ", false), ("/// ", false), ("- ", true)].into_iter();
+        assert_eq!(longest_matching_prefix_len("/// doc", prefixes()), Some(4));
+        assert_eq!(longest_matching_prefix_len("//no space", prefixes()), Some(2));
+        assert_eq!(longest_matching_prefix_len("-", prefixes()), Some(1));
+        assert_eq!(longest_matching_prefix_len("-item", prefixes()), None);
+        assert_eq!(longest_matching_prefix_len("plain", prefixes()), None);
     }
 }

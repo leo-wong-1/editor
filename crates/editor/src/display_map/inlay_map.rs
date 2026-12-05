@@ -811,10 +811,9 @@ impl InlaySnapshot {
             match cursor.item() {
                 Some(Transform::Isomorphic(_)) => {
                     if offset == cursor.end().0 {
-                        while let Some(Transform::Inlay(inlay)) = cursor.next_item() {
-                            if inlay.position.bias() == Bias::Right {
-                                break;
-                            }
+                        while let Some(Transform::Inlay(inlay)) = cursor.next_item()
+                            && inlay.position.bias() != Bias::Right
+                        {
                             cursor.next();
                         }
                         return cursor.end().1;
@@ -859,33 +858,31 @@ impl InlaySnapshot {
             match cursor.item() {
                 Some(Transform::Isomorphic(transform)) => {
                     if cursor.start().0 == point {
-                        if let Some(Transform::Inlay(inlay)) = cursor.prev_item() {
-                            if inlay.position.bias() == Bias::Left {
-                                return point;
-                            } else if bias == Bias::Left {
-                                cursor.prev();
-                            } else if transform.first_line_chars == 0 {
-                                point.0 += Point::new(1, 0);
-                            } else {
-                                point.0 += Point::new(0, 1);
-                            }
-                        } else {
+                        let Some(Transform::Inlay(inlay)) = cursor.prev_item() else {
                             return point;
+                        };
+                        if inlay.position.bias() == Bias::Left {
+                            return point;
+                        } else if bias == Bias::Left {
+                            cursor.prev();
+                        } else if transform.first_line_chars == 0 {
+                            point.0 += Point::new(1, 0);
+                        } else {
+                            point.0 += Point::new(0, 1);
                         }
                     } else if cursor.end().0 == point {
-                        if let Some(Transform::Inlay(inlay)) = cursor.next_item() {
-                            if inlay.position.bias() == Bias::Right {
-                                return point;
-                            } else if bias == Bias::Right {
-                                cursor.next();
-                            } else if point.0.column == 0 {
-                                point.0.row -= 1;
-                                point.0.column = self.line_len(point.0.row);
-                            } else {
-                                point.0.column -= 1;
-                            }
-                        } else {
+                        let Some(Transform::Inlay(inlay)) = cursor.next_item() else {
                             return point;
+                        };
+                        if inlay.position.bias() == Bias::Right {
+                            return point;
+                        } else if bias == Bias::Right {
+                            cursor.next();
+                        } else if point.0.column == 0 {
+                            point.0.row -= 1;
+                            point.0.column = self.line_len(point.0.row);
+                        } else {
+                            point.0.column -= 1;
                         }
                     } else {
                         let overshoot = point.0 - cursor.start().0.0;
@@ -902,20 +899,12 @@ impl InlaySnapshot {
                 Some(Transform::Inlay(inlay)) => {
                     if point == cursor.start().0 && inlay.position.bias() == Bias::Right {
                         match cursor.prev_item() {
-                            Some(Transform::Inlay(inlay)) => {
-                                if inlay.position.bias() == Bias::Left {
-                                    return point;
-                                }
-                            }
+                            Some(Transform::Inlay(inlay)) if inlay.position.bias() != Bias::Left => {}
                             _ => return point,
                         }
                     } else if point == cursor.end().0 && inlay.position.bias() == Bias::Left {
                         match cursor.next_item() {
-                            Some(Transform::Inlay(inlay)) => {
-                                if inlay.position.bias() == Bias::Right {
-                                    return point;
-                                }
-                            }
+                            Some(Transform::Inlay(inlay)) if inlay.position.bias() != Bias::Right => {}
                             _ => return point,
                         }
                     }
@@ -1113,10 +1102,9 @@ impl InlayPointCursor<'_> {
             match cursor.item() {
                 Some(Transform::Isomorphic(_)) => {
                     if point == cursor.end().0 {
-                        while let Some(Transform::Inlay(inlay)) = cursor.next_item() {
-                            if bias == Bias::Left && inlay.position.bias() == Bias::Right {
-                                break;
-                            }
+                        while let Some(Transform::Inlay(inlay)) = cursor.next_item()
+                            && !(bias == Bias::Left && inlay.position.bias() == Bias::Right)
+                        {
                             cursor.next();
                         }
                         return cursor.end().1;

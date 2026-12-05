@@ -301,14 +301,9 @@ impl SearchState {
                         .chunks(context_offset_range.clone(), LanguageAwareStyling { syntax: true, diagnostics: true })
                     {
                         if !non_whitespace_symbol_occurred {
-                            for c in chunk.text.chars() {
-                                if c.is_whitespace() {
-                                    left_whitespaces_count += c.len_utf8();
-                                } else {
-                                    non_whitespace_symbol_occurred = true;
-                                    break;
-                                }
-                            }
+                            let whitespace_len = chunk.text.len() - chunk.text.trim_start().len();
+                            left_whitespaces_count += whitespace_len;
+                            non_whitespace_symbol_occurred = whitespace_len < chunk.text.len();
                         }
 
                         if chunk.text.len() > context_offset_range.end - offset {
@@ -3296,36 +3291,38 @@ impl OutlinePanel {
                                 (fs_depth, true, false)
                             };
 
-                            if let Some((folded_depth, mut folded_dirs)) = folded_dirs_entry.take() {
-                                if folded
-                                    && directory_entry.worktree_id == folded_dirs.worktree_id
-                                    && directory_entry.entry.path.parent()
-                                        == folded_dirs.entries.last().map(|entry| entry.path.as_ref())
+                            match folded_dirs_entry.take() {
+                                Some((folded_depth, mut folded_dirs))
+                                    if folded
+                                        && directory_entry.worktree_id == folded_dirs.worktree_id
+                                        && directory_entry.entry.path.parent()
+                                            == folded_dirs.entries.last().map(|entry| entry.path.as_ref()) =>
                                 {
                                     folded_dirs.entries.push(directory_entry.entry.clone());
                                     folded_dirs_entry = Some((folded_depth, folded_dirs));
-                                } else {
-                                    if !is_singleton {
-                                        let start_of_collapsed_dir_sequence = !parent_expanded
-                                            && parent_dirs
-                                                .iter()
-                                                .rev()
-                                                .nth(folded_dirs.entries.len() + 1)
-                                                .is_none_or(|parent| parent.expanded);
-                                        if start_of_collapsed_dir_sequence || parent_expanded || query.is_some() {
-                                            if parent_folded {
-                                                folded_dirs.entries.push(directory_entry.entry.clone());
-                                                should_add = false;
-                                            }
-                                            let new_folded_dirs = PanelEntry::FoldedDirs(folded_dirs.clone());
-                                            outline_panel.push_entry(
-                                                &mut generation_state,
-                                                track_matches,
-                                                new_folded_dirs,
-                                                folded_depth,
-                                                cx,
-                                            );
-                                        }
+                                }
+                                Some((folded_depth, mut folded_dirs)) => {
+                                    let start_of_collapsed_dir_sequence = !parent_expanded
+                                        && parent_dirs
+                                            .iter()
+                                            .rev()
+                                            .nth(folded_dirs.entries.len() + 1)
+                                            .is_none_or(|parent| parent.expanded);
+                                    let push_folded_dirs = !is_singleton
+                                        && (start_of_collapsed_dir_sequence || parent_expanded || query.is_some());
+                                    if push_folded_dirs && parent_folded {
+                                        folded_dirs.entries.push(directory_entry.entry.clone());
+                                        should_add = false;
+                                    }
+                                    if push_folded_dirs {
+                                        let new_folded_dirs = PanelEntry::FoldedDirs(folded_dirs.clone());
+                                        outline_panel.push_entry(
+                                            &mut generation_state,
+                                            track_matches,
+                                            new_folded_dirs,
+                                            folded_depth,
+                                            cx,
+                                        );
                                     }
 
                                     folded_dirs_entry = if parent_folded {
@@ -3341,15 +3338,17 @@ impl OutlinePanel {
                                         ))
                                     };
                                 }
-                            } else if folded {
-                                folded_dirs_entry = Some((
-                                    depth,
-                                    FoldedDirsEntry {
-                                        worktree_id: directory_entry.worktree_id,
-                                        first_buffer_id: directory_entry.first_buffer_id,
-                                        entries: vec![directory_entry.entry.clone()],
-                                    },
-                                ));
+                                None if folded => {
+                                    folded_dirs_entry = Some((
+                                        depth,
+                                        FoldedDirsEntry {
+                                            worktree_id: directory_entry.worktree_id,
+                                            first_buffer_id: directory_entry.first_buffer_id,
+                                            entries: vec![directory_entry.entry.clone()],
+                                        },
+                                    ));
+                                }
+                                None => {}
                             }
 
                             let should_add = should_add && parent_expanded && folded_dirs_entry.is_none();
@@ -3739,74 +3738,72 @@ impl OutlinePanel {
             })
             .collect::<Vec<_>>();
         let expanded_excerpts = excerpts.iter().filter(|excerpt| excerpt.expanded).count();
-        if expanded_excerpts > 0 {
+        let outlines = buffer.iter_outlines().collect::<Vec<_>>();
+        if let Some(snapshot) = snapshot
+            && expanded_excerpts > 1
+            && !outlines.is_empty()
+        {
             let children = self.outline_children_cache.entry(buffer_id).or_default();
-            let outlines = buffer.iter_outlines().collect::<Vec<_>>();
-            if let Some(snapshot) = snapshot
-                && expanded_excerpts > 1
-                && !outlines.is_empty()
-            {
-                let mut coordinates = Vec::new();
-                for outline in &outlines {
-                    coordinates.extend([outline.range.start, outline.range.end]);
-                }
-                for excerpt in excerpts.iter().filter(|excerpt| excerpt.expanded) {
-                    coordinates.extend([excerpt.excerpt.context.start, excerpt.excerpt.context.end]);
-                }
-                coordinates.sort_unstable_by(|left, right| left.cmp(right, snapshot));
-                coordinates.dedup_by(|left, right| left.cmp(right, snapshot).is_eq());
-                let rank = |anchor: Anchor| {
-                    coordinates.partition_point(|coordinate| coordinate.cmp(&anchor, snapshot).is_lt())
-                };
-                let outlines = outlines
-                    .iter()
-                    .map(|outline| IndexedOutline {
-                        outline,
-                        ranked_range: rank(outline.range.start)..rank(outline.range.end),
-                        collapsed: self.collapsed_entries.contains(&CollapsedEntry::Outline(outline.range.clone())),
-                    })
-                    .collect::<Vec<_>>();
-                for excerpt in excerpts.iter_mut().filter(|excerpt| excerpt.expanded) {
-                    excerpt.ranked_range = rank(excerpt.excerpt.context.start)..rank(excerpt.excerpt.context.end);
-                }
-                BufferOutlines::assign_outline_cache_owners(&outlines, &mut excerpts);
-                if BufferOutlines::outlines_are_well_formed(&outlines) {
-                    BufferOutlines::collect_nested_outlines(&outlines, &mut excerpts, children);
-                } else {
-                    BufferOutlines::collect_overlapping_outlines(&outlines, &mut excerpts, children);
-                }
+            let mut coordinates = Vec::new();
+            for outline in &outlines {
+                coordinates.extend([outline.range.start, outline.range.end]);
+            }
+            for excerpt in excerpts.iter().filter(|excerpt| excerpt.expanded) {
+                coordinates.extend([excerpt.excerpt.context.start, excerpt.excerpt.context.end]);
+            }
+            coordinates.sort_unstable_by(|left, right| left.cmp(right, snapshot));
+            coordinates.dedup_by(|left, right| left.cmp(right, snapshot).is_eq());
+            let rank =
+                |anchor: Anchor| coordinates.partition_point(|coordinate| coordinate.cmp(&anchor, snapshot).is_lt());
+            let outlines = outlines
+                .iter()
+                .map(|outline| IndexedOutline {
+                    outline,
+                    ranked_range: rank(outline.range.start)..rank(outline.range.end),
+                    collapsed: self.collapsed_entries.contains(&CollapsedEntry::Outline(outline.range.clone())),
+                })
+                .collect::<Vec<_>>();
+            for excerpt in excerpts.iter_mut().filter(|excerpt| excerpt.expanded) {
+                excerpt.ranked_range = rank(excerpt.excerpt.context.start)..rank(excerpt.excerpt.context.end);
+            }
+            BufferOutlines::assign_outline_cache_owners(&outlines, &mut excerpts);
+            if BufferOutlines::outlines_are_well_formed(&outlines) {
+                BufferOutlines::collect_nested_outlines(&outlines, &mut excerpts, children);
             } else {
-                for excerpt in excerpts.iter_mut().filter(|excerpt| excerpt.expanded) {
-                    let mut matches = outlines
-                        .iter()
-                        .copied()
-                        .filter(|outline| {
-                            snapshot.is_none_or(|snapshot| {
-                                outline.range.start.cmp(&excerpt.excerpt.context.end, snapshot).is_le()
-                                    && outline.range.end.cmp(&excerpt.excerpt.context.start, snapshot).is_ge()
-                            })
+                BufferOutlines::collect_overlapping_outlines(&outlines, &mut excerpts, children);
+            }
+        } else if expanded_excerpts > 0 {
+            let children = self.outline_children_cache.entry(buffer_id).or_default();
+            for excerpt in excerpts.iter_mut().filter(|excerpt| excerpt.expanded) {
+                let mut matches = outlines
+                    .iter()
+                    .copied()
+                    .filter(|outline| {
+                        snapshot.is_none_or(|snapshot| {
+                            outline.range.start.cmp(&excerpt.excerpt.context.end, snapshot).is_le()
+                                && outline.range.end.cmp(&excerpt.excerpt.context.start, snapshot).is_ge()
                         })
-                        .peekable();
-                    let mut collapsed_ancestor: Option<&Outline> = None;
-                    while let Some(outline) = matches.next() {
-                        children.insert(
-                            (outline.range.clone(), outline.depth),
-                            matches.peek().is_some_and(|next| next.depth > outline.depth),
-                        );
-                        if let Some(ancestor) = collapsed_ancestor
-                            && let Some(snapshot) = snapshot
-                            && outline.depth > ancestor.depth
-                            && outline.range.start.cmp(&ancestor.range.start, snapshot).is_ge()
-                            && outline.range.start.cmp(&ancestor.range.end, snapshot).is_lt()
-                        {
-                            continue;
-                        }
-                        excerpt.visible.push(outline);
-                        collapsed_ancestor = self
-                            .collapsed_entries
-                            .contains(&CollapsedEntry::Outline(outline.range.clone()))
-                            .then_some(outline);
+                    })
+                    .peekable();
+                let mut collapsed_ancestor: Option<&Outline> = None;
+                while let Some(outline) = matches.next() {
+                    children.insert(
+                        (outline.range.clone(), outline.depth),
+                        matches.peek().is_some_and(|next| next.depth > outline.depth),
+                    );
+                    if let Some(ancestor) = collapsed_ancestor
+                        && let Some(snapshot) = snapshot
+                        && outline.depth > ancestor.depth
+                        && outline.range.start.cmp(&ancestor.range.start, snapshot).is_ge()
+                        && outline.range.start.cmp(&ancestor.range.end, snapshot).is_lt()
+                    {
+                        continue;
                     }
+                    excerpt.visible.push(outline);
+                    collapsed_ancestor = self
+                        .collapsed_entries
+                        .contains(&CollapsedEntry::Outline(outline.range.clone()))
+                        .then_some(outline);
                 }
             }
         }

@@ -19,6 +19,7 @@ use super::BufferStateSnapshot;
 use super::BufferStatus;
 use super::DiffChangeKind;
 use super::DiffState;
+use super::DiffStateSnapshot;
 use super::DiffTransform;
 use super::DiffTransformHunkInfo;
 use super::Excerpt;
@@ -366,134 +367,18 @@ impl MultiBuffer {
             // Recompute the expanded hunks in the portion of the excerpt that
             // intersects the edit.
             if let Some(diff) = find_diff_state(&snapshot.diffs, excerpt.buffer_id) {
-                let buffer_snapshot = &excerpt.buffer_snapshot(snapshot);
-                let excerpt_start = *excerpts.start();
-                let excerpt_end = excerpt_start + excerpt.text_summary.len;
-                let excerpt_buffer_start = excerpt.range.context.start.to_offset(buffer_snapshot);
-                let excerpt_buffer_end = excerpt_buffer_start + excerpt.text_summary.len;
-                let edit_buffer_start = excerpt_buffer_start + edit.new.start.saturating_sub(excerpt_start);
-                let edit_buffer_end = excerpt_buffer_start + edit.new.end.saturating_sub(excerpt_start);
-                let edit_buffer_end = edit_buffer_end.min(excerpt_buffer_end);
-
-                if let Some(main_buffer) = &diff.main_buffer {
-                    for hunk in diff.hunks_intersecting_base_text_range(edit_buffer_start..edit_buffer_end, main_buffer)
-                    {
-                        did_expand_hunks = true;
-                        let hunk_buffer_range = hunk.diff_base_byte_range.clone();
-                        if hunk_buffer_range.start < excerpt_buffer_start {
-                            log::trace!("skipping hunk that starts before excerpt");
-                            continue;
-                        }
-                        let hunk_excerpt_start =
-                            excerpt_start + hunk_buffer_range.start.saturating_sub(excerpt_buffer_start);
-                        let hunk_excerpt_end =
-                            excerpt_end.min(excerpt_start + (hunk_buffer_range.end - excerpt_buffer_start));
-                        Self::push_buffer_content_transform(
-                            snapshot,
-                            new_diff_transforms,
-                            hunk_excerpt_start,
-                            *end_of_current_insert,
-                        );
-                        if !hunk_buffer_range.is_empty() {
-                            let hunk_info = DiffTransformHunkInfo {
-                                buffer_id: buffer_snapshot.buffer_id(),
-                                hunk_start_anchor: hunk.buffer_range.start,
-                                hunk_secondary_status: hunk.secondary_status,
-                                excerpt_end: excerpt.end_anchor(),
-                                is_logically_deleted: true,
-                            };
-                            *end_of_current_insert = Some((hunk_excerpt_end.min(excerpt_end), hunk_info));
-                        }
-                    }
-                } else {
-                    let edit_anchor_range =
-                        buffer_snapshot.anchor_before(edit_buffer_start)..buffer_snapshot.anchor_after(edit_buffer_end);
-                    for hunk in diff.hunks_intersecting_range(edit_anchor_range, buffer_snapshot) {
-                        if hunk.is_created_file() && !all_diff_hunks_expanded {
-                            continue;
-                        }
-
-                        let hunk_buffer_range = hunk.buffer_range.to_offset(buffer_snapshot);
-                        if hunk_buffer_range.start < excerpt_buffer_start {
-                            log::trace!("skipping hunk that starts before excerpt");
-                            continue;
-                        }
-
-                        let hunk_info = DiffTransformHunkInfo {
-                            buffer_id: buffer_snapshot.buffer_id(),
-                            hunk_start_anchor: hunk.buffer_range.start,
-                            hunk_secondary_status: hunk.secondary_status,
-                            excerpt_end: excerpt.end_anchor(),
-                            is_logically_deleted: false,
-                        };
-
-                        let hunk_excerpt_start =
-                            excerpt_start + hunk_buffer_range.start.saturating_sub(excerpt_buffer_start);
-                        let hunk_excerpt_end =
-                            excerpt_end.min(excerpt_start + (hunk_buffer_range.end - excerpt_buffer_start));
-
-                        Self::push_buffer_content_transform(
-                            snapshot,
-                            new_diff_transforms,
-                            hunk_excerpt_start,
-                            *end_of_current_insert,
-                        );
-
-                        // For every existing hunk, determine if it was previously expanded
-                        // and if it should currently be expanded.
-                        let was_previously_expanded = old_expanded_hunks.contains(&hunk_info);
-                        let should_expand_hunk = match &change_kind {
-                            DiffChangeKind::ExpandOrCollapseHunks { expand } => {
-                                let intersects =
-                                    hunk_buffer_range.is_empty() || (hunk_buffer_range.end > edit_buffer_start);
-                                if *expand {
-                                    intersects || was_previously_expanded || all_diff_hunks_expanded
-                                } else {
-                                    !intersects && (was_previously_expanded || all_diff_hunks_expanded)
-                                }
-                            }
-                            DiffChangeKind::BufferEdited | DiffChangeKind::DiffUpdated => {
-                                was_previously_expanded || all_diff_hunks_expanded
-                            }
-                        };
-
-                        if should_expand_hunk {
-                            did_expand_hunks = true;
-                            log::trace!("expanding hunk {:?}", hunk_excerpt_start..hunk_excerpt_end);
-
-                            if !hunk.diff_base_byte_range.is_empty()
-                                && hunk_buffer_range.start >= edit_buffer_start
-                                && hunk_buffer_range.start <= excerpt_buffer_end
-                                && snapshot.show_deleted_hunks
-                            {
-                                let base_text = diff.base_text();
-                                let mut text_cursor = base_text.as_rope().cursor(hunk.diff_base_byte_range.start);
-                                let mut base_text_summary =
-                                    text_cursor.summary::<TextSummary>(hunk.diff_base_byte_range.end);
-
-                                let has_trailing_newline = base_text_summary.last_line_chars > 0;
-                                if has_trailing_newline {
-                                    base_text_summary += TextSummary::newline();
-                                }
-
-                                new_diff_transforms.push(
-                                    DiffTransform::DeletedHunk {
-                                        base_text_byte_range: hunk.diff_base_byte_range,
-                                        summary: base_text_summary,
-                                        buffer_id: buffer_snapshot.buffer_id(),
-                                        hunk_info,
-                                        has_trailing_newline,
-                                    },
-                                    (),
-                                );
-                            }
-
-                            if !hunk_buffer_range.is_empty() {
-                                *end_of_current_insert = Some((hunk_excerpt_end.min(excerpt_end), hunk_info));
-                            }
-                        }
-                    }
-                }
+                did_expand_hunks |= Self::recompute_diff_transforms_for_excerpt(
+                    edit,
+                    excerpt,
+                    *excerpts.start(),
+                    diff,
+                    new_diff_transforms,
+                    end_of_current_insert,
+                    old_expanded_hunks,
+                    snapshot,
+                    change_kind,
+                    all_diff_hunks_expanded,
+                );
             }
 
             if excerpts.end() <= edit.new.end {
@@ -504,6 +389,143 @@ impl MultiBuffer {
         }
 
         did_expand_hunks || !old_expanded_hunks.is_empty()
+    }
+
+    fn recompute_diff_transforms_for_excerpt(
+        edit: &Edit<ExcerptOffset>,
+        excerpt: &Excerpt,
+        excerpt_start: ExcerptOffset,
+        diff: &DiffStateSnapshot,
+        new_diff_transforms: &mut SumTree<DiffTransform>,
+        end_of_current_insert: &mut Option<(ExcerptOffset, DiffTransformHunkInfo)>,
+        old_expanded_hunks: &FxHashSet<DiffTransformHunkInfo>,
+        snapshot: &MultiBufferSnapshot,
+        change_kind: DiffChangeKind,
+        all_diff_hunks_expanded: bool,
+    ) -> bool {
+        let mut did_expand_hunks = false;
+        let buffer_snapshot = &excerpt.buffer_snapshot(snapshot);
+        let excerpt_end = excerpt_start + excerpt.text_summary.len;
+        let excerpt_buffer_start = excerpt.range.context.start.to_offset(buffer_snapshot);
+        let excerpt_buffer_end = excerpt_buffer_start + excerpt.text_summary.len;
+        let edit_buffer_start = excerpt_buffer_start + edit.new.start.saturating_sub(excerpt_start);
+        let edit_buffer_end = excerpt_buffer_start + edit.new.end.saturating_sub(excerpt_start);
+        let edit_buffer_end = edit_buffer_end.min(excerpt_buffer_end);
+
+        if let Some(main_buffer) = &diff.main_buffer {
+            for hunk in diff.hunks_intersecting_base_text_range(edit_buffer_start..edit_buffer_end, main_buffer) {
+                did_expand_hunks = true;
+                let hunk_buffer_range = hunk.diff_base_byte_range.clone();
+                if hunk_buffer_range.start < excerpt_buffer_start {
+                    log::trace!("skipping hunk that starts before excerpt");
+                    continue;
+                }
+                let hunk_excerpt_start = excerpt_start + hunk_buffer_range.start.saturating_sub(excerpt_buffer_start);
+                let hunk_excerpt_end = excerpt_end.min(excerpt_start + (hunk_buffer_range.end - excerpt_buffer_start));
+                Self::push_buffer_content_transform(
+                    snapshot,
+                    new_diff_transforms,
+                    hunk_excerpt_start,
+                    *end_of_current_insert,
+                );
+                if !hunk_buffer_range.is_empty() {
+                    let hunk_info = DiffTransformHunkInfo {
+                        buffer_id: buffer_snapshot.buffer_id(),
+                        hunk_start_anchor: hunk.buffer_range.start,
+                        hunk_secondary_status: hunk.secondary_status,
+                        excerpt_end: excerpt.end_anchor(),
+                        is_logically_deleted: true,
+                    };
+                    *end_of_current_insert = Some((hunk_excerpt_end.min(excerpt_end), hunk_info));
+                }
+            }
+            return did_expand_hunks;
+        }
+
+        let edit_anchor_range =
+            buffer_snapshot.anchor_before(edit_buffer_start)..buffer_snapshot.anchor_after(edit_buffer_end);
+        for hunk in diff.hunks_intersecting_range(edit_anchor_range, buffer_snapshot) {
+            if hunk.is_created_file() && !all_diff_hunks_expanded {
+                continue;
+            }
+
+            let hunk_buffer_range = hunk.buffer_range.to_offset(buffer_snapshot);
+            if hunk_buffer_range.start < excerpt_buffer_start {
+                log::trace!("skipping hunk that starts before excerpt");
+                continue;
+            }
+
+            let hunk_info = DiffTransformHunkInfo {
+                buffer_id: buffer_snapshot.buffer_id(),
+                hunk_start_anchor: hunk.buffer_range.start,
+                hunk_secondary_status: hunk.secondary_status,
+                excerpt_end: excerpt.end_anchor(),
+                is_logically_deleted: false,
+            };
+
+            let hunk_excerpt_start = excerpt_start + hunk_buffer_range.start.saturating_sub(excerpt_buffer_start);
+            let hunk_excerpt_end = excerpt_end.min(excerpt_start + (hunk_buffer_range.end - excerpt_buffer_start));
+
+            Self::push_buffer_content_transform(
+                snapshot,
+                new_diff_transforms,
+                hunk_excerpt_start,
+                *end_of_current_insert,
+            );
+
+            // For every existing hunk, determine if it was previously expanded
+            // and if it should currently be expanded.
+            let was_previously_expanded = old_expanded_hunks.contains(&hunk_info);
+            let should_expand_hunk = match change_kind {
+                DiffChangeKind::ExpandOrCollapseHunks { expand } => {
+                    let intersects = hunk_buffer_range.is_empty() || (hunk_buffer_range.end > edit_buffer_start);
+                    if expand {
+                        intersects || was_previously_expanded || all_diff_hunks_expanded
+                    } else {
+                        !intersects && (was_previously_expanded || all_diff_hunks_expanded)
+                    }
+                }
+                DiffChangeKind::BufferEdited | DiffChangeKind::DiffUpdated => {
+                    was_previously_expanded || all_diff_hunks_expanded
+                }
+            };
+
+            if should_expand_hunk {
+                did_expand_hunks = true;
+                log::trace!("expanding hunk {:?}", hunk_excerpt_start..hunk_excerpt_end);
+
+                if !hunk.diff_base_byte_range.is_empty()
+                    && hunk_buffer_range.start >= edit_buffer_start
+                    && hunk_buffer_range.start <= excerpt_buffer_end
+                    && snapshot.show_deleted_hunks
+                {
+                    let base_text = diff.base_text();
+                    let mut text_cursor = base_text.as_rope().cursor(hunk.diff_base_byte_range.start);
+                    let mut base_text_summary = text_cursor.summary::<TextSummary>(hunk.diff_base_byte_range.end);
+
+                    let has_trailing_newline = base_text_summary.last_line_chars > 0;
+                    if has_trailing_newline {
+                        base_text_summary += TextSummary::newline();
+                    }
+
+                    new_diff_transforms.push(
+                        DiffTransform::DeletedHunk {
+                            base_text_byte_range: hunk.diff_base_byte_range,
+                            summary: base_text_summary,
+                            buffer_id: buffer_snapshot.buffer_id(),
+                            hunk_info,
+                            has_trailing_newline,
+                        },
+                        (),
+                    );
+                }
+
+                if !hunk_buffer_range.is_empty() {
+                    *end_of_current_insert = Some((hunk_excerpt_end.min(excerpt_end), hunk_info));
+                }
+            }
+        }
+        did_expand_hunks
     }
 
     fn append_diff_transforms(new_transforms: &mut SumTree<DiffTransform>, subtree: SumTree<DiffTransform>) {

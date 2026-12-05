@@ -212,11 +212,10 @@ impl Styler<'_> {
         } else {
             let db = self.db;
             for name in cls.css_classes.split(' ') {
-                if let Some(def) = db.style_classes.get(name) {
-                    for s in &def.styles {
-                        for part in s.split(',') {
-                            self.keep(part);
-                        }
+                let Some(def) = db.style_classes.get(name) else { continue };
+                for s in &def.styles {
+                    for part in s.split(',') {
+                        self.keep(part);
                     }
                 }
             }
@@ -399,8 +398,9 @@ pub(crate) fn render(db: &ClassDb, config: &Value, options: &Options) -> Rendere
             for slot in [0, 2] {
                 let count = crowd.get(i * 4 + slot).copied().unwrap_or(0.0);
                 let room = crowd.get(i * 4 + slot + 1).copied().unwrap_or(0.0);
+                let spacing = if room > 0.0 { room + 24.0 } else { 14.0 };
                 if count > 1.0 {
-                    need = need.max((count - 1.0) * if room > 0.0 { room + 24.0 } else { 14.0 } + 24.0);
+                    need = need.max((count - 1.0) * spacing + 24.0);
                 }
             }
             need = need.min(480.0);
@@ -572,16 +572,7 @@ pub(crate) fn render(db: &ClassDb, config: &Value, options: &Options) -> Rendere
             if let Some(border) = border
                 && (level - at).abs() <= 24.0
             {
-                let mut k = first;
-                loop {
-                    if let Some(v) = route.get_mut(k + across) {
-                        *v = at;
-                    }
-                    if k == border {
-                        break;
-                    }
-                    k = if forward { k + 3 } else { k - 3 };
-                }
+                align_to_border(route, first, border, across, forward, at);
             }
             if let Some(v) = route.get_mut(end.at + across) {
                 *v = at;
@@ -934,6 +925,21 @@ pub(crate) fn render(db: &ClassDb, config: &Value, options: &Options) -> Rendere
     Rendered { height: titled.height, svg, width: titled.width }
 }
 
+/// Sets the across coordinate of the route points from `first` up to `border`, three values
+/// apart, walking toward the far end when `forward` and toward the start otherwise.
+fn align_to_border(route: &mut [f64], first: usize, border: usize, across: usize, forward: bool, at: f64) {
+    let mut k = first;
+    loop {
+        if let Some(v) = route.get_mut(k + across) {
+            *v = at;
+        }
+        if k == border {
+            break;
+        }
+        k = if forward { k + 3 } else { k - 3 };
+    }
+}
+
 /// The attributes of a note's or an interface's label.
 fn label_attrs(small: f64) -> String {
     let mut attrs = String::from(" class=\"ondine-label\" font-size=\"");
@@ -1150,4 +1156,20 @@ fn class_svg(view: &View, cls: &ClassNode, id: &str, at: &str, sizes: &Sizes) ->
     out.push_str(&body);
     out.push_str("</g>");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn align_to_border_sets_points_up_to_border() {
+        let mut route = vec![0.0; 12];
+        align_to_border(&mut route, 3, 9, 1, true, 5.0);
+        assert_eq!(route, vec![0.0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 5.0, 0.0, 0.0, 5.0, 0.0]);
+
+        let mut route = vec![0.0; 9];
+        align_to_border(&mut route, 6, 0, 0, false, 2.0);
+        assert_eq!(route, vec![2.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
+    }
 }

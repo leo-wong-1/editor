@@ -751,25 +751,25 @@ impl Buffer {
                 let suggestions =
                     request.before_edit.suggest_autoindents(old_edited_range.clone()).into_iter().flatten();
                 for (old_row, suggestion) in old_edited_range.zip(suggestions) {
-                    if let Some(suggestion) = suggestion {
-                        let new_row = old_to_new_rows[&old_row];
+                    let Some(suggestion) = suggestion else {
+                        continue;
+                    };
+                    let new_row = old_to_new_rows[&old_row];
 
-                        // Find the indent size based on the language for this row.
-                        while let Some((row, size)) = language_indent_sizes.peek() {
-                            if *row > new_row {
-                                break;
-                            }
-                            language_indent_size = *size;
-                            language_indent_sizes.next();
-                        }
-
-                        let suggested_indent = old_to_new_rows
-                            .get(&suggestion.basis_row)
-                            .and_then(|from_row| old_suggestions.get(from_row).copied())
-                            .unwrap_or_else(|| request.before_edit.logical_indent_size_for_line(suggestion.basis_row))
-                            .with_delta(suggestion.delta, language_indent_size);
-                        old_suggestions.insert(new_row, suggested_indent);
+                    // Find the indent size based on the language for this row.
+                    while let Some((row, size)) = language_indent_sizes.peek()
+                        && *row <= new_row
+                    {
+                        language_indent_size = *size;
+                        language_indent_sizes.next();
                     }
+
+                    let suggested_indent = old_to_new_rows
+                        .get(&suggestion.basis_row)
+                        .and_then(|from_row| old_suggestions.get(from_row).copied())
+                        .unwrap_or_else(|| request.before_edit.logical_indent_size_for_line(suggestion.basis_row))
+                        .with_delta(suggestion.delta, language_indent_size);
+                    old_suggestions.insert(new_row, suggested_indent);
                 }
             }
 
@@ -783,57 +783,57 @@ impl Buffer {
 
                 let suggestions = snapshot.suggest_autoindents(new_edited_row_range.clone()).into_iter().flatten();
                 for (new_row, suggestion) in new_edited_row_range.zip(suggestions) {
-                    if let Some(suggestion) = suggestion {
-                        // Find the indent size based on the language for this row.
-                        while let Some((row, size)) = language_indent_sizes.peek() {
-                            if *row > new_row {
-                                break;
-                            }
-                            language_indent_size = *size;
-                            language_indent_sizes.next();
-                        }
+                    let Some(suggestion) = suggestion else {
+                        continue;
+                    };
+                    // Find the indent size based on the language for this row.
+                    while let Some((row, size)) = language_indent_sizes.peek()
+                        && *row <= new_row
+                    {
+                        language_indent_size = *size;
+                        language_indent_sizes.next();
+                    }
 
-                        let suggested_indent = indent_sizes
-                            .get(&suggestion.basis_row)
-                            .copied()
-                            .map_or_else(|| snapshot.logical_indent_size_for_line(suggestion.basis_row), |e| e.0)
-                            .with_delta(suggestion.delta, language_indent_size);
+                    let suggested_indent = indent_sizes
+                        .get(&suggestion.basis_row)
+                        .copied()
+                        .map_or_else(|| snapshot.logical_indent_size_for_line(suggestion.basis_row), |e| e.0)
+                        .with_delta(suggestion.delta, language_indent_size);
 
-                        if old_suggestions.get(&new_row) != Some(&suggested_indent)
-                            && (!only_explicit_outdents || suggestion.explicit_outdent)
-                        {
-                            indent_sizes.insert(new_row, (suggested_indent, request.ignore_empty_lines));
-                        }
+                    if old_suggestions.get(&new_row) != Some(&suggested_indent)
+                        && (!only_explicit_outdents || suggestion.explicit_outdent)
+                    {
+                        indent_sizes.insert(new_row, (suggested_indent, request.ignore_empty_lines));
                     }
                 }
 
-                if let (true, Some(original_indent_column)) = (request.is_block_mode, original_indent_column) {
-                    let new_indent = if let Some((indent, _)) = indent_sizes.get(&row_range.start) {
-                        *indent
-                    } else {
-                        snapshot.indent_size_for_line(row_range.start)
-                    };
-                    let delta = new_indent.len as i64 - original_indent_column as i64;
-                    if delta != 0 {
-                        for row in row_range.skip(1) {
-                            indent_sizes.entry(row).or_insert_with(|| {
-                                let mut size = snapshot.indent_size_for_line(row);
-                                // A line with no indentation has an arbitrary
-                                // indent kind, so it can adopt the new kind.
-                                if size.len == 0 {
-                                    size.kind = new_indent.kind;
-                                }
-                                if size.kind == new_indent.kind {
-                                    match delta.cmp(&0) {
-                                        Ordering::Greater => size.len += delta as u32,
-                                        Ordering::Less => size.len = size.len.saturating_sub(-delta as u32),
-                                        Ordering::Equal => {}
-                                    }
-                                }
-                                (size, request.ignore_empty_lines)
-                            });
+                let (true, Some(original_indent_column)) = (request.is_block_mode, original_indent_column) else {
+                    continue;
+                };
+                let new_indent = if let Some((indent, _)) = indent_sizes.get(&row_range.start) {
+                    *indent
+                } else {
+                    snapshot.indent_size_for_line(row_range.start)
+                };
+                let delta = new_indent.len as i64 - original_indent_column as i64;
+                if delta == 0 {
+                    continue;
+                }
+                for row in row_range.skip(1) {
+                    indent_sizes.entry(row).or_insert_with(|| {
+                        let mut size = snapshot.indent_size_for_line(row);
+                        // A line with no indentation has an arbitrary
+                        // indent kind, so it can adopt the new kind.
+                        if size.len == 0 {
+                            size.kind = new_indent.kind;
                         }
-                    }
+                        if size.kind == new_indent.kind && delta > 0 {
+                            size.len += delta as u32;
+                        } else if size.kind == new_indent.kind && delta < 0 {
+                            size.len = size.len.saturating_sub(-delta as u32);
+                        }
+                        (size, request.ignore_empty_lines)
+                    });
                 }
             }
         }

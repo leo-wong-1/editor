@@ -131,10 +131,8 @@ impl CursorPosition {
                                         cursor_position.selected_count.characters += selection_summary.chars;
                                         if selection.end != selection.start {
                                             cursor_position.selected_count.lines +=
-                                                (selection.end.row - selection.start.row) as usize;
-                                            if selection.end.column != 0 {
-                                                cursor_position.selected_count.lines += 1;
-                                            }
+                                                (selection.end.row - selection.start.row) as usize
+                                                    + usize::from(selection.end.column != 0);
                                         }
                                         if last_selection
                                             .as_ref()

@@ -532,50 +532,51 @@ impl LspStore {
                 }
                 "textDocument/diagnostic" => {
                     let document_selector = parse_text_document_registration(reg.register_options.as_ref())?;
-                    if let Some(caps) =
+                    let Some(caps) =
                         reg.register_options.map(serde_json::from_value::<DiagnosticServerCapabilities>).transpose()?
-                    {
-                        let registration_id = reg.id.clone();
-                        self.register_dynamic_text_document_capability(
-                            &server,
-                            &reg.method,
-                            reg.id,
-                            caps.clone(),
-                            document_selector,
-                            |capabilities| &mut capabilities.diagnostic_provider,
-                        );
+                    else {
+                        continue;
+                    };
+                    let registration_id = reg.id.clone();
+                    self.register_dynamic_text_document_capability(
+                        &server,
+                        &reg.method,
+                        reg.id,
+                        caps.clone(),
+                        document_selector,
+                        |capabilities| &mut capabilities.diagnostic_provider,
+                    );
 
-                        let supports_workspace_diagnostics =
-                            |capabilities: &DiagnosticServerCapabilities| match capabilities {
-                                DiagnosticServerCapabilities::Options(diagnostic_options) => {
-                                    diagnostic_options.workspace_diagnostics
-                                }
-                                DiagnosticServerCapabilities::RegistrationOptions(diagnostic_registration_options) => {
-                                    diagnostic_registration_options.diagnostic_options.workspace_diagnostics
-                                }
-                            };
-
-                        let local = &mut self.local;
-                        let state = local
-                            .language_servers
-                            .get_mut(&server_id)
-                            .context("Could not obtain Language Servers state")?;
-                        if let LanguageServerState::Running { workspace_diagnostics_refresh_tasks, .. } = state {
-                            workspace_diagnostics_refresh_tasks.remove(&Some(registration_id.clone()));
-                            if supports_workspace_diagnostics(&caps)
-                                && let Some(task) = lsp_workspace_diagnostics_refresh(
-                                    Some(registration_id.clone()),
-                                    &caps,
-                                    Arc::clone(&server),
-                                    cx,
-                                )
-                            {
-                                workspace_diagnostics_refresh_tasks.insert(Some(registration_id), task);
+                    let supports_workspace_diagnostics =
+                        |capabilities: &DiagnosticServerCapabilities| match capabilities {
+                            DiagnosticServerCapabilities::Options(diagnostic_options) => {
+                                diagnostic_options.workspace_diagnostics
                             }
-                        }
+                            DiagnosticServerCapabilities::RegistrationOptions(diagnostic_registration_options) => {
+                                diagnostic_registration_options.diagnostic_options.workspace_diagnostics
+                            }
+                        };
 
-                        drop(self.pull_document_diagnostics_for_server(server_id, None, cx));
+                    let local = &mut self.local;
+                    let state = local
+                        .language_servers
+                        .get_mut(&server_id)
+                        .context("Could not obtain Language Servers state")?;
+                    if let LanguageServerState::Running { workspace_diagnostics_refresh_tasks, .. } = state {
+                        workspace_diagnostics_refresh_tasks.remove(&Some(registration_id.clone()));
+                        if supports_workspace_diagnostics(&caps)
+                            && let Some(task) = lsp_workspace_diagnostics_refresh(
+                                Some(registration_id.clone()),
+                                &caps,
+                                Arc::clone(&server),
+                                cx,
+                            )
+                        {
+                            workspace_diagnostics_refresh_tasks.insert(Some(registration_id), task);
+                        }
                     }
+
+                    drop(self.pull_document_diagnostics_for_server(server_id, None, cx));
                 }
                 "textDocument/documentColor" => {
                     let document_selector = parse_text_document_registration(reg.register_options.as_ref())?;

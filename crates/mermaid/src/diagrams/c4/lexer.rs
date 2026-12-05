@@ -187,28 +187,29 @@ pub(crate) fn tokenize(src: &str) -> Vec<Token> {
                     p = emit(&mut tokens, T::Title, p, end);
                     continue;
                 }
-                if c == 97 {
-                    if let Some(end) = statement(p, "accDescription") {
-                        p = emit(&mut tokens, T::AccDescription, p, end);
+                if c == 97
+                    && let Some(end) = statement(p, "accDescription")
+                {
+                    p = emit(&mut tokens, T::AccDescription, p, end);
+                    continue;
+                }
+                let rest = src.get(p..).unwrap_or("");
+                let title = rest.starts_with("accTitle");
+                if title || rest.starts_with("accDescr") {
+                    let q = skip_ws(src, p + 8);
+                    let d = byte(src, q);
+                    let (t, value) =
+                        if title { (T::AccTitle, T::AccTitleValue) } else { (T::AccDescr, T::AccDescrValue) };
+                    if d == b':' {
+                        p = emit(&mut tokens, t, p, skip_ws(src, q + 1));
+                        acc_value = value;
+                        state = S::Acc;
                         continue;
                     }
-                    let rest = src.get(p..).unwrap_or("");
-                    let title = rest.starts_with("accTitle");
-                    if title || rest.starts_with("accDescr") {
-                        let q = skip_ws(src, p + 8);
-                        let d = byte(src, q);
-                        if d == b':' {
-                            let t = if title { T::AccTitle } else { T::AccDescr };
-                            p = emit(&mut tokens, t, p, skip_ws(src, q + 1));
-                            acc_value = if title { T::AccTitleValue } else { T::AccDescrValue };
-                            state = S::Acc;
-                            continue;
-                        }
-                        if d == b'{' && !title {
-                            p = skip_ws(src, q + 1);
-                            state = S::AccDescrMultiline;
-                            continue;
-                        }
+                    if d == b'{' && !title {
+                        p = skip_ws(src, q + 1);
+                        state = S::AccDescrMultiline;
+                        continue;
                     }
                 }
                 if c == 37 && byte(src, p + 1) == b'%' {
@@ -224,9 +225,7 @@ pub(crate) fn tokenize(src: &str) -> Vec<Token> {
                     let mut q = p;
                     let mut last = None;
                     while let Some(d) = char_at(src, q).filter(|&d| is_space(u32::from(d))) {
-                        if d == '\n' {
-                            last = Some(q);
-                        }
+                        last = (d == '\n').then_some(q).or(last);
                         q += d.len_utf8();
                     }
                     p = match last {
@@ -249,10 +248,10 @@ pub(crate) fn tokenize(src: &str) -> Vec<Token> {
                         q += 1;
                     }
                     let found = if q - p <= 19 { src.get(p..q).and_then(T::keyword) } else { None };
+                    if found.is_some_and(|t| t > T::C4Deployment) {
+                        state = S::Struct;
+                    }
                     if let Some(t) = found {
-                        if t > T::C4Deployment {
-                            state = S::Struct;
-                        }
                         p = emit(&mut tokens, t, p, q);
                         continue;
                     }
@@ -301,13 +300,11 @@ pub(crate) fn tokenize(src: &str) -> Vec<Token> {
                         q += 1;
                     }
                     let d = byte(src, q);
-                    if d == b'"' {
-                        if byte(src, q + 1) == b'"' {
-                            p = emit(&mut tokens, T::AttributeEmpty, p, q + 2);
-                        } else {
-                            p = q + 1;
-                            state = S::String;
-                        }
+                    if d == b'"' && byte(src, q + 1) == b'"' {
+                        p = emit(&mut tokens, T::AttributeEmpty, p, q + 2);
+                    } else if d == b'"' {
+                        p = q + 1;
+                        state = S::String;
                     } else if d == b'$' {
                         p = q + 1;
                         state = S::StringKv;

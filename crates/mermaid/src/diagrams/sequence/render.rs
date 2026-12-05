@@ -325,6 +325,30 @@ fn trim_of(r#type: Head) -> f64 {
     }
 }
 
+/// Measures a block's tab and its title and divider texts. A block grows to the right to give its
+/// texts up to FRAME_TEXT of width before they wrap.
+fn label_frame(frame: &mut Frame, messages: &[SeqMessage], tiny: f64, small: f64) {
+    frame.tab_w = measure(frame.kind, tiny, BOLD) + 14.0;
+    for k in 0..frame.dividers.len() {
+        let raw = frame.dividers.get(k).and_then(|&d| messages.get(d)).and_then(message_text).unwrap_or("");
+        let tab = if k == 0 { frame.tab_w + 8.0 } else { 0.0 };
+        let room = frame.x1 - frame.x0 - 16.0 - tab;
+        let label = if raw.is_empty() {
+            Label::default()
+        } else {
+            layout_label(Some(&["[", raw, "]"].concat()), false, small, room.max(FRAME_TEXT), 0, None)
+        };
+        if label.width > room {
+            frame.x1 += label.width - room;
+        }
+        if k == 0 {
+            frame.title = label;
+        } else {
+            frame.divider_labels.push(label);
+        }
+    }
+}
+
 /// Draws a sequence diagram.
 #[expect(clippy::too_many_lines, clippy::many_single_char_names, reason = "mirrors Pele's draw and its names")]
 pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered {
@@ -623,27 +647,7 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
                 (frame.x0, frame.x1) = span_all(&cols);
             }
             if frame.kind != "rect" {
-                frame.tab_w = measure(frame.kind, tiny, BOLD) + 14.0;
-                // A block grows to the right to give its texts up to FRAME_TEXT of width before
-                // they wrap.
-                for k in 0..frame.dividers.len() {
-                    let raw = frame.dividers.get(k).and_then(|&d| messages.get(d)).and_then(message_text).unwrap_or("");
-                    let tab = if k == 0 { frame.tab_w + 8.0 } else { 0.0 };
-                    let room = frame.x1 - frame.x0 - 16.0 - tab;
-                    let label = if raw.is_empty() {
-                        Label::default()
-                    } else {
-                        text(Some(&["[", raw, "]"].concat()), small, true, room.max(FRAME_TEXT), 0)
-                    };
-                    if label.width > room {
-                        frame.x1 += label.width - room;
-                    }
-                    if k == 0 {
-                        frame.title = label;
-                    } else {
-                        frame.divider_labels.push(label);
-                    }
-                }
+                label_frame(frame, messages, tiny, small);
             }
             let (x0, x1) = (frame.x0, frame.x1);
             bounds.extend(x0, x1);
@@ -656,22 +660,26 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
                 continue;
             };
             let (x0, x1) = match view.kind {
+                V::Note if m.placement == Some(placement::LEFT_OF) => {
+                    view.x = a.x - NOTE_GAP - view.w;
+                    (view.x, view.x + view.w)
+                }
+                V::Note if m.placement == Some(placement::RIGHT_OF) => {
+                    view.x = a.x + NOTE_GAP;
+                    (view.x, view.x + view.w)
+                }
+                V::Note if view.a == view.b => {
+                    view.x = a.x - view.w / 2.0;
+                    (view.x, view.x + view.w)
+                }
                 V::Note => {
-                    if m.placement == Some(placement::LEFT_OF) {
-                        view.x = a.x - NOTE_GAP - view.w;
-                    } else if m.placement == Some(placement::RIGHT_OF) {
-                        view.x = a.x + NOTE_GAP;
-                    } else if view.a == view.b {
-                        view.x = a.x - view.w / 2.0;
-                    } else {
-                        let lo = a.x.min(b.x) - NOTE_OVER;
-                        let hi = a.x.max(b.x) + NOTE_OVER;
-                        if m.wrap {
-                            view.label = text(message_text(m), small, true, wrap_w.max(hi - lo - 2.0 * note_pad), 0);
-                        }
-                        view.w = (hi - lo).max(view.label.width + 2.0 * note_pad);
-                        view.x = (lo + hi - view.w) / 2.0;
+                    let lo = a.x.min(b.x) - NOTE_OVER;
+                    let hi = a.x.max(b.x) + NOTE_OVER;
+                    if m.wrap {
+                        view.label = text(message_text(m), small, true, wrap_w.max(hi - lo - 2.0 * note_pad), 0);
                     }
+                    view.w = (hi - lo).max(view.label.width + 2.0 * note_pad);
+                    view.x = (lo + hi - view.w) / 2.0;
                     (view.x, view.x + view.w)
                 }
                 V::SelfLoop => (a.x, a.x + ACT_W + SELF_W + 8.0 + view.label.width + badge_width(i)),
@@ -681,12 +689,10 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
                     if m.wrap {
                         view.label = text(message_text(m), small, true, wrap_w.max(x1 - x0 - 2.0 * MSG_PAD - ACT_W), 0);
                     }
-                    if b.create_at == Some(i) {
-                        if b.x > a.x {
-                            x1 += b.size.w / 2.0;
-                        } else {
-                            x0 -= b.size.w / 2.0;
-                        }
+                    if b.create_at == Some(i) && b.x > a.x {
+                        x1 += b.size.w / 2.0;
+                    } else if b.create_at == Some(i) {
+                        x0 -= b.size.w / 2.0;
                     }
                     (x0, x1)
                 }
@@ -1044,9 +1050,7 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
             for next in messages.iter().skip(i + 1) {
                 let t = next.r#type;
                 if t == Some(line::ACTIVE_START) {
-                    if next.from == m.to {
-                        starting += 1;
-                    }
+                    starting += usize::from(next.from == m.to);
                 } else if !matches!(
                     t,
                     Some(line::ACTIVE_END | line::CENTRAL_CONNECTION | line::CENTRAL_CONNECTION_REVERSE)
@@ -1091,18 +1095,14 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
                 if circle_to {
                     circle(&mut extra, a.x, bottom);
                 }
+                let (badge_x, badge_y) = if tail_at_end { (x1, bottom) } else { (x0, top) };
                 if bw > 0.0 {
-                    extra.push_str(&badge(
-                        i,
-                        if tail_at_end { x1 } else { x0 },
-                        if tail_at_end { bottom } else { top },
-                        bw,
-                    ));
-                    if tail_at_end {
-                        x1 += bw / 2.0;
-                    } else {
-                        x0 += bw / 2.0;
-                    }
+                    extra.push_str(&badge(i, badge_x, badge_y, bw));
+                }
+                if bw > 0.0 && tail_at_end {
+                    x1 += bw / 2.0;
+                } else if bw > 0.0 {
+                    x0 += bw / 2.0;
                 }
                 // The loop leaves to the right and comes back heading left, which turns a half
                 // head over.
@@ -1171,12 +1171,13 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
                 let mut x1 = if dir > 0.0 { left_edge(b, starting) } else { right_edge(b, starting) };
                 let (b_x, b_size, b_kind) = (b.x, b.size, b.kind);
                 let a_x = a.x;
+                if creating && let Some(b) = cols.get_mut(b_at) {
+                    b.top = line_y - b_size.h / 2.0;
+                    b.life_start = b.top + b_size.h;
+                }
+                let created_half = if is_figure(b_kind) { 18.0 } else { b_size.w / 2.0 + 1.0 };
                 if creating {
-                    if let Some(b) = cols.get_mut(b_at) {
-                        b.top = line_y - b_size.h / 2.0;
-                        b.life_start = b.top + b_size.h;
-                    }
-                    x1 = b_x - dir * if is_figure(b_kind) { 18.0 } else { b_size.w / 2.0 + 1.0 };
+                    x1 = b_x - dir * created_half;
                 }
                 if circle_from {
                     circle(&mut extra, a_x, line_y);
@@ -1186,18 +1187,16 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
                     circle(&mut extra, b_x, line_y);
                     x1 = b_x - dir * CENTRAL_R;
                 }
-                if bw > 0.0 {
-                    // The number sits on the lifeline at the tail of the arrow, past a connection
-                    // circle if there is one.
-                    if tail_at_end {
-                        let cx = if circle_to { x1 - dir * (bw / 2.0 + 2.0) } else { x1 };
-                        extra.push_str(&badge(i, cx, line_y, bw));
-                        x1 = cx - (dir * bw) / 2.0;
-                    } else {
-                        let cx = if circle_from { x0 + dir * (bw / 2.0 + 2.0) } else { x0 };
-                        extra.push_str(&badge(i, cx, line_y, bw));
-                        x0 = cx + (dir * bw) / 2.0;
-                    }
+                // The number sits on the lifeline at the tail of the arrow, past a connection
+                // circle if there is one.
+                let end_cx = if circle_to { x1 - dir * (bw / 2.0 + 2.0) } else { x1 };
+                let start_cx = if circle_from { x0 + dir * (bw / 2.0 + 2.0) } else { x0 };
+                if bw > 0.0 && tail_at_end {
+                    extra.push_str(&badge(i, end_cx, line_y, bw));
+                    x1 = end_cx - (dir * bw) / 2.0;
+                } else if bw > 0.0 {
+                    extra.push_str(&badge(i, start_cx, line_y, bw));
+                    x0 = start_cx + (dir * bw) / 2.0;
                 }
                 if st.at_start {
                     head(&mut heads, st.head, x0, line_y, -dir, up * dir);
@@ -1213,14 +1212,14 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
                 push_num(&mut path, line_y);
                 path.push('H');
                 push_num(&mut path, to);
+                let l = x0.min(x1);
+                let r = x0.max(x1);
+                let cx = match align {
+                    -1 => l + MSG_PAD + label.width / 2.0,
+                    1 => r - MSG_PAD - label.width / 2.0,
+                    _ => f64::midpoint(l, r),
+                };
                 if label.width > 0.0 {
-                    let l = x0.min(x1);
-                    let r = x0.max(x1);
-                    let cx = match align {
-                        -1 => l + MSG_PAD + label.width / 2.0,
-                        1 => r - MSG_PAD - label.width / 2.0,
-                        _ => f64::midpoint(l, r),
-                    };
                     bounds.extend(cx - label.width / 2.0, cx + label.width / 2.0);
                     labels_out.push_str("<g class=\"ondine-edge-label\" data-id=\"i");
                     labels_out.push_str(&esc_text(&m.id));
@@ -1405,4 +1404,53 @@ pub(crate) fn render(db: &SeqDb, config: &Value, options: &Options) -> Rendered 
     content.push_str("</g>");
     let svg = svg_document("sequence", width, height, size, &content);
     Rendered { height, svg, width }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Frame;
+    use super::Label;
+    use super::MessageText;
+    use super::SeqMessage;
+    use super::label_frame;
+
+    fn message(text: &str) -> SeqMessage {
+        SeqMessage {
+            activate: None,
+            central_connection: None,
+            from: None,
+            id: String::new(),
+            message: MessageText::Text(text.to_owned()),
+            placement: None,
+            to: None,
+            r#type: None,
+            wrap: false,
+        }
+    }
+
+    #[test]
+    fn labels_a_frame_and_widens_it_to_fit_its_texts() {
+        let messages = [message("a fairly long loop condition text"), message(""), message("other")];
+        let mut frame = Frame {
+            divider_labels: Vec::new(),
+            divider_y: Vec::new(),
+            dividers: vec![0, 1, 2],
+            fill: String::new(),
+            kind: "loop",
+            tab_w: 0.0,
+            title: Label::default(),
+            top: 0.0,
+            x0: 0.0,
+            x1: 50.0,
+        };
+        label_frame(&mut frame, &messages, 12.0, 14.0);
+        assert!(frame.tab_w > 14.0);
+        assert!(frame.title.width > 0.0);
+        let room = frame.x1 - frame.x0 - 16.0 - (frame.tab_w + 8.0);
+        assert!(frame.title.width <= room + 1e-9);
+        assert!(frame.x1 > 50.0);
+        assert_eq!(frame.divider_labels.len(), 2);
+        assert_eq!(frame.divider_labels[0], Label::default());
+        assert!(frame.divider_labels[1].width > 0.0);
+    }
 }

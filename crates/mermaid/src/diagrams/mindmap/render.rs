@@ -249,12 +249,12 @@ pub(crate) fn render(
                 }
             }
             for &c in &node.children {
-                if i > 0 {
-                    let (s, b) = (at(&side, i), at(&band, i) + at(&kids, i) + at(&rel, c));
-                    if let (Some(sc), Some(bc)) = (side.get_mut(c), band.get_mut(c)) {
-                        *sc = s;
-                        *bc = b;
-                    }
+                let (s, b) = (at(&side, i), at(&band, i) + at(&kids, i) + at(&rel, c));
+                if i > 0
+                    && let (Some(sc), Some(bc)) = (side.get_mut(c), band.get_mut(c))
+                {
+                    *sc = s;
+                    *bc = b;
                 }
                 let gap = if i > 0 { GAP_X } else { BRANCH_GAP_X };
                 let value = at(&x, i) + at(&side, c) * (at(&w, i) / 2.0 + gap + at(&w, c) / 2.0);

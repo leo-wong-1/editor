@@ -261,12 +261,13 @@ impl<'s> Parser<'s, '_> {
                 }
 
                 loop {
+                    if self.kind() == T::Newline
+                        && matches!(self.kind_at(self.i + 1), T::Namespace | T::Class | T::Note | T::NoteFor)
+                    {
+                        self.i += 1;
+                        break;
+                    }
                     if self.kind() == T::Newline {
-                        let next = self.kind_at(self.i + 1);
-                        if matches!(next, T::Namespace | T::Class | T::Note | T::NoteFor) {
-                            self.i += 1;
-                            break;
-                        }
                         self.i += 1;
                     }
                     self.expect(T::StructStop)?;

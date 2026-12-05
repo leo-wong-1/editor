@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::iter::Peekable;
 use std::mem;
 use std::ops::Deref;
 use std::ops::Range;
@@ -17,6 +18,7 @@ use gpui::HighlightStyle;
 use gpui::Hsla;
 use gpui::Pixels;
 use gpui::ScaledPixels;
+use gpui::ShapedGlyph;
 use gpui::ShapedLine;
 use gpui::SharedString;
 use gpui::Size;
@@ -165,6 +167,44 @@ fn highlighted_run(text_style: &TextStyle, font: &Font, highlight: Option<Highli
     run
 }
 
+fn shaped_text_width(
+    text: &str,
+    ellipsis: &SharedString,
+    text_style: &TextStyle,
+    font_size: Pixels,
+    window: &Window,
+) -> Pixels {
+    let chunk = if text == ellipsis.as_ref() { ellipsis.clone() } else { SharedString::from(Arc::from(text)) };
+    window.text_system().shape_line(chunk, font_size, &[text_style.to_run(text.len())], None).width
+}
+
+fn push_invisibles(
+    invisibles: &mut Vec<Invisible>,
+    line_chunk: &str,
+    line_byte_offset: usize,
+    is_tab: bool,
+    is_soft_wrapped: bool,
+    non_whitespace_added: &mut bool,
+) {
+    if is_tab {
+        if *non_whitespace_added || !is_soft_wrapped {
+            invisibles.push(Invisible::Tab {
+                line_start_offset: line_byte_offset,
+                line_end_offset: line_byte_offset + line_chunk.len(),
+            });
+        }
+        return;
+    }
+    invisibles.extend(line_chunk.char_indices().filter_map(|(index, c)| {
+        let is_whitespace = c.is_whitespace();
+        *non_whitespace_added |= !is_whitespace;
+        (is_whitespace && (*non_whitespace_added || !is_soft_wrapped)).then(|| Invisible::Whitespace {
+            line_start_offset: line_byte_offset + index,
+            line_end_offset: line_byte_offset + index + c.len_utf8(),
+        })
+    }));
+}
+
 impl LineContent {
     fn is_cacheable(&self) -> bool {
         self.fragments.iter().all(|fragment| matches!(fragment, LineFragment::Text(_)))
@@ -239,18 +279,13 @@ impl LineWithInvisibles {
                 match replacement {
                     ChunkReplacement::Renderer(renderer) => {
                         let available_width = if renderer.constrain_width {
-                            let chunk = if highlighted_chunk.text == ellipsis.as_ref() {
-                                ellipsis.clone()
-                            } else {
-                                SharedString::from(Arc::from(highlighted_chunk.text))
-                            };
-                            let shaped_line = window.text_system().shape_line(
-                                chunk,
+                            AvailableSpace::Definite(shaped_text_width(
+                                highlighted_chunk.text,
+                                &ellipsis,
+                                text_style,
                                 font_size,
-                                &[text_style.to_run(highlighted_chunk.text.len())],
-                                None,
-                            );
-                            AvailableSpace::Definite(shaped_line.width)
+                                window,
+                            ))
                         } else {
                             AvailableSpace::MinContent
                         };
@@ -321,61 +356,46 @@ impl LineWithInvisibles {
                         row += 1;
                         line_exceeded_max_len = false;
                         non_whitespace_added = false;
-                        if row == max_line_count {
-                            return layouts;
-                        }
+                    }
+                    if ix > 0 && row == max_line_count {
+                        return layouts;
                     }
 
-                    if !line_chunk.is_empty() && !line_exceeded_max_len {
-                        let current_line_len = len + line.len();
-                        if current_line_len + line_chunk.len() > max_line_len {
-                            let mut chunk_len = max_line_len - current_line_len;
-                            while !line_chunk.is_char_boundary(chunk_len) {
-                                chunk_len -= 1;
-                            }
-                            line_chunk = &line_chunk[..chunk_len];
-                            line_exceeded_max_len = true;
-                        }
-
-                        if line_chunk.is_empty() {
-                            continue;
-                        }
-
-                        styles.push(highlighted_run(text_style, &font, highlighted_chunk.style, line_chunk.len()));
-
-                        if let Some(severity) = highlighted_chunk.diagnostic_underline_severity {
-                            diagnostic_underline_severity_ranges
-                                .push((line_byte_offset..line_byte_offset + line_chunk.len(), severity));
-                        }
-
-                        if editor_mode.is_full() && !highlighted_chunk.is_inlay {
-                            // Line wrap pads its contents with fake whitespaces,
-                            // avoid printing them
-                            let is_soft_wrapped = is_row_soft_wrapped(row);
-                            if highlighted_chunk.is_tab {
-                                if non_whitespace_added || !is_soft_wrapped {
-                                    invisibles.push(Invisible::Tab {
-                                        line_start_offset: line_byte_offset,
-                                        line_end_offset: line_byte_offset + line_chunk.len(),
-                                    });
-                                }
-                            } else {
-                                invisibles.extend(line_chunk.char_indices().filter_map(|(index, c)| {
-                                    let is_whitespace = c.is_whitespace();
-                                    non_whitespace_added |= !is_whitespace;
-                                    (is_whitespace && (non_whitespace_added || !is_soft_wrapped)).then(|| {
-                                        Invisible::Whitespace {
-                                            line_start_offset: line_byte_offset + index,
-                                            line_end_offset: line_byte_offset + index + c.len_utf8(),
-                                        }
-                                    })
-                                }));
-                            }
-                        }
-
-                        line.push_str(line_chunk);
-                        line_byte_offset += line_chunk.len();
+                    if line_chunk.is_empty() || line_exceeded_max_len {
+                        continue;
                     }
+                    let current_line_len = len + line.len();
+                    if current_line_len + line_chunk.len() > max_line_len {
+                        line_chunk = &line_chunk[..line_chunk.floor_char_boundary(max_line_len - current_line_len)];
+                        line_exceeded_max_len = true;
+                    }
+
+                    if line_chunk.is_empty() {
+                        continue;
+                    }
+
+                    styles.push(highlighted_run(text_style, &font, highlighted_chunk.style, line_chunk.len()));
+
+                    if let Some(severity) = highlighted_chunk.diagnostic_underline_severity {
+                        diagnostic_underline_severity_ranges
+                            .push((line_byte_offset..line_byte_offset + line_chunk.len(), severity));
+                    }
+
+                    if editor_mode.is_full() && !highlighted_chunk.is_inlay {
+                        // Line wrap pads its contents with fake whitespaces,
+                        // avoid printing them
+                        push_invisibles(
+                            &mut invisibles,
+                            line_chunk,
+                            line_byte_offset,
+                            highlighted_chunk.is_tab,
+                            is_row_soft_wrapped(row),
+                            &mut non_whitespace_added,
+                        );
+                    }
+
+                    line.push_str(line_chunk);
+                    line_byte_offset += line_chunk.len();
                 }
             }
         }
@@ -528,88 +548,84 @@ impl LineWithInvisibles {
                     );
                     (line.len(), line.width, Some(line))
                 }
-                LineFragment::Text(line) => {
-                    if has_points {
-                        let mut glyphs = line.runs.iter().flat_map(|run| &run.glyphs).peekable();
-                        let result = line.paint_with_underline_handler(
-                            fragment_origin,
-                            line_height,
-                            TextAlign::Left,
-                            None,
-                            window,
-                            cx,
-                            |range, origin, width, style, window| {
-                                let bounds = window.underline_bounds(origin, width, style);
-                                if bounds.is_empty() {
-                                    return;
+                LineFragment::Text(line) if has_points => {
+                    let mut glyphs = line.runs.iter().flat_map(|run| &run.glyphs).peekable();
+                    let result = line.paint_with_underline_handler(
+                        fragment_origin,
+                        line_height,
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                        |range, origin, width, style, window| {
+                            let bounds = window.underline_bounds(origin, width, style);
+                            if bounds.is_empty() {
+                                return;
+                            }
+                            let source_range = if line.text.len() == line.len() {
+                                fragment_start + range.start..fragment_start + range.end
+                            } else {
+                                fragment_start..fragment_start + line.len()
+                            };
+                            if source_range.is_empty() {
+                                window.paint_underline(origin, width, style);
+                                return;
+                            }
+                            let mut start = source_range.start;
+                            let mut span_start = bounds.left();
+                            while start < source_range.end {
+                                while diagnostic_ranges.peek().is_some_and(|(range, _)| range.end <= start) {
+                                    diagnostic_ranges.next();
                                 }
-                                let source_range = if line.text.len() == line.len() {
-                                    fragment_start + range.start..fragment_start + range.end
-                                } else {
-                                    fragment_start..fragment_start + line.len()
+                                let (end, severity) = match diagnostic_ranges.peek().copied() {
+                                    Some((range, severity)) if range.start <= start => {
+                                        (range.end.min(source_range.end), Some(*severity))
+                                    }
+                                    Some((range, _)) => (range.start.min(source_range.end), None),
+                                    None => (source_range.end, None),
                                 };
-                                if source_range.is_empty() {
-                                    window.paint_underline(origin, width, style);
-                                    return;
+                                let span_end = if end == source_range.end {
+                                    bounds.right()
+                                } else {
+                                    let glyph = skip_glyphs_before(&mut glyphs, end - fragment_start);
+                                    let x = fragment_origin.x + glyph.map_or(line.width, |glyph| glyph.position.x);
+                                    window
+                                        .underline_bounds(point(x, origin.y), Pixels::ZERO, style)
+                                        .left()
+                                        .clamp(span_start, bounds.right())
+                                };
+                                if span_start < span_end
+                                    && let Some(severity) = severity
+                                {
+                                    underlines.push(DiagnosticUnderline {
+                                        origin,
+                                        width,
+                                        style: *style,
+                                        bounds,
+                                        span: span_start..span_end,
+                                        severity,
+                                        is_point: false,
+                                    });
+                                } else if span_start < span_end {
+                                    window.paint_underline_with_exclusions(
+                                        origin,
+                                        width,
+                                        style,
+                                        &[bounds.left()..span_start, span_end..bounds.right()],
+                                    );
                                 }
-                                let mut start = source_range.start;
-                                let mut span_start = bounds.left();
-                                while start < source_range.end {
-                                    while diagnostic_ranges.peek().is_some_and(|(range, _)| range.end <= start) {
-                                        diagnostic_ranges.next();
-                                    }
-                                    let (end, severity) = match diagnostic_ranges.peek().copied() {
-                                        Some((range, severity)) if range.start <= start => {
-                                            (range.end.min(source_range.end), Some(*severity))
-                                        }
-                                        Some((range, _)) => (range.start.min(source_range.end), None),
-                                        None => (source_range.end, None),
-                                    };
-                                    let span_end = if end == source_range.end {
-                                        bounds.right()
-                                    } else {
-                                        let index = end - fragment_start;
-                                        while glyphs.peek().is_some_and(|glyph| glyph.index < index) {
-                                            glyphs.next();
-                                        }
-                                        let x = fragment_origin.x
-                                            + glyphs.peek().map_or(line.width, |glyph| glyph.position.x);
-                                        window
-                                            .underline_bounds(point(x, origin.y), Pixels::ZERO, style)
-                                            .left()
-                                            .clamp(span_start, bounds.right())
-                                    };
-                                    if span_start < span_end {
-                                        if let Some(severity) = severity {
-                                            underlines.push(DiagnosticUnderline {
-                                                origin,
-                                                width,
-                                                style: *style,
-                                                bounds,
-                                                span: span_start..span_end,
-                                                severity,
-                                                is_point: false,
-                                            });
-                                        } else {
-                                            window.paint_underline_with_exclusions(
-                                                origin,
-                                                width,
-                                                style,
-                                                &[bounds.left()..span_start, span_end..bounds.right()],
-                                            );
-                                        }
-                                    }
-                                    start = end;
-                                    span_start = span_end;
-                                }
-                            },
-                        );
-                        if let Err(error) = result {
-                            log::error!("{error:#}");
-                        }
-                    } else if let Err(error) =
-                        line.paint(fragment_origin, line_height, TextAlign::Left, None, window, cx)
-                    {
+                                start = end;
+                                span_start = span_end;
+                            }
+                        },
+                    );
+                    if let Err(error) = result {
+                        log::error!("{error:#}");
+                    }
+                    (line.len(), line.width, Some(line))
+                }
+                LineFragment::Text(line) => {
+                    if let Err(error) = line.paint(fragment_origin, line_height, TextAlign::Left, None, window, cx) {
                         log::error!("{error:#}");
                     }
                     (line.len(), line.width, Some(line))
@@ -632,15 +648,9 @@ impl LineWithInvisibles {
                         break;
                     };
                     let index = diagnostic.column as usize - fragment_start;
-                    let x = if let Some(line) = line {
-                        let index = if line.text.len() == line.len() { index } else { 0 };
-                        while glyphs.peek().is_some_and(|glyph| glyph.index < index) {
-                            glyphs.next();
-                        }
-                        glyphs.peek().map_or(line.width, |glyph| glyph.position.x)
-                    } else {
-                        Pixels::ZERO
-                    };
+                    let index = if line.is_some_and(|line| line.text.len() != line.len()) { 0 } else { index };
+                    let glyph = skip_glyphs_before(&mut glyphs, index);
+                    let x = line.map_or(Pixels::ZERO, |line| glyph.map_or(line.width, |glyph| glyph.position.x));
                     underlines.push(DiagnosticUnderline::point(
                         diagnostic,
                         fragment_origin + point(x, underline_offset),
@@ -936,6 +946,15 @@ impl DiagnosticUnderline {
     }
 }
 
+/// Advances past glyphs before byte `index` and returns the first glyph at or after it.
+fn skip_glyphs_before<'a>(
+    glyphs: &mut Peekable<impl Iterator<Item = &'a ShapedGlyph>>,
+    index: usize,
+) -> Option<&'a ShapedGlyph> {
+    while glyphs.next_if(|glyph| glyph.index < index).is_some() {}
+    glyphs.peek().copied()
+}
+
 /// Whether any of `ranges` touches `row`, so a line outside every selection skips its whitespace markers.
 fn row_in_ranges(ranges: &[Range<DisplayPoint>], row: DisplayRow) -> bool {
     ranges.iter().any(|range| range.start.row() <= row && row <= range.end.row())
@@ -948,7 +967,9 @@ mod tests {
 
     use gpui::FontStyle;
     use gpui::FontWeight;
+    use gpui::GlyphId;
     use gpui::HighlightStyle;
+    use gpui::ShapedGlyph;
     use gpui::ShapedLine;
     use gpui::StrikethroughStyle;
     use gpui::TextRun;
@@ -956,6 +977,7 @@ mod tests {
     use gpui::UnderlineStyle;
     use gpui::font;
     use gpui::hsla;
+    use gpui::point;
     use gpui::px;
     use gpui::size;
     use project::InlayId;
@@ -963,12 +985,15 @@ mod tests {
     use smallvec::smallvec;
     use ui::utils::SPOTLIGHT_DIM;
 
+    use super::Invisible;
     use super::LineContent;
     use super::LineFragment;
     use super::LineWithInvisibles;
     use super::highlighted_run;
     use super::line_text_runs;
+    use super::push_invisibles;
     use super::row_in_ranges;
+    use super::skip_glyphs_before;
     use crate::DisplayPoint;
     use crate::DisplayRow;
     use crate::display_map::ChunkRendererId;
@@ -1069,5 +1094,34 @@ mod tests {
         let white = hsla(0., 0., 1., 1.);
         assert_eq!(colors(line_text_runs(&styles, &[(2..4, fill)], 0, Some(white))), [(2, dim), (2, white), (2, dim)]);
         assert_eq!(colors(line_text_runs(&styles, &[], 0, Some(white))), [(6, dim)]);
+    }
+
+    #[test]
+    fn skip_glyphs_before_stops_at_first_glyph_at_or_after_index() {
+        let glyphs = [0, 1, 3, 4].map(|index| ShapedGlyph {
+            id: GlyphId(0),
+            position: point(px(index as f32), px(0.)),
+            index,
+            is_emoji: false,
+        });
+        let mut iter = glyphs.iter().peekable();
+        assert_eq!(skip_glyphs_before(&mut iter, 2).map(|glyph| glyph.index), Some(3));
+        assert_eq!(skip_glyphs_before(&mut iter, 3).map(|glyph| glyph.index), Some(3));
+        assert_eq!(skip_glyphs_before(&mut iter, 9).map(|glyph| glyph.index), None);
+    }
+
+    #[test]
+    fn push_invisibles_skips_soft_wrap_padding() {
+        let mut invisibles = Vec::new();
+        let mut non_whitespace_added = false;
+        push_invisibles(&mut invisibles, "  a\u{a0}", 4, false, true, &mut non_whitespace_added);
+        assert!(non_whitespace_added);
+        assert_eq!(invisibles, [Invisible::Whitespace { line_start_offset: 7, line_end_offset: 9 }]);
+
+        invisibles.clear();
+        push_invisibles(&mut invisibles, "\t", 2, true, true, &mut false);
+        assert!(invisibles.is_empty());
+        push_invisibles(&mut invisibles, "\t", 2, true, false, &mut false);
+        assert_eq!(invisibles, [Invisible::Tab { line_start_offset: 2, line_end_offset: 3 }]);
     }
 }

@@ -199,11 +199,11 @@ pub(crate) fn tokenize(src: &str) -> Vec<Token> {
                 if descr || word_at(src, p + 3, "title") {
                     let k = run(src, p + 8);
                     let d = byte(src, k);
+                    let (t, next) = if descr { (T::AccDescr, S::AccDescr) } else { (T::AccTitle, S::AccTitle) };
                     if d == b':' {
-                        let t = if descr { T::AccDescr } else { T::AccTitle };
                         p = emit(&mut tokens, t, p, run(src, k + 1));
                         stack.push(state);
-                        state = if descr { S::AccDescr } else { S::AccTitle };
+                        state = next;
                         continue;
                     }
                     if d == b'{' && descr {

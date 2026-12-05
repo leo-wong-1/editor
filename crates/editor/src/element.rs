@@ -856,27 +856,27 @@ impl EditorElement {
 
                 let mut current_paint: Option<(LineHighlight, Range<DisplayRow>, Edges<Pixels>)> = None;
                 for (&new_row, &new_background) in &layout.highlighted_rows {
-                    if let &mut Some((current_background, ref mut current_range, mut edges)) = &mut current_paint {
-                        let new_range_started =
-                            current_background != new_background || current_range.end.next_row() != new_row;
-                        if new_range_started {
-                            if current_range.end.next_row() == new_row {
-                                edges.bottom = px(0.);
-                            }
-                            paint_highlight(current_range.start, current_range.end, current_background, edges);
-                            let edges = Edges {
-                                top: if current_range.end.next_row() == new_row { px(0.) } else { px(1.) },
-                                bottom: px(1.),
-                                ..Default::default()
-                            };
-                            current_paint = Some((new_background, new_row..new_row, edges));
-                            continue;
-                        }
-                        current_range.end = current_range.end.next_row();
-                    } else {
+                    let &mut Some((current_background, ref mut current_range, mut edges)) = &mut current_paint else {
                         let edges = Edges { top: px(1.), bottom: px(1.), ..Default::default() };
                         current_paint = Some((new_background, new_row..new_row, edges));
+                        continue;
+                    };
+                    let new_range_started =
+                        current_background != new_background || current_range.end.next_row() != new_row;
+                    if new_range_started {
+                        if current_range.end.next_row() == new_row {
+                            edges.bottom = px(0.);
+                        }
+                        paint_highlight(current_range.start, current_range.end, current_background, edges);
+                        let edges = Edges {
+                            top: if current_range.end.next_row() == new_row { px(0.) } else { px(1.) },
+                            bottom: px(1.),
+                            ..Default::default()
+                        };
+                        current_paint = Some((new_background, new_row..new_row, edges));
+                        continue;
                     }
+                    current_range.end = current_range.end.next_row();
                 }
                 if let Some((color, range, edges)) = current_paint {
                     paint_highlight(range.start, range.end, color, edges);

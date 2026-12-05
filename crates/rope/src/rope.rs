@@ -1004,9 +1004,9 @@ impl Lines<'_> {
                     let done = chunk_lines.peek().is_some();
                     if done {
                         self.chunks.seek(self.chunks.offset() - chunk_line.len() - "\n".len());
-                        if self.current_line.is_empty() {
-                            return Some(chunk_line);
-                        }
+                    }
+                    if done && self.current_line.is_empty() {
+                        return Some(chunk_line);
                     }
                     self.current_line.insert_str(0, chunk_line);
                     if done {
@@ -1019,9 +1019,9 @@ impl Lines<'_> {
                     let done = chunk_lines.peek().is_some();
                     if done {
                         self.chunks.seek(self.chunks.offset() + chunk_line.len() + "\n".len());
-                        if self.current_line.is_empty() {
-                            return Some(chunk_line);
-                        }
+                    }
+                    if done && self.current_line.is_empty() {
+                        return Some(chunk_line);
                     }
                     self.current_line.push_str(chunk_line);
                     if done {
@@ -1473,6 +1473,27 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_iterate_forward_and_reversed_across_chunks() {
+        let text = format!("{}\nab\n\n{}", "x".repeat(300), "y".repeat(200));
+        let rope = Rope::from(text.as_str());
+        let expected = text.split('\n').collect::<Vec<_>>();
+
+        let mut forward = rope.chunks().lines();
+        let mut lines = Vec::new();
+        while let Some(line) = forward.next() {
+            lines.push(line.to_owned());
+        }
+        assert_eq!(lines, expected);
+
+        let mut reversed = rope.reversed_chunks_in_range(0..rope.len()).lines();
+        let mut lines = Vec::new();
+        while let Some(line) = reversed.next() {
+            lines.push(line.to_owned());
+        }
+        assert_eq!(lines, expected.into_iter().rev().collect::<Vec<_>>());
+    }
 
     #[test]
     fn push_large_text_matches_source() {

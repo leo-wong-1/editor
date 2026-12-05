@@ -487,17 +487,19 @@ pub(crate) fn render(db: &StateDb, config: &Value, options: &Options) -> Rendere
                 view.label = text(node.label.as_deref(), font_size, wrap_width, text_style);
                 let mut width = view.label.width;
                 let mut height = view.label.height + 2.0 * PAD_Y;
-                if view.kind == K::Described {
+                let described = view.kind == K::Described;
+                if described {
                     height += 14.0;
-                    for line in &node.description {
-                        let raw = if line.is_empty() { " " } else { line.as_str() };
-                        let label = text(Some(raw), small, wrap_width, text_style);
-                        if label.width > width {
-                            width = label.width;
-                        }
-                        height += label.height;
-                        view.lines.push(label);
+                }
+                let lines: &[String] = if described { &node.description } else { &[] };
+                for line in lines {
+                    let raw = if line.is_empty() { " " } else { line.as_str() };
+                    let label = text(Some(raw), small, wrap_width, text_style);
+                    if label.width > width {
+                        width = label.width;
                     }
+                    height += label.height;
+                    view.lines.push(label);
                 }
                 view.w = (width + 2.0 * PAD_X).max(56.0);
                 view.h = height;
@@ -995,18 +997,12 @@ pub(crate) fn render(db: &StateDb, config: &Value, options: &Options) -> Rendere
                 let inward = views.get(src).is_some_and(|v| v.kind == K::Hidden);
                 let at = if inward { 0 } else { route.len() - 3 };
                 let near = matches!(g.dir, Some(Dir::Tb | Dir::Lr)) == inward;
+                let offset_y = if near { owner.title_h - g.h / 2.0 } else { g.h / 2.0 };
+                let offset_x = if near { -g.w / 2.0 } else { g.w / 2.0 };
                 let point = if vertical(g.dir) {
-                    [
-                        route.get(at).copied().unwrap_or(f64::NAN),
-                        g.y + pad + if near { owner.title_h - g.h / 2.0 } else { g.h / 2.0 },
-                        0.0,
-                    ]
+                    [route.get(at).copied().unwrap_or(f64::NAN), g.y + pad + offset_y, 0.0]
                 } else {
-                    [
-                        g.x + pad + if near { -g.w / 2.0 } else { g.w / 2.0 },
-                        route.get(at + 1).copied().unwrap_or(f64::NAN),
-                        1.0,
-                    ]
+                    [g.x + pad + offset_x, route.get(at + 1).copied().unwrap_or(f64::NAN), 1.0]
                 };
                 if inward {
                     route.splice(0..0, point);

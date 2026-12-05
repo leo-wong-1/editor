@@ -880,75 +880,73 @@ impl StateInner {
             window.take_autoscroll();
 
             // Only paint the visible items, if there is actually any space for them (taking padding into account)
-            if bounds.size.height > padding.top + padding.bottom {
-                let mut item_origin = bounds.origin + Point::new(padding.left, padding.top);
-                item_origin.y -= layout_response.scroll_top.offset_in_item;
-                for item in &mut layout_response.item_layouts {
-                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                        item.element.prepaint_at(item_origin, window, cx);
-                    });
-
-                    if let Some(autoscroll_bounds) = window.take_autoscroll()
-                        && autoscroll
-                    {
-                        if autoscroll_bounds.top() < bounds.top() {
-                            let mut item_ix = item.index;
-                            let mut offset_in_item = autoscroll_bounds.top() - item_origin.y;
-
-                            // The requested top can sit above this item's top; walk into earlier items so the offset
-                            // stays non-negative and no blank space appears above the list.
-                            if offset_in_item < Pixels::ZERO {
-                                let mut cursor = self.items.cursor::<Count>(());
-                                cursor.seek(&Count(item_ix), Bias::Right);
-                                while offset_in_item < Pixels::ZERO {
-                                    cursor.prev();
-                                    let Some(prev_item) = cursor.item() else {
-                                        offset_in_item = Pixels::ZERO;
-                                        break;
-                                    };
-                                    let size = prev_item.size().unwrap_or_else(|| {
-                                        let mut element = render_item(cursor.start().0, window, cx);
-                                        let item_available_size = size(item_width.into(), AvailableSpace::MinContent);
-                                        element.layout_as_root(item_available_size, window, cx)
-                                    });
-                                    item_ix = cursor.start().0;
-                                    offset_in_item += size.height;
-                                }
-                            }
-
-                            return Err(ListOffset { item_ix, offset_in_item });
-                        } else if autoscroll_bounds.bottom() > bounds.bottom() {
-                            let mut cursor = self.items.cursor::<Count>(());
-                            cursor.seek(&Count(item.index), Bias::Right);
-                            let mut height = bounds.size.height - padding.top - padding.bottom;
-
-                            // Account for the height of the element down until the autoscroll bottom.
-                            height -= autoscroll_bounds.bottom() - item_origin.y;
-
-                            // Keep decreasing the scroll top until we fill all the available space.
-                            while height > Pixels::ZERO {
-                                cursor.prev();
-                                let Some(item) = cursor.item() else { break };
-
-                                let size = item.size().unwrap_or_else(|| {
-                                    let mut item = render_item(cursor.start().0, window, cx);
-                                    let item_available_size = size(item_width.into(), AvailableSpace::MinContent);
-                                    item.layout_as_root(item_available_size, window, cx)
-                                });
-                                height -= size.height;
-                            }
-
-                            return Err(ListOffset {
-                                item_ix: cursor.start().0,
-                                offset_in_item: if height < Pixels::ZERO { -height } else { Pixels::ZERO },
-                            });
-                        }
-                    }
-
-                    item_origin.y += item.size.height;
-                }
-            } else {
+            if bounds.size.height <= padding.top + padding.bottom {
                 layout_response.item_layouts.clear();
+                return Ok(layout_response);
+            }
+            let mut item_origin = bounds.origin + Point::new(padding.left, padding.top);
+            item_origin.y -= layout_response.scroll_top.offset_in_item;
+            for item in &mut layout_response.item_layouts {
+                window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                    item.element.prepaint_at(item_origin, window, cx);
+                });
+
+                if let Some(autoscroll_bounds) = window.take_autoscroll()
+                    && autoscroll
+                {
+                    if autoscroll_bounds.top() < bounds.top() {
+                        let mut item_ix = item.index;
+                        let mut offset_in_item = autoscroll_bounds.top() - item_origin.y;
+
+                        // The requested top can sit above this item's top; walk into earlier items so the offset
+                        // stays non-negative and no blank space appears above the list.
+                        let mut cursor = self.items.cursor::<Count>(());
+                        cursor.seek(&Count(item_ix), Bias::Right);
+                        while offset_in_item < Pixels::ZERO {
+                            cursor.prev();
+                            let Some(prev_item) = cursor.item() else {
+                                offset_in_item = Pixels::ZERO;
+                                break;
+                            };
+                            let size = prev_item.size().unwrap_or_else(|| {
+                                let mut element = render_item(cursor.start().0, window, cx);
+                                let item_available_size = size(item_width.into(), AvailableSpace::MinContent);
+                                element.layout_as_root(item_available_size, window, cx)
+                            });
+                            item_ix = cursor.start().0;
+                            offset_in_item += size.height;
+                        }
+
+                        return Err(ListOffset { item_ix, offset_in_item });
+                    } else if autoscroll_bounds.bottom() > bounds.bottom() {
+                        let mut cursor = self.items.cursor::<Count>(());
+                        cursor.seek(&Count(item.index), Bias::Right);
+                        let mut height = bounds.size.height - padding.top - padding.bottom;
+
+                        // Account for the height of the element down until the autoscroll bottom.
+                        height -= autoscroll_bounds.bottom() - item_origin.y;
+
+                        // Keep decreasing the scroll top until we fill all the available space.
+                        while height > Pixels::ZERO {
+                            cursor.prev();
+                            let Some(item) = cursor.item() else { break };
+
+                            let size = item.size().unwrap_or_else(|| {
+                                let mut item = render_item(cursor.start().0, window, cx);
+                                let item_available_size = size(item_width.into(), AvailableSpace::MinContent);
+                                item.layout_as_root(item_available_size, window, cx)
+                            });
+                            height -= size.height;
+                        }
+
+                        return Err(ListOffset {
+                            item_ix: cursor.start().0,
+                            offset_in_item: if height < Pixels::ZERO { -height } else { Pixels::ZERO },
+                        });
+                    }
+                }
+
+                item_origin.y += item.size.height;
             }
 
             Ok(layout_response)

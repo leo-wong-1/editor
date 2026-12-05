@@ -46,6 +46,23 @@ const fn max(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
 }
 
+/// The part of the segment from value `from` to value `to` that lies within `0..=1`, as the
+/// fractions `(t0, t1)` along it; nothing of it does when `t0 > t1`.
+fn clip_segment(from: f64, to: f64) -> (f64, f64) {
+    let dv = to - from;
+    let mut t0 = 0.0;
+    let mut t1 = 1.0;
+    if dv != 0.0 {
+        let a = -from / dv;
+        let b = (1.0 - from) / dv;
+        t0 = max(t0, min(a, b));
+        t1 = min(t1, max(a, b));
+    } else if !(0.0..=1.0).contains(&to) {
+        t0 = 2.0;
+    }
+    (t0, t1)
+}
+
 /// A property of a YAML mapping, as JavaScript's `value.key` reads it.
 fn property<'v>(value: &'v Value, key: &str) -> Option<&'v Value> {
     let Value::Object(entries) = value else {
@@ -592,18 +609,14 @@ pub(crate) fn render(model: &XyChartDb, config: &Value, options: &Options) -> Re
                 // Towards the end of the bar: 1 when it runs up or right from the baseline, -1
                 // the other way.
                 let out = if v >= base { 1.0 } else { -1.0 };
-                let (tx, ty, anchor) = if horizontal {
-                    if bh < tiny {
-                        continue;
-                    }
-                    let tx = (if out > 0.0 { bx + bw } else { bx }) + out * 6.0;
-                    (tx, by + bh / 2.0, if out > 0.0 { "start" } else { "end" })
-                } else {
-                    if w + 2.0 > span / bars_f {
-                        continue;
-                    }
-                    let ty = (if out > 0.0 { by } else { by + bh }) - out * (tiny_height / 2.0 + 2.0);
-                    (bx + bw / 2.0, ty, "middle")
+                if (horizontal && bh < tiny) || (!horizontal && w + 2.0 > span / bars_f) {
+                    continue;
+                }
+                let (tx, ty, anchor) = match (horizontal, out > 0.0) {
+                    (true, true) => (bx + bw + out * 6.0, by + bh / 2.0, "start"),
+                    (true, false) => (bx + out * 6.0, by + bh / 2.0, "end"),
+                    (false, true) => (bx + bw / 2.0, by - out * (tiny_height / 2.0 + 2.0), "middle"),
+                    (false, false) => (bx + bw / 2.0, by + bh - out * (tiny_height / 2.0 + 2.0), "middle"),
                 };
                 outside.push_str("<text x=\"");
                 push_num(&mut outside, tx);
@@ -645,32 +658,20 @@ pub(crate) fn render(model: &XyChartDb, config: &Value, options: &Options) -> Re
             let c = place(i, n);
             let v = scale(value);
             let visible = (0.0..=1.0).contains(&v);
-            if pv.is_nan() {
-                if visible {
-                    point(&mut d, 'M', c, v);
-                }
-            } else {
+            if pv.is_nan() && visible {
+                point(&mut d, 'M', c, v);
+            }
+            let (t0, t1) = clip_segment(pv, v);
+            if !pv.is_nan() && t0 <= t1 {
                 let dv = v - pv;
-                let mut t0 = 0.0;
-                let mut t1 = 1.0;
-                if dv != 0.0 {
-                    let a = -pv / dv;
-                    let b = (1.0 - pv) / dv;
-                    t0 = max(t0, min(a, b));
-                    t1 = min(t1, max(a, b));
-                } else if !visible {
-                    t0 = 2.0;
+                let c0 = pc + (c - pc) * t0;
+                let v0 = pv + dv * t0;
+                let c1 = pc + (c - pc) * t1;
+                let v1 = pv + dv * t1;
+                if !pen || t0 > 0.0 {
+                    point(&mut d, 'M', c0, v0);
                 }
-                if t0 <= t1 {
-                    let c0 = pc + (c - pc) * t0;
-                    let v0 = pv + dv * t0;
-                    let c1 = pc + (c - pc) * t1;
-                    let v1 = pv + dv * t1;
-                    if !pen || t0 > 0.0 {
-                        point(&mut d, 'M', c0, v0);
-                    }
-                    point(&mut d, 'L', c1, v1);
-                }
+                point(&mut d, 'L', c1, v1);
             }
             pen = visible;
             pc = c;
@@ -821,4 +822,19 @@ pub(crate) fn render(model: &XyChartDb, config: &Value, options: &Options) -> Re
     group(&mut content, "ondine-legend", small, "", &legend_out);
 
     Ok(Rendered { height, svg: svg_document("xychart", width, height, size, &content), width })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clip_segment_keeps_the_part_in_range() {
+        assert_eq!(clip_segment(0.2, 0.8), (0.0, 1.0));
+        assert_eq!(clip_segment(-1.0, 1.0), (0.5, 1.0));
+        assert_eq!(clip_segment(0.5, 2.0), (0.0, 1.0 / 3.0));
+        assert_eq!(clip_segment(0.5, 0.5), (0.0, 1.0));
+        let (t0, t1) = clip_segment(1.5, 1.5);
+        assert!(t0 > t1);
+    }
 }

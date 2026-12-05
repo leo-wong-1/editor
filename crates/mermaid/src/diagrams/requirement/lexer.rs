@@ -174,10 +174,7 @@ pub(crate) fn tokenize<'a>(src: &'a str) -> Vec<Token<'a>> {
                     let space = src.get(p + 5..).and_then(|rest| rest.chars().next()).map_or(1, char::len_utf8);
                     let from = p + 5 + space;
                     let mut q = from;
-                    while let Some(d) = at(q) {
-                        if d == b'#' || d == b'\n' || d == b';' {
-                            break;
-                        }
+                    while at(q).is_some_and(|d| !matches!(d, b'#' | b'\n' | b';')) {
                         q += 1;
                     }
                     if q > from {
@@ -208,42 +205,34 @@ pub(crate) fn tokenize<'a>(src: &'a str) -> Vec<Token<'a>> {
                         break 'initial true;
                     }
                 }
-                if any_dir && !char_at(src, p).is_some_and(is_line_end) {
-                    // `.*direction\s+XX[^\n]*`: the last such statement that starts on this line
-                    // decides the token.
-                    if line_end.is_none_or(|end| end < p) {
-                        let end = src
-                            .get(p..)
-                            .and_then(|rest| rest.find(|c: char| is_line_end(u32::from(c))))
-                            .map_or(n, |e| p + e);
-                        line_end = Some(end);
-                        for (k, (starts, _)) in dirs.iter().enumerate() {
-                            if let Some(seen) = dir_seen.get_mut(k) {
-                                while starts.get(*seen).is_some_and(|&s| s <= end) {
-                                    *seen += 1;
-                                }
-                            }
-                        }
+                // `.*direction\s+XX[^\n]*`: the last such statement that starts on this line
+                // decides the token.
+                let in_line = any_dir && !char_at(src, p).is_some_and(is_line_end);
+                if in_line && line_end.is_none_or(|end| end < p) {
+                    let end = src
+                        .get(p..)
+                        .and_then(|rest| rest.find(|c: char| is_line_end(u32::from(c))))
+                        .map_or(n, |e| p + e);
+                    line_end = Some(end);
+                    for ((starts, _), seen) in dirs.iter().zip(&mut dir_seen) {
+                        *seen += starts.iter().skip(*seen).take_while(|&&s| s <= end).count();
                     }
-                    let found = dirs.iter().enumerate().find_map(|(k, (starts, ends))| {
+                }
+                if in_line
+                    && let Some((k, end)) = dirs.iter().enumerate().find_map(|(k, (starts, ends))| {
                         let j = dir_seen.get(k)?.checked_sub(1)?;
                         let start = *starts.get(j)?;
                         (start >= p).then_some((k, *ends.get(j)?))
-                    });
-                    if let Some((k, end)) = found {
-                        p = emit(&mut tokens, T::DirectionTb.offset(k), p, line_break(end));
-                        break 'initial true;
-                    }
+                    })
+                {
+                    p = emit(&mut tokens, T::DirectionTb.offset(k), p, line_break(end));
+                    break 'initial true;
                 }
 
                 if c == b'\n' || (c == b'\r' && at(p + 1) == Some(b'\n')) {
                     let mut q = p;
-                    loop {
-                        match at(q) {
-                            Some(b'\n') => q += 1,
-                            Some(b'\r') if at(q + 1) == Some(b'\n') => q += 2,
-                            _ => break,
-                        }
+                    while at(q) == Some(b'\n') || (at(q) == Some(b'\r') && at(q + 1) == Some(b'\n')) {
+                        q += 1 + usize::from(at(q) == Some(b'\r'));
                     }
                     p = emit(&mut tokens, T::Newline, p, q);
                     break 'initial true;
@@ -262,14 +251,15 @@ pub(crate) fn tokenize<'a>(src: &'a str) -> Vec<Token<'a>> {
                     while at(q).is_some_and(|d| is_word(u32::from(d))) {
                         q += 1;
                     }
-                    if q - p <= LONGEST_KEYWORD
-                        && let Some(word) = src.get(p..q)
-                        && let Some(kind) = keyword(&word.to_ascii_lowercase())
-                    {
-                        if matches!(kind, T::Style | T::Classdef | T::Class) {
-                            stack.push(state);
-                            state = S::Style;
-                        }
+                    let kind = src
+                        .get(p..q)
+                        .filter(|_| q - p <= LONGEST_KEYWORD)
+                        .and_then(|word| keyword(&word.to_ascii_lowercase()));
+                    if kind.is_some_and(|kind| matches!(kind, T::Style | T::Classdef | T::Class)) {
+                        stack.push(state);
+                        state = S::Style;
+                    }
+                    if let Some(kind) = kind {
                         p = emit(&mut tokens, kind, p, q);
                         break 'initial true;
                     }
@@ -315,6 +305,15 @@ pub(crate) fn tokenize<'a>(src: &'a str) -> Vec<Token<'a>> {
                 true
             }
             S::Style => {
+                let single = match c {
+                    b':' => Some(T::Colon),
+                    b';' => Some(T::Semicolon),
+                    b'%' => Some(T::Percent),
+                    b'-' => Some(T::Minus),
+                    b'#' => Some(T::Brkt),
+                    b',' => Some(T::Comma),
+                    _ => None,
+                };
                 if is_word(u32::from(c)) {
                     let mut q = p + 1;
                     while at(q).is_some_and(|d| is_word(u32::from(d))) {
@@ -322,40 +321,27 @@ pub(crate) fn tokenize<'a>(src: &'a str) -> Vec<Token<'a>> {
                     }
                     p = emit(&mut tokens, T::Alpha, p, q);
                     true
+                } else if let Some(kind) = single {
+                    p = emit(&mut tokens, kind, p, p + 1);
+                    true
                 } else {
-                    let single = match c {
-                        b':' => Some(T::Colon),
-                        b';' => Some(T::Semicolon),
-                        b'%' => Some(T::Percent),
-                        b'-' => Some(T::Minus),
-                        b'#' => Some(T::Brkt),
-                        b',' => Some(T::Comma),
-                        _ => None,
-                    };
-                    if let Some(kind) = single {
-                        p = emit(&mut tokens, kind, p, p + 1);
-                        true
-                    } else {
-                        match c {
-                            b' ' => {
-                                p += 1;
-                                true
-                            }
-                            b'"' => {
-                                stack.push(state);
-                                state = S::String;
-                                p += 1;
-                                true
-                            }
-                            b'\n' => {
-                                if let Some(previous) = stack.pop() {
-                                    state = previous;
-                                }
-                                p += 1;
-                                true
-                            }
-                            _ => false,
+                    match c {
+                        b' ' => {
+                            p += 1;
+                            true
                         }
+                        b'"' => {
+                            stack.push(state);
+                            state = S::String;
+                            p += 1;
+                            true
+                        }
+                        b'\n' => {
+                            state = stack.pop().unwrap_or(state);
+                            p += 1;
+                            true
+                        }
+                        _ => false,
                     }
                 }
             }

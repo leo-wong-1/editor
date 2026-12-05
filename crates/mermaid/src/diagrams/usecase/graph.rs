@@ -134,29 +134,29 @@ fn flatten_json_rows(json: &JsonDoc) -> Vec<JsonRow> {
     let mut rows = Vec::new();
     let mut stack: Vec<(usize, String)> = vec![(0, String::new())];
     let mut children: Vec<(usize, String)> = Vec::new();
+    let leaf = |&item: &usize| !matches!(json.get(item), Some(JsonValue::Array(_) | JsonValue::Object(_)));
     while let Some((node, path)) = stack.pop() {
         children.clear();
         match json.get(node) {
+            Some(JsonValue::Array(items)) if items.is_empty() => {
+                rows.push(JsonRow { key: path, value: String::from("[]") });
+            }
+            Some(JsonValue::Array(items)) if items.iter().all(leaf) => {
+                for (i, &item) in items.iter().enumerate() {
+                    let mut value = String::new();
+                    if let Some(item) = json.get(item) {
+                        scalar(&mut value, item);
+                    }
+                    rows.push(JsonRow { key: if i == 0 { path.clone() } else { String::new() }, value });
+                }
+            }
             Some(JsonValue::Array(items)) => {
-                let leaf = |&item: &usize| !matches!(json.get(item), Some(JsonValue::Array(_) | JsonValue::Object(_)));
-                if items.is_empty() {
-                    rows.push(JsonRow { key: path, value: String::from("[]") });
-                } else if items.iter().all(leaf) {
-                    for (i, &item) in items.iter().enumerate() {
-                        let mut value = String::new();
-                        if let Some(item) = json.get(item) {
-                            scalar(&mut value, item);
-                        }
-                        rows.push(JsonRow { key: if i == 0 { path.clone() } else { String::new() }, value });
-                    }
-                } else {
-                    for (i, &item) in items.iter().enumerate() {
-                        let mut child = path.clone();
-                        child.push('[');
-                        lexer::push_usize(&mut child, i);
-                        child.push(']');
-                        children.push((item, child));
-                    }
+                for (i, &item) in items.iter().enumerate() {
+                    let mut child = path.clone();
+                    child.push('[');
+                    lexer::push_usize(&mut child, i);
+                    child.push(']');
+                    children.push((item, child));
                 }
             }
             Some(JsonValue::Object(entries)) => {

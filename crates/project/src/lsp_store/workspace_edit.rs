@@ -283,20 +283,16 @@ impl LocalLspStore {
                         let (mut edits, mut snippet_edits) = (vec![], vec![]);
                         for edit in op.edits {
                             match edit {
-                                Edit::Plain(edit) => {
-                                    if !edits.contains(&edit) {
-                                        edits.push(edit);
-                                    }
+                                Edit::Plain(edit) if !edits.contains(&edit) => edits.push(edit),
+                                Edit::Annotated(edit) if !edits.contains(&edit.text_edit) => {
+                                    edits.push(edit.text_edit);
                                 }
-                                Edit::Annotated(edit) => {
-                                    if !edits.contains(&edit.text_edit) {
-                                        edits.push(edit.text_edit);
-                                    }
-                                }
+                                Edit::Plain(_) | Edit::Annotated(_) => {}
                                 Edit::Snippet(edit) => {
-                                    if let Ok(snippet) = Snippet::parse(&edit.snippet.value) {
-                                        snippet_edits.push((edit.range, snippet));
-                                    }
+                                    let Ok(snippet) = Snippet::parse(&edit.snippet.value) else {
+                                        continue;
+                                    };
+                                    snippet_edits.push((edit.range, snippet));
                                 }
                             }
                         }

@@ -493,87 +493,73 @@ impl TerminalElement {
                 previous_cell_had_extras = matches!(cell.zerowidth(), Some(chars) if !chars.is_empty());
 
                 //Layout current cell text
-                {
-                    if is_blank(cell) {
-                        if let Some(batch) = &current_batch
-                            && batch.can_bridge_blanks()
-                            && batch.end_column() + pending_blanks == (point.column as u32).cast_signed()
-                        {
-                            pending_blanks += 1;
-                        }
-                    } else {
-                        cell_count += 1;
-                        let mut cell_style = TerminalElement::cell_style(
-                            point,
-                            cell,
-                            fg,
-                            bg,
-                            theme,
-                            text_style,
-                            hyperlink,
-                            minimum_contrast,
-                            &mut contrast_cache,
-                        );
-                        if let Some(spotlight) = spotlight {
-                            cell_style.color = spotlight.text_color(&mut match_ix, point, cell_style.color);
-                        }
-
-                        let cell_point = LayoutPoint::new(display_line, (point.column as u32).cast_signed());
-                        if Self::collect_block_element_regions(
-                            cell_point,
-                            character,
-                            cell_style.color,
-                            &mut block_element_regions,
-                        ) {
-                            if let Some(batch) = current_batch.take() {
-                                batched_runs.push(batch);
-                            }
-                            pending_blanks = 0;
-                            continue;
-                        }
-
-                        let zero_width_chars = cell.zerowidth();
-
-                        // Try to batch with existing run
-                        if let Some(ref mut batch) = current_batch {
-                            if batch.can_append(&cell_style)
-                                && batch.start_point.line == cell_point.line
-                                && batch.end_column() + pending_blanks == cell_point.column
-                            {
-                                for _ in 0..pending_blanks {
-                                    batch.append_char(' ');
-                                }
-                                batch.append_char(character);
-                                if let Some(chars) = zero_width_chars {
-                                    batch.append_zero_width_chars(chars);
-                                }
-                            } else {
-                                // Flush current batch and start new one
-                                let old_batch = current_batch.take().expect("batch is set in this branch");
-                                batched_runs.push(old_batch);
-                                let mut new_batch = BatchedTextRun::new_from_char(
-                                    cell_point,
-                                    character,
-                                    cell_style,
-                                    text_style.font_size,
-                                );
-                                if let Some(chars) = zero_width_chars {
-                                    new_batch.append_zero_width_chars(chars);
-                                }
-                                current_batch = Some(new_batch);
-                            }
-                        } else {
-                            // Start new batch
-                            let mut new_batch =
-                                BatchedTextRun::new_from_char(cell_point, character, cell_style, text_style.font_size);
-                            if let Some(chars) = zero_width_chars {
-                                new_batch.append_zero_width_chars(chars);
-                            }
-                            current_batch = Some(new_batch);
-                        }
-                        pending_blanks = 0;
+                if is_blank(cell) {
+                    if let Some(batch) = &current_batch
+                        && batch.can_bridge_blanks()
+                        && batch.end_column() + pending_blanks == (point.column as u32).cast_signed()
+                    {
+                        pending_blanks += 1;
                     }
+                    continue;
                 }
+
+                cell_count += 1;
+                let mut cell_style = TerminalElement::cell_style(
+                    point,
+                    cell,
+                    fg,
+                    bg,
+                    theme,
+                    text_style,
+                    hyperlink,
+                    minimum_contrast,
+                    &mut contrast_cache,
+                );
+                if let Some(spotlight) = spotlight {
+                    cell_style.color = spotlight.text_color(&mut match_ix, point, cell_style.color);
+                }
+
+                let cell_point = LayoutPoint::new(display_line, (point.column as u32).cast_signed());
+                if Self::collect_block_element_regions(
+                    cell_point,
+                    character,
+                    cell_style.color,
+                    &mut block_element_regions,
+                ) {
+                    if let Some(batch) = current_batch.take() {
+                        batched_runs.push(batch);
+                    }
+                    pending_blanks = 0;
+                    continue;
+                }
+
+                let zero_width_chars = cell.zerowidth();
+
+                // Try to batch with existing run, else flush it and start a new one
+                if let Some(batch) = current_batch.as_mut()
+                    && batch.can_append(&cell_style)
+                    && batch.start_point.line == cell_point.line
+                    && batch.end_column() + pending_blanks == cell_point.column
+                {
+                    for _ in 0..pending_blanks {
+                        batch.append_char(' ');
+                    }
+                    batch.append_char(character);
+                    if let Some(chars) = zero_width_chars {
+                        batch.append_zero_width_chars(chars);
+                    }
+                } else {
+                    if let Some(old_batch) = current_batch.take() {
+                        batched_runs.push(old_batch);
+                    }
+                    let mut new_batch =
+                        BatchedTextRun::new_from_char(cell_point, character, cell_style, text_style.font_size);
+                    if let Some(chars) = zero_width_chars {
+                        new_batch.append_zero_width_chars(chars);
+                    }
+                    current_batch = Some(new_batch);
+                }
+                pending_blanks = 0;
             }
         }
 

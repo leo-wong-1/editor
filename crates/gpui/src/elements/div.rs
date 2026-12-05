@@ -765,18 +765,19 @@ impl Interactivity {
                     {
                         let drag_state_type = drag.value.as_ref().type_id();
                         for (drop_state_type, listener) in &drop_listeners {
-                            if *drop_state_type == drag_state_type {
-                                let drag = cx.active_drag.take().expect("checked for type drag state type above");
+                            if *drop_state_type != drag_state_type {
+                                continue;
+                            }
+                            let drag = cx.active_drag.take().expect("checked for type drag state type above");
 
-                                let can_drop = can_drop_predicate
-                                    .as_ref()
-                                    .is_none_or(|predicate| predicate(drag.value.as_ref(), window, cx));
+                            let can_drop = can_drop_predicate
+                                .as_ref()
+                                .is_none_or(|predicate| predicate(drag.value.as_ref(), window, cx));
 
-                                if can_drop {
-                                    listener(drag.value.as_ref(), window, cx);
-                                    window.refresh();
-                                    cx.stop_propagation();
-                                }
+                            if can_drop {
+                                listener(drag.value.as_ref(), window, cx);
+                                window.refresh();
+                                cx.stop_propagation();
                             }
                         }
                     }
@@ -861,32 +862,32 @@ impl Interactivity {
                         let click_listeners = click_listeners.clone();
                         let hitbox = hitbox.clone();
                         move |event: &KeyUpEvent, phase, window, cx| {
-                            if phase.bubble() && !window.default_prevented() {
-                                let stroke = &event.keystroke;
-                                let keyboard_button = if stroke.key.eq("enter") {
-                                    Some(KeyboardButton::Enter)
-                                } else if stroke.key.eq("space") {
-                                    Some(KeyboardButton::Space)
-                                } else {
-                                    None
-                                };
+                            if !phase.bubble() || window.default_prevented() {
+                                return;
+                            }
+                            let stroke = &event.keystroke;
+                            let keyboard_button = if stroke.key.eq("enter") {
+                                Some(KeyboardButton::Enter)
+                            } else if stroke.key.eq("space") {
+                                Some(KeyboardButton::Space)
+                            } else {
+                                None
+                            };
 
-                                if keyboard_button.is_some() && !stroke.modifiers.modified() {
-                                    let pending = mem::take(&mut *pending_keyboard_down.borrow_mut());
-                                    if pending != Some(window.focus_generation) {
-                                        return;
-                                    }
+                            if keyboard_button.is_none() || stroke.modifiers.modified() {
+                                // Any other key released mid-press isn't a clean activation.
+                                *pending_keyboard_down.borrow_mut() = None;
+                                return;
+                            }
+                            let pending = mem::take(&mut *pending_keyboard_down.borrow_mut());
+                            if pending != Some(window.focus_generation) {
+                                return;
+                            }
 
-                                    let click_event =
-                                        ClickEvent::Keyboard(KeyboardClickEvent { bounds: hitbox.bounds });
+                            let click_event = ClickEvent::Keyboard(KeyboardClickEvent { bounds: hitbox.bounds });
 
-                                    for listener in &click_listeners {
-                                        listener(&click_event, window, cx);
-                                    }
-                                } else {
-                                    // Any other key released mid-press isn't a clean activation.
-                                    *pending_keyboard_down.borrow_mut() = None;
-                                }
+                            for listener in &click_listeners {
+                                listener(&click_event, window, cx);
                             }
                         }
                     });
@@ -911,24 +912,21 @@ impl Interactivity {
                         }
                         // Fire click handlers during the bubble phase.
                         DispatchPhase::Bubble => {
-                            if let Some(mouse_down) = captured_mouse_down.take() {
-                                let btn = mouse_down.button;
-
-                                let mouse_click =
-                                    ClickEvent::Mouse(MouseClickEvent { down: mouse_down, up: event.clone() });
-
-                                match btn {
-                                    MouseButton::Left => {
-                                        for listener in &click_listeners {
-                                            listener(&mouse_click, window, cx);
-                                        }
-                                    }
-                                    MouseButton::Right | MouseButton::Middle | MouseButton::Navigate(_) => {
-                                        for listener in &aux_click_listeners {
-                                            listener(&mouse_click, window, cx);
-                                        }
-                                    }
+                            let Some(mouse_down) = captured_mouse_down.take() else {
+                                return;
+                            };
+                            let listeners = match mouse_down.button {
+                                MouseButton::Left => &click_listeners,
+                                MouseButton::Right | MouseButton::Middle | MouseButton::Navigate(_) => {
+                                    &aux_click_listeners
                                 }
+                            };
+
+                            let mouse_click =
+                                ClickEvent::Mouse(MouseClickEvent { down: mouse_down, up: event.clone() });
+
+                            for listener in listeners {
+                                listener(&mouse_click, window, cx);
                             }
                         }
                     }

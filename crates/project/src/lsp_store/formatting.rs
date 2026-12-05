@@ -534,115 +534,19 @@ impl LocalLspStore {
                     }
 
                     if let Some(edit) = action.lsp_action.edit().cloned() {
-                        // Unlike `deserialize_workspace_edit`, skip actions we can't tie to this format: command edits,
-                        // edits to other files, and snippet edits.
-                        if edit.changes.is_none() && edit.document_changes.is_none() {
+                        let Some(edits) = Self::resolve_code_action_edits(
+                            lsp_store,
+                            buffer,
+                            buffer_path_abs,
+                            server,
+                            edit,
+                            &|| describe_code_action(&action),
+                            cx,
+                        )
+                        .await?
+                        else {
                             continue;
-                        }
-
-                        let mut operations = Vec::new();
-                        if let Some(document_changes) = edit.document_changes {
-                            match document_changes {
-                                lsp_types::DocumentChanges::Edits(edits) => {
-                                    operations.extend(edits.into_iter().map(lsp_types::DocumentChangeOperation::Edit));
-                                }
-                                lsp_types::DocumentChanges::Operations(ops) => operations = ops,
-                            }
-                        } else if let Some(changes) = edit.changes {
-                            operations.extend(changes.into_iter().map(|(uri, edits)| {
-                                lsp_types::DocumentChangeOperation::Edit(lsp_types::TextDocumentEdit {
-                                    text_document: lsp_types::OptionalVersionedTextDocumentIdentifier {
-                                        uri,
-                                        version: None,
-                                    },
-                                    edits: edits.into_iter().map(Edit::Plain).collect(),
-                                })
-                            }));
-                        }
-
-                        let mut edits = Vec::with_capacity(operations.len());
-
-                        if operations.is_empty() {
-                            continue;
-                        }
-                        for operation in operations {
-                            let op = match operation {
-                                lsp_types::DocumentChangeOperation::Edit(op) => op,
-                                lsp_types::DocumentChangeOperation::Op(_) => {
-                                    log::warn!(
-                                        "Code actions which create, delete, or rename files are not supported on format. Skipping {}",
-                                        describe_code_action(&action),
-                                    );
-                                    continue 'actions;
-                                }
-                            };
-                            let Ok(file_path) = op.text_document.uri.to_file_path() else {
-                                log::warn!(
-                                    "Failed to convert URI '{:?}' to file path. Skipping {}",
-                                    op.text_document.uri,
-                                    describe_code_action(&action),
-                                );
-                                continue 'actions;
-                            };
-                            if &file_path != buffer_path_abs {
-                                log::warn!(
-                                    "File path '{:?}' does not match buffer path '{:?}'. Skipping {}",
-                                    file_path,
-                                    buffer_path_abs,
-                                    describe_code_action(&action),
-                                );
-                                continue 'actions;
-                            }
-
-                            let mut lsp_edits = Vec::new();
-                            for edit in op.edits {
-                                match edit {
-                                    Edit::Plain(edit) => {
-                                        if !lsp_edits.contains(&edit) {
-                                            lsp_edits.push(edit);
-                                        }
-                                    }
-                                    Edit::Annotated(edit) => {
-                                        if !lsp_edits.contains(&edit.text_edit) {
-                                            lsp_edits.push(edit.text_edit);
-                                        }
-                                    }
-                                    Edit::Snippet(_) => {
-                                        log::warn!(
-                                            "Code actions which produce snippet edits are not supported during formatting. Skipping {}",
-                                            describe_code_action(&action),
-                                        );
-                                        continue 'actions;
-                                    }
-                                }
-                            }
-                            let edits_result = lsp_store
-                                .update(cx, |lsp_store, cx| {
-                                    lsp_store.local.edits_from_lsp(
-                                        &buffer.handle,
-                                        lsp_edits,
-                                        server.server_id(),
-                                        op.text_document.version,
-                                        cx,
-                                    )
-                                })?
-                                .await;
-                            let Ok(resolved_edits) = edits_result else {
-                                log::warn!(
-                                    "Failed to resolve edits from LSP for buffer {:?} while handling {}",
-                                    buffer_path_abs.as_path(),
-                                    describe_code_action(&action),
-                                );
-                                continue 'actions;
-                            };
-                            edits.extend(resolved_edits);
-                        }
-
-                        if edits.is_empty() {
-                            log::warn!("No edits resolved from LSP");
-                            continue;
-                        }
-
+                        };
                         extend_formatting_transaction(buffer, formatting_transaction_id, cx, |buffer, cx| {
                             buffer.edit(edits, None, cx);
                         })?;
@@ -746,6 +650,119 @@ impl LocalLspStore {
         }
 
         Ok(())
+    }
+
+    // Unlike `deserialize_workspace_edit`, skip actions we can't tie to this format: command edits,
+    // edits to other files, and snippet edits. `None` means the action is skipped.
+    async fn resolve_code_action_edits(
+        lsp_store: &WeakEntity<LspStore>,
+        buffer: &FormattableBuffer,
+        buffer_path_abs: &Path,
+        server: &LanguageServer,
+        edit: lsp_types::WorkspaceEdit,
+        describe: &dyn Fn() -> String,
+        cx: &mut AsyncApp,
+    ) -> Result<Option<Vec<(Range<Anchor>, Arc<str>)>>> {
+        if edit.changes.is_none() && edit.document_changes.is_none() {
+            return Ok(None);
+        }
+
+        let mut operations = Vec::new();
+        if let Some(document_changes) = edit.document_changes {
+            match document_changes {
+                lsp_types::DocumentChanges::Edits(edits) => {
+                    operations.extend(edits.into_iter().map(lsp_types::DocumentChangeOperation::Edit));
+                }
+                lsp_types::DocumentChanges::Operations(ops) => operations = ops,
+            }
+        } else if let Some(changes) = edit.changes {
+            operations.extend(changes.into_iter().map(|(uri, edits)| {
+                lsp_types::DocumentChangeOperation::Edit(lsp_types::TextDocumentEdit {
+                    text_document: lsp_types::OptionalVersionedTextDocumentIdentifier { uri, version: None },
+                    edits: edits.into_iter().map(Edit::Plain).collect(),
+                })
+            }));
+        }
+
+        let mut edits = Vec::with_capacity(operations.len());
+
+        if operations.is_empty() {
+            return Ok(None);
+        }
+        for operation in operations {
+            let op = match operation {
+                lsp_types::DocumentChangeOperation::Edit(op) => op,
+                lsp_types::DocumentChangeOperation::Op(_) => {
+                    log::warn!(
+                        "Code actions which create, delete, or rename files are not supported on format. Skipping {}",
+                        describe(),
+                    );
+                    return Ok(None);
+                }
+            };
+            let Ok(file_path) = op.text_document.uri.to_file_path() else {
+                log::warn!("Failed to convert URI '{:?}' to file path. Skipping {}", op.text_document.uri, describe());
+                return Ok(None);
+            };
+            if file_path != buffer_path_abs {
+                log::warn!(
+                    "File path '{:?}' does not match buffer path '{:?}'. Skipping {}",
+                    file_path,
+                    buffer_path_abs,
+                    describe(),
+                );
+                return Ok(None);
+            }
+
+            let mut lsp_edits = Vec::new();
+            for edit in op.edits {
+                match edit {
+                    Edit::Plain(edit) => {
+                        if !lsp_edits.contains(&edit) {
+                            lsp_edits.push(edit);
+                        }
+                    }
+                    Edit::Annotated(edit) => {
+                        if !lsp_edits.contains(&edit.text_edit) {
+                            lsp_edits.push(edit.text_edit);
+                        }
+                    }
+                    Edit::Snippet(_) => {
+                        log::warn!(
+                            "Code actions which produce snippet edits are not supported during formatting. Skipping {}",
+                            describe(),
+                        );
+                        return Ok(None);
+                    }
+                }
+            }
+            let edits_result = lsp_store
+                .update(cx, |lsp_store, cx| {
+                    lsp_store.local.edits_from_lsp(
+                        &buffer.handle,
+                        lsp_edits,
+                        server.server_id(),
+                        op.text_document.version,
+                        cx,
+                    )
+                })?
+                .await;
+            let Ok(resolved_edits) = edits_result else {
+                log::warn!(
+                    "Failed to resolve edits from LSP for buffer {:?} while handling {}",
+                    buffer_path_abs,
+                    describe(),
+                );
+                return Ok(None);
+            };
+            edits.extend(resolved_edits);
+        }
+
+        if edits.is_empty() {
+            log::warn!("No edits resolved from LSP");
+            return Ok(None);
+        }
+        Ok(Some(edits))
     }
 
     async fn format_ranges_via_lsp(

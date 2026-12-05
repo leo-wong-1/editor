@@ -352,114 +352,109 @@ impl LaneState {
     ) -> Option<CommitLine> {
         let state = mem::replace(self, LaneState::Empty);
 
-        match state {
-            LaneState::Active {
-                #[allow(unused_variables)]
-                parent,
-                #[allow(unused_variables)]
-                child,
-                color,
-                starting_row,
-                starting_col,
-                destination_column,
-                mut segments,
-            } => {
-                let final_destination = destination_column.unwrap_or(parent_column);
-                let final_color = color.unwrap_or(parent_color);
+        let LaneState::Active {
+            #[allow(unused_variables)]
+            parent,
+            #[allow(unused_variables)]
+            child,
+            color,
+            starting_row,
+            starting_col,
+            destination_column,
+            mut segments,
+        } = state
+        else {
+            return None;
+        };
+        let final_destination = destination_column.unwrap_or(parent_column);
+        let final_color = color.unwrap_or(parent_color);
 
-                Some(CommitLine {
-                    child_column: starting_col,
-                    full_interval: starting_row..ending_row,
-                    color_idx: final_color.0 as usize,
-                    segments: {
-                        match segments.last_mut() {
-                            Some(CommitLineSegment::Straight { to_row }) if *to_row == usize::MAX => {
-                                if final_destination == lane_column {
-                                    *to_row = ending_row;
-                                } else {
-                                    *to_row = ending_row - 1;
+        match segments.last_mut() {
+            Some(CommitLineSegment::Straight { to_row }) if *to_row == usize::MAX => {
+                if final_destination == lane_column {
+                    *to_row = ending_row;
+                } else {
+                    *to_row = ending_row - 1;
 
-                                    let curved_line = CommitLineSegment::Curve {
-                                        to_column: final_destination,
-                                        on_row: ending_row,
-                                        curve_kind: CurveKind::Checkout,
-                                    };
+                    let curved_line = CommitLineSegment::Curve {
+                        to_column: final_destination,
+                        on_row: ending_row,
+                        curve_kind: CurveKind::Checkout,
+                    };
 
-                                    if *to_row == starting_row {
-                                        let last_index = segments.len() - 1;
-                                        segments[last_index] = curved_line;
-                                    } else {
-                                        segments.push(curved_line);
-                                    }
-                                }
-                            }
-                            Some(CommitLineSegment::Curve { on_row, to_column, curve_kind })
-                                if *on_row == usize::MAX =>
-                            {
-                                if *to_column == usize::MAX {
-                                    *to_column = final_destination;
-                                }
-                                if matches!(curve_kind, CurveKind::Merge) {
-                                    *on_row = starting_row + 1;
-                                    if *on_row < ending_row {
-                                        if *to_column == final_destination {
-                                            segments.push(CommitLineSegment::Straight { to_row: ending_row });
-                                        } else {
-                                            segments.push(CommitLineSegment::Straight { to_row: ending_row - 1 });
-                                            segments.push(CommitLineSegment::Curve {
-                                                to_column: final_destination,
-                                                on_row: ending_row,
-                                                curve_kind: CurveKind::Checkout,
-                                            });
-                                        }
-                                    } else if *to_column != final_destination {
-                                        segments.push(CommitLineSegment::Curve {
-                                            to_column: final_destination,
-                                            on_row: ending_row,
-                                            curve_kind: CurveKind::Checkout,
-                                        });
-                                    }
-                                } else {
-                                    *on_row = ending_row;
-                                    if *to_column != final_destination {
-                                        segments.push(CommitLineSegment::Straight { to_row: ending_row });
-                                        segments.push(CommitLineSegment::Curve {
-                                            to_column: final_destination,
-                                            on_row: ending_row,
-                                            curve_kind: CurveKind::Checkout,
-                                        });
-                                    }
-                                }
-                            }
-                            Some(CommitLineSegment::Curve { on_row, to_column, .. }) => {
-                                if *on_row < ending_row {
-                                    if *to_column == final_destination {
-                                        segments.push(CommitLineSegment::Straight { to_row: ending_row });
-                                    } else {
-                                        segments.push(CommitLineSegment::Straight { to_row: ending_row - 1 });
-                                        segments.push(CommitLineSegment::Curve {
-                                            to_column: final_destination,
-                                            on_row: ending_row,
-                                            curve_kind: CurveKind::Checkout,
-                                        });
-                                    }
-                                } else if *to_column != final_destination {
-                                    segments.push(CommitLineSegment::Curve {
-                                        to_column: final_destination,
-                                        on_row: ending_row,
-                                        curve_kind: CurveKind::Checkout,
-                                    });
-                                }
-                            }
-                            _ => {}
-                        }
-
-                        segments
-                    },
-                })
+                    if *to_row == starting_row {
+                        let last_index = segments.len() - 1;
+                        segments[last_index] = curved_line;
+                    } else {
+                        segments.push(curved_line);
+                    }
+                }
             }
-            LaneState::Empty => None,
+            Some(CommitLineSegment::Curve { on_row, to_column, curve_kind }) if *on_row == usize::MAX => {
+                if *to_column == usize::MAX {
+                    *to_column = final_destination;
+                }
+                if matches!(curve_kind, CurveKind::Merge) {
+                    *on_row = starting_row + 1;
+                    if *on_row < ending_row {
+                        if *to_column == final_destination {
+                            segments.push(CommitLineSegment::Straight { to_row: ending_row });
+                        } else {
+                            segments.push(CommitLineSegment::Straight { to_row: ending_row - 1 });
+                            segments.push(CommitLineSegment::Curve {
+                                to_column: final_destination,
+                                on_row: ending_row,
+                                curve_kind: CurveKind::Checkout,
+                            });
+                        }
+                    } else if *to_column != final_destination {
+                        segments.push(CommitLineSegment::Curve {
+                            to_column: final_destination,
+                            on_row: ending_row,
+                            curve_kind: CurveKind::Checkout,
+                        });
+                    }
+                } else {
+                    *on_row = ending_row;
+                    if *to_column != final_destination {
+                        segments.push(CommitLineSegment::Straight { to_row: ending_row });
+                        segments.push(CommitLineSegment::Curve {
+                            to_column: final_destination,
+                            on_row: ending_row,
+                            curve_kind: CurveKind::Checkout,
+                        });
+                    }
+                }
+            }
+            Some(CommitLineSegment::Curve { on_row, to_column, .. }) => {
+                if *on_row < ending_row {
+                    if *to_column == final_destination {
+                        segments.push(CommitLineSegment::Straight { to_row: ending_row });
+                    } else {
+                        segments.push(CommitLineSegment::Straight { to_row: ending_row - 1 });
+                        segments.push(CommitLineSegment::Curve {
+                            to_column: final_destination,
+                            on_row: ending_row,
+                            curve_kind: CurveKind::Checkout,
+                        });
+                    }
+                } else if *to_column != final_destination {
+                    segments.push(CommitLineSegment::Curve {
+                        to_column: final_destination,
+                        on_row: ending_row,
+                        curve_kind: CurveKind::Checkout,
+                    });
+                }
+            }
+            _ => {}
         }
+
+        Some(CommitLine {
+            child_column: starting_col,
+            full_interval: starting_row..ending_row,
+            color_idx: final_color.0 as usize,
+            segments,
+        })
     }
 
     const fn is_empty(&self) -> bool {
@@ -625,17 +620,11 @@ impl GraphData {
                     if let LaneState::Active { starting_row, segments, .. } = state
                         && let Some(CommitLineSegment::Curve { to_column, curve_kind: CurveKind::Merge, .. }) =
                             segments.first_mut()
+                        && lane_column != commit_lane
+                        && *starting_row + 1 < commit_row
+                        && self.commits[*starting_row + 1..commit_row].iter().any(|c| c.lane == commit_lane)
                     {
-                        let curve_row = *starting_row + 1;
-                        let would_overlap = if lane_column != commit_lane && curve_row < commit_row {
-                            self.commits[curve_row..commit_row].iter().any(|c| c.lane == commit_lane)
-                        } else {
-                            false
-                        };
-
-                        if would_overlap {
-                            *to_column = lane_column;
-                        }
+                        *to_column = lane_column;
                     }
 
                     if let Some(commit_line) =
@@ -986,6 +975,120 @@ fn lane_center_x(bounds: Bounds<Pixels>, lane: f32) -> Pixels {
 
 fn to_row_center(to_row: usize, row_height: Pixels, scroll_offset: Pixels, bounds: Bounds<Pixels>) -> Pixels {
     bounds.origin.y + to_row as f32 * row_height + row_height / 2.0 - scroll_offset
+}
+
+fn commit_line_path(
+    line: &CommitLine,
+    first_visible_row: usize,
+    bounds: Bounds<Pixels>,
+    row_height: Pixels,
+    vertical_scroll_offset: Pixels,
+) -> Option<PathBuilder> {
+    let (start_segment_idx, start_column) = line.get_first_visible_segment_idx(first_visible_row)?;
+
+    let line_x = lane_center_x(bounds, start_column as f32);
+
+    let start_row = (line.full_interval.start as u32).cast_signed() - (first_visible_row as u32).cast_signed();
+
+    let from_y = bounds.origin.y + start_row as f32 * row_height + row_height / 2.0 - vertical_scroll_offset
+        + COMMIT_CIRCLE_RADIUS;
+
+    let mut current_row = from_y;
+    let mut current_column = line_x;
+
+    let mut builder = PathBuilder::stroke(LINE_WIDTH);
+    builder.move_to(point(line_x, from_y));
+
+    let segments = &line.segments[start_segment_idx..];
+    let desired_curve_height = row_height / 3.0;
+    let desired_curve_width = LANE_WIDTH / 3.0;
+
+    for (segment_idx, segment) in segments.iter().enumerate() {
+        let is_last = segment_idx + 1 == segments.len();
+
+        match segment {
+            CommitLineSegment::Straight { to_row } => {
+                let mut dest_row =
+                    to_row_center(to_row - first_visible_row, row_height, vertical_scroll_offset, bounds);
+                if is_last {
+                    dest_row -= COMMIT_CIRCLE_RADIUS;
+                }
+
+                let dest_point = point(current_column, dest_row);
+
+                current_row = dest_point.y;
+                builder.line_to(dest_point);
+                builder.move_to(dest_point);
+            }
+            CommitLineSegment::Curve { to_column, on_row, curve_kind } => {
+                let mut to_column = lane_center_x(bounds, *to_column as f32);
+
+                let mut to_row = to_row_center(*on_row - first_visible_row, row_height, vertical_scroll_offset, bounds);
+
+                // This means that this branch was a checkout
+                let going_right = to_column > current_column;
+                let column_shift = if going_right {
+                    COMMIT_CIRCLE_RADIUS + COMMIT_CIRCLE_STROKE_WIDTH
+                } else {
+                    -COMMIT_CIRCLE_RADIUS - COMMIT_CIRCLE_STROKE_WIDTH
+                };
+
+                match curve_kind {
+                    CurveKind::Checkout => {
+                        if is_last {
+                            to_column -= column_shift;
+                        }
+
+                        let available_curve_width = (to_column - current_column).abs();
+                        let available_curve_height = (to_row - current_row).abs();
+                        let curve_width = desired_curve_width.min(available_curve_width);
+                        let curve_height = desired_curve_height.min(available_curve_height);
+                        let signed_curve_width = if going_right { curve_width } else { -curve_width };
+                        let curve_start = point(current_column, to_row - curve_height);
+                        let curve_end = point(current_column + signed_curve_width, to_row);
+                        let curve_control = point(current_column, to_row);
+
+                        builder.move_to(point(current_column, current_row));
+                        builder.line_to(curve_start);
+                        builder.move_to(curve_start);
+                        builder.curve_to(curve_end, curve_control);
+                        builder.move_to(curve_end);
+                        builder.line_to(point(to_column, to_row));
+                    }
+                    CurveKind::Merge => {
+                        if is_last {
+                            to_row -= COMMIT_CIRCLE_RADIUS;
+                        }
+
+                        let merge_start = point(current_column + column_shift, current_row - COMMIT_CIRCLE_RADIUS);
+                        let available_curve_width = (to_column - merge_start.x).abs();
+                        let available_curve_height = (to_row - merge_start.y).abs();
+                        let curve_width = desired_curve_width.min(available_curve_width);
+                        let curve_height = desired_curve_height.min(available_curve_height);
+                        let signed_curve_width = if going_right { curve_width } else { -curve_width };
+                        let curve_start = point(to_column - signed_curve_width, merge_start.y);
+                        let curve_end = point(to_column, merge_start.y + curve_height);
+                        let curve_control = point(to_column, merge_start.y);
+
+                        builder.move_to(merge_start);
+                        builder.line_to(curve_start);
+                        builder.move_to(curve_start);
+                        builder.curve_to(curve_end, curve_control);
+                        builder.move_to(curve_end);
+                        builder.line_to(point(to_column, to_row));
+                    }
+                }
+                current_row = to_row;
+                current_column = to_column;
+                builder.move_to(point(current_column, current_row));
+            }
+        }
+    }
+
+    builder.close();
+
+    builder.close();
+    Some(builder)
 }
 
 fn fill_circle(center_x: Pixels, center_y: Pixels, radius: Pixels, color: Hsla, window: &mut Window) {
@@ -2608,128 +2711,11 @@ impl GitGraph {
                     }
 
                     for line in commit_lines {
-                        let Some((start_segment_idx, start_column)) =
-                            line.get_first_visible_segment_idx(first_visible_row)
+                        let Some(builder) =
+                            commit_line_path(&line, first_visible_row, bounds, row_height, vertical_scroll_offset)
                         else {
                             continue;
                         };
-
-                        let line_x = lane_center_x(bounds, start_column as f32);
-
-                        let start_row =
-                            (line.full_interval.start as u32).cast_signed() - (first_visible_row as u32).cast_signed();
-
-                        let from_y = bounds.origin.y + start_row as f32 * row_height + row_height / 2.0
-                            - vertical_scroll_offset
-                            + COMMIT_CIRCLE_RADIUS;
-
-                        let mut current_row = from_y;
-                        let mut current_column = line_x;
-
-                        let mut builder = PathBuilder::stroke(LINE_WIDTH);
-                        builder.move_to(point(line_x, from_y));
-
-                        let segments = &line.segments[start_segment_idx..];
-                        let desired_curve_height = row_height / 3.0;
-                        let desired_curve_width = LANE_WIDTH / 3.0;
-
-                        for (segment_idx, segment) in segments.iter().enumerate() {
-                            let is_last = segment_idx + 1 == segments.len();
-
-                            match segment {
-                                CommitLineSegment::Straight { to_row } => {
-                                    let mut dest_row = to_row_center(
-                                        to_row - first_visible_row,
-                                        row_height,
-                                        vertical_scroll_offset,
-                                        bounds,
-                                    );
-                                    if is_last {
-                                        dest_row -= COMMIT_CIRCLE_RADIUS;
-                                    }
-
-                                    let dest_point = point(current_column, dest_row);
-
-                                    current_row = dest_point.y;
-                                    builder.line_to(dest_point);
-                                    builder.move_to(dest_point);
-                                }
-                                CommitLineSegment::Curve { to_column, on_row, curve_kind } => {
-                                    let mut to_column = lane_center_x(bounds, *to_column as f32);
-
-                                    let mut to_row = to_row_center(
-                                        *on_row - first_visible_row,
-                                        row_height,
-                                        vertical_scroll_offset,
-                                        bounds,
-                                    );
-
-                                    // This means that this branch was a checkout
-                                    let going_right = to_column > current_column;
-                                    let column_shift = if going_right {
-                                        COMMIT_CIRCLE_RADIUS + COMMIT_CIRCLE_STROKE_WIDTH
-                                    } else {
-                                        -COMMIT_CIRCLE_RADIUS - COMMIT_CIRCLE_STROKE_WIDTH
-                                    };
-
-                                    match curve_kind {
-                                        CurveKind::Checkout => {
-                                            if is_last {
-                                                to_column -= column_shift;
-                                            }
-
-                                            let available_curve_width = (to_column - current_column).abs();
-                                            let available_curve_height = (to_row - current_row).abs();
-                                            let curve_width = desired_curve_width.min(available_curve_width);
-                                            let curve_height = desired_curve_height.min(available_curve_height);
-                                            let signed_curve_width =
-                                                if going_right { curve_width } else { -curve_width };
-                                            let curve_start = point(current_column, to_row - curve_height);
-                                            let curve_end = point(current_column + signed_curve_width, to_row);
-                                            let curve_control = point(current_column, to_row);
-
-                                            builder.move_to(point(current_column, current_row));
-                                            builder.line_to(curve_start);
-                                            builder.move_to(curve_start);
-                                            builder.curve_to(curve_end, curve_control);
-                                            builder.move_to(curve_end);
-                                            builder.line_to(point(to_column, to_row));
-                                        }
-                                        CurveKind::Merge => {
-                                            if is_last {
-                                                to_row -= COMMIT_CIRCLE_RADIUS;
-                                            }
-
-                                            let merge_start = point(
-                                                current_column + column_shift,
-                                                current_row - COMMIT_CIRCLE_RADIUS,
-                                            );
-                                            let available_curve_width = (to_column - merge_start.x).abs();
-                                            let available_curve_height = (to_row - merge_start.y).abs();
-                                            let curve_width = desired_curve_width.min(available_curve_width);
-                                            let curve_height = desired_curve_height.min(available_curve_height);
-                                            let signed_curve_width =
-                                                if going_right { curve_width } else { -curve_width };
-                                            let curve_start = point(to_column - signed_curve_width, merge_start.y);
-                                            let curve_end = point(to_column, merge_start.y + curve_height);
-                                            let curve_control = point(to_column, merge_start.y);
-
-                                            builder.move_to(merge_start);
-                                            builder.line_to(curve_start);
-                                            builder.move_to(curve_start);
-                                            builder.curve_to(curve_end, curve_control);
-                                            builder.move_to(curve_end);
-                                            builder.line_to(point(to_column, to_row));
-                                        }
-                                    }
-                                    current_row = to_row;
-                                    current_column = to_column;
-                                    builder.move_to(point(current_column, current_row));
-                                }
-                            }
-                        }
-
-                        builder.close();
                         lines.entry(line.color_idx).or_default().push(builder);
                     }
 
@@ -3451,14 +3437,23 @@ mod tests {
 
     use git::repository::Branch;
 
+    use super::Bounds;
+    use super::BranchColor;
+    use super::CommitLine;
+    use super::CommitLineSegment;
+    use super::CurveKind;
+    use super::LaneState;
     use super::LogSource;
+    use super::Oid;
     use super::RefChipMeasurement;
     use super::RepoPath;
     use super::RepositoryId;
     use super::SharedString;
+    use super::SmallVec;
     use super::branch_filter_label;
     use super::commit_graph_repo;
     use super::commit_hash_match_range;
+    use super::commit_line_path;
     use super::enter_runs_search;
     use super::fitting_ref_count;
     use super::graph_data_source;
@@ -3469,8 +3464,11 @@ mod tests {
     use super::loaded_index;
     use super::new_commits_label;
     use super::newest_commit_to_select;
+    use super::point;
     use super::prioritize_head_ref;
+    use super::px;
     use super::search_text_style;
+    use super::smallvec;
     use super::step_match_index;
 
     fn fit(widths: &[i32], available_width: i32, gap: i32, mut badge_width: impl FnMut(usize) -> i32) -> usize {
@@ -3643,5 +3641,53 @@ mod tests {
         assert_eq!(commit_hash_match_range("abc1234", "abc1235"), None);
         assert_eq!(commit_hash_match_range("abc1234", "abc"), None);
         assert_eq!(commit_hash_match_range("abc1234", "fix bug"), None);
+    }
+
+    fn active_lane(segments: SmallVec<[CommitLineSegment; 1]>) -> LaneState {
+        let oid: Oid = "a".repeat(40).parse().expect("valid oid");
+        LaneState::Active {
+            child: oid,
+            parent: oid,
+            color: None,
+            starting_row: 0,
+            starting_col: 0,
+            destination_column: None,
+            segments,
+        }
+    }
+
+    #[test]
+    fn take_commit_lines_closes_the_lane() {
+        assert!(LaneState::Empty.take_commit_lines(3, 0, 0, BranchColor(1)).is_none());
+
+        let mut lane = active_lane(smallvec![CommitLineSegment::Straight { to_row: usize::MAX }]);
+        let line = lane.take_commit_lines(3, 0, 0, BranchColor(1)).expect("active lane yields a line");
+        assert!(lane.is_empty());
+        assert_eq!((line.full_interval, line.color_idx), (0..3, 1));
+        assert!(matches!(line.segments.as_slice(), [CommitLineSegment::Straight { to_row: 3 }]));
+
+        let mut lane = active_lane(smallvec![CommitLineSegment::Straight { to_row: usize::MAX }]);
+        let line = lane.take_commit_lines(3, 0, 2, BranchColor(1)).expect("active lane yields a line");
+        assert!(matches!(
+            line.segments.as_slice(),
+            [
+                CommitLineSegment::Straight { to_row: 2 },
+                CommitLineSegment::Curve { to_column: 2, on_row: 3, curve_kind: CurveKind::Checkout }
+            ]
+        ));
+    }
+
+    #[test]
+    fn commit_line_path_skips_lines_above_the_viewport() {
+        let line = CommitLine {
+            child_column: 0,
+            full_interval: 2..5,
+            color_idx: 0,
+            segments: smallvec![CommitLineSegment::Straight { to_row: 5 }],
+        };
+        let bounds = Bounds::new(point(px(0.), px(0.)), gpui::size(px(100.), px(100.)));
+        assert!(commit_line_path(&line, 6, bounds, px(20.), px(0.)).is_none());
+        let path = commit_line_path(&line, 0, bounds, px(20.), px(0.)).expect("visible line has a path");
+        path.build().expect("path builds");
     }
 }

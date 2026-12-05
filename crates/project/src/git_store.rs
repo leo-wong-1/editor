@@ -815,11 +815,8 @@ impl GitStore {
                             let has_conflict = repo_snapshot.has_conflict(&repo_path);
                             conflict_set.set_has_conflict(has_conflict, cx)
                         })?;
-                        if conflict_status_changed {
-                            let buffer_store = self.buffer_store.read(cx);
-                            if let Some(buffer) = buffer_store.get(*buffer_id) {
-                                drop(diff.reparse_conflict_markers(buffer.read(cx).text_snapshot(), cx));
-                            }
+                        if conflict_status_changed && let Some(buffer) = self.buffer_store.read(cx).get(*buffer_id) {
+                            drop(diff.reparse_conflict_markers(buffer.read(cx).text_snapshot(), cx));
                         }
                     }
                     anyhow::Ok(())

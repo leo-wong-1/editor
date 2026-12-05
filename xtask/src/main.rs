@@ -8,6 +8,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         max_file_lines: 5_000,
         api_tests: vec!["test"],
         e2e_tests: vec!["test"],
+        max_nesting: 4,
         ..Default::default()
     })
 }

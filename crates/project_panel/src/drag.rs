@@ -311,21 +311,21 @@ impl ProjectPanel {
                     let mut move_results: Vec<(ProjectEntryId, Entry)> = Vec::new();
                     let mut operations = Vec::new();
                     for (entry_id, names, task) in move_tasks {
-                        if let Some(CreatedEntry::Included(new_entry)) = task
+                        let Some(CreatedEntry::Included(new_entry)) = task
                             .await
                             .map_err(|err| explain_move_error(err, names.as_ref()))
                             .notify_workspace_async_err(workspace.clone(), cx)
+                        else {
+                            continue;
+                        };
+                        if let (Some(old_path), Some(worktree_id)) = (old_paths.get(&entry_id), destination_worktree_id)
                         {
-                            if let (Some(old_path), Some(worktree_id)) =
-                                (old_paths.get(&entry_id), destination_worktree_id)
-                            {
-                                operations.push(Change::Renamed(
-                                    old_path.clone(),
-                                    (worktree_id, Arc::clone(&new_entry.path)).into(),
-                                ));
-                            }
-                            move_results.push((entry_id, new_entry));
+                            operations.push(Change::Renamed(
+                                old_path.clone(),
+                                (worktree_id, Arc::clone(&new_entry.path)).into(),
+                            ));
                         }
+                        move_results.push((entry_id, new_entry));
                     }
 
                     if move_results.is_empty() {

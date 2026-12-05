@@ -1867,52 +1867,46 @@ impl Pane {
                 _ => return Ok(false),
             }
         } else if is_dirty && (can_save || can_save_as) {
-            if save_intent == SaveIntent::Close {
-                let will_autosave = cx.update(|_window, cx| item.can_autosave(cx))?;
-                if !will_autosave {
-                    let item_id = item.item_id();
-                    let answer_task = pane.update_in(cx, |pane, window, cx| {
-                        pane.save_modals_spawned.insert(item_id).then(|| {
-                            pane.activate_item(item_ix, true, true, window, cx);
-                            let prompt = dirty_message_for(item.project_path(cx).as_ref());
-                            window.prompt(PromptLevel::Warning, &prompt, None, &["Save", "Don't Save", "Cancel"])
-                        })
-                    })?;
-                    if let Some(answer_task) = answer_task {
-                        let answer = answer_task.await;
-                        pane.update(cx, |pane, _| {
-                            if !pane.save_modals_spawned.remove(&item_id) {
-                                log::error!(
-                                    "save modal was not present in spawned modals after awaiting for its answer"
-                                );
+            if save_intent == SaveIntent::Close && !cx.update(|_window, cx| item.can_autosave(cx))? {
+                let item_id = item.item_id();
+                let answer_task = pane.update_in(cx, |pane, window, cx| {
+                    pane.save_modals_spawned.insert(item_id).then(|| {
+                        pane.activate_item(item_ix, true, true, window, cx);
+                        let prompt = dirty_message_for(item.project_path(cx).as_ref());
+                        window.prompt(PromptLevel::Warning, &prompt, None, &["Save", "Don't Save", "Cancel"])
+                    })
+                })?;
+                let Some(answer_task) = answer_task else {
+                    return Ok(false);
+                };
+                let answer = answer_task.await;
+                pane.update(cx, |pane, _| {
+                    if !pane.save_modals_spawned.remove(&item_id) {
+                        log::error!("save modal was not present in spawned modals after awaiting for its answer");
+                    }
+                });
+                match answer {
+                    Ok(0) => {}
+                    Ok(1) => {
+                        // Don't save this file - reload from disk to discard changes
+                        let unpin = pane.update_in(cx, |pane, _, cx| {
+                            if pane.is_tab_pinned(item_ix) && !item.can_save(cx) {
+                                pane.pinned_tab_count -= 1;
                             }
                         });
-                        match answer {
-                            Ok(0) => {}
-                            Ok(1) => {
-                                // Don't save this file - reload from disk to discard changes
-                                if let Err(error) = pane.update_in(cx, |pane, _, cx| {
-                                    if pane.is_tab_pinned(item_ix) && !item.can_save(cx) {
-                                        pane.pinned_tab_count -= 1;
-                                    }
-                                }) {
-                                    log::error!("{error:#}");
-                                }
-                                if can_save && is_singleton {
-                                    let reload = pane
-                                        .update_in(cx, |_, window, cx| item.reload(project.clone(), window, cx))?
-                                        .await;
-                                    if let Err(error) = reload {
-                                        log::error!("{error:#}");
-                                    }
-                                }
-                                return Ok(true);
-                            }
-                            _ => return Ok(false), // Cancel
+                        if let Err(error) = unpin {
+                            log::error!("{error:#}");
                         }
-                    } else {
-                        return Ok(false);
+                        if can_save
+                            && is_singleton
+                            && let Err(error) =
+                                pane.update_in(cx, |_, window, cx| item.reload(project.clone(), window, cx))?.await
+                        {
+                            log::error!("{error:#}");
+                        }
+                        return Ok(true);
                     }
+                    _ => return Ok(false), // Cancel
                 }
             }
 

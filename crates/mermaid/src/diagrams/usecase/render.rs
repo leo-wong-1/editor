@@ -531,15 +531,14 @@ pub(crate) fn render(model: &UsecaseModel, config: &Value, options: &Options) ->
             Some((raw, markdown)) => text(Some(raw), markdown, small, 200.0, 0),
             None => text(None, false, small, 200.0, 0),
         };
-        if src == dst {
-            // A self-relationship loops out across the flow, and the node's box grows to hold
-            // it.
-            if let Some(c) = cnodes.get_mut(src) {
-                if sideways {
-                    c.h += 2.0 * (LOOP + if label.height > 0.0 { label.height + 8.0 } else { 0.0 });
-                } else {
-                    c.w += 2.0 * (LOOP + if label.width > 0.0 { label.width + 12.0 } else { 0.0 });
-                }
+        // A self-relationship loops out across the flow, and the node's box grows to hold it.
+        if src == dst
+            && let Some(c) = cnodes.get_mut(src)
+        {
+            if sideways {
+                c.h += 2.0 * (LOOP + if label.height > 0.0 { label.height + 8.0 } else { 0.0 });
+            } else {
+                c.w += 2.0 * (LOOP + if label.width > 0.0 { label.width + 12.0 } else { 0.0 });
             }
         }
         cedges.push(CEdge {

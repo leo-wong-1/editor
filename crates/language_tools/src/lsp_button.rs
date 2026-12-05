@@ -1082,15 +1082,16 @@ impl StatusItemView for LspButton {
                         }
                         EditorEvent::BuffersRemoved { removed_buffer_ids } => {
                             let removed = lsp_button.server_state.update(cx, |state, _| {
+                                let Some(active_editor) = state.active_editor.as_mut() else {
+                                    return false;
+                                };
                                 let mut removed = false;
-                                if let Some(active_editor) = state.active_editor.as_mut() {
-                                    for id in removed_buffer_ids {
-                                        active_editor.editor_buffers.retain(|buffer_id| {
-                                            let retain = buffer_id != id;
-                                            removed |= !retain;
-                                            retain
-                                        });
-                                    }
+                                for id in removed_buffer_ids {
+                                    active_editor.editor_buffers.retain(|buffer_id| {
+                                        let retain = buffer_id != id;
+                                        removed |= !retain;
+                                        retain
+                                    });
                                 }
                                 removed
                             });

@@ -1,4 +1,5 @@
 use anyhow::Context as _;
+use language::BracketPair;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
 use multi_buffer::MultiBufferOffset;
@@ -133,162 +134,59 @@ impl Editor {
             }
             all_selections_read_only = false;
 
-            if let Some(scope) = snapshot.language_scope_at(selection.head()) {
-                // Determine if the inserted text matches the opening or closing
-                // bracket of any of this language's bracket pairs.
-                let mut bracket_pair = None;
-                let mut is_bracket_pair_start = false;
-                if !text.is_empty() {
-                    let mut bracket_pair_matching_end = None;
-                    // `text` can be empty when a user is using IME (e.g. Chinese Wubi Simplified)
-                    //  and they are removing the character that triggered IME popup.
-                    for (pair, enabled) in scope.brackets() {
-                        if !pair.close && !pair.surround {
-                            continue;
-                        }
-
-                        if enabled && pair.start.ends_with(text.as_ref()) {
-                            let prefix_len = pair.start.len() - text.len();
-                            let preceding_text_matches_prefix = prefix_len == 0
-                                || (selection.start.column >= (prefix_len as u32)
-                                    && snapshot.contains_str_at(
-                                        Point::new(selection.start.row, selection.start.column - (prefix_len as u32)),
-                                        &pair.start[..prefix_len],
-                                    ));
-                            if preceding_text_matches_prefix {
-                                bracket_pair = Some(pair.clone());
-                                is_bracket_pair_start = true;
-                                break;
-                            }
-                        }
-                        if pair.end.as_str() == text.as_ref() && bracket_pair_matching_end.is_none() {
-                            // take first bracket pair matching end, but don't break in case a later bracket
-                            // pair matches start
-                            bracket_pair_matching_end = Some(pair.clone());
-                        }
-                    }
-                    if let Some(end) = bracket_pair_matching_end
-                        && bracket_pair.is_none()
+            if let Some(scope) = snapshot.language_scope_at(selection.head())
+                && let (Some(bracket_pair), is_bracket_pair_start) =
+                    bracket_pair_for_input(&scope, &text, selection.start, &snapshot)
+            {
+                let autoclose = self.use_autoclose;
+                let auto_surround = self.use_auto_surround;
+                if selection.is_empty() {
+                    // Inserted text completes an opening bracket: insert the closing bracket.
+                    if is_bracket_pair_start
+                        && autoclose
+                        && bracket_pair.close
+                        && bracket_allows_autoclose(&scope, &snapshot, selection.start, &bracket_pair)
                     {
-                        bracket_pair = Some(end);
-                    }
-                }
-
-                if let Some(bracket_pair) = bracket_pair {
-                    let autoclose = self.use_autoclose;
-                    let auto_surround = self.use_auto_surround;
-                    if selection.is_empty() {
-                        if is_bracket_pair_start {
-                            // Inserted text completes an opening bracket: insert the closing bracket.
-                            let following_text_allows_autoclose = snapshot
-                                .chars_at(selection.start)
-                                .next()
-                                .is_none_or(|c| scope.should_autoclose_before(c));
-
-                            let preceding_text_allows_autoclose = selection.start.column == 0
-                                || snapshot.reversed_chars_at(selection.start).next().is_none_or(|c| {
-                                    bracket_pair.start != bracket_pair.end
-                                        || !snapshot.char_classifier_at(selection.start).is_word(c)
-                                });
-
-                            let is_closing_quote =
-                                if bracket_pair.end == bracket_pair.start && bracket_pair.start.len() == 1 {
-                                    if let Some(target) = bracket_pair.start.chars().next() {
-                                        let mut byte_offset = 0_u32;
-                                        let current_line_count = snapshot
-                                            .reversed_chars_at(selection.start)
-                                            .take_while(|&c| c != '\n')
-                                            .filter(|c| {
-                                                byte_offset += c.len_utf8() as u32;
-                                                if *c != target {
-                                                    return false;
-                                                }
-
-                                                let point = Point::new(
-                                                    selection.start.row,
-                                                    selection.start.column.saturating_sub(byte_offset),
-                                                );
-
-                                                let is_enabled = snapshot
-                                                    .language_scope_at(point)
-                                                    .and_then(|scope| {
-                                                        scope
-                                                            .brackets()
-                                                            .find(|(pair, _)| pair.start == bracket_pair.start)
-                                                            .map(|(_, enabled)| enabled)
-                                                    })
-                                                    .unwrap_or(true);
-
-                                                let is_delimiter = snapshot
-                                                    .language_scope_at(Point::new(point.row, point.column + 1))
-                                                    .and_then(|scope| {
-                                                        scope
-                                                            .brackets()
-                                                            .find(|(pair, _)| pair.start == bracket_pair.start)
-                                                            .map(|(_, enabled)| !enabled)
-                                                    })
-                                                    .unwrap_or(false);
-
-                                                is_enabled && !is_delimiter
-                                            })
-                                            .count();
-                                        current_line_count % 2 == 1
-                                    } else {
-                                        false
-                                    }
-                                } else {
-                                    false
-                                };
-
-                            if autoclose
-                                && bracket_pair.close
-                                && following_text_allows_autoclose
-                                && preceding_text_allows_autoclose
-                                && !is_closing_quote
-                            {
-                                let anchor = snapshot.anchor_before(selection.end);
-                                new_selections.push((selection.map(|_| anchor), text.len()));
-                                new_autoclose_regions.push((anchor, text.len(), selection.id, bracket_pair.clone()));
-                                edits.push((selection.range(), format!("{}{}", text, bracket_pair.end).into()));
-                                bracket_inserted = true;
-                                continue;
-                            }
-                        }
-
-                        if let Some(region) = autoclose_region {
-                            // Typing an auto-inserted closing bracket just moves past it.
-                            let should_skip = selection.end == region.range.end.to_point(&snapshot)
-                                && text.as_ref() == region.pair.end.as_str()
-                                && snapshot.contains_str_at(region.range.end, text.as_ref());
-                            if should_skip {
-                                let anchor = snapshot.anchor_after(selection.end);
-                                new_selections.push((selection.map(|_| anchor), region.pair.end.len()));
-                                continue;
-                            }
-                        }
-                    }
-                    // If an opening bracket is 1 character long and is typed while
-                    // text is selected, then surround that text with the bracket pair.
-                    else if auto_surround
-                        && bracket_pair.surround
-                        && is_bracket_pair_start
-                        && bracket_pair.start.chars().count() == 1
-                    {
-                        edits.push((selection.start..selection.start, Arc::clone(&text)));
-                        edits.push((selection.end..selection.end, bracket_pair.end.as_str().into()));
+                        let anchor = snapshot.anchor_before(selection.end);
+                        new_selections.push((selection.map(|_| anchor), text.len()));
+                        new_autoclose_regions.push((anchor, text.len(), selection.id, bracket_pair.clone()));
+                        edits.push((selection.range(), format!("{}{}", text, bracket_pair.end).into()));
                         bracket_inserted = true;
-                        new_selections.push((
-                            Selection {
-                                id: selection.id,
-                                start: snapshot.anchor_after(selection.start),
-                                end: snapshot.anchor_before(selection.end),
-                                reversed: selection.reversed,
-                                goal: selection.goal,
-                            },
-                            0,
-                        ));
                         continue;
                     }
+
+                    // Typing an auto-inserted closing bracket just moves past it.
+                    if let Some(region) = autoclose_region
+                        && selection.end == region.range.end.to_point(&snapshot)
+                        && text.as_ref() == region.pair.end.as_str()
+                        && snapshot.contains_str_at(region.range.end, text.as_ref())
+                    {
+                        let anchor = snapshot.anchor_after(selection.end);
+                        new_selections.push((selection.map(|_| anchor), region.pair.end.len()));
+                        continue;
+                    }
+                }
+                // If an opening bracket is 1 character long and is typed while
+                // text is selected, then surround that text with the bracket pair.
+                else if auto_surround
+                    && bracket_pair.surround
+                    && is_bracket_pair_start
+                    && bracket_pair.start.chars().count() == 1
+                {
+                    edits.push((selection.start..selection.start, Arc::clone(&text)));
+                    edits.push((selection.end..selection.end, bracket_pair.end.as_str().into()));
+                    bracket_inserted = true;
+                    new_selections.push((
+                        Selection {
+                            id: selection.id,
+                            start: snapshot.anchor_after(selection.start),
+                            end: snapshot.anchor_before(selection.end),
+                            reversed: selection.reversed,
+                            goal: selection.goal,
+                        },
+                        0,
+                    ));
+                    continue;
                 }
             }
 
@@ -1234,12 +1132,10 @@ impl Editor {
 
                         // Blank rows never carry a marker, so counting them would make a commented block look
                         // uncommented and impossible to uncomment (VS Code and IntelliJ skip them too).
-                        if !is_blank {
-                            if prefix_range.is_empty() {
-                                uncommented_lines += 1;
-                            } else {
-                                commented_lines += 1;
-                            }
+                        if !is_blank && prefix_range.is_empty() {
+                            uncommented_lines += 1;
+                        } else if !is_blank {
+                            commented_lines += 1;
                         }
 
                         selection_edit_ranges.push(prefix_range);
@@ -1306,16 +1202,14 @@ impl Editor {
                         Ordering::Less => {
                             suffixes_inserted.next();
                         }
-                        Ordering::Greater => break,
-                        Ordering::Equal => {
-                            if selection.end.column == snapshot.line_len(row) {
-                                if selection.is_empty() {
-                                    selection.start.column -= suffix_len as u32;
-                                }
-                                selection.end.column -= suffix_len as u32;
+                        Ordering::Equal if selection.end.column == snapshot.line_len(row) => {
+                            if selection.is_empty() {
+                                selection.start.column -= suffix_len as u32;
                             }
+                            selection.end.column -= suffix_len as u32;
                             break;
                         }
+                        Ordering::Equal | Ordering::Greater => break,
                     }
                 }
             }
@@ -1835,6 +1729,103 @@ enum NewlineConfig {
     ClearCurrentLine,
     /// Unindent the current line and add continuation.
     UnindentCurrentLine { continuation: Arc<str> },
+}
+
+// Determines whether `text` completes the opening bracket, or else matches the closing bracket, of a pair.
+fn bracket_pair_for_input(
+    scope: &LanguageScope,
+    text: &str,
+    selection_start: Point,
+    snapshot: &MultiBufferSnapshot,
+) -> (Option<BracketPair>, bool) {
+    // `text` can be empty when a user is using IME (e.g. Chinese Wubi Simplified)
+    //  and they are removing the character that triggered IME popup.
+    if text.is_empty() {
+        return (None, false);
+    }
+    let mut bracket_pair_matching_end = None;
+    for (pair, enabled) in scope.brackets() {
+        if !pair.close && !pair.surround {
+            continue;
+        }
+
+        if enabled && pair.start.ends_with(text) {
+            let prefix_len = pair.start.len() - text.len();
+            let preceding_text_matches_prefix = prefix_len == 0
+                || (selection_start.column >= (prefix_len as u32)
+                    && snapshot.contains_str_at(
+                        Point::new(selection_start.row, selection_start.column - (prefix_len as u32)),
+                        &pair.start[..prefix_len],
+                    ));
+            if preceding_text_matches_prefix {
+                return (Some(pair.clone()), true);
+            }
+        }
+        if pair.end.as_str() == text && bracket_pair_matching_end.is_none() {
+            // take first bracket pair matching end, but don't break in case a later bracket
+            // pair matches start
+            bracket_pair_matching_end = Some(pair.clone());
+        }
+    }
+    (bracket_pair_matching_end, false)
+}
+
+fn bracket_allows_autoclose(
+    scope: &LanguageScope,
+    snapshot: &MultiBufferSnapshot,
+    selection_start: Point,
+    bracket_pair: &BracketPair,
+) -> bool {
+    let following_text_allows_autoclose =
+        snapshot.chars_at(selection_start).next().is_none_or(|c| scope.should_autoclose_before(c));
+
+    let preceding_text_allows_autoclose = selection_start.column == 0
+        || snapshot.reversed_chars_at(selection_start).next().is_none_or(|c| {
+            bracket_pair.start != bracket_pair.end || !snapshot.char_classifier_at(selection_start).is_word(c)
+        });
+
+    following_text_allows_autoclose
+        && preceding_text_allows_autoclose
+        && !is_closing_quote(snapshot, selection_start, bracket_pair)
+}
+
+fn is_closing_quote(snapshot: &MultiBufferSnapshot, selection_start: Point, bracket_pair: &BracketPair) -> bool {
+    if bracket_pair.end != bracket_pair.start || bracket_pair.start.len() != 1 {
+        return false;
+    }
+    let Some(target) = bracket_pair.start.chars().next() else {
+        return false;
+    };
+    let mut byte_offset = 0_u32;
+    let current_line_count = snapshot
+        .reversed_chars_at(selection_start)
+        .take_while(|&c| c != '\n')
+        .filter(|c| {
+            byte_offset += c.len_utf8() as u32;
+            if *c != target {
+                return false;
+            }
+
+            let point = Point::new(selection_start.row, selection_start.column.saturating_sub(byte_offset));
+
+            let is_enabled = snapshot
+                .language_scope_at(point)
+                .and_then(|scope| {
+                    scope.brackets().find(|(pair, _)| pair.start == bracket_pair.start).map(|(_, enabled)| enabled)
+                })
+                .unwrap_or(true);
+
+            let is_delimiter = snapshot
+                .language_scope_at(Point::new(point.row, point.column + 1))
+                .and_then(|scope| {
+                    scope.brackets().find(|(pair, _)| pair.start == bracket_pair.start).map(|(_, enabled)| !enabled)
+                })
+                .unwrap_or(false);
+
+            is_enabled && !is_delimiter
+        })
+        .count();
+    current_line_count % 2 == 1
 }
 
 impl NewlineConfig {

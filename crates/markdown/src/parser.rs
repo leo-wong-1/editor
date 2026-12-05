@@ -117,30 +117,28 @@ fn build_heading_slugs(source: &str, events: &[(Range<usize>, MarkdownEvent)]) -
                 heading_text.clear();
                 heading_source_start = None;
             }
-            MarkdownEvent::End(MarkdownTagEnd::Heading(_)) => {
-                if inside_heading {
-                    let source_offset = heading_source_start.unwrap_or(range.start);
-                    let base_slug = generate_heading_slug(&heading_text);
-                    let count = slug_counts.entry(base_slug.clone()).or_insert(0);
-                    let mut slug = if *count == 0 { base_slug.clone() } else { format!("{base_slug}-{count}") };
+            MarkdownEvent::End(MarkdownTagEnd::Heading(_)) if inside_heading => {
+                let source_offset = heading_source_start.unwrap_or(range.start);
+                let base_slug = generate_heading_slug(&heading_text);
+                let count = slug_counts.entry(base_slug.clone()).or_insert(0);
+                let mut slug = if *count == 0 { base_slug.clone() } else { format!("{base_slug}-{count}") };
+                *count += 1;
+                while slugs.contains_key(slug.as_str()) {
+                    let Some(count) = slug_counts.get_mut(&base_slug) else {
+                        slug.clear();
+                        break;
+                    };
+                    if *count >= MAX_DUPLICATE_HEADING_SLUGS {
+                        slug.clear();
+                        break;
+                    }
+                    slug = format!("{base_slug}-{count}");
                     *count += 1;
-                    while slugs.contains_key(slug.as_str()) {
-                        let Some(count) = slug_counts.get_mut(&base_slug) else {
-                            slug.clear();
-                            break;
-                        };
-                        if *count >= MAX_DUPLICATE_HEADING_SLUGS {
-                            slug.clear();
-                            break;
-                        }
-                        slug = format!("{base_slug}-{count}");
-                        *count += 1;
-                    }
-                    if !slug.is_empty() {
-                        slugs.insert(SharedString::from(slug), source_offset);
-                    }
-                    inside_heading = false;
                 }
+                if !slug.is_empty() {
+                    slugs.insert(SharedString::from(slug), source_offset);
+                }
+                inside_heading = false;
             }
             MarkdownEvent::Text | MarkdownEvent::Code if inside_heading => {
                 if heading_source_start.is_none() {
@@ -244,6 +242,91 @@ struct TextRange<'a> {
     source_range: Range<usize>,
     merged_range: Range<usize>,
     parsed: CowStr<'a>,
+}
+
+fn event_for(text: &str, range: Range<usize>, str: &str) -> (Range<usize>, MarkdownEvent) {
+    if str == &text[range.clone()] {
+        (range, MarkdownEvent::Text)
+    } else {
+        (range, MarkdownEvent::SubstitutedText(str.to_owned()))
+    }
+}
+
+fn push_autolinked_text(
+    text: &str,
+    merged_text: &str,
+    ranges: &mut std::iter::Peekable<std::vec::IntoIter<TextRange<'_>>>,
+    state: &mut ParseState,
+) {
+    let mut finder = LinkFinder::new();
+    finder.kinds(&[linkify::LinkKind::Url]);
+
+    // Find links in the merged text
+    for link in finder.links(merged_text) {
+        let link_start_in_merged = link.start();
+        let link_end_in_merged = link.end();
+
+        while ranges.peek().is_some_and(|range| range.merged_range.end <= link_start_in_merged) {
+            let range = ranges.next().expect("range was just peeked");
+            let (range, event) = event_for(text, range.source_range, &range.parsed);
+            state.push_event(range, event);
+        }
+
+        let Some(range) = ranges.peek_mut() else {
+            continue;
+        };
+        let prefix_len = link_start_in_merged - range.merged_range.start;
+        if prefix_len > 0 {
+            let (head, tail) = range.parsed.split_at(prefix_len);
+            let (event_range, event) =
+                event_for(text, range.source_range.start..range.source_range.start + prefix_len, head);
+            state.push_event(event_range, event);
+            range.parsed = CowStr::Boxed(tail.into());
+            range.merged_range.start += prefix_len;
+            range.source_range.start += prefix_len;
+        }
+
+        let link_start_in_source = range.source_range.start;
+        let mut link_end_in_source = range.source_range.end;
+        let mut link_events = Vec::new();
+
+        while ranges.peek().is_some_and(|range| range.merged_range.end <= link_end_in_merged) {
+            let range = ranges.next().expect("range was just peeked");
+            link_end_in_source = range.source_range.end;
+            link_events.push(event_for(text, range.source_range, &range.parsed));
+        }
+
+        if let Some(range) = ranges.peek_mut() {
+            let prefix_len = link_end_in_merged - range.merged_range.start;
+            if prefix_len > 0 {
+                let (head, tail) = range.parsed.split_at(prefix_len);
+                link_events.push(event_for(
+                    text,
+                    range.source_range.start..range.source_range.start + prefix_len,
+                    head,
+                ));
+                range.parsed = CowStr::Boxed(tail.into());
+                range.merged_range.start += prefix_len;
+                range.source_range.start += prefix_len;
+                link_end_in_source = range.source_range.start;
+            }
+        }
+        let link_range = link_start_in_source..link_end_in_source;
+
+        state.push_event(
+            link_range.clone(),
+            MarkdownEvent::Start(MarkdownTag::Link {
+                link_type: LinkType::Autolink,
+                dest_url: SharedString::from(link.as_str()),
+                title: SharedString::default(),
+                id: SharedString::default(),
+            }),
+        );
+        for (range, event) in link_events {
+            state.push_event(range, event);
+        }
+        state.push_event(link_range, MarkdownEvent::End(MarkdownTagEnd::Link));
+    }
 }
 
 pub(crate) fn parse_markdown_with_options(text: &str, options: MarkdownOptions) -> ParsedMarkdownData {
@@ -433,14 +516,6 @@ pub(crate) fn parse_markdown_with_options(text: &str, options: MarkdownOptions) 
                 state.push_event(range, MarkdownEvent::End(tag));
             }
             pulldown_cmark::Event::Text(parsed) => {
-                fn event_for(text: &str, range: Range<usize>, str: &str) -> (Range<usize>, MarkdownEvent) {
-                    if str == &text[range.clone()] {
-                        (range, MarkdownEvent::Text)
-                    } else {
-                        (range, MarkdownEvent::SubstitutedText(str.to_owned()))
-                    }
-                }
-
                 if within_metadata {
                     match &mut metadata_block_content_range {
                         Some(content_range) => {
@@ -484,75 +559,7 @@ pub(crate) fn parse_markdown_with_options(text: &str, options: MarkdownOptions) 
                 let mut ranges = ranges.into_iter().peekable();
 
                 if !within_link && !within_code_block {
-                    let mut finder = LinkFinder::new();
-                    finder.kinds(&[linkify::LinkKind::Url]);
-
-                    // Find links in the merged text
-                    for link in finder.links(&merged_text) {
-                        let link_start_in_merged = link.start();
-                        let link_end_in_merged = link.end();
-
-                        while ranges.peek().is_some_and(|range| range.merged_range.end <= link_start_in_merged) {
-                            let range = ranges.next().expect("range was just peeked");
-                            let (range, event) = event_for(text, range.source_range, &range.parsed);
-                            state.push_event(range, event);
-                        }
-
-                        let Some(range) = ranges.peek_mut() else {
-                            continue;
-                        };
-                        let prefix_len = link_start_in_merged - range.merged_range.start;
-                        if prefix_len > 0 {
-                            let (head, tail) = range.parsed.split_at(prefix_len);
-                            let (event_range, event) =
-                                event_for(text, range.source_range.start..range.source_range.start + prefix_len, head);
-                            state.push_event(event_range, event);
-                            range.parsed = CowStr::Boxed(tail.into());
-                            range.merged_range.start += prefix_len;
-                            range.source_range.start += prefix_len;
-                        }
-
-                        let link_start_in_source = range.source_range.start;
-                        let mut link_end_in_source = range.source_range.end;
-                        let mut link_events = Vec::new();
-
-                        while ranges.peek().is_some_and(|range| range.merged_range.end <= link_end_in_merged) {
-                            let range = ranges.next().expect("range was just peeked");
-                            link_end_in_source = range.source_range.end;
-                            link_events.push(event_for(text, range.source_range, &range.parsed));
-                        }
-
-                        if let Some(range) = ranges.peek_mut() {
-                            let prefix_len = link_end_in_merged - range.merged_range.start;
-                            if prefix_len > 0 {
-                                let (head, tail) = range.parsed.split_at(prefix_len);
-                                link_events.push(event_for(
-                                    text,
-                                    range.source_range.start..range.source_range.start + prefix_len,
-                                    head,
-                                ));
-                                range.parsed = CowStr::Boxed(tail.into());
-                                range.merged_range.start += prefix_len;
-                                range.source_range.start += prefix_len;
-                                link_end_in_source = range.source_range.start;
-                            }
-                        }
-                        let link_range = link_start_in_source..link_end_in_source;
-
-                        state.push_event(
-                            link_range.clone(),
-                            MarkdownEvent::Start(MarkdownTag::Link {
-                                link_type: LinkType::Autolink,
-                                dest_url: SharedString::from(link.as_str()),
-                                title: SharedString::default(),
-                                id: SharedString::default(),
-                            }),
-                        );
-                        for (range, event) in link_events {
-                            state.push_event(range, event);
-                        }
-                        state.push_event(link_range, MarkdownEvent::End(MarkdownTagEnd::Link));
-                    }
+                    push_autolinked_text(text, &merged_text, &mut ranges, &mut state);
                 }
 
                 for range in ranges {
@@ -822,4 +829,48 @@ fn extract_code_block_content_range(text: &str) -> Range<usize> {
         range.end = range.start;
     }
     range
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_for_marks_substituted_text() {
+        assert_eq!(event_for("a &amp; b", 0..7, "a &"), (0..7, MarkdownEvent::SubstitutedText("a &".to_owned())));
+        assert_eq!(event_for("abc", 0..3, "abc"), (0..3, MarkdownEvent::Text));
+    }
+
+    #[test]
+    fn push_autolinked_text_wraps_urls_in_links() {
+        let text = "see https://a.com now";
+        let mut ranges =
+            vec![TextRange { source_range: 0..text.len(), merged_range: 0..text.len(), parsed: CowStr::from(text) }]
+                .into_iter()
+                .peekable();
+        let mut state = ParseState { depth: 1, ..Default::default() };
+
+        push_autolinked_text(text, text, &mut ranges, &mut state);
+
+        assert_eq!(
+            state.events,
+            vec![
+                (0..4, MarkdownEvent::Text),
+                (
+                    4..17,
+                    MarkdownEvent::Start(MarkdownTag::Link {
+                        link_type: LinkType::Autolink,
+                        dest_url: SharedString::from("https://a.com"),
+                        title: SharedString::default(),
+                        id: SharedString::default(),
+                    })
+                ),
+                (4..17, MarkdownEvent::Text),
+                (4..17, MarkdownEvent::End(MarkdownTagEnd::Link)),
+            ]
+        );
+        let rest = ranges.next().expect("trailing text stays in ranges");
+        assert_eq!((rest.source_range, rest.parsed.as_ref()), (17..21, " now"));
+        assert!(ranges.next().is_none());
+    }
 }

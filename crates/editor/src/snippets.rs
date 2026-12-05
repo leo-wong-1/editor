@@ -173,31 +173,27 @@ impl Editor {
                         continue;
                     };
 
-                    let mut bracket_pair = None;
                     let max_lookup_length = scope
                         .brackets()
                         .map(|(pair, _)| pair.start.as_str().chars().count().max(pair.end.as_str().chars().count()))
                         .max();
-                    if let Some(max_lookup_length) = max_lookup_length {
-                        let next_text = snapshot.chars_at(selection_head).take(max_lookup_length).collect::<String>();
-                        let prev_text =
-                            snapshot.reversed_chars_at(selection_head).take(max_lookup_length).collect::<String>();
+                    let Some(max_lookup_length) = max_lookup_length else {
+                        continue;
+                    };
+                    let next_text = snapshot.chars_at(selection_head).take(max_lookup_length).collect::<String>();
+                    let prev_text =
+                        snapshot.reversed_chars_at(selection_head).take(max_lookup_length).collect::<String>();
+                    let bracket_pair = scope.brackets().find(|(pair, enabled)| {
+                        *enabled
+                            && pair.close
+                            && prev_text.starts_with(pair.start.as_str())
+                            && next_text.starts_with(pair.end.as_str())
+                    });
 
-                        for (pair, enabled) in scope.brackets() {
-                            if enabled
-                                && pair.close
-                                && prev_text.starts_with(pair.start.as_str())
-                                && next_text.starts_with(pair.end.as_str())
-                            {
-                                bracket_pair = Some(pair.clone());
-                                break;
-                            }
-                        }
-                    }
-
-                    if let Some(pair) = bracket_pair
+                    if let Some((pair, _)) = bracket_pair
                         && self.use_autoclose
                     {
+                        let pair = pair.clone();
                         let anchor = snapshot.anchor_after(selection_head);
                         self.autoclose_regions.push(AutocloseRegion {
                             selection_id: selection.id,

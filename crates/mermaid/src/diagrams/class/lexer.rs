@@ -456,10 +456,11 @@ impl<'a> Lexer<'a> {
                         self.p += 1;
                     } else {
                         let mut q = p + 1;
-                        while let Some(ch) = self.at(q) {
-                            if ch == b'{' || ch == b'}' || ch == b'\n' {
-                                break;
-                            }
+                        while let Some(ch) = self.at(q)
+                            && ch != b'{'
+                            && ch != b'}'
+                            && ch != b'\n'
+                        {
                             q += 1;
                         }
                         self.emit(T::Member, p, q);

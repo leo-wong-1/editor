@@ -596,10 +596,10 @@ fn elbow(
         let lanes_across = if right { across(a.x + a.w, b.x) } else { across(b.x + b.w, a.x) };
         'search: for y0 in lanes.ports(ids.0, sides[0], ay + (down * a.h) / 4.0, a.y + 8.0, a.y + a.h - 8.0) {
             for y1 in lanes.ports(ids.1, sides[1], by - (down * b.h) / 4.0, b.y + 8.0, b.y + b.h - 8.0) {
-                for &lane in &lanes_across {
+                let found = lanes_across.iter().any(|&lane| {
                     let x0 = lane + (ax - lane) * hit(&a, lane, y0, ax, y0).min(1.0);
                     let x1 = lane + (bx - lane) * hit(&b, lane, y1, bx, y1).min(1.0);
-                    if consider(
+                    consider(
                         &mut best,
                         vec![x0, y0, lane, y0, lane, y1, x1, y1],
                         true,
@@ -608,9 +608,10 @@ fn elbow(
                         others,
                         lanes,
                         ids,
-                    ) {
-                        break 'search;
-                    }
+                    )
+                });
+                if found {
+                    break 'search;
                 }
             }
         }
@@ -622,10 +623,10 @@ fn elbow(
         let lanes_across = if below { across(a.y + a.h, b.y) } else { across(b.y + b.h, a.y) };
         'search: for x0 in lanes.ports(ids.0, sides[0], ax + (sideways * a.w) / 4.0, a.x + 8.0, a.x + a.w - 8.0) {
             for x1 in lanes.ports(ids.1, sides[1], bx - (sideways * b.w) / 4.0, b.x + 8.0, b.x + b.w - 8.0) {
-                for &lane in &lanes_across {
+                let found = lanes_across.iter().any(|&lane| {
                     let y0 = lane + (ay - lane) * hit(&a, x0, lane, x0, ay).min(1.0);
                     let y1 = lane + (by - lane) * hit(&b, x1, lane, x1, by).min(1.0);
-                    if consider(
+                    consider(
                         &mut best,
                         vec![x0, y0, x0, lane, x1, lane, x1, y1],
                         false,
@@ -634,9 +635,10 @@ fn elbow(
                         others,
                         lanes,
                         ids,
-                    ) {
-                        break 'search;
-                    }
+                    )
+                });
+                if found {
+                    break 'search;
                 }
             }
         }

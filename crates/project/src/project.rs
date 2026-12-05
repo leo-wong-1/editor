@@ -402,59 +402,54 @@ impl CompletionSource {
     }
 
     pub fn lsp_completion(&self, apply_defaults: bool) -> Option<Cow<'_, lsp_types::CompletionItem>> {
-        if let Self::Lsp { lsp_completion, lsp_defaults, .. } = self {
-            if apply_defaults && let Some(lsp_defaults) = lsp_defaults {
-                let mut completion_with_defaults = *lsp_completion.clone();
-                let default_commit_characters = lsp_defaults.commit_characters.as_ref();
-                let default_edit_range = lsp_defaults.edit_range.as_ref();
-                let default_insert_text_format = lsp_defaults.insert_text_format.as_ref();
-                let default_insert_text_mode = lsp_defaults.insert_text_mode.as_ref();
+        let Self::Lsp { lsp_completion, lsp_defaults, .. } = self else {
+            return None;
+        };
+        let Some(lsp_defaults) = lsp_defaults.as_ref().filter(|_| apply_defaults) else {
+            return Some(Cow::Borrowed(lsp_completion));
+        };
+        let mut completion_with_defaults = *lsp_completion.clone();
+        let default_commit_characters = lsp_defaults.commit_characters.as_ref();
+        let default_edit_range = lsp_defaults.edit_range.as_ref();
+        let default_insert_text_format = lsp_defaults.insert_text_format.as_ref();
+        let default_insert_text_mode = lsp_defaults.insert_text_mode.as_ref();
 
-                if default_commit_characters.is_some()
-                    || default_edit_range.is_some()
-                    || default_insert_text_format.is_some()
-                    || default_insert_text_mode.is_some()
-                {
-                    if completion_with_defaults.commit_characters.is_none() && default_commit_characters.is_some() {
-                        completion_with_defaults.commit_characters = default_commit_characters.cloned();
-                    }
-                    if completion_with_defaults.text_edit.is_none() {
-                        match default_edit_range {
-                            Some(lsp_types::CompletionListItemDefaultsEditRange::Range(range)) => {
-                                completion_with_defaults.text_edit =
-                                    Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
-                                        range: *range,
-                                        new_text: completion_with_defaults.label.clone(),
-                                    }));
-                            }
-                            Some(lsp_types::CompletionListItemDefaultsEditRange::InsertAndReplace {
-                                insert,
-                                replace,
-                            }) => {
-                                completion_with_defaults.text_edit = Some(
-                                    lsp_types::CompletionTextEdit::InsertAndReplace(lsp_types::InsertReplaceEdit {
-                                        new_text: completion_with_defaults.label.clone(),
-                                        insert: *insert,
-                                        replace: *replace,
-                                    }),
-                                );
-                            }
-                            None => {}
-                        }
-                    }
-                    if completion_with_defaults.insert_text_format.is_none() && default_insert_text_format.is_some() {
-                        completion_with_defaults.insert_text_format = default_insert_text_format.copied();
-                    }
-                    if completion_with_defaults.insert_text_mode.is_none() && default_insert_text_mode.is_some() {
-                        completion_with_defaults.insert_text_mode = default_insert_text_mode.copied();
-                    }
-                }
-                return Some(Cow::Owned(completion_with_defaults));
+        if default_commit_characters.is_some()
+            || default_edit_range.is_some()
+            || default_insert_text_format.is_some()
+            || default_insert_text_mode.is_some()
+        {
+            if completion_with_defaults.commit_characters.is_none() && default_commit_characters.is_some() {
+                completion_with_defaults.commit_characters = default_commit_characters.cloned();
             }
-            Some(Cow::Borrowed(lsp_completion))
-        } else {
-            None
+            if completion_with_defaults.text_edit.is_none() {
+                match default_edit_range {
+                    Some(lsp_types::CompletionListItemDefaultsEditRange::Range(range)) => {
+                        completion_with_defaults.text_edit =
+                            Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit {
+                                range: *range,
+                                new_text: completion_with_defaults.label.clone(),
+                            }));
+                    }
+                    Some(lsp_types::CompletionListItemDefaultsEditRange::InsertAndReplace { insert, replace }) => {
+                        completion_with_defaults.text_edit =
+                            Some(lsp_types::CompletionTextEdit::InsertAndReplace(lsp_types::InsertReplaceEdit {
+                                new_text: completion_with_defaults.label.clone(),
+                                insert: *insert,
+                                replace: *replace,
+                            }));
+                    }
+                    None => {}
+                }
+            }
+            if completion_with_defaults.insert_text_format.is_none() && default_insert_text_format.is_some() {
+                completion_with_defaults.insert_text_format = default_insert_text_format.copied();
+            }
+            if completion_with_defaults.insert_text_mode.is_none() && default_insert_text_mode.is_some() {
+                completion_with_defaults.insert_text_mode = default_insert_text_mode.copied();
+            }
         }
+        Some(Cow::Owned(completion_with_defaults))
     }
 }
 

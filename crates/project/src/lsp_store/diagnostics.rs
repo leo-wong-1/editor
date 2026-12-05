@@ -233,23 +233,22 @@ pub(super) fn lsp_workspace_diagnostics_refresh(
                         log::error!("Server closed a workspace diagnostics pull request");
                         continue 'request;
                     }
+                    ConnectionResult::Result(Err(e)) if lsp_pull_cancelled_with_retrigger(&e) => {
+                        attempts = 0;
+                    }
                     ConnectionResult::Result(Err(e)) => {
-                        if lsp_pull_cancelled_with_retrigger(&e) {
-                            attempts = 0;
+                        if should_log_lsp_response_error(&e) {
+                            log::error!("Error during workspace diagnostics pull: {e:#}");
                         } else {
-                            if should_log_lsp_response_error(&e) {
-                                log::error!("Error during workspace diagnostics pull: {e:#}");
-                            } else {
-                                log::debug!("Workspace diagnostics pull denied: {e:#}");
-                            }
-                            for tx in completion_txs.drain(..) {
-                                tx.send(false).ok();
-                            }
-                            if refresh_requested {
-                                continue 'request;
-                            }
-                            break 'request;
+                            log::debug!("Workspace diagnostics pull denied: {e:#}");
                         }
+                        for tx in completion_txs.drain(..) {
+                            tx.send(false).ok();
+                        }
+                        if refresh_requested {
+                            continue 'request;
+                        }
+                        break 'request;
                     }
                     ConnectionResult::Result(Ok(pulled_diagnostics)) => {
                         attempts = 0;
@@ -1134,36 +1133,34 @@ impl LspStore {
                         registration_id: registration_id.cloned(),
                     },
                 });
-                if let Some(infos) = &diagnostic.related_information {
-                    for info in infos {
-                        if info.location.uri == lsp_diagnostics.uri && !info.message.is_empty() {
-                            let range = range_from_lsp(info.location.range);
-                            diagnostics.push(DiagnosticEntry {
-                                range,
-                                related_information: None,
-                                diagnostic: Diagnostic {
-                                    source: diagnostic.source.clone(),
-                                    source_kind,
-                                    code: diagnostic.code.clone(),
-                                    code_description: diagnostic.code_description.as_ref().and_then(|d| d.href.clone()),
-                                    severity: DiagnosticSeverity::INFORMATION,
-                                    message: DiagnosticMessage::plain_with_adapter_markdown(
-                                        info.message.trim(),
-                                        adapter
-                                            .as_ref()
-                                            .and_then(|adapter| adapter.diagnostic_message_to_markdown(&info.message))
-                                            .map(SharedString::from),
-                                    ),
-                                    group_id,
-                                    is_primary: false,
-                                    is_disk_based,
-                                    is_unnecessary: false,
-                                    underline: true,
-                                    data: diagnostic.data.clone(),
-                                    registration_id: registration_id.cloned(),
-                                },
-                            });
-                        }
+                for info in diagnostic.related_information.iter().flatten() {
+                    if info.location.uri == lsp_diagnostics.uri && !info.message.is_empty() {
+                        let range = range_from_lsp(info.location.range);
+                        diagnostics.push(DiagnosticEntry {
+                            range,
+                            related_information: None,
+                            diagnostic: Diagnostic {
+                                source: diagnostic.source.clone(),
+                                source_kind,
+                                code: diagnostic.code.clone(),
+                                code_description: diagnostic.code_description.as_ref().and_then(|d| d.href.clone()),
+                                severity: DiagnosticSeverity::INFORMATION,
+                                message: DiagnosticMessage::plain_with_adapter_markdown(
+                                    info.message.trim(),
+                                    adapter
+                                        .as_ref()
+                                        .and_then(|adapter| adapter.diagnostic_message_to_markdown(&info.message))
+                                        .map(SharedString::from),
+                                ),
+                                group_id,
+                                is_primary: false,
+                                is_disk_based,
+                                is_unnecessary: false,
+                                underline: true,
+                                data: diagnostic.data.clone(),
+                                registration_id: registration_id.cloned(),
+                            },
+                        });
                     }
                 }
             }

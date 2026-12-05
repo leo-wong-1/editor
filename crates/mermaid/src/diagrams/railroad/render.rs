@@ -492,35 +492,35 @@ fn place(
                     let ky = y + offset;
                     let kx = x + 2.0 * arc + (inner - current.width) / 2.0;
                     let last = i + 1 == kids.len();
-                    if i == 0 {
-                        drawing.line(x, y, kx);
-                        drawing.line(kx + current.width, y, right);
-                    } else {
-                        let t = &mut drawing.track;
-                        if last {
-                            push_move(t, x, y);
-                            t.push_str(&turns.east_to_south);
-                            push_step(t, 'V', ky - arc);
-                        } else {
-                            push_move(t, rail_in, ky - arc);
-                        }
-                        t.push_str(&turns.south_to_east);
-                        if kx > rail_in + arc {
-                            push_step(t, 'H', kx);
-                        }
-                        push_move(t, kx + current.width, ky);
-                        if kx > rail_in + arc {
-                            push_step(t, 'H', rail_out - arc);
-                        }
-                        t.push_str(&turns.east_to_north);
-                        if last {
-                            push_step(t, 'V', y + arc);
-                            t.push_str(&turns.north_to_east);
-                        }
-                    }
                     stack.push(kid);
                     at.push(ky);
                     at.push(kx);
+                    if i == 0 {
+                        drawing.line(x, y, kx);
+                        drawing.line(kx + current.width, y, right);
+                        continue;
+                    }
+                    let t = &mut drawing.track;
+                    if last {
+                        push_move(t, x, y);
+                        t.push_str(&turns.east_to_south);
+                        push_step(t, 'V', ky - arc);
+                    } else {
+                        push_move(t, rail_in, ky - arc);
+                    }
+                    t.push_str(&turns.south_to_east);
+                    if kx > rail_in + arc {
+                        push_step(t, 'H', kx);
+                    }
+                    push_move(t, kx + current.width, ky);
+                    if kx > rail_in + arc {
+                        push_step(t, 'H', rail_out - arc);
+                    }
+                    t.push_str(&turns.east_to_north);
+                    if last {
+                        push_step(t, 'V', y + arc);
+                        t.push_str(&turns.north_to_east);
+                    }
                 }
                 // Reversed, so that the branches come off the stack top to bottom.
                 reverse(&mut stack, from);

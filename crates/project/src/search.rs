@@ -379,19 +379,20 @@ impl SearchQuery {
                         yield_now().await;
                     }
 
-                    if let result::Result::Ok(mat) = mat {
-                        let should_push = if *one_match_per_line {
-                            // ensure that only one match per line is returned.
-                            let pos = buffer.offset_to_point(mat.start());
-                            seen_lines.insert(pos.row)
-                        } else {
-                            true
-                        };
-                        if should_push {
-                            matches.push(mat.start()..mat.end());
-                            if matches.len() >= max_matches {
-                                break;
-                            }
+                    let result::Result::Ok(mat) = mat else {
+                        continue;
+                    };
+                    let should_push = if *one_match_per_line {
+                        // ensure that only one match per line is returned.
+                        let pos = buffer.offset_to_point(mat.start());
+                        seen_lines.insert(pos.row)
+                    } else {
+                        true
+                    };
+                    if should_push {
+                        matches.push(mat.start()..mat.end());
+                        if matches.len() >= max_matches {
+                            break;
                         }
                     }
                 }

@@ -3610,26 +3610,27 @@ impl BackgroundScanner {
                     {
                         log::trace!("updating ancestor git repository");
                         state.snapshot.ignores_by_parent_abs_path.extend(ignores);
-                        if let Some((ancestor_dot_git, work_directory)) = repo {
-                            if let Some(exclude) = exclude {
-                                let work_directory_abs_path = state.snapshot.work_directory_abs_path(&work_directory);
+                        let Some((ancestor_dot_git, work_directory)) = repo else {
+                            continue;
+                        };
+                        if let Some(exclude) = exclude {
+                            let work_directory_abs_path = state.snapshot.work_directory_abs_path(&work_directory);
 
-                                state
-                                    .snapshot
-                                    .repo_exclude_by_work_dir_abs_path
-                                    .insert(work_directory_abs_path.into(), (exclude, false));
-                            }
-                            let result = state
-                                .insert_git_repository_for_path(
-                                    work_directory,
-                                    ancestor_dot_git.into(),
-                                    self.fs.as_ref(),
-                                    self.watcher.as_ref(),
-                                )
-                                .await;
-                            if let Err(error) = result {
-                                log::error!("{error:#}");
-                            }
+                            state
+                                .snapshot
+                                .repo_exclude_by_work_dir_abs_path
+                                .insert(work_directory_abs_path.into(), (exclude, false));
+                        }
+                        let result = state
+                            .insert_git_repository_for_path(
+                                work_directory,
+                                ancestor_dot_git.into(),
+                                self.fs.as_ref(),
+                                self.watcher.as_ref(),
+                            )
+                            .await;
+                        if let Err(error) = result {
+                            log::error!("{error:#}");
                         }
                     }
                 }
@@ -4165,7 +4166,7 @@ fn build_diff(
 
     let mut old_paths = old_snapshot.entries_by_path.cursor::<PathKey>(());
     let mut new_paths = new_snapshot.entries_by_path.cursor::<PathKey>(());
-    let mut last_newly_loaded_dir_path = None;
+    let mut last_newly_loaded_dir_path: Option<&Arc<RelPath>> = None;
     old_paths.next();
     new_paths.next();
     for event_root in event_roots {
@@ -4177,61 +4178,12 @@ fn build_diff(
             new_paths.seek_forward(&path, Bias::Left);
         }
         loop {
-            match (old_paths.item(), new_paths.item()) {
-                (Some(old_entry), Some(new_entry)) => {
-                    if old_entry.path > path.0
-                        && new_entry.path > path.0
-                        && !old_entry.path.starts_with(&path.0)
-                        && !new_entry.path.starts_with(&path.0)
-                    {
-                        break;
-                    }
-
-                    match Ord::cmp(&old_entry.path, &new_entry.path) {
-                        Ordering::Less => {
-                            changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
-                            old_paths.next();
-                        }
-                        Ordering::Equal => {
-                            if phase == EventsReceivedDuringInitialScan {
-                                if old_entry.id != new_entry.id {
-                                    changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
-                                }
-                                // Before full initialization, we can't tell added from updated.
-                                changes.push((Arc::clone(&new_entry.path), new_entry.id, AddedOrUpdated));
-                            } else if old_entry.id != new_entry.id {
-                                changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
-                                changes.push((Arc::clone(&new_entry.path), new_entry.id, Added));
-                            } else if old_entry != new_entry {
-                                if old_entry.kind.is_unloaded() {
-                                    last_newly_loaded_dir_path = Some(&new_entry.path);
-                                    changes.push((Arc::clone(&new_entry.path), new_entry.id, Loaded));
-                                } else {
-                                    changes.push((Arc::clone(&new_entry.path), new_entry.id, Updated));
-                                }
-                            } else if event_root.was_rescanned {
-                                changes.push((Arc::clone(&new_entry.path), new_entry.id, Updated));
-                            }
-                            old_paths.next();
-                            new_paths.next();
-                        }
-                        Ordering::Greater => {
-                            let is_newly_loaded = phase == InitialScan
-                                || last_newly_loaded_dir_path
-                                    .as_ref()
-                                    .is_some_and(|dir| new_entry.path.starts_with(dir));
-                            changes.push((
-                                Arc::clone(&new_entry.path),
-                                new_entry.id,
-                                if is_newly_loaded { Loaded } else { Added },
-                            ));
-                            new_paths.next();
-                        }
-                    }
-                }
+            let (old_entry, new_entry) = match (old_paths.item(), new_paths.item()) {
+                (Some(old_entry), Some(new_entry)) => (old_entry, new_entry),
                 (Some(old_entry), None) => {
                     changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
                     old_paths.next();
+                    continue;
                 }
                 (None, Some(new_entry)) => {
                     let is_newly_loaded = phase == InitialScan
@@ -4242,8 +4194,52 @@ fn build_diff(
                         if is_newly_loaded { Loaded } else { Added },
                     ));
                     new_paths.next();
+                    continue;
                 }
                 (None, None) => break,
+            };
+            if old_entry.path > path.0
+                && new_entry.path > path.0
+                && !old_entry.path.starts_with(&path.0)
+                && !new_entry.path.starts_with(&path.0)
+            {
+                break;
+            }
+
+            match Ord::cmp(&old_entry.path, &new_entry.path) {
+                Ordering::Less => {
+                    changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
+                    old_paths.next();
+                }
+                Ordering::Equal => {
+                    if phase == EventsReceivedDuringInitialScan && old_entry.id != new_entry.id {
+                        changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
+                    }
+                    if phase == EventsReceivedDuringInitialScan {
+                        // Before full initialization, we can't tell added from updated.
+                        changes.push((Arc::clone(&new_entry.path), new_entry.id, AddedOrUpdated));
+                    } else if old_entry.id != new_entry.id {
+                        changes.push((Arc::clone(&old_entry.path), old_entry.id, Removed));
+                        changes.push((Arc::clone(&new_entry.path), new_entry.id, Added));
+                    } else if old_entry != new_entry && old_entry.kind.is_unloaded() {
+                        last_newly_loaded_dir_path = Some(&new_entry.path);
+                        changes.push((Arc::clone(&new_entry.path), new_entry.id, Loaded));
+                    } else if old_entry != new_entry || event_root.was_rescanned {
+                        changes.push((Arc::clone(&new_entry.path), new_entry.id, Updated));
+                    }
+                    old_paths.next();
+                    new_paths.next();
+                }
+                Ordering::Greater => {
+                    let is_newly_loaded = phase == InitialScan
+                        || last_newly_loaded_dir_path.as_ref().is_some_and(|dir| new_entry.path.starts_with(dir));
+                    changes.push((
+                        Arc::clone(&new_entry.path),
+                        new_entry.id,
+                        if is_newly_loaded { Loaded } else { Added },
+                    ));
+                    new_paths.next();
+                }
             }
         }
     }

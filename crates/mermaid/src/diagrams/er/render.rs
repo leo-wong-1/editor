@@ -240,11 +240,7 @@ fn strip_default(classes: &str) -> &str {
 }
 
 /// Draws an ER diagram.
-#[expect(
-    clippy::many_single_char_names,
-    clippy::too_many_lines,
-    reason = "mirrors Pele's draw, one pass per drawing stage"
-)]
+#[expect(clippy::many_single_char_names, reason = "mirrors Pele's draw, one pass per drawing stage")]
 pub(crate) fn render(db: &ErDb, config: &Value, options: &Options) -> Rendered {
     let graph = graph::build(db);
     let size = options.font_size;
@@ -373,49 +369,7 @@ pub(crate) fn render(db: &ErDb, config: &Value, options: &Options) -> Rendered {
                 view.w = (view.label.width + 2.0 * BOX_PAD_X).max(min_w);
                 view.h = (name_h + 2.0 * BOX_PAD_Y).max(if below { 0.0 } else { bands + 8.0 });
             } else {
-                let row_line = js_round(row_size * 1.5);
-                let mut widths = [0.0_f64; 4];
-                for attribute in node.attributes {
-                    let keys = attribute.keys.join(", ");
-                    let cells = [
-                        layout_label(Some(&cell_text(&attribute.r#type)), true, row_size, NO_WRAP, base, None),
-                        layout_label(Some(&cell_text(&attribute.name)), true, row_size, NO_WRAP, base, None),
-                        layout_label(Some(&keys), false, key_size, NO_WRAP, base, None),
-                        layout_label(Some(&cell_text(&attribute.comment)), true, row_size, COMMENT_WRAP, base, None),
-                    ];
-                    let mut h = row_line;
-                    for (cell, width) in cells.iter().zip(widths.iter_mut()) {
-                        if cell.width > *width {
-                            *width = cell.width;
-                        }
-                        if cell.height > h {
-                            h = cell.height;
-                        }
-                    }
-                    view.rows.push(Row { cells, h: h + ROW_PAD });
-                    view.h += h + ROW_PAD;
-                }
-                let mut columns = 0_usize;
-                let mut inner = 0.0;
-                for &w in &widths {
-                    if w == 0.0 {
-                        continue;
-                    }
-                    inner += w + if columns > 0 { CELL_GAP } else { 0.0 };
-                    columns += 1;
-                }
-                view.w = (inner + 2.0 * CELL_PAD_X).max(view.label.width + 2.0 * BOX_PAD_X).max(min_w);
-                // A box wider than its table shares the spare width between the columns.
-                let spare = if columns > 0 { (view.w - inner - 2.0 * CELL_PAD_X) / to_f64(columns) } else { 0.0 };
-                let mut x = CELL_PAD_X;
-                for &w in &widths {
-                    view.cols.push(x);
-                    if w > 0.0 {
-                        x += w + spare + CELL_GAP;
-                    }
-                }
-                view.head_h = name_h + 2.0 * HEAD_PAD_Y;
-                view.h += view.head_h;
+                layout_table(&mut view, base, name_h, min_w);
             }
             // The layout keeps a node centered in its box, so room for loops is added on both
             // sides.
@@ -564,30 +518,7 @@ pub(crate) fn render(db: &ErDb, config: &Value, options: &Options) -> Rendered {
             let count = view.rows.len();
             for (r, row) in view.rows.iter().enumerate() {
                 if r % 2 == 0 {
-                    let mut span = String::from("x=\"");
-                    push_num(&mut span, x0);
-                    span.push_str("\" width=\"");
-                    push_num(&mut span, w);
-                    span.push('"');
-                    stripes.push_str("<rect ");
-                    stripes.push_str(&span);
-                    stripes.push_str(" y=\"");
-                    push_num(&mut stripes, y);
-                    stripes.push_str("\" height=\"");
-                    push_num(&mut stripes, row.h);
-                    if r == count - 1 {
-                        // The last row follows the box's rounded bottom corners: a rounded rect,
-                        // squared off on top.
-                        stripes.push_str("\" rx=\"");
-                        stripes.push_str(RADIUS);
-                        stripes.push_str("\"/><rect ");
-                        stripes.push_str(&span);
-                        stripes.push_str(" y=\"");
-                        push_num(&mut stripes, y);
-                        stripes.push_str("\" height=\"");
-                        push_num(&mut stripes, row.h / 2.0);
-                    }
-                    stripes.push_str("\"/>");
+                    push_stripe(&mut stripes, x0, w, y, row.h, r == count - 1);
                 }
                 let baseline = y + ROW_PAD / 2.0 + row_line / 2.0 + view.row_size * 0.35;
                 let [r#type, attribute, keys, comment] = &row.cells;
@@ -834,6 +765,82 @@ pub(crate) fn render(db: &ErDb, config: &Value, options: &Options) -> Rendered {
     Rendered { height, svg, width }
 }
 
+/// Lays out the attribute table of an entity box: its rows, columns and size.
+fn layout_table(view: &mut NodeView<'_>, base: u8, name_h: f64, min_w: f64) {
+    let (row_size, key_size) = (view.row_size, view.key_size);
+    let row_line = js_round(row_size * 1.5);
+    let mut widths = [0.0_f64; 4];
+    for attribute in view.node.attributes {
+        let keys = attribute.keys.join(", ");
+        let cells = [
+            layout_label(Some(&cell_text(&attribute.r#type)), true, row_size, NO_WRAP, base, None),
+            layout_label(Some(&cell_text(&attribute.name)), true, row_size, NO_WRAP, base, None),
+            layout_label(Some(&keys), false, key_size, NO_WRAP, base, None),
+            layout_label(Some(&cell_text(&attribute.comment)), true, row_size, COMMENT_WRAP, base, None),
+        ];
+        let mut h = row_line;
+        for (cell, width) in cells.iter().zip(widths.iter_mut()) {
+            if cell.width > *width {
+                *width = cell.width;
+            }
+            if cell.height > h {
+                h = cell.height;
+            }
+        }
+        view.rows.push(Row { cells, h: h + ROW_PAD });
+        view.h += h + ROW_PAD;
+    }
+    let mut columns = 0_usize;
+    let mut inner = 0.0;
+    for &w in &widths {
+        if w == 0.0 {
+            continue;
+        }
+        inner += w + if columns > 0 { CELL_GAP } else { 0.0 };
+        columns += 1;
+    }
+    view.w = (inner + 2.0 * CELL_PAD_X).max(view.label.width + 2.0 * BOX_PAD_X).max(min_w);
+    // A box wider than its table shares the spare width between the columns.
+    let spare = if columns > 0 { (view.w - inner - 2.0 * CELL_PAD_X) / to_f64(columns) } else { 0.0 };
+    let mut x = CELL_PAD_X;
+    for &w in &widths {
+        view.cols.push(x);
+        if w > 0.0 {
+            x += w + spare + CELL_GAP;
+        }
+    }
+    view.head_h = name_h + 2.0 * HEAD_PAD_Y;
+    view.h += view.head_h;
+}
+
+/// Appends the shading of an attribute row spanning `x0` to `x0 + w` and `y` to `y + h`.
+fn push_stripe(stripes: &mut String, x0: f64, w: f64, y: f64, h: f64, last: bool) {
+    let mut span = String::from("x=\"");
+    push_num(&mut span, x0);
+    span.push_str("\" width=\"");
+    push_num(&mut span, w);
+    span.push('"');
+    stripes.push_str("<rect ");
+    stripes.push_str(&span);
+    stripes.push_str(" y=\"");
+    push_num(stripes, y);
+    stripes.push_str("\" height=\"");
+    push_num(stripes, h);
+    if last {
+        // The last row follows the box's rounded bottom corners: a rounded rect,
+        // squared off on top.
+        stripes.push_str("\" rx=\"");
+        stripes.push_str(RADIUS);
+        stripes.push_str("\"/><rect ");
+        stripes.push_str(&span);
+        stripes.push_str(" y=\"");
+        push_num(stripes, y);
+        stripes.push_str("\" height=\"");
+        push_num(stripes, h / 2.0);
+    }
+    stripes.push_str("\"/>");
+}
+
 /// Drops the middle points of straight runs.
 fn straighten(route: &[f64]) -> Vec<f64> {
     let mut out: Vec<f64> = route.iter().take(3).copied().collect();
@@ -954,4 +961,23 @@ fn inset(route: &mut [f64], at: usize, view: &NodeView<'_>, c: &CNode) {
 /// JavaScript's `Math.sign`: zero for zero.
 fn js_sign(value: f64) -> f64 {
     if value == 0.0 || value.is_nan() { value } else { value.signum() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn push_stripe_rounds_only_the_last_row() {
+        let mut out = String::new();
+        push_stripe(&mut out, 1.0, 10.0, 2.0, 8.0, false);
+        assert_eq!(out, "<rect x=\"1\" width=\"10\" y=\"2\" height=\"8\"/>");
+
+        let mut out = String::new();
+        push_stripe(&mut out, 1.0, 10.0, 2.0, 8.0, true);
+        assert_eq!(
+            out,
+            "<rect x=\"1\" width=\"10\" y=\"2\" height=\"8\" rx=\"var(--_r)\"/><rect x=\"1\" width=\"10\" y=\"2\" height=\"4\"/>"
+        );
+    }
 }

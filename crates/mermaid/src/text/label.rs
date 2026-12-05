@@ -407,29 +407,29 @@ fn inline(
     let mut text = String::new();
     let mut i = 0;
     while let Some(ch) = source.get(i..).and_then(|rest| rest.chars().next()) {
-        if ch == '<' {
-            if let Some((len, tag)) = match_tag(source.get(i..).unwrap_or("")) {
-                let closing = bytes.get(i + 1) == Some(&b'/');
-                let bit = tag_style(tag).unwrap_or(0);
-                if bit & (SUB | SUP) != 0 {
-                    push_icons(line, &text, style | open.shift(), icons);
-                    text.clear();
-                    let at = open.shifts.iter().rposition(|&shift| shift == bit);
-                    if !closing {
-                        open.shifts.push(bit);
-                    } else if let Some(at) = at {
-                        open.shifts.remove(at);
-                    }
-                } else if bit != 0 {
-                    push_icons(line, &text, style | open.shift(), icons);
-                    text.clear();
-                    open.style = if closing { (open.style & !bit) | (base & bit) } else { open.style | bit };
-                    style = if closing { (style & !bit) | (base & bit) } else { style | bit };
+        if ch == '<'
+            && let Some((len, tag)) = match_tag(source.get(i..).unwrap_or(""))
+        {
+            let closing = bytes.get(i + 1) == Some(&b'/');
+            let bit = tag_style(tag).unwrap_or(0);
+            if bit & (SUB | SUP) != 0 {
+                push_icons(line, &text, style | open.shift(), icons);
+                text.clear();
+                let at = open.shifts.iter().rposition(|&shift| shift == bit);
+                if !closing {
+                    open.shifts.push(bit);
+                } else if let Some(at) = at {
+                    open.shifts.remove(at);
                 }
-                if bit != 0 || is_html_tag(tag) {
-                    i += len;
-                    continue;
-                }
+            } else if bit != 0 {
+                push_icons(line, &text, style | open.shift(), icons);
+                text.clear();
+                open.style = if closing { (open.style & !bit) | (base & bit) } else { open.style | bit };
+                style = if closing { (style & !bit) | (base & bit) } else { style | bit };
+            }
+            if bit != 0 || is_html_tag(tag) {
+                i += len;
+                continue;
             }
         } else if markdown && (ch == '*' || ch == '_') {
             let double = bytes.get(i + 1) == Some(&(ch as u8));

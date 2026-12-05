@@ -386,260 +386,255 @@ impl FoldMap {
                 self.snapshot.version += 1;
             }
             self.snapshot.inlay_snapshot = inlay_snapshot;
-            Vec::new()
-        } else {
-            let mut inlay_edits_iter = inlay_edits.iter().cloned().peekable();
+            return Vec::new();
+        }
 
-            let mut new_transforms = SumTree::<Transform>::default();
-            let mut cursor = self.snapshot.transforms.cursor::<InlayOffset>(());
-            cursor.seek(&InlayOffset(MultiBufferOffset(0)), Bias::Right);
+        let mut inlay_edits_iter = inlay_edits.iter().cloned().peekable();
 
-            while let Some(mut edit) = inlay_edits_iter.next() {
-                if let Some(item) = cursor.item()
-                    && !item.is_fold()
-                {
-                    new_transforms.update_last(
-                        |transform| {
-                            if !transform.is_fold() {
-                                transform.summary.add_summary(&item.summary, ());
-                                cursor.next();
-                            }
+        let mut new_transforms = SumTree::<Transform>::default();
+        let mut cursor = self.snapshot.transforms.cursor::<InlayOffset>(());
+        cursor.seek(&InlayOffset(MultiBufferOffset(0)), Bias::Right);
+
+        while let Some(mut edit) = inlay_edits_iter.next() {
+            if let Some(item) = cursor.item()
+                && !item.is_fold()
+            {
+                new_transforms.update_last(
+                    |transform| {
+                        if !transform.is_fold() {
+                            transform.summary.add_summary(&item.summary, ());
+                            cursor.next();
+                        }
+                    },
+                    (),
+                );
+            }
+            new_transforms.append(cursor.slice(&edit.old.start, Bias::Left), ());
+            edit.new.start -= edit.old.start - *cursor.start();
+            edit.old.start = *cursor.start();
+
+            cursor.seek(&edit.old.end, Bias::Right);
+            cursor.next();
+
+            let mut delta = edit.new_len().cast_signed() - edit.old_len().cast_signed();
+            loop {
+                edit.old.end = *cursor.start();
+
+                if let Some(next_edit) = inlay_edits_iter.peek() {
+                    if next_edit.old.start > edit.old.end {
+                        break;
+                    }
+
+                    let next_edit = inlay_edits_iter.next().expect("peeked edit");
+                    delta += next_edit.new_len().cast_signed() - next_edit.old_len().cast_signed();
+
+                    if next_edit.old.end >= edit.old.end {
+                        edit.old.end = next_edit.old.end;
+                        cursor.seek(&edit.old.end, Bias::Right);
+                        cursor.next();
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            edit.new.end =
+                InlayOffset(MultiBufferOffset(((edit.new.start + edit.old_len()).0.0.cast_signed() + delta) as usize));
+
+            let mut folds_cursor = self.snapshot.folds.cursor::<FoldRange>(&inlay_snapshot.buffer);
+            folds_cursor.seek(&inlay_snapshot.to_buffer_offset(edit.new.start), Bias::Left);
+
+            let mut folds = iter::from_fn({
+                let inlay_snapshot = &inlay_snapshot;
+                move || {
+                    let item = folds_cursor.item().map(|fold| {
+                        let buffer_start = fold.range.start.to_offset(&inlay_snapshot.buffer);
+                        let buffer_end = fold.range.end.to_offset(&inlay_snapshot.buffer);
+                        (
+                            fold.clone(),
+                            inlay_snapshot.to_inlay_offset(buffer_start)..inlay_snapshot.to_inlay_offset(buffer_end),
+                        )
+                    });
+                    folds_cursor.next();
+                    item
+                }
+            })
+            .peekable();
+
+            while folds.peek().is_some_and(|(_, fold_range)| fold_range.start < edit.new.end) {
+                let (fold, mut fold_range) = folds.next().expect("peeked fold");
+                let sum = new_transforms.summary();
+
+                assert!(fold_range.start.0 >= sum.input.len);
+
+                while folds.peek().is_some_and(|(next_fold, next_fold_range)| {
+                    next_fold_range.start < fold_range.end
+                        || (next_fold_range.start == fold_range.end
+                            && fold.placeholder.merge_adjacent
+                            && next_fold.placeholder.merge_adjacent)
+                }) {
+                    let (_, next_fold_range) = folds.next().expect("peeked fold");
+                    if next_fold_range.end > fold_range.end {
+                        fold_range.end = next_fold_range.end;
+                    }
+                }
+
+                if fold_range.start.0 > sum.input.len {
+                    let text_summary =
+                        inlay_snapshot.text_summary_for_range(InlayOffset(sum.input.len)..fold_range.start);
+                    push_isomorphic(&mut new_transforms, text_summary);
+                }
+
+                if fold_range.end > fold_range.start {
+                    const ELLIPSIS: &str = "⋯";
+
+                    let placeholder_text: SharedString =
+                        fold.placeholder.collapsed_text.clone().unwrap_or_else(|| ELLIPSIS.into());
+                    let chars_bitmap = placeholder_text
+                        .char_indices()
+                        .fold(0_u128, |bitmap, (idx, _)| bitmap | 1_u128.unbounded_shl(idx as u32));
+
+                    let fold_id = fold.id;
+                    new_transforms.push(
+                        Transform {
+                            summary: TransformSummary {
+                                output: MBTextSummary::from(placeholder_text.as_ref()),
+                                input: inlay_snapshot.text_summary_for_range(fold_range),
+                            },
+                            placeholder: Some(TransformPlaceholder {
+                                text: placeholder_text,
+                                chars: chars_bitmap,
+                                renderer: ChunkRenderer {
+                                    id: ChunkRendererId::Fold(fold.id),
+                                    render: Arc::new(move |cx| {
+                                        (fold.placeholder.render)(fold_id, fold.range.0.clone(), cx.context)
+                                    }),
+                                    constrain_width: fold.placeholder.constrain_width,
+                                    measured_width: self.snapshot.fold_width(fold_id),
+                                },
+                            }),
                         },
                         (),
                     );
                 }
-                new_transforms.append(cursor.slice(&edit.old.start, Bias::Left), ());
-                edit.new.start -= edit.old.start - *cursor.start();
-                edit.old.start = *cursor.start();
-
-                cursor.seek(&edit.old.end, Bias::Right);
-                cursor.next();
-
-                let mut delta = edit.new_len().cast_signed() - edit.old_len().cast_signed();
-                loop {
-                    edit.old.end = *cursor.start();
-
-                    if let Some(next_edit) = inlay_edits_iter.peek() {
-                        if next_edit.old.start > edit.old.end {
-                            break;
-                        }
-
-                        let next_edit = inlay_edits_iter.next().expect("peeked edit");
-                        delta += next_edit.new_len().cast_signed() - next_edit.old_len().cast_signed();
-
-                        if next_edit.old.end >= edit.old.end {
-                            edit.old.end = next_edit.old.end;
-                            cursor.seek(&edit.old.end, Bias::Right);
-                            cursor.next();
-                        }
-                    } else {
-                        break;
-                    }
-                }
-
-                edit.new.end = InlayOffset(MultiBufferOffset(
-                    ((edit.new.start + edit.old_len()).0.0.cast_signed() + delta) as usize,
-                ));
-
-                let mut folds_cursor = self.snapshot.folds.cursor::<FoldRange>(&inlay_snapshot.buffer);
-                folds_cursor.seek(&inlay_snapshot.to_buffer_offset(edit.new.start), Bias::Left);
-
-                let mut folds = iter::from_fn({
-                    let inlay_snapshot = &inlay_snapshot;
-                    move || {
-                        let item = folds_cursor.item().map(|fold| {
-                            let buffer_start = fold.range.start.to_offset(&inlay_snapshot.buffer);
-                            let buffer_end = fold.range.end.to_offset(&inlay_snapshot.buffer);
-                            (
-                                fold.clone(),
-                                inlay_snapshot.to_inlay_offset(buffer_start)
-                                    ..inlay_snapshot.to_inlay_offset(buffer_end),
-                            )
-                        });
-                        folds_cursor.next();
-                        item
-                    }
-                })
-                .peekable();
-
-                while folds.peek().is_some_and(|(_, fold_range)| fold_range.start < edit.new.end) {
-                    let (fold, mut fold_range) = folds.next().expect("peeked fold");
-                    let sum = new_transforms.summary();
-
-                    assert!(fold_range.start.0 >= sum.input.len);
-
-                    while folds.peek().is_some_and(|(next_fold, next_fold_range)| {
-                        next_fold_range.start < fold_range.end
-                            || (next_fold_range.start == fold_range.end
-                                && fold.placeholder.merge_adjacent
-                                && next_fold.placeholder.merge_adjacent)
-                    }) {
-                        let (_, next_fold_range) = folds.next().expect("peeked fold");
-                        if next_fold_range.end > fold_range.end {
-                            fold_range.end = next_fold_range.end;
-                        }
-                    }
-
-                    if fold_range.start.0 > sum.input.len {
-                        let text_summary =
-                            inlay_snapshot.text_summary_for_range(InlayOffset(sum.input.len)..fold_range.start);
-                        push_isomorphic(&mut new_transforms, text_summary);
-                    }
-
-                    if fold_range.end > fold_range.start {
-                        const ELLIPSIS: &str = "⋯";
-
-                        let placeholder_text: SharedString =
-                            fold.placeholder.collapsed_text.clone().unwrap_or_else(|| ELLIPSIS.into());
-                        let chars_bitmap = placeholder_text
-                            .char_indices()
-                            .fold(0_u128, |bitmap, (idx, _)| bitmap | 1_u128.unbounded_shl(idx as u32));
-
-                        let fold_id = fold.id;
-                        new_transforms.push(
-                            Transform {
-                                summary: TransformSummary {
-                                    output: MBTextSummary::from(placeholder_text.as_ref()),
-                                    input: inlay_snapshot.text_summary_for_range(fold_range),
-                                },
-                                placeholder: Some(TransformPlaceholder {
-                                    text: placeholder_text,
-                                    chars: chars_bitmap,
-                                    renderer: ChunkRenderer {
-                                        id: ChunkRendererId::Fold(fold.id),
-                                        render: Arc::new(move |cx| {
-                                            (fold.placeholder.render)(fold_id, fold.range.0.clone(), cx.context)
-                                        }),
-                                        constrain_width: fold.placeholder.constrain_width,
-                                        measured_width: self.snapshot.fold_width(fold_id),
-                                    },
-                                }),
-                            },
-                            (),
-                        );
-                    }
-                }
-
-                let sum = new_transforms.summary();
-                if sum.input.len < edit.new.end.0 {
-                    let text_summary = inlay_snapshot.text_summary_for_range(InlayOffset(sum.input.len)..edit.new.end);
-                    push_isomorphic(&mut new_transforms, text_summary);
-                }
             }
 
-            new_transforms.append(cursor.suffix(), ());
-            if new_transforms.is_empty() {
-                let text_summary = inlay_snapshot.text_summary();
+            let sum = new_transforms.summary();
+            if sum.input.len < edit.new.end.0 {
+                let text_summary = inlay_snapshot.text_summary_for_range(InlayOffset(sum.input.len)..edit.new.end);
                 push_isomorphic(&mut new_transforms, text_summary);
             }
+        }
 
-            drop(cursor);
+        new_transforms.append(cursor.suffix(), ());
+        if new_transforms.is_empty() {
+            let text_summary = inlay_snapshot.text_summary();
+            push_isomorphic(&mut new_transforms, text_summary);
+        }
 
-            let mut fold_edits = Vec::with_capacity(inlay_edits.len());
-            {
-                let old_len = self.snapshot.inlay_snapshot.len();
-                let new_len = inlay_snapshot.len();
-                let mut old_transforms = self.snapshot.transforms.cursor::<Dimensions<InlayOffset, FoldOffset>>(());
-                let mut new_transforms = new_transforms.cursor::<Dimensions<InlayOffset, FoldOffset>>(());
+        drop(cursor);
 
-                let mut widened_edits = Vec::<InlayEdit>::with_capacity(inlay_edits.len());
-                let mut inlay_edits_iter = inlay_edits.into_iter().peekable();
-                while let Some(mut edit) = inlay_edits_iter.next() {
-                    let previous_edit = widened_edits.last();
-                    let mut merge_with_previous =
-                        previous_edit.is_some_and(|previous| previous.old.end >= edit.old.start);
-                    if !merge_with_previous {
-                        let mut limit = match previous_edit {
-                            Some(previous) => {
-                                (edit.old.start - previous.old.end).min(edit.new.start - previous.new.end)
-                            }
-                            None => edit.old.start.0.0.min(edit.new.start.0.0),
-                        };
-                        loop {
-                            old_transforms.seek(&edit.old.start, Bias::Left);
-                            new_transforms.seek(&edit.new.start, Bias::Left);
-                            let old_pull = if old_transforms.item().is_some_and(Transform::is_fold) {
-                                edit.old.start - old_transforms.start().0
-                            } else {
-                                0
-                            };
-                            let new_pull = if new_transforms.item().is_some_and(Transform::is_fold) {
-                                edit.new.start - new_transforms.start().0
-                            } else {
-                                0
-                            };
-                            let pull = old_pull.max(new_pull).min(limit);
-                            if pull == 0 {
-                                break;
-                            }
-                            edit.old.start -= pull;
-                            edit.new.start -= pull;
-                            limit -= pull;
-                        }
-                        merge_with_previous = previous_edit.is_some() && limit == 0;
-                    }
+        let mut fold_edits = Vec::with_capacity(inlay_edits.len());
+        {
+            let old_len = self.snapshot.inlay_snapshot.len();
+            let new_len = inlay_snapshot.len();
+            let mut old_transforms = self.snapshot.transforms.cursor::<Dimensions<InlayOffset, FoldOffset>>(());
+            let mut new_transforms = new_transforms.cursor::<Dimensions<InlayOffset, FoldOffset>>(());
 
-                    let mut limit = match inlay_edits_iter.peek() {
-                        Some(next) => (next.old.start - edit.old.end).min(next.new.start - edit.new.end),
-                        None => (old_len - edit.old.end).min(new_len - edit.new.end),
+            let mut widened_edits = Vec::<InlayEdit>::with_capacity(inlay_edits.len());
+            let mut inlay_edits_iter = inlay_edits.into_iter().peekable();
+            while let Some(mut edit) = inlay_edits_iter.next() {
+                let previous_edit = widened_edits.last();
+                let mut merge_with_previous = previous_edit.is_some_and(|previous| previous.old.end >= edit.old.start);
+                if !merge_with_previous {
+                    let mut limit = match previous_edit {
+                        Some(previous) => (edit.old.start - previous.old.end).min(edit.new.start - previous.new.end),
+                        None => edit.old.start.0.0.min(edit.new.start.0.0),
                     };
                     loop {
-                        old_transforms.seek_forward(&edit.old.end, Bias::Right);
-                        new_transforms.seek_forward(&edit.new.end, Bias::Right);
-                        let old_extension = if old_transforms.item().is_some_and(Transform::is_fold) {
-                            old_transforms.end().0 - edit.old.end
+                        old_transforms.seek(&edit.old.start, Bias::Left);
+                        new_transforms.seek(&edit.new.start, Bias::Left);
+                        let old_pull = if old_transforms.item().is_some_and(Transform::is_fold) {
+                            edit.old.start - old_transforms.start().0
                         } else {
                             0
                         };
-                        let new_extension = if new_transforms.item().is_some_and(Transform::is_fold) {
-                            new_transforms.end().0 - edit.new.end
+                        let new_pull = if new_transforms.item().is_some_and(Transform::is_fold) {
+                            edit.new.start - new_transforms.start().0
                         } else {
                             0
                         };
-                        let extension = old_extension.max(new_extension).min(limit);
-                        if extension == 0 {
+                        let pull = old_pull.max(new_pull).min(limit);
+                        if pull == 0 {
                             break;
                         }
-                        edit.old.end += extension;
-                        edit.new.end += extension;
-                        limit -= extension;
+                        edit.old.start -= pull;
+                        edit.new.start -= pull;
+                        limit -= pull;
                     }
-
-                    if merge_with_previous {
-                        if let Some(previous) = widened_edits.last_mut() {
-                            previous.old.end = edit.old.end;
-                            previous.new.end = edit.new.end;
-                        }
-                    } else {
-                        widened_edits.push(edit);
-                    }
+                    merge_with_previous = previous_edit.is_some() && limit == 0;
                 }
 
-                for edit in widened_edits {
-                    old_transforms.seek(&edit.old.start, Bias::Left);
-                    let old_start = old_transforms.start().1.0 + (edit.old.start - old_transforms.start().0);
+                let mut limit = match inlay_edits_iter.peek() {
+                    Some(next) => (next.old.start - edit.old.end).min(next.new.start - edit.new.end),
+                    None => (old_len - edit.old.end).min(new_len - edit.new.end),
+                };
+                loop {
                     old_transforms.seek_forward(&edit.old.end, Bias::Right);
-                    let old_end = old_transforms.start().1.0 + (edit.old.end - old_transforms.start().0);
-
-                    new_transforms.seek(&edit.new.start, Bias::Left);
-                    let new_start = new_transforms.start().1.0 + (edit.new.start - new_transforms.start().0);
                     new_transforms.seek_forward(&edit.new.end, Bias::Right);
-                    let new_end = new_transforms.start().1.0 + (edit.new.end - new_transforms.start().0);
-
-                    fold_edits.push(FoldEdit {
-                        old: FoldOffset(old_start)..FoldOffset(old_end),
-                        new: FoldOffset(new_start)..FoldOffset(new_end),
-                    });
+                    let old_extension = if old_transforms.item().is_some_and(Transform::is_fold) {
+                        old_transforms.end().0 - edit.old.end
+                    } else {
+                        0
+                    };
+                    let new_extension = if new_transforms.item().is_some_and(Transform::is_fold) {
+                        new_transforms.end().0 - edit.new.end
+                    } else {
+                        0
+                    };
+                    let extension = old_extension.max(new_extension).min(limit);
+                    if extension == 0 {
+                        break;
+                    }
+                    edit.old.end += extension;
+                    edit.new.end += extension;
+                    limit -= extension;
                 }
 
-                fold_edits = consolidate_edits(fold_edits);
+                if merge_with_previous {
+                    if let Some(previous) = widened_edits.last_mut() {
+                        previous.old.end = edit.old.end;
+                        previous.new.end = edit.new.end;
+                    }
+                } else {
+                    widened_edits.push(edit);
+                }
             }
 
-            self.snapshot.transforms = new_transforms;
-            self.snapshot.inlay_snapshot = inlay_snapshot;
-            self.snapshot.version += 1;
-            fold_edits
+            for edit in widened_edits {
+                old_transforms.seek(&edit.old.start, Bias::Left);
+                let old_start = old_transforms.start().1.0 + (edit.old.start - old_transforms.start().0);
+                old_transforms.seek_forward(&edit.old.end, Bias::Right);
+                let old_end = old_transforms.start().1.0 + (edit.old.end - old_transforms.start().0);
+
+                new_transforms.seek(&edit.new.start, Bias::Left);
+                let new_start = new_transforms.start().1.0 + (edit.new.start - new_transforms.start().0);
+                new_transforms.seek_forward(&edit.new.end, Bias::Right);
+                let new_end = new_transforms.start().1.0 + (edit.new.end - new_transforms.start().0);
+
+                fold_edits.push(FoldEdit {
+                    old: FoldOffset(old_start)..FoldOffset(old_end),
+                    new: FoldOffset(new_start)..FoldOffset(new_end),
+                });
+            }
+
+            fold_edits = consolidate_edits(fold_edits);
         }
+
+        self.snapshot.transforms = new_transforms;
+        self.snapshot.inlay_snapshot = inlay_snapshot;
+        self.snapshot.version += 1;
+        fold_edits
     }
 }
 

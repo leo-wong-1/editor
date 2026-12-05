@@ -456,19 +456,18 @@ impl PaneAxis {
                         return true;
                     }
                 }
-                Member::Pane(pane) => {
-                    if pane == old_pane {
-                        if direction.axis() == self.axis {
-                            if direction.increasing() {
-                                idx += 1;
-                            }
-                            self.insert_pane(idx, new_pane);
-                        } else {
-                            *member = Member::new_axis(old_pane.clone(), new_pane.clone(), direction);
+                Member::Pane(pane) if pane == old_pane => {
+                    if direction.axis() == self.axis {
+                        if direction.increasing() {
+                            idx += 1;
                         }
-                        return true;
+                        self.insert_pane(idx, new_pane);
+                    } else {
+                        *member = Member::new_axis(old_pane.clone(), new_pane.clone(), direction);
                     }
+                    return true;
                 }
+                Member::Pane(_) => {}
             }
         }
         false
@@ -1002,65 +1001,66 @@ mod element {
                     window.paint_quad(gpui::fill(card_bounds, overlay_background).corner_radii(crate::CARD_RADIUS));
                 }
 
-                if let Some(handle) = child.handle.as_mut() {
-                    let cursor_style = match self.axis {
-                        Axis::Vertical => CursorStyle::ResizeRow,
-                        Axis::Horizontal => CursorStyle::ResizeColumn,
-                    };
+                let Some(handle) = child.handle.as_mut() else {
+                    continue;
+                };
+                let cursor_style = match self.axis {
+                    Axis::Vertical => CursorStyle::ResizeRow,
+                    Axis::Horizontal => CursorStyle::ResizeColumn,
+                };
 
-                    if layout.dragged_handle.borrow().is_some_and(|dragged_ix| dragged_ix == ix) {
-                        window.set_window_cursor_style(cursor_style);
-                    } else {
-                        window.set_cursor_style(cursor_style, &handle.hitbox);
-                    }
-
-                    window.on_mouse_event({
-                        let dragged_handle = Rc::clone(&layout.dragged_handle);
-                        let flexes = Arc::clone(&self.flexes);
-                        let workspace = self.workspace.clone();
-                        let handle_hitbox = handle.hitbox.clone();
-                        move |e: &MouseDownEvent, phase, window, cx| {
-                            if phase.bubble() && handle_hitbox.is_hovered(window) {
-                                dragged_handle.replace(Some(ix));
-                                if e.click_count >= 2 {
-                                    let mut borrow = flexes.lock();
-                                    *borrow = vec![1.; borrow.len()];
-                                    if let Err(error) =
-                                        workspace.update(cx, |this, cx| this.serialize_workspace(window, cx))
-                                    {
-                                        log::error!("{error:#}");
-                                    }
-
-                                    window.refresh();
-                                }
-                                cx.stop_propagation();
-                            }
-                        }
-                    });
-                    window.on_mouse_event({
-                        let workspace = self.workspace.clone();
-                        let dragged_handle = Rc::clone(&layout.dragged_handle);
-                        let flexes = Arc::clone(&self.flexes);
-                        let child_bounds = child.bounds;
-                        let axis = self.axis;
-                        move |e: &MouseMoveEvent, phase, window, cx| {
-                            let dragged_handle = dragged_handle.borrow();
-                            if phase.bubble() && *dragged_handle == Some(ix) {
-                                Self::compute_resize(
-                                    &flexes,
-                                    e,
-                                    ix,
-                                    axis,
-                                    child_bounds.origin,
-                                    children_size(bounds.size, axis, len),
-                                    workspace.clone(),
-                                    window,
-                                    cx,
-                                );
-                            }
-                        }
-                    });
+                if layout.dragged_handle.borrow().is_some_and(|dragged_ix| dragged_ix == ix) {
+                    window.set_window_cursor_style(cursor_style);
+                } else {
+                    window.set_cursor_style(cursor_style, &handle.hitbox);
                 }
+
+                window.on_mouse_event({
+                    let dragged_handle = Rc::clone(&layout.dragged_handle);
+                    let flexes = Arc::clone(&self.flexes);
+                    let workspace = self.workspace.clone();
+                    let handle_hitbox = handle.hitbox.clone();
+                    move |e: &MouseDownEvent, phase, window, cx| {
+                        if phase.bubble() && handle_hitbox.is_hovered(window) {
+                            dragged_handle.replace(Some(ix));
+                            if e.click_count >= 2 {
+                                let mut borrow = flexes.lock();
+                                *borrow = vec![1.; borrow.len()];
+                                if let Err(error) =
+                                    workspace.update(cx, |this, cx| this.serialize_workspace(window, cx))
+                                {
+                                    log::error!("{error:#}");
+                                }
+
+                                window.refresh();
+                            }
+                            cx.stop_propagation();
+                        }
+                    }
+                });
+                window.on_mouse_event({
+                    let workspace = self.workspace.clone();
+                    let dragged_handle = Rc::clone(&layout.dragged_handle);
+                    let flexes = Arc::clone(&self.flexes);
+                    let child_bounds = child.bounds;
+                    let axis = self.axis;
+                    move |e: &MouseMoveEvent, phase, window, cx| {
+                        let dragged_handle = dragged_handle.borrow();
+                        if phase.bubble() && *dragged_handle == Some(ix) {
+                            Self::compute_resize(
+                                &flexes,
+                                e,
+                                ix,
+                                axis,
+                                child_bounds.origin,
+                                children_size(bounds.size, axis, len),
+                                workspace.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                });
             }
 
             window.on_mouse_event({

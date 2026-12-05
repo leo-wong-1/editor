@@ -1306,6 +1306,14 @@ mod tests {
     }
 
     #[test]
+    fn filter_cursor_visits_only_matching_items() {
+        let tree = SumTree::from_iter(0..100_u8, ());
+        let matches = tree.filter::<_, u8>((), |summary| summary.max >= 60).copied().collect::<Vec<_>>();
+        assert_eq!(matches, (60..100).collect::<Vec<_>>());
+        assert_eq!(tree.filter::<_, u8>((), |summary| summary.max >= 100).count(), 0);
+    }
+
+    #[test]
     fn edit_replaces_a_repeated_key_across_leaves() {
         // Each insert of a repeated key replaces one item, here in two different leaves.
         let mut tree = SumTree::from_iter([1_u8, 2, 3, 5, 5, 6, 7, 8], ());

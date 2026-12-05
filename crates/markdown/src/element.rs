@@ -346,69 +346,72 @@ impl MarkdownElement {
             let hitbox = hitbox.clone();
             move |markdown, event: &MouseDownEvent, phase, window, cx| {
                 let rendered_text = rendered_text.borrow().clone();
-                if hitbox.is_hovered(window) {
-                    if phase.bubble() && event.button != MouseButton::Right {
-                        let position_result = rendered_text.source_index_for_position(event.position);
-
-                        if let Ok(source_index) = position_result {
-                            if let Some(footnote_ref) = rendered_text.footnote_ref_for_source_index(source_index) {
-                                markdown.pressed_footnote_ref = Some(footnote_ref.clone());
-                            } else if let Some(link) = rendered_text.link_for_source_index(source_index) {
-                                markdown.pressed_link = Some(link.clone());
-                            }
-                        }
-
-                        if markdown.pressed_footnote_ref.is_none() && markdown.pressed_link.is_none() {
-                            let source_index = match position_result {
-                                Ok(ix) | Err(ix) => ix,
-                            };
-                            if let Some(handler) = on_source_click.as_ref() {
-                                let blocked = handler(source_index, event.click_count, window, cx);
-                                if blocked {
-                                    markdown.selection = Selection::default();
-                                    markdown.pressed_link = None;
-                                    window.prevent_default();
-                                    cx.notify();
-                                    return;
-                                }
-                            }
-                            let (range, mode, reversed) = match event.click_count {
-                                1 if event.modifiers.shift => {
-                                    let tail = markdown.selection.tail();
-                                    let reversed = source_index < tail;
-                                    let range = if reversed { source_index..tail } else { tail..source_index };
-                                    (range, SelectMode::Character, reversed)
-                                }
-                                1 => {
-                                    let range = source_index..source_index;
-                                    (range, SelectMode::Character, false)
-                                }
-                                2 => {
-                                    let range = rendered_text.surrounding_word_range(source_index);
-                                    (range.clone(), SelectMode::Word(range), false)
-                                }
-                                3 => {
-                                    let range = rendered_text.surrounding_line_range(source_index);
-                                    (range.clone(), SelectMode::Line(range), false)
-                                }
-                                _ => {
-                                    let range = 0..rendered_text.select_all_end();
-                                    (range, SelectMode::All, false)
-                                }
-                            };
-                            markdown.selection =
-                                Selection { start: range.start, end: range.end, reversed, pending: true, mode };
-                            window.focus(&markdown.focus_handle, cx);
-                        }
-
-                        window.prevent_default();
+                if !hitbox.is_hovered(window) {
+                    if phase.capture() && event.button == MouseButton::Left {
+                        markdown.selection = Selection::default();
+                        markdown.pressed_link = None;
                         cx.notify();
                     }
-                } else if phase.capture() && event.button == MouseButton::Left {
-                    markdown.selection = Selection::default();
-                    markdown.pressed_link = None;
-                    cx.notify();
+                    return;
                 }
+                if !phase.bubble() || event.button == MouseButton::Right {
+                    return;
+                }
+                let position_result = rendered_text.source_index_for_position(event.position);
+
+                if let Ok(source_index) = position_result {
+                    if let Some(footnote_ref) = rendered_text.footnote_ref_for_source_index(source_index) {
+                        markdown.pressed_footnote_ref = Some(footnote_ref.clone());
+                    } else if let Some(link) = rendered_text.link_for_source_index(source_index) {
+                        markdown.pressed_link = Some(link.clone());
+                    }
+                }
+
+                if markdown.pressed_footnote_ref.is_none() && markdown.pressed_link.is_none() {
+                    let source_index = match position_result {
+                        Ok(ix) | Err(ix) => ix,
+                    };
+                    if let Some(handler) = on_source_click.as_ref() {
+                        let blocked = handler(source_index, event.click_count, window, cx);
+                        if blocked {
+                            markdown.selection = Selection::default();
+                            markdown.pressed_link = None;
+                            window.prevent_default();
+                            cx.notify();
+                            return;
+                        }
+                    }
+                    let (range, mode, reversed) = match event.click_count {
+                        1 if event.modifiers.shift => {
+                            let tail = markdown.selection.tail();
+                            let reversed = source_index < tail;
+                            let range = if reversed { source_index..tail } else { tail..source_index };
+                            (range, SelectMode::Character, reversed)
+                        }
+                        1 => {
+                            let range = source_index..source_index;
+                            (range, SelectMode::Character, false)
+                        }
+                        2 => {
+                            let range = rendered_text.surrounding_word_range(source_index);
+                            (range.clone(), SelectMode::Word(range), false)
+                        }
+                        3 => {
+                            let range = rendered_text.surrounding_line_range(source_index);
+                            (range.clone(), SelectMode::Line(range), false)
+                        }
+                        _ => {
+                            let range = 0..rendered_text.select_all_end();
+                            (range, SelectMode::All, false)
+                        }
+                    };
+                    markdown.selection =
+                        Selection { start: range.start, end: range.end, reversed, pending: true, mode };
+                    window.focus(&markdown.focus_handle, cx);
+                }
+
+                window.prevent_default();
+                cx.notify();
             }
         });
         self.on_mouse_event(window, cx, {

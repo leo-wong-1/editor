@@ -106,6 +106,25 @@ fn prefix_width(units: &[u16], count: usize, size: f64, style: u8) -> f64 {
     measure::width(&String::from_utf16_lossy(units.get(..end).unwrap_or(&[])), size, style)
 }
 
+/// The most UTF-16 units of `units` that fit between `rest` and the `dots` within `max_width`,
+/// never ending on a high surrogate.
+fn fitting_prefix(units: &[u16], rest: f64, dots: f64, max_width: f64, size: f64, style: u8) -> usize {
+    let mut lo = 0;
+    let mut hi = units.len();
+    while lo < hi {
+        let mid = (lo + hi + 1) >> 1;
+        if rest + prefix_width(units, mid, size, style) + dots <= max_width {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if lo > 0 && (0xd800..=0xdbff).contains(&at(units, lo - 1)) {
+        lo -= 1;
+    }
+    lo
+}
+
 /// Cuts a label down to a box, ending what is left with an ellipsis.
 fn fit(label: Label, max_width: f64, max_lines: usize) -> Label {
     let cut = label.lines.len() > max_lines;
@@ -129,19 +148,7 @@ fn fit(label: Label, max_width: f64, max_lines: usize) -> Label {
                 let rest = width - span.width;
                 if span.icon.is_none() && rest + dots < max_width {
                     let units: Vec<u16> = span.text.encode_utf16().collect();
-                    let mut lo = 0;
-                    let mut hi = units.len();
-                    while lo < hi {
-                        let mid = (lo + hi + 1) >> 1;
-                        if rest + prefix_width(&units, mid, label.size, span.style) + dots <= max_width {
-                            lo = mid;
-                        } else {
-                            hi = mid - 1;
-                        }
-                    }
-                    if lo > 0 && (0xd800..=0xdbff).contains(&at(&units, lo - 1)) {
-                        lo -= 1;
-                    }
+                    let lo = fitting_prefix(&units, rest, dots, max_width, label.size, span.style);
                     let kept = String::from_utf16_lossy(units.get(..lo).unwrap_or(&[]));
                     let mut text = trim_end(&kept).to_owned();
                     text.push('…');
@@ -662,43 +669,44 @@ pub(crate) fn render_architecture(model: &ArchitectureDb, config: &Value, option
             }
             i += 2;
         }
-        if label.width > 0.0 {
-            let chosen = if flat_length >= label.width + 8.0 { flat } else { best };
-            let Some(chosen) = chosen else {
-                continue;
-            };
-            let (x0, y0, x1, y1) =
-                (at(&points, chosen), at(&points, chosen + 1), at(&points, chosen + 2), at(&points, chosen + 3));
-            let mut x = f64::midpoint(x0, x1);
-            let mut y = f64::midpoint(y0, y1);
-            let w = label.width + 8.0;
-            let upright = (x0 - x1).abs() < 0.01;
-            // On a short run next to a node the label would land on the node, so it moves off
-            // to the side.
-            for p in [&s, &e] {
-                if x + w / 2.0 <= p.x0
-                    || x - w / 2.0 >= p.x1
-                    || y + label.height / 2.0 <= p.y0
-                    || y - label.height / 2.0 >= p.y1
-                {
-                    continue;
-                }
-                if upright {
-                    x = if x >= f64::midpoint(p.x0, p.x1) { p.x1 + w / 2.0 + 4.0 } else { p.x0 - w / 2.0 - 4.0 };
-                } else {
-                    y = if y >= f64::midpoint(p.y0, p.y1) {
-                        p.y1 + label.height / 2.0 + 4.0
-                    } else {
-                        p.y0 - label.height / 2.0 - 4.0
-                    };
-                }
-            }
-            min_x = min_x.min(x - w / 2.0);
-            max_x = max_x.max(x + w / 2.0);
-            min_y = min_y.min(y - label.height / 2.0);
-            max_y = max_y.max(y + label.height / 2.0);
-            labels_out.push_str(&edge_label_svg(&id, &label, x, y, "", None));
+        if label.width <= 0.0 {
+            continue;
         }
+        let chosen = if flat_length >= label.width + 8.0 { flat } else { best };
+        let Some(chosen) = chosen else {
+            continue;
+        };
+        let (x0, y0, x1, y1) =
+            (at(&points, chosen), at(&points, chosen + 1), at(&points, chosen + 2), at(&points, chosen + 3));
+        let mut x = f64::midpoint(x0, x1);
+        let mut y = f64::midpoint(y0, y1);
+        let w = label.width + 8.0;
+        let upright = (x0 - x1).abs() < 0.01;
+        // On a short run next to a node the label would land on the node, so it moves off
+        // to the side.
+        for p in [&s, &e] {
+            if x + w / 2.0 <= p.x0
+                || x - w / 2.0 >= p.x1
+                || y + label.height / 2.0 <= p.y0
+                || y - label.height / 2.0 >= p.y1
+            {
+                continue;
+            }
+            if upright {
+                x = if x >= f64::midpoint(p.x0, p.x1) { p.x1 + w / 2.0 + 4.0 } else { p.x0 - w / 2.0 - 4.0 };
+            } else {
+                y = if y >= f64::midpoint(p.y0, p.y1) {
+                    p.y1 + label.height / 2.0 + 4.0
+                } else {
+                    p.y0 - label.height / 2.0 - 4.0
+                };
+            }
+        }
+        min_x = min_x.min(x - w / 2.0);
+        max_x = max_x.max(x + w / 2.0);
+        min_y = min_y.min(y - label.height / 2.0);
+        max_y = max_y.max(y + label.height / 2.0);
+        labels_out.push_str(&edge_label_svg(&id, &label, x, y, "", None));
     }
 
     let mut clusters = String::new();
@@ -870,4 +878,23 @@ pub(crate) fn render_architecture(model: &ArchitectureDb, config: &Value, option
     }
     let svg = svg_document("architecture", width, height, size, &content);
     Rendered { height, svg, width }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fitting_prefix_fits_room_and_keeps_surrogate_pairs() {
+        let units: Vec<u16> = "abc".encode_utf16().collect();
+        assert_eq!(fitting_prefix(&units, 0.0, 0.0, 1000.0, 16.0, 0), 3);
+        assert_eq!(fitting_prefix(&units, 0.0, 0.0, 0.0, 16.0, 0), 0);
+        assert_eq!(fitting_prefix(&units, 10.0, 0.0, 10.0, 16.0, 0), 0);
+
+        let units: Vec<u16> = "a\u{1f600}b".encode_utf16().collect();
+        for step in 0..40 {
+            let n = fitting_prefix(&units, 0.0, 0.0, f64::from(step), 16.0, 0);
+            assert!(!(0xd800..=0xdbff).contains(&at(&units, n.wrapping_sub(1))));
+        }
+    }
 }

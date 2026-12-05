@@ -149,13 +149,14 @@ impl LspStore {
                                             );
                                         }
                                         SemanticTokensResponse::Delta { edits, result_id } => {
-                                            if let Some(tokens) =
+                                            let Some(tokens) =
                                                 semantic_tokens_data.raw_tokens.servers.get_mut(&server_id)
-                                            {
-                                                let tokens = Arc::make_mut(tokens);
-                                                tokens.result_id = result_id;
-                                                tokens.apply(&edits);
-                                            }
+                                            else {
+                                                continue;
+                                            };
+                                            let tokens = Arc::make_mut(tokens);
+                                            tokens.result_id = result_id;
+                                            tokens.apply(&edits);
                                         }
                                     }
                                 }

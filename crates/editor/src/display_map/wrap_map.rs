@@ -143,6 +143,31 @@ impl LineFragmentBuilder {
         }
     }
 
+    /// Appends chunks up to and including the next newline to `line` and `fragments`, keeping the rest in `remaining`.
+    fn read_line<'a>(
+        &mut self,
+        chunks: &mut impl Iterator<Item = Chunk<'a>>,
+        remaining: &mut Option<Chunk<'a>>,
+        line: &mut String,
+        fragments: &mut Vec<gpui::LineFragment<'a>>,
+    ) {
+        while let Some(chunk) = remaining.take().or_else(|| chunks.next()) {
+            if let Some(ix) = chunk.text.find('\n') {
+                let (prefix, suffix) = chunk.text.split_at(ix + 1);
+                self.push_fragments(fragments, prefix);
+                line.push_str(prefix);
+                *remaining = Some(Chunk { text: suffix, ..chunk });
+                return;
+            }
+            if let Some(width) = chunk.renderer.as_ref().and_then(|r| r.measured_width) {
+                fragments.push(gpui::LineFragment::element(width, chunk.text.len()));
+            } else {
+                self.push_fragments(fragments, chunk.text);
+            }
+            line.push_str(chunk.text);
+        }
+    }
+
     fn replacement_width(&mut self, ch: char) -> Option<Pixels> {
         let replacement_char = replacement(ch)?;
         let width = *self
@@ -494,8 +519,8 @@ impl WrapSnapshot {
                 }
 
                 old_cursor.seek_forward(&edit.old.end, Bias::Right);
-                if let Some(next_edit) = tab_edits_iter.peek() {
-                    if next_edit.old.start > old_cursor.end() {
+                match tab_edits_iter.peek() {
+                    Some(next_edit) if next_edit.old.start > old_cursor.end() => {
                         if old_cursor.end() > edit.old.end {
                             let summary = self.tab_snapshot.text_summary_for_range(edit.old.end..old_cursor.end());
                             new_transforms.push_or_extend(Transform::isomorphic(summary));
@@ -504,13 +529,15 @@ impl WrapSnapshot {
                         old_cursor.next();
                         new_transforms.append(old_cursor.slice(&next_edit.old.start, Bias::Right), ());
                     }
-                } else {
-                    if old_cursor.end() > edit.old.end {
-                        let summary = self.tab_snapshot.text_summary_for_range(edit.old.end..old_cursor.end());
-                        new_transforms.push_or_extend(Transform::isomorphic(summary));
+                    Some(_) => {}
+                    None => {
+                        if old_cursor.end() > edit.old.end {
+                            let summary = self.tab_snapshot.text_summary_for_range(edit.old.end..old_cursor.end());
+                            new_transforms.push_or_extend(Transform::isomorphic(summary));
+                        }
+                        old_cursor.next();
+                        new_transforms.append(old_cursor.suffix(), ());
                     }
-                    old_cursor.next();
-                    new_transforms.append(old_cursor.suffix(), ());
                 }
             }
         }
@@ -589,21 +616,7 @@ impl WrapSnapshot {
                 );
                 let mut edit_transforms = Vec::<Transform>::new();
                 for (i, _) in (edit.new_rows.start..edit.new_rows.end).enumerate() {
-                    while let Some(chunk) = remaining.take().or_else(|| chunks.next()) {
-                        if let Some(ix) = chunk.text.find('\n') {
-                            let (prefix, suffix) = chunk.text.split_at(ix + 1);
-                            fragment_builder.push_fragments(&mut line_fragments, prefix);
-                            line.push_str(prefix);
-                            remaining = Some(Chunk { text: suffix, ..chunk });
-                            break;
-                        }
-                        if let Some(width) = chunk.renderer.as_ref().and_then(|r| r.measured_width) {
-                            line_fragments.push(gpui::LineFragment::element(width, chunk.text.len()));
-                        } else {
-                            fragment_builder.push_fragments(&mut line_fragments, chunk.text);
-                        }
-                        line.push_str(chunk.text);
-                    }
+                    fragment_builder.read_line(&mut chunks, &mut remaining, &mut line, &mut line_fragments);
 
                     if line.is_empty() {
                         break;
@@ -635,8 +648,8 @@ impl WrapSnapshot {
                 new_transforms.extend(edit_transforms, ());
 
                 old_cursor.seek_forward(&TabPoint::new(edit.old_rows.end, 0), Bias::Right);
-                if let Some(next_edit) = row_edits.peek() {
-                    if next_edit.old_rows.start > old_cursor.end().row() {
+                match row_edits.peek() {
+                    Some(next_edit) if next_edit.old_rows.start > old_cursor.end().row() => {
                         if old_cursor.end() > TabPoint::new(edit.old_rows.end, 0) {
                             let summary = self
                                 .tab_snapshot
@@ -646,17 +659,19 @@ impl WrapSnapshot {
                         old_cursor.next();
                         new_transforms
                             .append(old_cursor.slice(&TabPoint::new(next_edit.old_rows.start, 0), Bias::Right), ());
+                        yield_now().await;
                     }
-                    yield_now().await;
-                } else {
-                    if old_cursor.end() > TabPoint::new(edit.old_rows.end, 0) {
-                        let summary = self
-                            .tab_snapshot
-                            .text_summary_for_range(TabPoint::new(edit.old_rows.end, 0)..old_cursor.end());
-                        new_transforms.push_or_extend(Transform::isomorphic(summary));
+                    Some(_) => yield_now().await,
+                    None => {
+                        if old_cursor.end() > TabPoint::new(edit.old_rows.end, 0) {
+                            let summary = self
+                                .tab_snapshot
+                                .text_summary_for_range(TabPoint::new(edit.old_rows.end, 0)..old_cursor.end());
+                            new_transforms.push_or_extend(Transform::isomorphic(summary));
+                        }
+                        old_cursor.next();
+                        new_transforms.append(old_cursor.suffix(), ());
                     }
-                    old_cursor.next();
-                    new_transforms.append(old_cursor.suffix(), ());
                 }
             }
         }

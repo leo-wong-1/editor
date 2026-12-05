@@ -143,13 +143,11 @@ pub(crate) fn parse_xychart(src: &str, db: &mut XyChartDb) -> Result<(), Error> 
             T::XAxis | T::YAxis => {
                 let title = if is_text(p.t()) { Some(p.text()?) } else { None };
                 if t == T::XAxis && p.t() == T::SquareBracesStart {
-                    let mut categories = Vec::new();
-                    loop {
+                    p.i += 1;
+                    let mut categories = vec![p.text()?];
+                    while p.t() == T::Comma {
                         p.i += 1;
                         categories.push(p.text()?);
-                        if p.t() != T::Comma {
-                            break;
-                        }
                     }
                     p.expect(T::SquareBracesEnd)?;
                     db.set_x_axis_band(&categories);

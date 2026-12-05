@@ -1300,21 +1300,17 @@ impl Placer<'_> {
                     (bx, by, route)
                 } else {
                     let item = &nodes[inner];
-                    let mut ix = item.x;
-                    let mut iy = item.y;
-                    if item.is_group && endpoint_below(inner, &edges[ei], out) {
-                        if let Some(p) = port_of(&self.levels, &self.level_of, inner, ei, out) {
-                            ix += p.px - item.w / 2.0;
-                            iy += p.py - item.h / 2.0;
-                        }
-                    } else {
-                        match side {
-                            Side::Top => iy -= item.h / 2.0,
-                            Side::Bottom => iy += item.h / 2.0,
-                            Side::Left => ix -= item.w / 2.0,
-                            Side::Right => ix += item.w / 2.0,
-                        }
-                    }
+                    let grouped = item.is_group && endpoint_below(inner, &edges[ei], out);
+                    let (ix, iy) = match side {
+                        _ if grouped => port_of(&self.levels, &self.level_of, inner, ei, out)
+                            .map_or((item.x, item.y), |p| {
+                                (item.x + (p.px - item.w / 2.0), item.y + (p.py - item.h / 2.0))
+                            }),
+                        Side::Top => (item.x, item.y - item.h / 2.0),
+                        Side::Bottom => (item.x, item.y + item.h / 2.0),
+                        Side::Left => (item.x - item.w / 2.0, item.y),
+                        Side::Right => (item.x + item.w / 2.0, item.y),
+                    };
                     let (bx, by) = border(ix, iy);
                     let a = if matches!(side, Side::Top | Side::Bottom) { 0.0 } else { 1.0 };
                     let route = if out { vec![ix, iy, a, bx, by, a] } else { vec![bx, by, a, ix, iy, a] };

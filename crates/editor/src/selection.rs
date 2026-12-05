@@ -401,23 +401,19 @@ impl Editor {
                     only_carets = false;
                 }
 
-                if same_text_selected {
-                    if selected_text.is_none() {
-                        selected_text = Some(buffer.text_for_range(selection.range()).collect::<String>());
-                    }
+                if !same_text_selected {
+                    continue;
+                }
+                if selected_text.is_none() {
+                    selected_text = Some(buffer.text_for_range(selection.range()).collect::<String>());
+                }
 
-                    if let Some(next_selection) = selections_iter.peek() {
-                        if next_selection.len() == selection.len() {
-                            let next_selected_text = buffer.text_for_range(next_selection.range()).collect::<String>();
-                            if Some(next_selected_text) != selected_text {
-                                same_text_selected = false;
-                                selected_text = None;
-                            }
-                        } else {
-                            same_text_selected = false;
-                            selected_text = None;
-                        }
-                    }
+                if let Some(next_selection) = selections_iter.peek()
+                    && (next_selection.len() != selection.len()
+                        || Some(buffer.text_for_range(next_selection.range()).collect::<String>()) != selected_text)
+                {
+                    same_text_selected = false;
+                    selected_text = None;
                 }
             }
 
@@ -1667,26 +1663,27 @@ impl Editor {
             for (selection, projection_count) in new_selections_to_columnarize.iter().zip(&mut projection_counts) {
                 let start = tabs.point_to_tab_point(selection.start, Bias::Left);
                 let end = tabs.point_to_tab_point(selection.end, Bias::Left);
-                if start.row() != end.row()
-                    || display_map.is_block_line(selection.start.to_display_point(&display_map).row())
+                if start.row() == end.row()
+                    && !display_map.is_block_line(selection.start.to_display_point(&display_map).row())
                 {
-                    let columns = &goal_columns_by_selection_id[&selection.id];
-                    let query_start = queries.len();
-                    let mut row = start.row();
-                    loop {
-                        let last_row = if let Some(hidden) = display_map.fully_replaced_tab_rows(row) {
-                            *hidden.end()
-                        } else {
-                            queries.push((row, columns.clone(), selection.reversed));
-                            row
-                        };
-                        if last_row >= end.row() {
-                            break;
-                        }
-                        row = last_row + 1;
-                    }
-                    *projection_count = Some(queries.len() - query_start);
+                    continue;
                 }
+                let columns = &goal_columns_by_selection_id[&selection.id];
+                let query_start = queries.len();
+                let mut row = start.row();
+                loop {
+                    let last_row = if let Some(hidden) = display_map.fully_replaced_tab_rows(row) {
+                        *hidden.end()
+                    } else {
+                        queries.push((row, columns.clone(), selection.reversed));
+                        row
+                    };
+                    if last_row >= end.row() {
+                        break;
+                    }
+                    row = last_row + 1;
+                }
+                *projection_count = Some(queries.len() - query_start);
             }
             projected_selections =
                 self.selections.build_columnar_selections_from_tab_expanded_columns(&columnar_rows, &queries);
@@ -1794,48 +1791,49 @@ impl Editor {
         }
 
         for selection in columnar_selections {
-            if let Some(group) = last_added_item_per_group.get_mut(&selection.id) {
-                if skip_soft_wrap && group.stack.len() == 1 {
-                    group.above = above;
-                }
-                if above == group.above {
-                    let maybe_new_selection = if skip_soft_wrap {
-                        next_logical_selections.remove(&selection.id).flatten()
-                    } else {
-                        let range = selection.display_range(&display_map).sorted();
-                        let row = if above { range.start.row() } else { range.end.row() };
-                        let positions = if let SelectionGoal::HorizontalRange { start, end } = selection.goal {
-                            Pixels::from(start)..Pixels::from(end)
-                        } else {
-                            let start_x = display_map.x_for_display_point(range.start, &text_layout_details);
-                            let end_x = display_map.x_for_display_point(range.end, &text_layout_details);
-                            start_x.min(end_x)..start_x.max(end_x)
-                        };
-                        self.selections.find_next_columnar_selection_by_display_row(
-                            &display_map,
-                            row,
-                            end_row,
-                            above,
-                            &positions,
-                            selection.reversed,
-                            &text_layout_details,
-                        )
-                    };
+            let Some(group) = last_added_item_per_group.get_mut(&selection.id) else {
+                final_selections.push(selection);
+                continue;
+            };
+            if skip_soft_wrap && group.stack.len() == 1 {
+                group.above = above;
+            }
+            if above != group.above {
+                group.stack.pop();
+                continue;
+            }
 
-                    if let Some(new_selection) = maybe_new_selection {
-                        group.stack.push(new_selection.id);
-                        if above {
-                            final_selections.push(new_selection);
-                            final_selections.push(selection);
-                        } else {
-                            final_selections.push(selection);
-                            final_selections.push(new_selection);
-                        }
-                    } else {
-                        final_selections.push(selection);
-                    }
+            let maybe_new_selection = if skip_soft_wrap {
+                next_logical_selections.remove(&selection.id).flatten()
+            } else {
+                let range = selection.display_range(&display_map).sorted();
+                let row = if above { range.start.row() } else { range.end.row() };
+                let positions = if let SelectionGoal::HorizontalRange { start, end } = selection.goal {
+                    Pixels::from(start)..Pixels::from(end)
                 } else {
-                    group.stack.pop();
+                    let start_x = display_map.x_for_display_point(range.start, &text_layout_details);
+                    let end_x = display_map.x_for_display_point(range.end, &text_layout_details);
+                    start_x.min(end_x)..start_x.max(end_x)
+                };
+                self.selections.find_next_columnar_selection_by_display_row(
+                    &display_map,
+                    row,
+                    end_row,
+                    above,
+                    &positions,
+                    selection.reversed,
+                    &text_layout_details,
+                )
+            };
+
+            if let Some(new_selection) = maybe_new_selection {
+                group.stack.push(new_selection.id);
+                if above {
+                    final_selections.push(new_selection);
+                    final_selections.push(selection);
+                } else {
+                    final_selections.push(selection);
+                    final_selections.push(new_selection);
                 }
             } else {
                 final_selections.push(selection);
@@ -1920,17 +1918,18 @@ impl Editor {
                     let query_match = query_match.context("query match for select next action")?;
                     let offset_range = start_offset + query_match.start()..start_offset + query_match.end();
 
-                    if !select_next_state.wordwise
-                        || (!buffer.is_inside_word(offset_range.start, None)
-                            && !buffer.is_inside_word(offset_range.end, None))
+                    if select_next_state.wordwise
+                        && (buffer.is_inside_word(offset_range.start, None)
+                            || buffer.is_inside_word(offset_range.end, None))
                     {
-                        let idx = selections.partition_point(|selection| selection.end <= offset_range.start);
-                        let overlaps = selections.get(idx).is_some_and(|selection| selection.start < offset_range.end);
+                        continue;
+                    }
+                    let idx = selections.partition_point(|selection| selection.end <= offset_range.start);
+                    let overlaps = selections.get(idx).is_some_and(|selection| selection.start < offset_range.end);
 
-                        if !overlaps {
-                            next_selected_range = Some(offset_range);
-                            break;
-                        }
+                    if !overlaps {
+                        next_selected_range = Some(offset_range);
+                        break;
                     }
                 }
 
@@ -1960,23 +1959,19 @@ impl Editor {
                     only_carets = false;
                 }
 
-                if same_text_selected {
-                    if selected_text.is_none() {
-                        selected_text = Some(buffer.text_for_range(selection.range()).collect::<String>());
-                    }
+                if !same_text_selected {
+                    continue;
+                }
+                if selected_text.is_none() {
+                    selected_text = Some(buffer.text_for_range(selection.range()).collect::<String>());
+                }
 
-                    if let Some(next_selection) = selections_iter.peek() {
-                        if next_selection.len() == selection.len() {
-                            let next_selected_text = buffer.text_for_range(next_selection.range()).collect::<String>();
-                            if Some(next_selected_text) != selected_text {
-                                same_text_selected = false;
-                                selected_text = None;
-                            }
-                        } else {
-                            same_text_selected = false;
-                            selected_text = None;
-                        }
-                    }
+                if let Some(next_selection) = selections_iter.peek()
+                    && (next_selection.len() != selection.len()
+                        || Some(buffer.text_for_range(next_selection.range()).collect::<String>()) != selected_text)
+                {
+                    same_text_selected = false;
+                    selected_text = None;
                 }
             }
 

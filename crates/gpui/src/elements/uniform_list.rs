@@ -352,12 +352,10 @@ impl Element for UniformList {
                         let is_below = item_bottom > scroll_top + list_height;
 
                         if scroll_strict || is_above || is_below {
-                            if strategy == ScrollStrategy::Nearest {
-                                if is_above {
-                                    strategy = ScrollStrategy::Top;
-                                } else if is_below {
-                                    strategy = ScrollStrategy::Bottom;
-                                }
+                            if strategy == ScrollStrategy::Nearest && is_above {
+                                strategy = ScrollStrategy::Top;
+                            } else if strategy == ScrollStrategy::Nearest && is_below {
+                                strategy = ScrollStrategy::Bottom;
                             }
 
                             let max_scroll_offset = (content_height - list_height).max(Pixels::ZERO);

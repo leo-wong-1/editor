@@ -2174,82 +2174,52 @@ impl Workspace {
         });
         t.add(Workspace::toggle_editor_zoom);
         t.add(|workspace: &mut Workspace, action: &ActivateNextItem, window, cx| {
-            if let Some(active_dock) = workspace.active_dock(window, cx) {
-                let dock = active_dock.read(cx);
-                if let Some(active_panel) = dock.active_panel()
-                    && active_panel.pane(cx).is_none()
-                {
-                    let mut recent_pane: Option<Entity<Pane>> = None;
-                    let mut recent_timestamp = 0;
-                    for pane_handle in workspace.panes() {
-                        let pane = pane_handle.read(cx);
-                        for entry in pane.activation_history() {
-                            if entry.timestamp > recent_timestamp {
-                                recent_timestamp = entry.timestamp;
-                                recent_pane = Some(pane_handle.clone());
-                            }
-                        }
+            if let Some(active_dock) = workspace.active_dock(window, cx)
+                && let Some(active_panel) = active_dock.read(cx).active_panel()
+                && active_panel.pane(cx).is_none()
+                && let Some(pane) = workspace.most_recently_activated_pane(cx)
+            {
+                let wrap_around = action.wrap_around;
+                pane.update(cx, |pane, cx| {
+                    let current_index = pane.active_item_index();
+                    let items_len = pane.items_len();
+                    if items_len > 0 {
+                        let next_index = if current_index + 1 < items_len {
+                            current_index + 1
+                        } else if wrap_around {
+                            0
+                        } else {
+                            return;
+                        };
+                        pane.activate_item(next_index, false, false, window, cx);
                     }
-
-                    if let Some(pane) = recent_pane {
-                        let wrap_around = action.wrap_around;
-                        pane.update(cx, |pane, cx| {
-                            let current_index = pane.active_item_index();
-                            let items_len = pane.items_len();
-                            if items_len > 0 {
-                                let next_index = if current_index + 1 < items_len {
-                                    current_index + 1
-                                } else if wrap_around {
-                                    0
-                                } else {
-                                    return;
-                                };
-                                pane.activate_item(next_index, false, false, window, cx);
-                            }
-                        });
-                        return;
-                    }
-                }
+                });
+                return;
             }
             cx.propagate();
         });
         t.add(|workspace: &mut Workspace, action: &ActivatePreviousItem, window, cx| {
-            if let Some(active_dock) = workspace.active_dock(window, cx) {
-                let dock = active_dock.read(cx);
-                if let Some(active_panel) = dock.active_panel()
-                    && active_panel.pane(cx).is_none()
-                {
-                    let mut recent_pane: Option<Entity<Pane>> = None;
-                    let mut recent_timestamp = 0;
-                    for pane_handle in workspace.panes() {
-                        let pane = pane_handle.read(cx);
-                        for entry in pane.activation_history() {
-                            if entry.timestamp > recent_timestamp {
-                                recent_timestamp = entry.timestamp;
-                                recent_pane = Some(pane_handle.clone());
-                            }
-                        }
+            if let Some(active_dock) = workspace.active_dock(window, cx)
+                && let Some(active_panel) = active_dock.read(cx).active_panel()
+                && active_panel.pane(cx).is_none()
+                && let Some(pane) = workspace.most_recently_activated_pane(cx)
+            {
+                let wrap_around = action.wrap_around;
+                pane.update(cx, |pane, cx| {
+                    let current_index = pane.active_item_index();
+                    let items_len = pane.items_len();
+                    if items_len > 0 {
+                        let prev_index = if current_index > 0 {
+                            current_index - 1
+                        } else if wrap_around {
+                            items_len.saturating_sub(1)
+                        } else {
+                            return;
+                        };
+                        pane.activate_item(prev_index, false, false, window, cx);
                     }
-
-                    if let Some(pane) = recent_pane {
-                        let wrap_around = action.wrap_around;
-                        pane.update(cx, |pane, cx| {
-                            let current_index = pane.active_item_index();
-                            let items_len = pane.items_len();
-                            if items_len > 0 {
-                                let prev_index = if current_index > 0 {
-                                    current_index - 1
-                                } else if wrap_around {
-                                    items_len.saturating_sub(1)
-                                } else {
-                                    return;
-                                };
-                                pane.activate_item(prev_index, false, false, window, cx);
-                            }
-                        });
-                        return;
-                    }
-                }
+                });
+                return;
             }
             cx.propagate();
         });
@@ -2278,6 +2248,20 @@ impl Workspace {
             workspace.focus_center_pane(window, cx);
         });
         t.add(Workspace::cancel);
+    }
+
+    fn most_recently_activated_pane(&self, cx: &App) -> Option<Entity<Pane>> {
+        let mut recent_pane = None;
+        let mut recent_timestamp = 0;
+        for pane_handle in self.panes() {
+            for entry in pane_handle.read(cx).activation_history() {
+                if entry.timestamp > recent_timestamp {
+                    recent_timestamp = entry.timestamp;
+                    recent_pane = Some(pane_handle.clone());
+                }
+            }
+        }
+        recent_pane
     }
 
     fn active_item_is_editable(&self, cx: &App) -> bool {

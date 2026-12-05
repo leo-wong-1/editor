@@ -686,26 +686,17 @@ pub fn compare_rel_paths_by(
                                 SortMode::Mixed | SortMode::FilesFirst => compare_strings_no_tiebreak(a, b, order),
                             });
 
-                        let name_cmp = if mode == SortMode::Mixed {
-                            name_cmp.then_with(|| match (a_leaf_file, b_leaf_file) {
-                                (true, false) if a.eq_ignore_ascii_case(b) => Ordering::Greater,
-                                (false, true) if a.eq_ignore_ascii_case(b) => Ordering::Less,
-                                _ => Ordering::Equal,
-                            })
-                        } else {
-                            name_cmp
-                        };
+                        let name_cmp = name_cmp.then_with(|| match (mode, a_leaf_file, b_leaf_file) {
+                            (SortMode::Mixed, true, false) if a.eq_ignore_ascii_case(b) => Ordering::Greater,
+                            (SortMode::Mixed, false, true) if a.eq_ignore_ascii_case(b) => Ordering::Less,
+                            _ => Ordering::Equal,
+                        });
 
-                        name_cmp.then_with(|| {
-                            if a_leaf_file && b_leaf_file {
-                                match order {
-                                    SortOrder::Unicode => a_ext.unwrap_or_default().cmp(b_ext.unwrap_or_default()),
-                                    SortOrder::Default | SortOrder::Upper | SortOrder::Lower => {
-                                        compare_lowercase(a_ext.unwrap_or_default(), b_ext.unwrap_or_default())
-                                    }
-                                }
-                            } else {
-                                Ordering::Equal
+                        name_cmp.then_with(|| match (a_leaf_file && b_leaf_file, order) {
+                            (false, _) => Ordering::Equal,
+                            (true, SortOrder::Unicode) => a_ext.unwrap_or_default().cmp(b_ext.unwrap_or_default()),
+                            (true, SortOrder::Default | SortOrder::Upper | SortOrder::Lower) => {
+                                compare_lowercase(a_ext.unwrap_or_default(), b_ext.unwrap_or_default())
                             }
                         })
                     }
@@ -783,8 +774,13 @@ mod tests {
 
     use std::cmp::Ordering;
 
+    use path::rel_path::RelPath;
+
     use super::PathWithPosition;
+    use super::SortMode;
+    use super::SortOrder;
     use super::compare_lowercase;
+    use super::compare_rel_paths_by;
     use super::expand_tilde;
     use super::home_dir;
     use super::natural_sort;
@@ -797,6 +793,26 @@ mod tests {
         assert_eq!(expand_tilde("~other/a"), "~other/a");
         assert_eq!(expand_tilde("/a/~/b"), "/a/~/b");
         assert_eq!(expand_tilde(""), "");
+    }
+
+    fn compare(a: (&str, bool), b: (&str, bool), mode: SortMode, order: SortOrder) -> Ordering {
+        let rel = |path| RelPath::from_unix_str(path).unwrap();
+        compare_rel_paths_by((rel(a.0), a.1), (rel(b.0), b.1), mode, order)
+    }
+
+    #[test]
+    fn compare_rel_paths_by_mixed_puts_same_named_dir_before_file() {
+        assert_eq!(compare(("Foo", true), ("foo", false), SortMode::Mixed, SortOrder::Default), Ordering::Greater);
+        assert_eq!(compare(("foo", false), ("Foo", true), SortMode::Mixed, SortOrder::Default), Ordering::Less);
+        assert_eq!(compare(("a", true), ("b", false), SortMode::Mixed, SortOrder::Default), Ordering::Less);
+    }
+
+    #[test]
+    fn compare_rel_paths_by_breaks_stem_ties_by_extension() {
+        let order = |order| compare(("a.RS", true), ("a.md", true), SortMode::DirectoriesFirst, order);
+        assert_eq!(order(SortOrder::Unicode), Ordering::Less);
+        assert_eq!(order(SortOrder::Default), Ordering::Greater);
+        assert_eq!(compare(("a.md", false), ("a.rs", false), SortMode::FilesFirst, SortOrder::Default), Ordering::Less);
     }
 
     #[test]

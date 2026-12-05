@@ -281,16 +281,7 @@ impl EditorElement {
                             .unwrap_or_else(|| self.style.text.font());
                         font.features = self.style.text.font_features.clone();
 
-                        // Invert text color for the block cursor; 0.75 is an arbitrary opacity threshold.
-                        // TODO: themes should provide a `text_inverse` color.
-                        let color = if theme::theme().colors().editor_background.a < 0.75 {
-                            match theme::theme().appearance {
-                                Appearance::Dark => Hsla::black(),
-                                Appearance::Light => Hsla::white(),
-                            }
-                        } else {
-                            theme::theme().colors().editor_background
-                        };
+                        let color = block_cursor_text_color();
 
                         let shaped = window.text_system().shape_line(
                             text,
@@ -488,6 +479,20 @@ impl EditorElement {
         for cursor in &mut layout.visible_cursors {
             cursor.paint(layout.content_origin, window, cx);
         }
+    }
+}
+
+// Inverted text color for the block cursor; 0.75 is an arbitrary opacity threshold.
+// TODO: themes should provide a `text_inverse` color.
+fn block_cursor_text_color() -> Hsla {
+    let theme = theme::theme();
+    if theme.colors().editor_background.a < 0.75 {
+        match theme.appearance {
+            Appearance::Dark => Hsla::black(),
+            Appearance::Light => Hsla::white(),
+        }
+    } else {
+        theme.colors().editor_background
     }
 }
 

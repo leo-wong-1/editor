@@ -381,27 +381,25 @@ impl MacPlatform {
                     };
 
                     let item;
-                    if let Some(keystrokes) = keystrokes {
-                        if keystrokes.len() == 1 {
-                            let keystroke = &keystrokes[0];
-                            let mut mask = NSEventModifierFlags(0);
-                            for (modifier, flag) in &[
-                                (keystroke.modifiers().platform, NSEventModifierFlags::Command),
-                                (keystroke.modifiers().control, NSEventModifierFlags::Control),
-                                (keystroke.modifiers().alt, NSEventModifierFlags::Option),
-                                (keystroke.modifiers().shift, NSEventModifierFlags::Shift),
-                            ] {
-                                if *modifier {
-                                    mask |= *flag;
-                                }
+                    if let Some(keystrokes) = keystrokes
+                        && keystrokes.len() == 1
+                    {
+                        let keystroke = &keystrokes[0];
+                        let mut mask = NSEventModifierFlags(0);
+                        for (modifier, flag) in &[
+                            (keystroke.modifiers().platform, NSEventModifierFlags::Command),
+                            (keystroke.modifiers().control, NSEventModifierFlags::Control),
+                            (keystroke.modifiers().alt, NSEventModifierFlags::Option),
+                            (keystroke.modifiers().shift, NSEventModifierFlags::Shift),
+                        ] {
+                            if *modifier {
+                                mask |= *flag;
                             }
-
-                            item = new_menu_item(name, selector, key_to_menu_equivalent(keystroke.key()).as_ref());
-                            let _: () = msg_send![item, setAllowsAutomaticKeyEquivalentLocalization: false];
-                            let _: () = msg_send![item, setKeyEquivalentModifierMask: mask.0];
-                        } else {
-                            item = new_menu_item(name, selector, "");
                         }
+
+                        item = new_menu_item(name, selector, key_to_menu_equivalent(keystroke.key()).as_ref());
+                        let _: () = msg_send![item, setAllowsAutomaticKeyEquivalentLocalization: false];
+                        let _: () = msg_send![item, setKeyEquivalentModifierMask: mask.0];
                     } else {
                         item = new_menu_item(name, selector, "");
                     }

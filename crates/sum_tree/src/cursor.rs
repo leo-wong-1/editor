@@ -325,18 +325,15 @@ where
                             self.position.add_summary(item_summary, self.cx);
                         }
 
-                        loop {
-                            if let Some(next_item_summary) = item_summaries.get(entry.index()) {
-                                if filter_node(next_item_summary) {
-                                    return;
-                                }
-                                entry.index += 1;
-                                entry.position.add_summary(next_item_summary, self.cx);
-                                self.position.add_summary(next_item_summary, self.cx);
-                            } else {
-                                break None;
+                        while let Some(next_item_summary) = item_summaries.get(entry.index()) {
+                            if filter_node(next_item_summary) {
+                                return;
                             }
+                            entry.index += 1;
+                            entry.position.add_summary(next_item_summary, self.cx);
+                            self.position.add_summary(next_item_summary, self.cx);
                         }
+                        None
                     }
                 }
             };

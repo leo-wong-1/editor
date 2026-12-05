@@ -407,28 +407,29 @@ fn humanize_action_name(name: &str) -> String {
             }
 
             let uppercase_run = &chars[start..index];
-            if uppercase_run.len() > 1 {
-                let split_before_last = chars.get(index).is_some_and(|next_char| next_char.is_lowercase());
-                let acronym_end = if split_before_last { uppercase_run.len() - 1 } else { uppercase_run.len() };
-
-                if acronym_end > 0 {
-                    if !result.ends_with(' ') {
-                        result.push(' ');
-                    }
-                    result.extend(&uppercase_run[..acronym_end]);
-                }
-
-                if split_before_last {
-                    if !result.ends_with(' ') {
-                        result.push(' ');
-                    }
-                    result.extend(uppercase_run[acronym_end].to_lowercase());
-                }
-            } else {
+            if uppercase_run.len() == 1 {
                 if !result.ends_with(' ') {
                     result.push(' ');
                 }
                 result.extend(char.to_lowercase());
+                continue;
+            }
+
+            let split_before_last = chars.get(index).is_some_and(|next_char| next_char.is_lowercase());
+            let acronym_end = if split_before_last { uppercase_run.len() - 1 } else { uppercase_run.len() };
+
+            if acronym_end > 0 {
+                if !result.ends_with(' ') {
+                    result.push(' ');
+                }
+                result.extend(&uppercase_run[..acronym_end]);
+            }
+
+            if split_before_last {
+                if !result.ends_with(' ') {
+                    result.push(' ');
+                }
+                result.extend(uppercase_run[acronym_end].to_lowercase());
             }
         } else {
             result.push(char);
@@ -450,6 +451,7 @@ mod tests {
     use gpui::NoAction;
 
     use super::Command;
+    use super::humanize_action_name;
     use super::sort_commands;
 
     #[test]
@@ -461,5 +463,13 @@ mod tests {
         sort_commands(&mut commands);
         let names = commands.iter().map(|command| command.name.as_ref()).collect::<Vec<_>>();
         assert_eq!(names, ["buffer search: deploy", "editor: copy", "pane: split"]);
+    }
+
+    #[test]
+    fn humanize_action_name_splits_words_and_acronyms() {
+        assert_eq!(humanize_action_name("editor::GoToDefinition"), "editor: go to definition");
+        assert_eq!(humanize_action_name("lsp::RestartLSPServer"), "lsp: restart LSP server");
+        assert_eq!(humanize_action_name("git::OpenURL"), "git: open URL");
+        assert_eq!(humanize_action_name("pane::split_right"), "pane: split right");
     }
 }

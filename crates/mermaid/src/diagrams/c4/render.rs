@@ -309,33 +309,31 @@ pub(crate) fn render(db: &C4Db, options: &Options) -> Result<Rendered, Error> {
         let mut dx = r.nx * aside + offset(rel.offset_x);
         let mut dy = r.ny * aside + offset(rel.offset_y);
         let mut at = 0.5;
-        if careful {
-            // Offsets from the diagram are often tuned for Mermaid's spacing, so they are kept
-            // unless a spot on the line itself covers less than any they lead to.
-            let mut least = f64::INFINITY;
-            #[expect(clippy::float_cmp, reason = "mirrors Pele's exact comparison")]
-            let moved = dx != r.nx * aside || dy != r.ny * aside;
-            let passes = if moved { 2 } else { 1 };
-            let mut pass = 0;
-            while pass < passes && least > 0.0 {
-                let px = if pass == 0 { dx } else { r.nx * aside };
-                let py = if pass == 0 { dy } else { r.ny * aside };
-                for t in SLIDE {
-                    let cx = r.x0 + (r.x1 - r.x0) * t + px;
-                    let cy = r.y0 + (r.y1 - r.y0) * t + py;
-                    let area = covered(&taken, cx - lw / 2.0, cy - lh / 2.0, cx + lw / 2.0, cy + lh / 2.0);
-                    if area < least {
-                        least = area;
-                        at = t;
-                        dx = px;
-                        dy = py;
-                    }
-                    if area == 0.0 {
-                        break;
-                    }
+        // Offsets from the diagram are often tuned for Mermaid's spacing, so they are kept
+        // unless a spot on the line itself covers less than any they lead to.
+        let mut least = f64::INFINITY;
+        #[expect(clippy::float_cmp, reason = "mirrors Pele's exact comparison")]
+        let moved = dx != r.nx * aside || dy != r.ny * aside;
+        let passes = if moved { 2 } else { 1 };
+        let mut pass = 0;
+        while careful && pass < passes && least > 0.0 {
+            let px = if pass == 0 { dx } else { r.nx * aside };
+            let py = if pass == 0 { dy } else { r.ny * aside };
+            for t in SLIDE {
+                let cx = r.x0 + (r.x1 - r.x0) * t + px;
+                let cy = r.y0 + (r.y1 - r.y0) * t + py;
+                let area = covered(&taken, cx - lw / 2.0, cy - lh / 2.0, cx + lw / 2.0, cy + lh / 2.0);
+                if area < least {
+                    least = area;
+                    at = t;
+                    dx = px;
+                    dy = py;
                 }
-                pass += 1;
+                if area == 0.0 {
+                    break;
+                }
             }
+            pass += 1;
         }
         let cx = r.x0 + (r.x1 - r.x0) * at + dx;
         let top = r.y0 + (r.y1 - r.y0) * at + dy - lh / 2.0;

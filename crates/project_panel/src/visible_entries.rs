@@ -28,6 +28,7 @@ use workspace::SelectedEntry;
 use worktree::Entry;
 use worktree::EntryKind;
 use worktree::ProjectEntryId;
+use worktree::Snapshot;
 
 use super::EntryDetails;
 use super::FoldedAncestors;
@@ -146,17 +147,12 @@ impl ProjectPanel {
                                 auto_folded_ancestors.push(entry.id);
                                 if !new_state.is_unfolded(entry.id)
                                     && let Some(root_path) = worktree_snapshot.root_entry()
+                                    && entry.path != root_path.path
+                                    && has_single_dir_child(&worktree_snapshot, &entry.path)
                                 {
-                                    let mut child_entries = worktree_snapshot.child_entries(&entry.path);
-                                    if let Some(child) = child_entries.next()
-                                        && entry.path != root_path.path
-                                        && child_entries.next().is_none()
-                                        && child.kind.is_dir()
-                                    {
-                                        entry_iter.advance();
+                                    entry_iter.advance();
 
-                                        continue;
-                                    }
+                                    continue;
                                 }
                                 let depth = temporary_unfolded_pending_state
                                     .as_ref()
@@ -580,64 +576,68 @@ impl ProjectPanel {
                         cx,
                     );
 
-                    if let Some(edit_state) = &self.state.edit_state {
-                        let is_edited_entry = if edit_state.is_new_entry() {
-                            entry.id == NEW_ENTRY_ID
-                        } else {
-                            entry.id == edit_state.entry_id
-                                || self.state.ancestors.get(&entry.id).is_some_and(|auto_folded_dirs| {
-                                    auto_folded_dirs.ancestors.contains(&edit_state.entry_id)
-                                })
-                        };
-
-                        if is_edited_entry {
-                            if let Some(processing_filename) = &edit_state.processing_filename {
-                                details.is_processing = true;
-                                if let Some(ancestors) =
-                                    edit_state.leaf_entry_id.and_then(|entry| self.state.ancestors.get(&entry))
-                                {
-                                    let position = ancestors
-                                        .ancestors
-                                        .iter()
-                                        .position(|entry_id| *entry_id == edit_state.entry_id)
-                                        .expect("Edited sub-entry should be an ancestor of selected leaf entry")
-                                        + 1;
-                                    let all_components = ancestors.ancestors.len();
-
-                                    let prefix_components = all_components - position;
-                                    let suffix_components = position.checked_sub(1);
-                                    let mut previous_components = Path::new(&details.filename).components();
-                                    let mut new_path =
-                                        previous_components.by_ref().take(prefix_components).collect::<PathBuf>();
-                                    if let Some(last_component) = processing_filename.components().next_back() {
-                                        new_path.push(last_component);
-                                        previous_components.next();
-                                    }
-
-                                    if suffix_components.is_some() {
-                                        new_path.push(previous_components);
-                                    }
-                                    if let Some(str) = new_path.to_str() {
-                                        details.filename.clear();
-                                        details.filename.push_str(str);
-                                    }
-                                } else {
-                                    details.filename.clear();
-                                    details.filename.push_str(processing_filename.as_unix_str());
-                                }
-                            } else {
-                                if edit_state.is_new_entry() {
-                                    details.filename.clear();
-                                }
-                                details.is_editing = true;
-                            }
-                        }
-                    }
+                    self.apply_edit_state(entry.id, &mut details);
 
                     callback(entry.id, details, window, cx);
                 }
             }
             ix = end_ix;
+        }
+    }
+
+    fn apply_edit_state(&self, entry_id: ProjectEntryId, details: &mut EntryDetails) {
+        let Some(edit_state) = &self.state.edit_state else {
+            return;
+        };
+        let is_edited_entry = if edit_state.is_new_entry() {
+            entry_id == NEW_ENTRY_ID
+        } else {
+            entry_id == edit_state.entry_id
+                || self
+                    .state
+                    .ancestors
+                    .get(&entry_id)
+                    .is_some_and(|auto_folded_dirs| auto_folded_dirs.ancestors.contains(&edit_state.entry_id))
+        };
+        if !is_edited_entry {
+            return;
+        }
+        let Some(processing_filename) = &edit_state.processing_filename else {
+            if edit_state.is_new_entry() {
+                details.filename.clear();
+            }
+            details.is_editing = true;
+            return;
+        };
+        details.is_processing = true;
+        let Some(ancestors) = edit_state.leaf_entry_id.and_then(|entry| self.state.ancestors.get(&entry)) else {
+            details.filename.clear();
+            details.filename.push_str(processing_filename.as_unix_str());
+            return;
+        };
+        let position = ancestors
+            .ancestors
+            .iter()
+            .position(|entry_id| *entry_id == edit_state.entry_id)
+            .expect("Edited sub-entry should be an ancestor of selected leaf entry")
+            + 1;
+        let all_components = ancestors.ancestors.len();
+
+        let prefix_components = all_components - position;
+        let suffix_components = position.checked_sub(1);
+        let mut previous_components = Path::new(&details.filename).components();
+        let mut new_path = previous_components.by_ref().take(prefix_components).collect::<PathBuf>();
+        if let Some(last_component) = processing_filename.components().next_back() {
+            new_path.push(last_component);
+            previous_components.next();
+        }
+
+        if suffix_components.is_some() {
+            new_path.push(previous_components);
+        }
+        if let Some(str) = new_path.to_str() {
+            details.filename.clear();
+            details.filename.push_str(str);
         }
     }
 
@@ -824,4 +824,9 @@ impl ProjectPanel {
 
         last_found
     }
+}
+
+fn has_single_dir_child(snapshot: &Snapshot, path: &RelPath) -> bool {
+    let mut children = snapshot.child_entries(path);
+    children.next().is_some_and(|child| child.kind.is_dir()) && children.next().is_none()
 }

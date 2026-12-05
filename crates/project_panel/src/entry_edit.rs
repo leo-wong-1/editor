@@ -354,39 +354,37 @@ impl ProjectPanel {
 
         let directory_id;
         let new_entry_id = self.resolve_entry(entry_id);
-        if let Some(worktree) = self.project.read(cx).worktree_for_id(worktree_id, cx) {
-            let worktree = worktree.read(cx);
-            let expanded_dir_ids = match self.state.expanded_dir_ids.entry(worktree_id) {
-                hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                hash_map::Entry::Vacant(entry) => {
-                    let Some(root_entry_id) = worktree.root_entry().map(|entry| entry.id) else {
-                        return;
-                    };
-                    entry.insert(vec![root_entry_id])
-                }
-            };
-
-            if let Some(mut entry) = worktree.entry_for_id(new_entry_id) {
-                loop {
-                    if entry.is_dir() {
-                        if let Err(ix) = expanded_dir_ids.binary_search(&entry.id) {
-                            expanded_dir_ids.insert(ix, entry.id);
-                        }
-                        directory_id = entry.id;
-                        break;
-                    }
-                    if let Some(parent_path) = entry.path.parent()
-                        && let Some(parent_entry) = worktree.entry_for_path(parent_path)
-                    {
-                        entry = parent_entry;
-                        continue;
-                    }
+        let Some(worktree) = self.project.read(cx).worktree_for_id(worktree_id, cx) else {
+            return;
+        };
+        let worktree = worktree.read(cx);
+        let expanded_dir_ids = match self.state.expanded_dir_ids.entry(worktree_id) {
+            hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            hash_map::Entry::Vacant(entry) => {
+                let Some(root_entry_id) = worktree.root_entry().map(|entry| entry.id) else {
                     return;
-                }
-            } else {
-                return;
+                };
+                entry.insert(vec![root_entry_id])
             }
-        } else {
+        };
+
+        let Some(mut entry) = worktree.entry_for_id(new_entry_id) else {
+            return;
+        };
+        loop {
+            if entry.is_dir() {
+                if let Err(ix) = expanded_dir_ids.binary_search(&entry.id) {
+                    expanded_dir_ids.insert(ix, entry.id);
+                }
+                directory_id = entry.id;
+                break;
+            }
+            if let Some(parent_path) = entry.path.parent()
+                && let Some(parent_entry) = worktree.entry_for_path(parent_path)
+            {
+                entry = parent_entry;
+                continue;
+            }
             return;
         }
 

@@ -1790,50 +1790,52 @@ impl MultiBufferSnapshot {
             let buffer_id = anchor.buffer_id;
             let mut same_buffer_anchors = anchors.peeking_take_while(|a| a.buffer_id == buffer_id);
 
-            if let Some(buffer) = self.buffers.get(&buffer_id) {
-                let path = &buffer.path_key;
-                let Some(mut next) = same_buffer_anchors.next() else {
-                    continue 'anchors;
-                };
-                cursor.seek_forward(path, Bias::Left);
-                'excerpts: while let Some(excerpt) = cursor.item() {
-                    if excerpt.path_key != *path {
-                        break;
-                    }
-                    let buffer_snapshot = excerpt.buffer_snapshot(self);
+            let Some(buffer) = self.buffers.get(&buffer_id) else {
+                result.extend(same_buffer_anchors.map(|_| None));
+                continue;
+            };
+            let path = &buffer.path_key;
+            let Some(mut next) = same_buffer_anchors.next() else {
+                continue 'anchors;
+            };
+            cursor.seek_forward(path, Bias::Left);
+            'excerpts: while let Some(excerpt) = cursor.item() {
+                if excerpt.path_key != *path {
+                    break;
+                }
+                let buffer_snapshot = excerpt.buffer_snapshot(self);
 
-                    loop {
-                        // anchor is before the first excerpt
-                        if excerpt.range.context.start.cmp(&next, buffer_snapshot).is_gt() {
-                            // so we skip it and try the next anchor
-                            result.push(None);
-                            match same_buffer_anchors.next() {
-                                Some(anchor) => next = anchor,
-                                None => continue 'anchors,
-                            }
-                        // anchor is within the excerpt
-                        } else if excerpt.range.context.end.cmp(&next, buffer_snapshot).is_ge() {
-                            // record it and all following anchors that are within
-                            result.push(Some(Anchor::in_buffer(excerpt.path_key_index, next)));
-                            result.extend(
-                                same_buffer_anchors
-                                    .peeking_take_while(|a| excerpt.range.context.end.cmp(a, buffer_snapshot).is_ge())
-                                    .map(|a| Some(Anchor::in_buffer(excerpt.path_key_index, a))),
-                            );
-                            match same_buffer_anchors.next() {
-                                Some(anchor) => next = anchor,
-                                None => continue 'anchors,
-                            }
-                        // anchor is after the excerpt, try the next one
-                        } else {
-                            cursor.next();
-                            continue 'excerpts;
-                        }
+                loop {
+                    // anchor is before the first excerpt
+                    if excerpt.range.context.start.cmp(&next, buffer_snapshot).is_gt() {
+                        // so we skip it and try the next anchor
+                        result.push(None);
+                        let Some(anchor) = same_buffer_anchors.next() else {
+                            continue 'anchors;
+                        };
+                        next = anchor;
+                    // anchor is within the excerpt
+                    } else if excerpt.range.context.end.cmp(&next, buffer_snapshot).is_ge() {
+                        // record it and all following anchors that are within
+                        result.push(Some(Anchor::in_buffer(excerpt.path_key_index, next)));
+                        result.extend(
+                            same_buffer_anchors
+                                .peeking_take_while(|a| excerpt.range.context.end.cmp(a, buffer_snapshot).is_ge())
+                                .map(|a| Some(Anchor::in_buffer(excerpt.path_key_index, a))),
+                        );
+                        let Some(anchor) = same_buffer_anchors.next() else {
+                            continue 'anchors;
+                        };
+                        next = anchor;
+                    // anchor is after the excerpt, try the next one
+                    } else {
+                        cursor.next();
+                        continue 'excerpts;
                     }
                 }
-                // account for `next`
-                result.push(None);
             }
+            // account for `next`
+            result.push(None);
             result.extend(same_buffer_anchors.map(|_| None));
         }
 
@@ -2031,14 +2033,12 @@ impl MultiBufferSnapshot {
                     // Find the multibuffer regions that contain the start and end of
                     // the metadata item's range.
                     if metadata_buffer_range.start > <MBD::TextDimension>::default() {
-                        while let Some(region) = cursor.region() {
-                            if (region.is_main_buffer
+                        while let Some(region) = cursor.region()
+                            && !((region.is_main_buffer
                                 && (region.buffer_range.end >= metadata_buffer_range.start
                                     || cursor.is_at_end_of_excerpt()))
-                                || (!region.is_main_buffer && region.buffer_range.start == metadata_buffer_range.start)
-                            {
-                                break;
-                            }
+                                || (!region.is_main_buffer && region.buffer_range.start == metadata_buffer_range.start))
+                        {
                             cursor.next();
                         }
                     }

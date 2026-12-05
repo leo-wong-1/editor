@@ -167,9 +167,141 @@ fn lex_error(src: &str, offset: usize, length: usize) -> Error {
     error(src, Code::Syntax, message, offset)
 }
 
+/// An `accTitle:`/`accDescr:` line or an `accDescr { .. }` block at `i`, which holds `acc`, and
+/// where it ends. A block with no closing brace sets `no_brace`, so later ones are not tried.
+fn acc_token(src: &str, b: &[u8], i: usize, no_brace: &mut bool) -> Option<(T, usize)> {
+    let descr = starts(b, i + 3, b"Descr");
+    if !descr && !starts(b, i + 3, b"Title") {
+        return None;
+    }
+    let mut j = i + 8;
+    while is_blank(at(b, j)) {
+        j += 1;
+    }
+    let next = at(b, j);
+    if next == 58 {
+        let mut end = j + 1;
+        while end < b.len() && at(b, end) != 10 && at(b, end) != 13 {
+            end += 1;
+        }
+        return Some((if descr { T::AccDescrLine } else { T::AccTitleLine }, end));
+    }
+    if next != 123 || !descr || *no_brace {
+        return None;
+    }
+    let Some(close) = src.get(j + 1..).and_then(|rest| rest.find('}')) else {
+        *no_brace = true;
+        return None;
+    };
+    Some((T::AccDescrBlock, j + 1 + close + 1))
+}
+
+/// The offset of the `{` that opens the object of a `json <id> @ {` declaration at `i`.
+fn json_declaration_brace(b: &[u8], i: usize) -> Option<usize> {
+    if !starts(b, i, b"json") || !is_blank(at(b, i + 4)) {
+        return None;
+    }
+    let mut j = i + 5;
+    while is_blank(at(b, j)) {
+        j += 1;
+    }
+    let id = j;
+    while is_word(at(b, j)) {
+        j += 1;
+    }
+    if j == id {
+        return None;
+    }
+    while is_blank(at(b, j)) {
+        j += 1;
+    }
+    if at(b, j) != 64 {
+        return None;
+    }
+    j += 1;
+    while is_blank(at(b, j)) {
+        j += 1;
+    }
+    (at(b, j) == 123).then_some(j)
+}
+
+/// The offset of the `}` that closes the JSON object opening at `start`, skipping strings.
+fn json_object_end(b: &[u8], start: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut quoted = false;
+    let mut escaped = false;
+    for k in start..b.len() {
+        let ch = at(b, k);
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if ch == 92 {
+                escaped = true;
+            } else if ch == 34 {
+                quoted = false;
+            }
+        } else if ch == 34 {
+            quoted = true;
+        } else if ch == 123 {
+            depth += 1;
+        } else if ch == 125 {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(k);
+            }
+        }
+    }
+    None
+}
+
+/// The token of the word that starts at `i` with `c`, and where it ends.
+fn word_token(b: &[u8], i: usize, c: u32) -> (T, usize) {
+    let mut end = i + 1;
+    while end < b.len() && is_word(at(b, end)) {
+        end += 1;
+    }
+    let byte = b.get(i).copied().unwrap_or(0);
+    if let Some(keyword) = keyword_at(b, i, byte) {
+        // A keyword that is only the start of a longer word is an identifier.
+        if keyword == T::Usecase || end - i == keyword_length(keyword) {
+            return (keyword, i + keyword_length(keyword));
+        }
+        return (T::Identifier, end);
+    }
+    if (c == u32::from(b'o') || c == u32::from(b'x')) && at(b, i + 1) == 45 && at(b, i + 2) == 45 {
+        return (if c == u32::from(b'o') { T::BackwardCircle } else { T::BackwardCross }, i + 3);
+    }
+    if is_digit(c) {
+        // `1mg` is an identifier, and `1.5px` is a number because the identifier stops at the dot.
+        let mut digits = i + 1;
+        while is_digit(at(b, digits)) {
+            digits += 1;
+        }
+        if at(b, digits) != 46 || !is_digit(at(b, digits + 1)) {
+            return (T::Identifier, end);
+        }
+        let mut end = digits + 2;
+        while is_digit(at(b, end)) {
+            end += 1;
+        }
+        while is_letter(at(b, end)) {
+            end += 1;
+        }
+        return (T::Number, end);
+    }
+    let mut kind = T::Identifier;
+    while at(b, end) == 45 && is_word(at(b, end + 1)) {
+        kind = T::CssIdentifier;
+        end += 2;
+        while is_word(at(b, end)) {
+            end += 1;
+        }
+    }
+    (kind, end)
+}
+
 /// As Mermaid's Chevrotain lexer: first match wins, keywords yield to longer identifiers.
 /// Three `Eof` tokens end the list, for lookahead.
-#[expect(clippy::many_single_char_names, reason = "mirrors Pele's tokenize")]
 pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, Error> {
     let b = src.as_bytes();
     let n = b.len();
@@ -195,134 +327,24 @@ pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, Error> {
 
         if is_word(c) {
             if c == u32::from(b'a') && line_start && starts(b, i, b"acc") {
-                let descr = starts(b, i + 3, b"Descr");
-                if descr || starts(b, i + 3, b"Title") {
-                    let mut j = i + 8;
-                    while is_blank(at(b, j)) {
-                        j += 1;
-                    }
-                    let next = at(b, j);
-                    if next == 58 {
-                        kind = Some(if descr { T::AccDescrLine } else { T::AccTitleLine });
-                        end = j + 1;
-                        while end < n && at(b, end) != 10 && at(b, end) != 13 {
-                            end += 1;
-                        }
-                    } else if next == 123 && descr && !no_brace {
-                        match src.get(j + 1..).and_then(|rest| rest.find('}')) {
-                            None => no_brace = true,
-                            Some(close) => {
-                                kind = Some(T::AccDescrBlock);
-                                end = j + 1 + close + 1;
-                            }
-                        }
-                    }
+                if let Some((token, token_end)) = acc_token(src, b, i, &mut no_brace) {
+                    kind = Some(token);
+                    end = token_end;
                 }
-            } else if c == u32::from(b'j') && starts(b, i, b"json") && is_blank(at(b, i + 4)) {
-                let mut j = i + 5;
-                while is_blank(at(b, j)) {
-                    j += 1;
-                }
-                let id = j;
-                while is_word(at(b, j)) {
-                    j += 1;
-                }
-                if j > id {
-                    while is_blank(at(b, j)) {
-                        j += 1;
-                    }
-                    if at(b, j) == 64 {
-                        j += 1;
-                        while is_blank(at(b, j)) {
-                            j += 1;
-                        }
-                        if at(b, j) == 123 {
-                            push(&mut out, T::JsonDeclarationStart, i, j);
-                            let mut depth = 0_usize;
-                            let mut quoted = false;
-                            let mut escaped = false;
-                            let mut k = j;
-                            while k < n {
-                                let ch = at(b, k);
-                                if quoted {
-                                    if escaped {
-                                        escaped = false;
-                                    } else if ch == 92 {
-                                        escaped = true;
-                                    } else if ch == 34 {
-                                        quoted = false;
-                                    }
-                                } else if ch == 34 {
-                                    quoted = true;
-                                } else if ch == 123 {
-                                    depth += 1;
-                                } else if ch == 125 {
-                                    depth = depth.saturating_sub(1);
-                                    if depth == 0 {
-                                        break;
-                                    }
-                                }
-                                k += 1;
-                            }
-                            let closed = k < n;
-                            i = if closed { k + 1 } else { n };
-                            push(
-                                &mut out,
-                                if closed { T::JsonObjectLiteral } else { T::UnclosedJsonObjectLiteral },
-                                j,
-                                i,
-                            );
-                            line_start = false;
-                            continue;
-                        }
-                    }
-                }
+            } else if c == u32::from(b'j')
+                && let Some(j) = json_declaration_brace(b, i)
+            {
+                push(&mut out, T::JsonDeclarationStart, i, j);
+                let close = json_object_end(b, j);
+                i = close.map_or(n, |k| k + 1);
+                push(&mut out, if close.is_some() { T::JsonObjectLiteral } else { T::UnclosedJsonObjectLiteral }, j, i);
+                line_start = false;
+                continue;
             }
             if kind.is_none() {
-                while end < n && is_word(at(b, end)) {
-                    end += 1;
-                }
-                let byte = b.get(i).copied().unwrap_or(0);
-                if let Some(keyword) = keyword_at(b, i, byte) {
-                    // A keyword that is only the start of a longer word is an identifier.
-                    if keyword == T::Usecase || end - i == keyword_length(keyword) {
-                        kind = Some(keyword);
-                        end = i + keyword_length(keyword);
-                    } else {
-                        kind = Some(T::Identifier);
-                    }
-                } else if (c == u32::from(b'o') || c == u32::from(b'x')) && at(b, i + 1) == 45 && at(b, i + 2) == 45 {
-                    kind = Some(if c == u32::from(b'o') { T::BackwardCircle } else { T::BackwardCross });
-                    end = i + 3;
-                } else if is_digit(c) {
-                    // `1mg` is an identifier, and `1.5px` is a number because the identifier
-                    // stops at the dot.
-                    let mut digits = i + 1;
-                    while is_digit(at(b, digits)) {
-                        digits += 1;
-                    }
-                    if at(b, digits) == 46 && is_digit(at(b, digits + 1)) {
-                        kind = Some(T::Number);
-                        end = digits + 2;
-                        while is_digit(at(b, end)) {
-                            end += 1;
-                        }
-                        while is_letter(at(b, end)) {
-                            end += 1;
-                        }
-                    } else {
-                        kind = Some(T::Identifier);
-                    }
-                } else {
-                    kind = Some(T::Identifier);
-                    while at(b, end) == 45 && is_word(at(b, end + 1)) {
-                        kind = Some(T::CssIdentifier);
-                        end += 2;
-                        while is_word(at(b, end)) {
-                            end += 1;
-                        }
-                    }
-                }
+                let (token, token_end) = word_token(b, i, c);
+                kind = Some(token);
+                end = token_end;
             }
         } else if c == 10 {
             kind = Some(T::Newline);
@@ -333,27 +355,24 @@ pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, Error> {
             if at(b, end) == 10 {
                 end += 1;
             }
-        } else if c == 34 || c == 39 {
-            if c == 34 && at(b, i + 1) == 96 {
-                if let Some(close) = src.get(i + 2..).and_then(|rest| rest.find("`\"")) {
-                    kind = Some(T::MarkdownString);
-                    end = i + 2 + close + 2;
-                } else {
-                    kind = Some(T::UnclosedMarkdownString);
-                    end = n;
-                }
+        } else if c == 34 && at(b, i + 1) == 96 {
+            if let Some(close) = src.get(i + 2..).and_then(|rest| rest.find("`\"")) {
+                kind = Some(T::MarkdownString);
+                end = i + 2 + close + 2;
             } else {
-                kind = Some(T::PlainString);
-                if let Some(close) = string_end(b, i, c) {
-                    end = close;
-                } else {
-                    let mut resume = i + 1;
-                    while resume < n && !starts_token(b, resume) {
-                        resume += 1;
-                    }
-                    return Err(lex_error(src, i, resume - i));
-                }
+                kind = Some(T::UnclosedMarkdownString);
+                end = n;
             }
+        } else if c == 34 || c == 39 {
+            kind = Some(T::PlainString);
+            let Some(close) = string_end(b, i, c) else {
+                let mut resume = i + 1;
+                while resume < n && !starts_token(b, resume) {
+                    resume += 1;
+                }
+                return Err(lex_error(src, i, resume - i));
+            };
+            end = close;
         } else if c == 37 {
             if line_start && at(b, end) == 37 {
                 kind = Some(T::Comment);
@@ -363,28 +382,26 @@ pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, Error> {
             } else {
                 kind = Some(T::Percent);
             }
-        } else if c == 45 {
-            if at(b, end) == 45 {
-                while at(b, end) == 45 {
-                    end += 1;
-                }
-                let next = at(b, end);
-                let two = end - i == 2;
-                if two && next == 124 && at(b, end + 1) == 62 {
-                    kind = Some(T::Generalization);
-                    end += 2;
-                } else if next == 62 {
-                    kind = Some(T::ForwardSolid);
-                    end += 1;
-                } else if two && (next == u32::from(b'o') || next == u32::from(b'x')) {
-                    kind = Some(if next == u32::from(b'o') { T::ForwardCircle } else { T::ForwardCross });
-                    end += 1;
-                } else {
-                    kind = Some(T::MarkerlessSolid);
-                }
-            } else {
-                kind = Some(T::Dash);
+        } else if c == 45 && at(b, end) == 45 {
+            while at(b, end) == 45 {
+                end += 1;
             }
+            let next = at(b, end);
+            let two = end - i == 2;
+            if two && next == 124 && at(b, end + 1) == 62 {
+                kind = Some(T::Generalization);
+                end += 2;
+            } else if next == 62 {
+                kind = Some(T::ForwardSolid);
+                end += 1;
+            } else if two && (next == u32::from(b'o') || next == u32::from(b'x')) {
+                kind = Some(if next == u32::from(b'o') { T::ForwardCircle } else { T::ForwardCross });
+                end += 1;
+            } else {
+                kind = Some(T::MarkerlessSolid);
+            }
+        } else if c == 45 {
+            kind = Some(T::Dash);
         } else if c == 46 {
             let next = at(b, end);
             if next == 46 && at(b, end + 1) == 62 {
@@ -401,58 +418,42 @@ pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, Error> {
             } else {
                 kind = Some(T::Dot);
             }
-        } else if c == 60 {
-            if at(b, end) == 60 {
-                push(&mut out, T::StereotypeStart, i, i + 2);
-                i += 2;
-                if i >= n {
-                    break;
-                }
-                if at(b, i) == 62 && at(b, i + 1) == 62 {
-                    kind = Some(T::StereotypeEnd);
-                    end = i + 2;
-                } else {
-                    let mut close = i;
-                    let mut found = false;
-                    while close < n {
-                        let ch = at(b, close);
-                        if ch == 10 || ch == 13 {
-                            break;
-                        }
-                        if ch == 62 && at(b, close + 1) == 62 {
-                            found = true;
-                            break;
-                        }
-                        close += 1;
-                    }
-                    if found && !trim(src.get(i..close).unwrap_or("")).is_empty() {
-                        push(&mut out, T::StereotypeText, i, close);
-                        kind = Some(T::StereotypeEnd);
-                        i = close;
-                        end = close + 2;
-                    } else {
-                        while close < n && at(b, close) != 10 && at(b, close) != 13 {
-                            close += 1;
-                        }
-                        if close == i {
-                            while close < n && (at(b, close) == 10 || at(b, close) == 13) {
-                                close += 1;
-                            }
-                            return Err(lex_error(src, i, close - i));
-                        }
-                        kind = Some(T::UnclosedStereotypeText);
-                        end = close;
-                    }
-                }
-            } else if at(b, end) == 45 && at(b, end + 1) == 45 {
-                kind = Some(T::BackwardSolid);
-                end += 2;
-                while at(b, end) == 45 {
-                    end += 1;
-                }
-            } else {
-                kind = Some(T::LabelPunctuation);
+        } else if c == 60 && at(b, end) == 60 {
+            push(&mut out, T::StereotypeStart, i, i + 2);
+            i += 2;
+            if i >= n {
+                break;
             }
+            let line_end = (i..n).find(|&k| matches!(at(b, k), 10 | 13)).unwrap_or(n);
+            let close = (i..line_end).find(|&k| at(b, k) == 62 && at(b, k + 1) == 62);
+            if at(b, i) == 62 && at(b, i + 1) == 62 {
+                kind = Some(T::StereotypeEnd);
+                end = i + 2;
+            } else if let Some(close) = close
+                && !trim(src.get(i..close).unwrap_or("")).is_empty()
+            {
+                push(&mut out, T::StereotypeText, i, close);
+                kind = Some(T::StereotypeEnd);
+                i = close;
+                end = close + 2;
+            } else if line_end == i {
+                let mut close = i;
+                while close < n && (at(b, close) == 10 || at(b, close) == 13) {
+                    close += 1;
+                }
+                return Err(lex_error(src, i, close - i));
+            } else {
+                kind = Some(T::UnclosedStereotypeText);
+                end = line_end;
+            }
+        } else if c == 60 && at(b, end) == 45 && at(b, end + 1) == 45 {
+            kind = Some(T::BackwardSolid);
+            end += 2;
+            while at(b, end) == 45 {
+                end += 1;
+            }
+        } else if c == 60 {
+            kind = Some(T::LabelPunctuation);
         } else if c == 58 {
             if at(b, end) == 58 && at(b, end + 1) == 58 {
                 kind = Some(T::ClassSeparator);
@@ -519,4 +520,54 @@ pub(crate) fn tokenize(src: &str) -> Result<Vec<Tok>, Error> {
         push(&mut out, T::Eof, n, n);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::T;
+    use super::acc_token;
+    use super::json_declaration_brace;
+    use super::json_object_end;
+    use super::word_token;
+
+    #[test]
+    fn acc_token_reads_lines_and_blocks() {
+        let mut no_brace = false;
+        let src = "accTitle : Hi\nx";
+        assert_eq!(acc_token(src, src.as_bytes(), 0, &mut no_brace), Some((T::AccTitleLine, 13)));
+        let src = "accDescr { a }";
+        assert_eq!(acc_token(src, src.as_bytes(), 0, &mut no_brace), Some((T::AccDescrBlock, 14)));
+        let src = "accTitle { a }";
+        assert_eq!(acc_token(src, src.as_bytes(), 0, &mut no_brace), None);
+        let src = "accDescr { a";
+        assert_eq!(acc_token(src, src.as_bytes(), 0, &mut no_brace), None);
+        assert!(no_brace);
+        let src = "accDescr { a }";
+        assert_eq!(acc_token(src, src.as_bytes(), 0, &mut no_brace), None);
+    }
+
+    #[test]
+    fn json_declaration_brace_finds_the_object() {
+        assert_eq!(json_declaration_brace(b"json a @ {}", 0), Some(9));
+        assert_eq!(json_declaration_brace(b"json a@{}", 0), Some(7));
+        assert_eq!(json_declaration_brace(b"json @ {}", 0), None);
+        assert_eq!(json_declaration_brace(b"json a {}", 0), None);
+        assert_eq!(json_declaration_brace(b"jsonx a @ {}", 0), None);
+    }
+
+    #[test]
+    fn json_object_end_skips_strings_and_nesting() {
+        assert_eq!(json_object_end(br#"{"a": {"b": "}\""}} x"#, 0), Some(18));
+        assert_eq!(json_object_end(b"{ { }", 0), None);
+    }
+
+    #[test]
+    fn word_token_classifies_words() {
+        assert_eq!(word_token(b"actor x", 0, u32::from(b'a')), (T::Actor, 5));
+        assert_eq!(word_token(b"actors", 0, u32::from(b'a')), (T::Identifier, 6));
+        assert_eq!(word_token(b"o-- x", 0, u32::from(b'o')), (T::BackwardCircle, 3));
+        assert_eq!(word_token(b"1.5px", 0, u32::from(b'1')), (T::Number, 5));
+        assert_eq!(word_token(b"1mg", 0, u32::from(b'1')), (T::Identifier, 3));
+        assert_eq!(word_token(b"a-b-c d", 0, u32::from(b'a')), (T::CssIdentifier, 5));
+    }
 }

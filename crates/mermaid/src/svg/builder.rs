@@ -171,11 +171,7 @@ pub(crate) fn label_svg(label: &Label, cx: f64, cy: f64, attrs: &str, icons: Opt
                     extra.push_str(
                         "\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">",
                     );
-                    if let Some(resolve) = icons
-                        && let Some(inner) = resolve(icon)
-                    {
-                        extra.push_str(&inner);
-                    }
+                    extra.extend(icons.and_then(|resolve| resolve(icon)));
                     extra.push_str("</svg>");
                 } else if !span.text.is_empty() {
                     body.push_str("<tspan x=\"");

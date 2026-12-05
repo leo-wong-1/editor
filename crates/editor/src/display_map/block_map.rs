@@ -1083,13 +1083,10 @@ impl BlockMap {
                     if self.folded_buffers.contains(&new_buffer_id) && buffer.show_headers() {
                         let mut last_excerpt_end_row = first_excerpt.end_row;
 
-                        while let Some(next_boundary) = boundaries.peek() {
-                            if next_boundary.next.buffer_id() == new_buffer_id {
-                                last_excerpt_end_row = next_boundary.next.end_row;
-                            } else {
-                                break;
-                            }
-
+                        while let Some(next_boundary) = boundaries.peek()
+                            && next_boundary.next.buffer_id() == new_buffer_id
+                        {
+                            last_excerpt_end_row = next_boundary.next.end_row;
                             boundaries.next();
                         }
                         let wrap_end_row = wrap_row_for(
@@ -1232,11 +1229,9 @@ impl BlockMap {
                 }
 
                 if current_edit.old.start < current_boundary {
-                    while let Some(next_point) = source_points.peek().copied() {
-                        let edit_for_next_point = excerpt.patch.edit_for_old_position(next_point);
-                        if edit_for_next_point.new.end > current_range.end {
-                            break;
-                        }
+                    while let Some(next_point) = source_points.peek().copied()
+                        && excerpt.patch.edit_for_old_position(next_point).new.end <= current_range.end
+                    {
                         current_boundary = next_point;
                         source_points.next();
                     }

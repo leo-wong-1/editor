@@ -150,23 +150,19 @@ impl LineWrapper {
                             Some(Self::MAX_INDENT.min(first_non_whitespace_ix.saturating_sub(last_wrap_ix) as u32));
                     }
 
-                    let next_indent = match indent_adjustment {
-                        IndentAdjustment::NoIndent => 0,
-                        IndentAdjustment::SameIndent => base_indent.unwrap_or(0),
-                        IndentAdjustment::ExtraColumns(extra) => {
-                            if let Some(base_indent) = base_indent {
-                                let candidate = base_indent.saturating_add(extra);
-                                let candidate_indent_width = self.width_for_char(' ') * candidate as f32;
-                                // Headroom for a carried suffix (at least 2 columns for a full-width char)
-                                // so the continuation line doesn't immediately exceed wrap width.
-                                let min_headroom = carried_width.max(self.width_for_char(' ') * 2.0);
-                                if candidate_indent_width + min_headroom > wrap_width {
-                                    0
-                                } else {
-                                    Self::MAX_INDENT.min(candidate)
-                                }
-                            } else {
+                    let next_indent = match (indent_adjustment, base_indent) {
+                        (IndentAdjustment::NoIndent, _) | (IndentAdjustment::ExtraColumns(_), None) => 0,
+                        (IndentAdjustment::SameIndent, _) => base_indent.unwrap_or(0),
+                        (IndentAdjustment::ExtraColumns(extra), Some(base_indent)) => {
+                            let candidate = base_indent.saturating_add(extra);
+                            let candidate_indent_width = self.width_for_char(' ') * candidate as f32;
+                            // Headroom for a carried suffix (at least 2 columns for a full-width char)
+                            // so the continuation line doesn't immediately exceed wrap width.
+                            let min_headroom = carried_width.max(self.width_for_char(' ') * 2.0);
+                            if candidate_indent_width + min_headroom > wrap_width {
                                 0
+                            } else {
+                                Self::MAX_INDENT.min(candidate)
                             }
                         }
                     };

@@ -986,13 +986,14 @@ fn block_scalar(r: &mut Reader, header: &str, parent_indent: isize) -> String {
     let mut text = String::new();
     if folded {
         for (i, cur) in out.iter().enumerate() {
-            if let Some(prev) = i.checked_sub(1).and_then(|p| out.get(p)) {
-                if cur.is_empty() {
-                    text.push('\n');
-                } else if !prev.is_empty() {
-                    let indented = |s: &str| s.starts_with([' ', '\t']);
-                    text.push(if indented(prev) || indented(cur) { '\n' } else { ' ' });
-                }
+            let prev = i.checked_sub(1).and_then(|p| out.get(p));
+            if prev.is_some() && cur.is_empty() {
+                text.push('\n');
+            } else if let Some(prev) = prev
+                && !prev.is_empty()
+            {
+                let indented = |s: &str| s.starts_with([' ', '\t']);
+                text.push(if indented(prev) || indented(cur) { '\n' } else { ' ' });
             }
             text.push_str(cur);
         }
@@ -1170,11 +1171,8 @@ fn block(r: &mut Reader, min_indent: usize, depth: usize) -> Result<Value, Fail>
             if r.i < r.lines.len() {
                 let next = r.indent()?;
                 let seq = is_sequence_item(r.line().get(next..).unwrap_or(""));
-                if next > indent || (seq && next == indent) {
-                    block(r, if seq { indent } else { indent + 1 }, depth + 1)?
-                } else {
-                    Value::Null
-                }
+                let child_indent = if seq { indent } else { indent + 1 };
+                if next > indent || (seq && next == indent) { block(r, child_indent, depth + 1)? } else { Value::Null }
             } else {
                 Value::Null
             }

@@ -284,19 +284,14 @@ impl V8<'_> {
                         let node = *node;
                         let key = mem::take(key);
                         if let Some(JsonValue::Object(entries)) = self.nodes.get_mut(node) {
-                            // ponytail: a linear search per key, quadratic in an object's size.
-                            match entries.iter_mut().find(|(own, _)| *own == key) {
-                                Some(entry) => entry.1 = value,
-                                None => entries.push((key, value)),
-                            }
+                            set_entry(entries, key, value);
                         }
                         self.skip();
-                        if self.peek() == 44 {
+                        if self.peek() == 44
+                            && let Some(Frame::Object(_, key)) = stack.last_mut()
+                        {
                             self.at += 1;
-                            let next = self.key("Expected double-quoted property name")?;
-                            if let Some(Frame::Object(_, key)) = stack.last_mut() {
-                                *key = next;
-                            }
+                            *key = self.key("Expected double-quoted property name")?;
                             break;
                         }
                         if self.peek() != 125 {
@@ -542,6 +537,53 @@ fn walk_error(text: &str) -> usize {
     utf16(text, offset)
 }
 
+/// Sets `key` among an object's entries: in place when it is already there, else at the end.
+fn set_entry(entries: &mut Vec<(String, usize)>, key: String, value: usize) {
+    // ponytail: a linear search per key, quadratic in an object's size.
+    match entries.iter_mut().find(|(own, _)| *own == key) {
+        Some(entry) => entry.1 = value,
+        None => entries.push((key, value)),
+    }
+}
+
+/// The end of the JSON number at `i`, or where it is malformed.
+fn number_end(b: &[u8], mut i: usize) -> Result<usize, usize> {
+    if at(b, i) == 45 {
+        i += 1;
+    }
+    if at(b, i) == 48 {
+        i += 1;
+    } else if is_digit(at(b, i)) {
+        while is_digit(at(b, i)) {
+            i += 1;
+        }
+    } else {
+        return Err(i);
+    }
+    if at(b, i) == 46 {
+        i += 1;
+        if !is_digit(at(b, i)) {
+            return Err(i);
+        }
+        while is_digit(at(b, i)) {
+            i += 1;
+        }
+    }
+    if at(b, i) | 32 == 101 {
+        i += 1;
+        if at(b, i) == 43 || at(b, i) == 45 {
+            i += 1;
+        }
+        if !is_digit(at(b, i)) {
+            return Err(i);
+        }
+        while is_digit(at(b, i)) {
+            i += 1;
+        }
+    }
+    Ok(i)
+}
+
 /// Pele's `propertyOrder` walk, kept for where it fails. Each frame is whether it is an object.
 fn walk(b: &[u8]) -> Result<(), usize> {
     #[derive(PartialEq)]
@@ -624,46 +666,12 @@ fn walk(b: &[u8]) -> Result<(), usize> {
                         102 => b"false",
                         _ => b"null",
                     };
-                    for (k, &w) in word.iter().enumerate() {
-                        if at(b, i + k) != u32::from(w) {
-                            return Err(i + k);
-                        }
+                    if let Some(k) = word.iter().enumerate().position(|(k, &w)| at(b, i + k) != u32::from(w)) {
+                        return Err(i + k);
                     }
                     i += word.len();
                 } else if c == 45 || is_digit(c) {
-                    if at(b, i) == 45 {
-                        i += 1;
-                    }
-                    if at(b, i) == 48 {
-                        i += 1;
-                    } else if is_digit(at(b, i)) {
-                        while is_digit(at(b, i)) {
-                            i += 1;
-                        }
-                    } else {
-                        return Err(i);
-                    }
-                    if at(b, i) == 46 {
-                        i += 1;
-                        if !is_digit(at(b, i)) {
-                            return Err(i);
-                        }
-                        while is_digit(at(b, i)) {
-                            i += 1;
-                        }
-                    }
-                    if at(b, i) | 32 == 101 {
-                        i += 1;
-                        if at(b, i) == 43 || at(b, i) == 45 {
-                            i += 1;
-                        }
-                        if !is_digit(at(b, i)) {
-                            return Err(i);
-                        }
-                        while is_digit(at(b, i)) {
-                            i += 1;
-                        }
-                    }
+                    i = number_end(b, i)?;
                 } else {
                     return Err(i);
                 }
@@ -704,4 +712,27 @@ fn walk(b: &[u8]) -> Result<(), usize> {
         return Err(i);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::number_end;
+    use super::set_entry;
+
+    #[test]
+    fn set_entry_keeps_the_first_position() {
+        let mut entries = vec![("a".to_owned(), 1), ("b".to_owned(), 2)];
+        set_entry(&mut entries, "a".to_owned(), 3);
+        set_entry(&mut entries, "c".to_owned(), 4);
+        assert_eq!(entries, [("a".to_owned(), 3), ("b".to_owned(), 2), ("c".to_owned(), 4)]);
+    }
+
+    #[test]
+    fn number_end_reads_json_numbers() {
+        assert_eq!(number_end(b"-12.5e+3,", 0), Ok(8));
+        assert_eq!(number_end(b"0123", 0), Ok(1));
+        assert_eq!(number_end(b"-x", 0), Err(1));
+        assert_eq!(number_end(b"1.", 0), Err(2));
+        assert_eq!(number_end(b"1e", 0), Err(2));
+    }
 }

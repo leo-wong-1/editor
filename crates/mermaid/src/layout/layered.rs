@@ -1496,18 +1496,19 @@ fn align_labels(
             let mut d = top;
             while is_dummy(g.kind[d]) {
                 bottom = d;
-                if placed(d) {
-                    done[d] = true;
-                    chain.push(d);
-                    let (least, most) = label_room(g, xs, opt, d);
-                    if least > lo {
-                        lo = least;
-                    }
-                    if most < hi {
-                        hi = most;
-                    }
+                d = g.et[first_succ(bottom)];
+                if !placed(bottom) {
+                    continue;
                 }
-                d = g.et[first_succ(d)];
+                done[bottom] = true;
+                chain.push(bottom);
+                let (least, most) = label_room(g, xs, opt, bottom);
+                if least > lo {
+                    lo = least;
+                }
+                if most < hi {
+                    hi = most;
+                }
             }
             if lo <= hi {
                 let up = segment_end(g, nodes, xs, free, first_pred(top), 0);
@@ -1641,61 +1642,25 @@ fn settle(
                     let size = all[..i].iter().rev().take_while(|&&a| kinds[a] != End::Held).count();
                     let hi = if held { dx(g, all[i]) - PORT_PITCH } else { span / 2.0 };
                     if size > 0 {
-                        // An isotonic fit: nearest the wanted places keeping order and room,
-                        // pooling neighbours that would otherwise be too close.
-                        sum.clear();
-                        count.clear();
-                        let mut before = 0.0;
-                        for j in 0..size {
-                            if j > 0 {
-                                before += room[k + j];
-                            }
-                            let want =
-                                wanted(g, nodes, xs, (efk, etk), free, empty, ids[k + j], side, v, span, pass > 0);
-                            sum.push(want - before);
-                            count.push(1);
-                            // Ends that share a place for want of room stay together.
-                            let mut together = j > 0 && room[k + j] == 0.0;
-                            while let [.., s2, s1] = sum[..]
-                                && let [.., c2, c1] = count[..]
-                                && (together || s2 / float(c2) > s1 / float(c1))
-                            {
-                                together = false;
-                                sum.pop();
-                                count.pop();
-                                if let (Some(s), Some(c)) = (sum.last_mut(), count.last_mut()) {
-                                    *s += s1;
-                                    *c += c1;
-                                }
-                            }
-                        }
-                        let total = before;
-                        let mut j = 0;
-                        before = 0.0;
-                        for b in 0..sum.len() {
-                            // With too little room between two held ends, the run sits in the
-                            // middle of what there is.
-                            let level = if hi - total < lo {
-                                (lo + hi - total) / 2.0
-                            } else {
-                                lo.max((hi - total).min(sum[b] / float(count[b])))
-                            };
-                            for _ in 0..count[b] {
-                                if j > 0 {
-                                    before += room[k + j];
-                                }
-                                let id = ids[k + j];
-                                if (dx(g, id) - level - before).abs() > 0.01 {
-                                    moved = true;
-                                }
-                                if side == 0 {
-                                    g.etd[id] = level + before;
-                                } else {
-                                    g.efd[id] = level + before;
-                                }
-                                j += 1;
-                            }
-                        }
+                        let run = k..k + size;
+                        moved |= fit_run(
+                            g,
+                            nodes,
+                            xs,
+                            (efk, etk),
+                            free,
+                            empty,
+                            &ids[run.clone()],
+                            &room[run],
+                            side,
+                            v,
+                            span,
+                            pass > 0,
+                            lo,
+                            hi,
+                            &mut sum,
+                            &mut count,
+                        );
                         k += size;
                     }
                     if held {
@@ -1706,6 +1671,79 @@ fn settle(
         }
         pass += 1;
     }
+}
+
+/// Places a run of free ends between `lo` and `hi` nearest their wanted places, keeping order and
+/// room (an isotonic fit). Returns whether any end moved.
+fn fit_run(
+    g: &mut Graph,
+    nodes: &[LNode],
+    xs: &[f64],
+    kinds: (&[End], &[End]),
+    free: &[Vec<u32>; 2],
+    empty: Option<&[bool]>,
+    ids: &[usize],
+    room: &[f64],
+    side: usize,
+    v: usize,
+    span: f64,
+    again: bool,
+    lo: f64,
+    hi: f64,
+    sum: &mut Vec<f64>,
+    count: &mut Vec<usize>,
+) -> bool {
+    let dx = |g: &Graph, k: usize| if side == 0 { g.etd[k] } else { g.efd[k] };
+    let mut moved = false;
+    sum.clear();
+    count.clear();
+    let mut before = 0.0;
+    for j in 0..ids.len() {
+        if j > 0 {
+            before += room[j];
+        }
+        let want = wanted(g, nodes, xs, kinds, free, empty, ids[j], side, v, span, again);
+        sum.push(want - before);
+        count.push(1);
+        // Ends that share a place for want of room stay together.
+        let mut together = j > 0 && room[j] == 0.0;
+        while let [.., s2, s1] = sum[..]
+            && let [.., c2, c1] = count[..]
+            && (together || s2 / float(c2) > s1 / float(c1))
+        {
+            together = false;
+            sum.pop();
+            count.pop();
+            if let (Some(s), Some(c)) = (sum.last_mut(), count.last_mut()) {
+                *s += s1;
+                *c += c1;
+            }
+        }
+    }
+    let total = before;
+    let mut j = 0;
+    before = 0.0;
+    for b in 0..sum.len() {
+        // With too little room between two held ends, the run sits in the middle of what there is.
+        let level =
+            if hi - total < lo { (lo + hi - total) / 2.0 } else { lo.max((hi - total).min(sum[b] / float(count[b]))) };
+        for _ in 0..count[b] {
+            if j > 0 {
+                before += room[j];
+            }
+            let id = ids[j];
+            if (dx(g, id) - level - before).abs() > 0.01 {
+                moved = true;
+            }
+            if side == 0 {
+                g.etd[id] = level + before;
+            } else {
+                g.efd[id] = level + before;
+            }
+            j += 1;
+        }
+    }
+    moved
 }
 
 /// Brings edges that are nearly straight into line, by moving a node or bend a little across the flow
@@ -2136,12 +2174,13 @@ fn assign_tracks(pieces: &mut Pieces, track_count: &mut [usize], curved: bool, r
                 continue;
             }
             let limit = if wide[a] || wide[b] { LEVEL_CLEAR } else { LEVEL_TOUCH };
-            if near(a, b, room[r], limit) {
-                for k in [a, b] {
-                    if !in_level[k] {
-                        in_level[k] = true;
-                        turning.push(k);
-                    }
+            if !near(a, b, room[r], limit) {
+                continue;
+            }
+            for k in [a, b] {
+                if !in_level[k] {
+                    in_level[k] = true;
+                    turning.push(k);
                 }
             }
         }
@@ -2389,9 +2428,7 @@ impl Counter {
                 let (from, to) = (g.pred_start[v], g.pred_start[v + 1]);
                 if by_offset(&mut arriving[from..to], &g.etd) {
                     for k in from + 1..to {
-                        if g.etd[arriving[k]] != g.etd[arriving[k - 1]] {
-                            places[v] += 1;
-                        }
+                        places[v] += usize::from(g.etd[arriving[k]] != g.etd[arriving[k - 1]]);
                         place_in[arriving[k]] = places[v] - 1;
                     }
                 }
@@ -2424,8 +2461,22 @@ fn by_offset(list: &mut [usize], dx: &[f64]) -> bool {
     true
 }
 
-/// Counts the crossings between every two neighbouring ranks.
+/// Sorts `targets` by insertion within each run of `leaving` segments that share an offset in `dx`.
 #[expect(clippy::float_cmp, reason = "Pele compares offsets exactly")]
+fn sort_within_offsets(targets: &mut [usize], leaving: &[usize], dx: &[f64]) {
+    for a in 1..targets.len() {
+        let item = targets[a];
+        let offset = dx[leaving[a]];
+        let mut b = a;
+        while b > 0 && dx[leaving[b - 1]] == offset && targets[b - 1] > item {
+            targets[b] = targets[b - 1];
+            b -= 1;
+        }
+        targets[b] = item;
+    }
+}
+
+/// Counts the crossings between every two neighbouring ranks.
 fn count_crossings(g: &Graph, c: &mut Counter) -> u64 {
     let Counter { leaving, mixed, place, place_in, places, targets, tree } = c;
     let ls = &g.layer_start;
@@ -2461,16 +2512,7 @@ fn count_crossings(g: &Graph, c: &mut Counter) -> u64 {
             if place.is_some() && mixed[v] {
                 // Edges that leave at one offset are sorted by where they go, so that ends they
                 // share do not count as crossings.
-                for a in t0 + 1..t {
-                    let item = targets[a];
-                    let dx = g.efd[leaving[from + a - t0]];
-                    let mut b = a;
-                    while b > t0 && g.efd[leaving[from + b - 1 - t0]] == dx && targets[b - 1] > item {
-                        targets[b] = targets[b - 1];
-                        b -= 1;
-                    }
-                    targets[b] = item;
-                }
+                sort_within_offsets(&mut targets[t0..t], &leaving[from..to], &g.efd);
             } else {
                 targets[t0..t].sort_unstable();
             }
@@ -2631,13 +2673,13 @@ fn sweep(
             };
             let from = start[v];
             let to = start[v + 1];
+            if from == to && g.grp.is_some() {
+                let ls = &g.layer_start;
+                let across = if down { ls[r] - ls[r - 1] } else { ls[r + 2] - ls[r + 1] };
+                bary[v] = float((i - s) * across) / float(e - s);
+                continue;
+            }
             if from == to {
-                if g.grp.is_some() {
-                    let ls = &g.layer_start;
-                    let across = if down { ls[r] - ls[r - 1] } else { ls[r + 2] - ls[r + 1] };
-                    bary[v] = float((i - s) * across) / float(e - s);
-                    continue;
-                }
                 bary[v] = -1.0;
                 continue;
             }
@@ -2853,6 +2895,20 @@ fn half_room(g: &Graph, opt: &LayeredOptions, v: usize) -> f64 {
     g.w[v] / 2.0 + sep / 2.0
 }
 
+/// Marks the segments into `nodes` whose upper end lies outside `k0..=k1`, except those between two
+/// bends.
+fn mark_conflicts(g: &Graph, nodes: &[usize], k0: usize, k1: usize, conflict: &mut [bool]) {
+    for &w in nodes {
+        let w_dummy = is_dummy(g.kind[w]);
+        for &e in &g.pred_e[g.pred_start[w]..g.pred_start[w + 1]] {
+            let up = g.pos[g.ef[e]];
+            if (up < k0 || k1 < up) && !(w_dummy && is_dummy(g.kind[g.ef[e]])) {
+                conflict[e] = true;
+            }
+        }
+    }
+}
+
 /// Brandes-Köpf horizontal coordinate assignment: four aligned layouts, balanced. Sorts each
 /// node's segments by the place of their other ends, which later passes rely on.
 #[expect(clippy::many_single_char_names, reason = "names mirror Pele's layered.ts for side-by-side review")]
@@ -2902,15 +2958,7 @@ fn position(g: &mut Graph, opt: &LayeredOptions) -> Vec<f64> {
             }
             let k1 = inner.map_or(prev_len, |u| g.pos[u]);
             if inner.is_some() || i == end - 1 {
-                for &w in &g.order[scan..=i] {
-                    let w_dummy = is_dummy(g.kind[w]);
-                    for &e in &g.pred_e[g.pred_start[w]..g.pred_start[w + 1]] {
-                        let up = g.pos[g.ef[e]];
-                        if (up < k0 || k1 < up) && !(w_dummy && is_dummy(g.kind[g.ef[e]])) {
-                            conflict[e] = true;
-                        }
-                    }
-                }
+                mark_conflicts(g, &g.order[scan..=i], k0, k1, &mut conflict);
                 scan = i + 1;
                 k0 = k1;
             }
@@ -2952,32 +3000,31 @@ fn position(g: &mut Graph, opt: &LayeredOptions) -> Vec<f64> {
             let end = g.layer_start[r + 1];
             let adjacent = if up { r.checked_sub(1) } else { Some(r + 1).filter(|&a| a <= max_rank) };
             let adjacent_last = adjacent.map_or(0, |a| signed(g.layer_start[a + 1] - g.layer_start[a]) - 1);
+            let idx_of = |w: usize| if right { adjacent_last - signed(g.pos[w]) } else { signed(g.pos[w]) };
             let mut prev_idx: isize = -1;
             for o in 0..end - s {
                 let i = if right { end - 1 - o } else { s + o };
                 let v = g.order[i];
                 let from = start[v];
                 let d = start[v + 1] - from;
-                if d == 0 {
+                if d == 0 || align[v] != v {
                     continue;
                 }
                 let lo = from + ((d - 1) >> 1);
                 let hi = from + (d >> 1);
-                for pass in 0..2 {
-                    if pass == 1 && lo == hi {
-                        break;
-                    }
-                    let e = list[if (pass == 0) == right { hi } else { lo }];
-                    let w = other[e];
-                    let idx = if right { adjacent_last - signed(g.pos[w]) } else { signed(g.pos[w]) };
-                    if align[v] == v && prev_idx < idx && !conflict[e] {
-                        align[w] = v;
-                        root[v] = root[w];
-                        align[v] = root[v];
-                        shift[v] = shift[w] + other_dx[e] - own_dx[e];
-                        prev_idx = idx;
-                    }
-                }
+                let medians = if right { [hi, lo] } else { [lo, hi] };
+                let count = if lo == hi { 1 } else { 2 };
+                let found =
+                    medians[..count].iter().map(|&k| list[k]).find(|&e| prev_idx < idx_of(other[e]) && !conflict[e]);
+                let Some(e) = found else {
+                    continue;
+                };
+                let w = other[e];
+                align[w] = v;
+                root[v] = root[w];
+                align[v] = root[v];
+                shift[v] = shift[w] + other_dx[e] - own_dx[e];
+                prev_idx = idx_of(w);
             }
         }
 
@@ -3115,6 +3162,16 @@ mod tests {
     use super::layered_with;
     use super::ledge;
     use super::lnode;
+    use super::sort_within_offsets;
+
+    #[test]
+    fn sorts_targets_only_within_runs_of_one_offset() {
+        let mut targets = vec![5, 2, 9, 1, 0, 7];
+        let leaving = [3, 2, 1, 0, 4, 5];
+        let dx = [10.0, 0.0, 0.0, 0.0, 10.0, 10.0];
+        sort_within_offsets(&mut targets, &leaving, &dx);
+        assert_eq!(targets, [2, 5, 9, 0, 1, 7]);
+    }
 
     fn options() -> LayeredOptions {
         LayeredOptions { edge_sep: 16.0, node_sep: 40.0, port_sep: 20.0, rank_sep: 48.0, ..LayeredOptions::default() }

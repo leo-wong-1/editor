@@ -915,8 +915,9 @@ pub(crate) fn resolve_usecase(src: &str, drafts: Drafts, title: Option<&str>) ->
                 (SymbolKind::Edge, "animation", PropValue::Str(value))
                     if edge.is_some() && matches!(value.as_str(), "fast" | "slow") =>
                 {
+                    let animation = if value == "fast" { "fast" } else { "slow" };
                     if let Some(edge) = edge.and_then(|at| relationships.get_mut(at)) {
-                        edge.animation = Some(if value == "fast" { "fast" } else { "slow" });
+                        edge.animation = Some(animation);
                         edge.animate = true;
                     }
                 }

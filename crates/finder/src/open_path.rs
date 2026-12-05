@@ -654,30 +654,26 @@ impl PickerDelegate for OpenPathDelegate {
                 };
 
                 let label_with_highlights = match user_input {
-                    Some(user_input) => {
+                    Some(user_input) if user_input.file.string == candidate.path.string => {
                         let label_len = label.len();
-                        if user_input.file.string == candidate.path.string {
-                            if user_input.exists {
-                                let label = if user_input.is_dir { label } else { format!("{label} (replace)") };
-                                StyledText::new(label)
-                                    .with_default_highlights(
-                                        &window.text_style(),
-                                        vec![(delta..label_len, HighlightStyle::color(Color::Conflict.color()))],
-                                    )
-                                    .into_any_element()
-                            } else {
-                                StyledText::new(format!("{label} (create)"))
-                                    .with_default_highlights(
-                                        &window.text_style(),
-                                        vec![(delta..label_len, HighlightStyle::color(Color::Created.color()))],
-                                    )
-                                    .into_any_element()
-                            }
+                        if user_input.exists {
+                            let label = if user_input.is_dir { label } else { format!("{label} (replace)") };
+                            StyledText::new(label)
+                                .with_default_highlights(
+                                    &window.text_style(),
+                                    vec![(delta..label_len, HighlightStyle::color(Color::Conflict.color()))],
+                                )
+                                .into_any_element()
                         } else {
-                            HighlightedLabel::new(label, match_positions).into_any_element()
+                            StyledText::new(format!("{label} (create)"))
+                                .with_default_highlights(
+                                    &window.text_style(),
+                                    vec![(delta..label_len, HighlightStyle::color(Color::Created.color()))],
+                                )
+                                .into_any_element()
                         }
                     }
-                    None => HighlightedLabel::new(label, match_positions).into_any_element(),
+                    _ => HighlightedLabel::new(label, match_positions).into_any_element(),
                 };
 
                 Some(

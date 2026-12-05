@@ -343,18 +343,20 @@ pub(crate) fn render(model: &TimelineDb, config: &Value, options: &Options) -> R
                 push_num(&mut d, if events.is_empty() { axis_y } else { events_y });
                 let mut cards = String::new();
                 let mut ey = events_y;
+                let mut tops = Vec::with_capacity(events.len());
                 for label in events {
                     let eh = event_height(label);
-                    if ey > events_y {
-                        d.push('M');
-                        push_num(&mut d, cx);
-                        d.push(',');
-                        push_num(&mut d, ey - EVENT_GAP);
-                        d.push('V');
-                        push_num(&mut d, ey);
-                    }
+                    tops.push(ey);
                     event(&mut cards, label, &color, x, ey, eh);
                     ey += eh + EVENT_GAP;
+                }
+                for &top in tops.iter().filter(|&&top| top > events_y) {
+                    d.push('M');
+                    push_num(&mut d, cx);
+                    d.push(',');
+                    push_num(&mut d, top - EVENT_GAP);
+                    d.push('V');
+                    push_num(&mut d, top);
                 }
                 bottom = bottom.max(ey - EVENT_GAP);
                 open_period(&mut body, i);

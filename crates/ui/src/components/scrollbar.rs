@@ -1224,15 +1224,16 @@ impl<T: ScrollableHandle> Element for ScrollbarElement<T> {
                         });
 
                         // Painted separately because the crop would remove a border on the extended quad.
+                        let border_widths = match axis {
+                            ScrollbarAxis::Horizontal => Edges { top: BORDER_WIDTH, ..Default::default() },
+                            ScrollbarAxis::Vertical => Edges { left: BORDER_WIDTH, ..Default::default() },
+                        };
                         if has_border {
                             window.paint_quad(quad(
                                 *track_bounds,
                                 Corners::default(),
                                 Hsla::transparent_black(),
-                                match axis {
-                                    ScrollbarAxis::Horizontal => Edges { top: BORDER_WIDTH, ..Default::default() },
-                                    ScrollbarAxis::Vertical => Edges { left: BORDER_WIDTH, ..Default::default() },
-                                },
+                                border_widths,
                                 theme::theme().colors().border_variant.opacity(0.6),
                                 BorderStyle::Solid,
                             ));
