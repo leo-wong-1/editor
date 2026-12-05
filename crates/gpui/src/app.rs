@@ -41,7 +41,6 @@ use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future;
 use futures::future::LocalBoxFuture;
-use gpui_util::TypeIdHashBuilder;
 use parking_lot::RwLock;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
@@ -93,6 +92,7 @@ use crate::Subscription;
 use crate::SvgRenderer;
 use crate::Task;
 use crate::TextSystem;
+use crate::TypeIdHashBuilder;
 // lint: expect(module_cycle)
 use crate::Window;
 use crate::WindowAppearance;

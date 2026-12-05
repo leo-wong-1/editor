@@ -15,7 +15,6 @@ async_macos.workspace = true
 fs.workspace = true
 futures.workspace = true
 gpui.workspace = true
-gpui_util.workspace = true
 icons.workspace = true
 itertools.workspace = true
 language.workspace = true

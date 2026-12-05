@@ -26,6 +26,7 @@ use std::ops::BitOrAssign;
 use std::ops::Deref;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Command;
 use std::process::ExitStatus;
 use std::sync::Arc;
 use std::time::Duration;
@@ -2258,7 +2259,7 @@ fn spawn_task_subprocess(
 
     use futures::io::AsyncReadExt as _;
 
-    let mut command = gpui_util::new_std_command(program);
+    let mut command = Command::new(program);
     command.args(args);
     command.envs(env);
     if let Some(directory) = working_directory {

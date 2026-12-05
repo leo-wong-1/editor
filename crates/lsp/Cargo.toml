@@ -13,7 +13,6 @@ async-channel = { workspace = true, features = ["std"] }
 async_macos.workspace = true
 futures.workspace = true
 gpui.workspace = true
-gpui_util.workspace = true
 log.workspace = true
 lsp_types.workspace = true
 parking_lot.workspace = true

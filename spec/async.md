@@ -5,6 +5,9 @@
   seam (main queue, global queues by priority, `dispatch_after`).
   There is no scheduler crate, scheduler trait, or test scheduler.
 - Dropping a `Task` cancels it; `detach` lets it finish.
+- A cancelled future stops at its pending `.await`, so code after that point never
+  runs. Cleanup that must run anyway goes in a `gpui::defer` guard (or
+  `AsyncApp::on_drop`), disarmed with `abort()` on the success path.
 - Foreground tasks run in spawn order on the main thread and take no priority;
   only background spawns do. A foreground future polled or dropped off its spawning thread panics.
 - A timer is a single task whose first schedule is the delayed dispatch.

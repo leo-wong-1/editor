@@ -7,7 +7,7 @@ use std::fmt::Formatter;
 use std::mem;
 use std::rc::Rc;
 
-use gpui_util::post_inc;
+use crate::post_inc;
 
 /// Stores subscriptions for a single emitter.
 pub(crate) struct SingleSubscriberSet<Callback>(Rc<RefCell<SingleSubscriberSetState<Callback>>>);

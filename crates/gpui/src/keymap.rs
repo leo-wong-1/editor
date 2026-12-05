@@ -7,13 +7,13 @@ use std::collections::HashMap;
 pub use binding::KeyBinding;
 pub use context::KeyBindingContextPredicate;
 pub use context::KeyContext;
-use gpui_util::TypeIdHashBuilder;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
 use crate::Action;
 use crate::AsKeystroke;
 use crate::Keystroke;
+use crate::TypeIdHashBuilder;
 use crate::Unbind;
 use crate::is_no_action;
 use crate::is_unbind;

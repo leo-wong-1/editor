@@ -9,7 +9,7 @@ use gpui::EntityId;
 use gpui::Global;
 use gpui::SharedString;
 use gpui::Subscription;
-use gpui_util::post_inc;
+use gpui::post_inc;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
 use parking_lot::Mutex;

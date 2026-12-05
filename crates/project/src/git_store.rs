@@ -99,7 +99,7 @@ use gpui::SharedString;
 use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::post_inc;
+use gpui::post_inc;
 use language::Buffer;
 use language::BufferEvent;
 use language::LanguageRegistry;

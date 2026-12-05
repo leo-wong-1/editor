@@ -23,7 +23,7 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::SharedString;
 use gpui::Task;
-use gpui_util::post_inc;
+use gpui::post_inc;
 use language::Buffer;
 use language::Diagnostic;
 use language::DiagnosticEntry;

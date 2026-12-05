@@ -684,10 +684,10 @@ impl Eq for DocumentColor {}
 impl Hash for DocumentColor {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.lsp_range.hash(state);
-        gpui_util::canonical_float_bits(self.color.red).hash(state);
-        gpui_util::canonical_float_bits(self.color.green).hash(state);
-        gpui_util::canonical_float_bits(self.color.blue).hash(state);
-        gpui_util::canonical_float_bits(self.color.alpha).hash(state);
+        gpui::canonical_float_bits(self.color.red).hash(state);
+        gpui::canonical_float_bits(self.color.green).hash(state);
+        gpui::canonical_float_bits(self.color.blue).hash(state);
+        gpui::canonical_float_bits(self.color.alpha).hash(state);
         self.resolved.hash(state);
         self.color_presentations.hash(state);
     }

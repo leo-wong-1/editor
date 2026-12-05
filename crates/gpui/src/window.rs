@@ -20,7 +20,6 @@ use std::time::Instant;
 
 use anyhow::Result;
 use futures::channel::oneshot;
-use gpui_util::post_inc;
 use itertools::FoldWhile::Continue;
 use itertools::FoldWhile::Done;
 use itertools::Itertools as _;
@@ -106,6 +105,7 @@ use crate::WindowParams;
 use crate::WindowTextSystem;
 use crate::WindowVisibility;
 use crate::point;
+use crate::post_inc;
 use crate::px;
 use crate::size;
 

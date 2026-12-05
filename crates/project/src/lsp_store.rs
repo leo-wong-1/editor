@@ -79,7 +79,7 @@ use gpui::PromptLevel;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::defer;
+use gpui::defer;
 use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferRow;

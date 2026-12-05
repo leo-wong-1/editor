@@ -8,7 +8,6 @@ doctest = false
 path = "src/rope.rs"
 
 [dependencies]
-gpui_util.workspace = true
 heapless.workspace = true
 log.workspace = true
 sum_tree.workspace = true

@@ -700,7 +700,7 @@ impl Hash for RenderGlyphParams {
         self.glyph_id.0.hash(state);
         self.font_size.hash(state);
         self.subpixel_variant.hash(state);
-        gpui_util::canonical_float_bits(self.scale_factor).hash(state);
+        crate::canonical_float_bits(self.scale_factor).hash(state);
         self.is_emoji.hash(state);
         self.dilation.hash(state);
     }

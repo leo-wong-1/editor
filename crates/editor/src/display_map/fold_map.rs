@@ -20,7 +20,7 @@ use gpui::IntoElement as _;
 use gpui::Pixels;
 use gpui::SharedString;
 use gpui::Stateful;
-use gpui_util::post_inc;
+use gpui::post_inc;
 use language::HighlightId;
 use language::LanguageAwareStyling;
 use multi_buffer::Anchor;

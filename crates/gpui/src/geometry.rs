@@ -1204,7 +1204,7 @@ impl Ord for Pixels {
 
 impl Hash for Pixels {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        gpui_util::canonical_float_bits(self.0).hash(state);
+        crate::canonical_float_bits(self.0).hash(state);
     }
 }
 

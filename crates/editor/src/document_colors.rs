@@ -6,7 +6,7 @@ use gpui::Rgba;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui_util::post_inc;
+use gpui::post_inc;
 use language::Buffer;
 use language::range_from_lsp;
 use multi_buffer::Anchor;

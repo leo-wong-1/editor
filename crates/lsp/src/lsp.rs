@@ -780,7 +780,7 @@ impl LanguageServer {
         Stdout: AsyncRead + Unpin + Send + 'static,
     {
         let stdout = BufReader::new(stdout);
-        let _clear_response_handlers = gpui_util::defer({
+        let _clear_response_handlers = gpui::defer({
             let response_handlers = Arc::clone(&response_handlers);
             move || {
                 response_handlers.lock().take();
@@ -869,7 +869,7 @@ impl LanguageServer {
         Stdin: AsyncWrite + Unpin + Send + 'static,
     {
         let mut stdin = BufWriter::new(stdin);
-        let _clear_response_handlers = gpui_util::defer({
+        let _clear_response_handlers = gpui::defer({
             let response_handlers = Arc::clone(&response_handlers);
             move || {
                 response_handlers.lock().take();
@@ -1483,7 +1483,7 @@ impl LanguageServer {
                 return ConnectionResult::Result(Err(e));
             }
 
-            let cancel_on_drop = gpui_util::defer(move || {
+            let cancel_on_drop = gpui::defer(move || {
                 if let Some(outbound_tx) = outbound_tx.upgrade() {
                     Self::notify_internal::<notification::Cancel>(
                         &outbound_tx,

@@ -18,7 +18,7 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
-use gpui_util::defer;
+use gpui::defer;
 use language::Buffer;
 use language::CachedLspAdapter;
 use language::Diff;

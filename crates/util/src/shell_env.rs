@@ -71,8 +71,6 @@ fn parse_env_output(
 }
 
 async fn capture_unix(shell_path: &Path, args: &[String], directory: &Path) -> Result<FxHashMap<String, String>> {
-    use gpui_util::new_std_command;
-
     // Some shells (zsh, old bash) can't use fds above 2 in interactive mode, so use stdin.
     // See: https://github.com/zed-industries/zed/pull/32136#issuecomment-2999645482
     const FD_STDIN: RawFd = 0;
@@ -81,7 +79,7 @@ async fn capture_unix(shell_path: &Path, args: &[String], directory: &Path) -> R
     let quoted_ed_path = super::get_shell_safe_ed_path(shell_kind)?;
 
     let mut command_string = String::new();
-    let mut command = new_std_command(shell_path);
+    let mut command = process::Command::new(shell_path);
     command.args(args);
 
     if shell_kind == ShellKind::Fish {

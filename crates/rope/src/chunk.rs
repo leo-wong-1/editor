@@ -1,7 +1,6 @@
 use std::cmp;
 use std::ops::Range;
 
-use gpui_util::is_utf8_char_boundary;
 use heapless::String as ArrayString;
 use sum_tree::Bias;
 use unicode_segmentation::GraphemeCursor;
@@ -678,4 +677,23 @@ const fn nth_set_bit_u64(v: u64, mut n: u64) -> u64 {
     s -= (t.wrapping_sub(n) & 256) >> 8;
 
     65 - s - 1
+}
+
+#[inline]
+const fn is_utf8_char_boundary(byte: u8) -> bool {
+    // This is bit magic equivalent to: b < 128 || b >= 192
+    byte.cast_signed() >= -0x40
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_utf8_char_boundary_matches_str() {
+        let text = "aé€😀";
+        for (ix, &byte) in text.as_bytes().iter().enumerate() {
+            assert_eq!(is_utf8_char_boundary(byte), text.is_char_boundary(ix), "byte {ix}");
+        }
+    }
 }

@@ -5,12 +5,13 @@ use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Formatter;
 
-use gpui_util::TypeIdHashBuilder;
 pub use no_action::NoAction;
 pub(crate) use no_action::Unbind;
 pub(crate) use no_action::is_no_action;
 pub(crate) use no_action::is_unbind;
 use rustc_hash::FxHashMap;
+
+use crate::TypeIdHashBuilder;
 
 /// Defines and registers unit-struct actions, each with its own visibility; use `action!` for types with fields.
 #[macro_export]

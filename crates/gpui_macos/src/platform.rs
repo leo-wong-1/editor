@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::os::raw::c_char;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Command;
 use std::ptr;
 use std::rc::Rc;
 use std::str;
@@ -38,7 +39,6 @@ use gpui::Result;
 use gpui::SystemMenuType;
 use gpui::WindowAppearance;
 use gpui::WindowParams;
-use gpui_util::new_std_command;
 use itertools::Itertools as _;
 use objc2::ClassType as _;
 use objc2::DefinedClass as _;
@@ -760,9 +760,7 @@ impl Platform for MacPlatform {
             .background_executor
             .spawn(async move {
                 #[allow(clippy::disallowed_methods, reason = "running on a background thread, so blocking is fine")]
-                if let Err(error) =
-                    new_std_command("open").arg("--").arg(path).status().context("invoking open command")
-                {
+                if let Err(error) = Command::new("open").arg("--").arg(path).status().context("invoking open command") {
                     log::error!("{error:#}");
                 }
             })

@@ -673,7 +673,6 @@ dependencies = [
  "fuzzy",
  "git",
  "gpui",
- "gpui_util",
  "icons",
  "indexmap",
  "itertools",
@@ -852,7 +851,6 @@ dependencies = [
  "fuzzy",
  "git",
  "gpui",
- "gpui_util",
  "icons",
  "language",
  "log",
@@ -1237,7 +1235,6 @@ dependencies = [
  "etagere",
  "futures",
  "gpui_macros",
- "gpui_util",
  "image",
  "inventory",
  "itertools",
@@ -1276,7 +1273,6 @@ dependencies = [
  "etagere",
  "futures",
  "gpui",
- "gpui_util",
  "image",
  "itertools",
  "log",
@@ -1311,13 +1307,6 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_macos",
-]
-
-[[package]]
-name = "gpui_util"
-version = "0.1.0"
-dependencies = [
- "log",
 ]
 
 [[package]]
@@ -1659,7 +1648,6 @@ dependencies = [
  "futures",
  "globset",
  "gpui",
- "gpui_util",
  "imara-diff",
  "lexer",
  "log",
@@ -1863,9 +1851,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-dependencies = [
- "serde_core",
-]
 
 [[package]]
 name = "lru"
@@ -1885,7 +1870,6 @@ dependencies = [
  "async_macos",
  "futures",
  "gpui",
- "gpui_util",
  "log",
  "lsp_types",
  "parking_lot 0.13.0",
@@ -2570,7 +2554,6 @@ dependencies = [
  "git",
  "globset",
  "gpui",
- "gpui_util",
  "image",
  "indexmap",
  "itertools",
@@ -2794,7 +2777,6 @@ dependencies = [
 name = "rope"
 version = "0.1.0"
 dependencies = [
- "gpui_util",
  "heapless",
  "log",
  "sum_tree",
@@ -3265,7 +3247,6 @@ dependencies = [
  "async_macos",
  "futures",
  "gpui",
- "gpui_util",
  "itertools",
  "libc",
  "log",
@@ -3302,7 +3283,6 @@ dependencies = [
  "editor",
  "futures",
  "gpui",
- "gpui_util",
  "icons",
  "itertools",
  "language",
@@ -3689,7 +3669,6 @@ dependencies = [
  "anyhow",
  "async_macos",
  "globset",
- "gpui_util",
  "itertools",
  "libc",
  "log",
@@ -4072,7 +4051,6 @@ dependencies = [
  "fs",
  "futures",
  "gpui",
- "gpui_util",
  "icons",
  "itertools",
  "language",
