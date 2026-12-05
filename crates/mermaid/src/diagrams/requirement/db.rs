@@ -142,7 +142,7 @@ impl RequirementDb {
             let requirement = Requirement {
                 name: name.to_owned(),
                 r#type: r#type.to_owned(),
-                requirement_id: mem::take(&mut self.new_id),
+                id: mem::take(&mut self.new_id),
                 text: mem::take(&mut self.new_text),
                 risk: mem::take(&mut self.new_risk),
                 verify_method: mem::take(&mut self.new_verify_method),

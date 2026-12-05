@@ -10,8 +10,7 @@ pub(crate) struct Requirement {
     /// The requirement's name.
     pub(crate) name: String,
     /// The `id` field.
-    #[expect(clippy::struct_field_names, reason = "mirrors Pele's `requirementId`")]
-    pub(crate) requirement_id: String,
+    pub(crate) id: String,
     /// The `risk` field.
     pub(crate) risk: String,
     /// The `text` field.

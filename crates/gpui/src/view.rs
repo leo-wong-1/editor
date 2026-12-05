@@ -68,7 +68,7 @@ impl AnyView {
 
     /// Gets the [TypeId] of the underlying view.
     pub const fn entity_type(&self) -> TypeId {
-        self.entity.entity_type
+        self.entity.type_id
     }
 
     /// The [`EntityId`] of this view.
@@ -144,7 +144,7 @@ impl PartialEq for AnyWeakView {
 
 impl fmt::Debug for AnyWeakView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AnyWeakView").field("entity_id", &self.entity.entity_id).finish_non_exhaustive()
+        f.debug_struct("AnyWeakView").field("entity_id", &self.entity.id).finish_non_exhaustive()
     }
 }
 

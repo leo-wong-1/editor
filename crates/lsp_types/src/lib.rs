@@ -1924,7 +1924,6 @@ pub enum DeclarationCapability {
     Options(DeclarationOptions),
 }
 
-#[expect(clippy::struct_field_names, reason = "LSP spec names")]
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeclarationRegistrationOptions {

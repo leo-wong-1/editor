@@ -21,7 +21,6 @@ pub struct InlineValueOptions {
     work_done_progress_options: WorkDoneProgressOptions,
 }
 
-#[expect(clippy::struct_field_names, reason = "LSP spec names")]
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 pub struct InlineValueRegistrationOptions {
     #[serde(flatten)]

@@ -47,7 +47,6 @@ pub struct InlayHintOptions {
     pub resolve_provider: Option<bool>,
 }
 
-#[expect(clippy::struct_field_names, reason = "LSP spec names")]
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintRegistrationOptions {

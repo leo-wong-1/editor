@@ -67,7 +67,7 @@ impl<'a, T: 'static> Context<'a, T> {
 
     /// The entity id of the entity backing this context.
     pub fn entity_id(&self) -> EntityId {
-        self.entity_state.entity_id
+        self.entity_state.id
     }
 
     /// Returns a handle to the entity belonging to this context.
@@ -140,7 +140,7 @@ impl<'a, T: 'static> Context<'a, T> {
         T: 'static,
     {
         self.app.release_listeners.insert(
-            self.entity_state.entity_id,
+            self.entity_state.id,
             Box::new(move |this, cx| {
                 let this = this.downcast_mut().expect("invalid entity type");
                 on_release(this, cx);
@@ -206,7 +206,7 @@ impl<'a, T: 'static> Context<'a, T> {
 
     /// Tell GPUI that this entity has changed and observers of it should be notified.
     pub fn notify(&mut self) {
-        self.app.notify(self.entity_state.entity_id);
+        self.app.notify(self.entity_state.id);
     }
 
     /// The function gets a weak handle to this entity and a context that can be held across await points.
@@ -617,7 +617,7 @@ impl<T> Context<'_, T> {
     {
         let event = self.event_arena.alloc(|| event).map(|it| it as &mut dyn Any);
         self.app.pending_effects.push_back(Effect::Emit {
-            emitter: self.entity_state.entity_id,
+            emitter: self.entity_state.id,
             event_type: TypeId::of::<Evt>(),
             event,
         });

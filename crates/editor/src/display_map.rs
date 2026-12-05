@@ -996,7 +996,6 @@ impl DisplayMap {
 }
 
 #[derive(Debug, Default)]
-#[expect(clippy::struct_field_names, reason = "fields are named after their highlight types")]
 pub(crate) struct Highlights<'a> {
     text_highlights: Option<&'a TextHighlights>,
     inlay_highlights: Option<&'a InlayHighlights>,
@@ -1139,7 +1138,6 @@ impl<'a> HighlightedChunk<'a> {
 }
 
 #[derive(Clone)]
-#[expect(clippy::struct_field_names, reason = "block_snapshot is one of several layer snapshots")]
 pub struct DisplaySnapshot {
     pub(crate) display_map_id: EntityId,
     companion_display_snapshot: Option<Arc<DisplaySnapshot>>,

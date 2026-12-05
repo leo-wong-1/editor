@@ -476,7 +476,6 @@ pub(crate) struct Frame {
 }
 
 #[derive(Clone, Default)]
-#[expect(clippy::struct_field_names, reason = "each field indexes the frame list it names")]
 pub(crate) struct PrepaintStateIndex {
     hitboxes_index: usize,
     tooltips_index: usize,
@@ -487,7 +486,6 @@ pub(crate) struct PrepaintStateIndex {
 }
 
 #[derive(Clone, Default)]
-#[expect(clippy::struct_field_names, reason = "each field indexes the frame list it names")]
 pub(crate) struct PaintIndex {
     scene_index: usize,
     mouse_listeners_index: usize,
@@ -601,7 +599,6 @@ enum InputModality {
 }
 
 /// Holds the state for a specific window.
-#[expect(clippy::struct_field_names, reason = "platform_window is the native counterpart of this Window")]
 pub struct Window {
     pub(crate) handle: AnyWindowHandle,
     pub(crate) invalidator: WindowInvalidator,

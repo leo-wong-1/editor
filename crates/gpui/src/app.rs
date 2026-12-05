@@ -1436,7 +1436,7 @@ impl App {
         self.update(|cx| {
             let mut lease = cx.entities.lease_erased(handle, entity_type);
             update(lease.entity.as_deref_mut().expect("entity is leased"), cx);
-            cx.entities.end_lease_erased(handle.entity_id, lease);
+            cx.entities.end_lease_erased(handle.id, lease);
         });
     }
 

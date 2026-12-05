@@ -408,14 +408,14 @@ gpui::action!(workspace, NewFileSplit, no_build);
 /// Saves all open files in the workspace.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct SaveAll {
-    pub save_intent: Option<SaveIntent>,
+    pub intent: Option<SaveIntent>,
 }
 gpui::action!(workspace, SaveAll);
 
 /// Saves the current file with the specified options.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct Save {
-    pub save_intent: Option<SaveIntent>,
+    pub intent: Option<SaveIntent>,
 }
 gpui::action!(workspace, Save);
 
@@ -1383,7 +1383,7 @@ impl Workspace {
     }
 
     fn save_all(&mut self, action: &SaveAll, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_all_internal(action.save_intent.unwrap_or(SaveIntent::SaveAll), window, cx).detach_and_log_err(cx);
+        self.save_all_internal(action.intent.unwrap_or(SaveIntent::SaveAll), window, cx).detach_and_log_err(cx);
     }
 
     fn send_keystrokes(&mut self, action: &SendKeystrokes, window: &mut Window, cx: &mut Context<Self>) {
@@ -1940,9 +1940,12 @@ impl Workspace {
         t.add(Self::move_item_to_pane_at_index);
         t.add(Self::reopen_last_picker);
         t.add_if(Self::active_item_is_editable, |workspace, action: &Save, window, cx| {
-            workspace
-                .save_active_item(action.save_intent.unwrap_or(SaveIntent::Save), window, cx)
-                .detach_and_prompt_err("Failed to save", window, cx, |_| None);
+            workspace.save_active_item(action.intent.unwrap_or(SaveIntent::Save), window, cx).detach_and_prompt_err(
+                "Failed to save",
+                window,
+                cx,
+                |_| None,
+            );
         });
         t.add_if(Self::active_item_is_editable, |workspace, _: &FormatAndSave, window, cx| {
             workspace.save_active_item(SaveIntent::FormatAndSave, window, cx).detach_and_prompt_err(

@@ -302,7 +302,7 @@ pub(crate) fn render(model: &RequirementDb, options: &Options) -> Rendered {
         let name = restyle(layout_label(Some(node.id), true, name_size, NAME_WRAP, 0, None), base | BOLD);
         let fields: Vec<(&str, &str)> = match (node.requirement, node.element) {
             (Some(r), _) => vec![
-                ("ID", r.requirement_id.as_str()),
+                ("ID", r.id.as_str()),
                 ("Text", r.text.as_str()),
                 ("Risk", r.risk.as_str()),
                 ("Verification", r.verify_method.as_str()),

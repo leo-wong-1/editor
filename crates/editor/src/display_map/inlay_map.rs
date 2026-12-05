@@ -280,7 +280,6 @@ pub(crate) struct InlayBufferRows<'a> {
     max_buffer_row: MultiBufferRow,
 }
 
-#[expect(clippy::struct_field_names, reason = "inlay_chunks/inlay_chunk mirror buffer_chunks/buffer_chunk")]
 pub(crate) struct InlayChunks<'a> {
     transforms: Cursor<'a, 'static, Transform, Dimensions<InlayOffset, MultiBufferOffset>>,
     buffer_chunks: CustomHighlightsChunks<'a>,

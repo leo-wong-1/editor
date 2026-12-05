@@ -121,17 +121,17 @@ impl EntityMap {
     where
         T: 'static,
     {
-        self.accessed_entities.get_mut().innermost().insert(slot.entity_id);
+        self.accessed_entities.get_mut().innermost().insert(slot.id);
 
         let handle = slot.0;
-        self.entities.insert(handle.entity_id, Box::new(entity));
+        self.entities.insert(handle.id, Box::new(entity));
         handle
     }
 
     /// Move an entity to the stack.
     #[track_caller]
     pub(crate) fn lease<T>(&mut self, pointer: &Entity<T>) -> Lease<T> {
-        Lease { inner: self.lease_erased(pointer, type_name::<T>()), id: pointer.entity_id, entity_type: PhantomData }
+        Lease { inner: self.lease_erased(pointer, type_name::<T>()), id: pointer.id, entity_type: PhantomData }
     }
 
     /// Returns an entity after moving it to the stack.
@@ -141,15 +141,14 @@ impl EntityMap {
 
     #[inline(always)]
     pub(crate) fn read<T: 'static>(&self, entity: &Entity<T>) -> &T {
-        self.read_inner(entity.entity_id)
+        self.read_inner(entity.id)
             .and_then(|entity| entity.downcast_ref())
             .unwrap_or_else(|| double_lease_panic("read", type_name::<T>()))
     }
 
     #[track_caller]
     pub(super) fn lease_erased(&mut self, pointer: &AnyEntity, entity_type: &str) -> LeaseInner {
-        let entity =
-            Some(self.lease_inner(pointer.entity_id).unwrap_or_else(|| double_lease_panic("update", entity_type)));
+        let entity = Some(self.lease_inner(pointer.id).unwrap_or_else(|| double_lease_panic("update", entity_type)));
         LeaseInner { entity }
     }
 
@@ -272,37 +271,32 @@ impl Drop for LeaseInner {
 pub(crate) struct Slot<T>(Entity<T>);
 
 /// A dynamically typed reference to a entity, which can be downcast into a `Entity<T>`.
-#[expect(clippy::struct_field_names, reason = "entity_ prefix keeps the fields distinct from the entity's own")]
 pub struct AnyEntity {
-    pub(crate) entity_id: EntityId,
-    pub(crate) entity_type: TypeId,
-    entity_map: Weak<RwLock<EntityRefCounts>>,
+    pub(crate) id: EntityId,
+    pub(crate) type_id: TypeId,
+    ref_counts: Weak<RwLock<EntityRefCounts>>,
 }
 
 impl AnyEntity {
-    const fn new(id: EntityId, entity_type: TypeId, entity_map: Weak<RwLock<EntityRefCounts>>) -> Self {
-        Self { entity_id: id, entity_type, entity_map }
+    const fn new(id: EntityId, type_id: TypeId, ref_counts: Weak<RwLock<EntityRefCounts>>) -> Self {
+        Self { id, type_id, ref_counts }
     }
 
     /// Returns the id associated with this entity.
     #[inline]
     pub(crate) const fn entity_id(&self) -> EntityId {
-        self.entity_id
+        self.id
     }
 
     /// Converts this entity handle into a weak variant, which does not prevent it from being released.
     pub(crate) fn downgrade(&self) -> AnyWeakEntity {
-        AnyWeakEntity {
-            entity_id: self.entity_id,
-            entity_type: self.entity_type,
-            entity_ref_counts: Weak::clone(&self.entity_map),
-        }
+        AnyWeakEntity { id: self.id, type_id: self.type_id, ref_counts: Weak::clone(&self.ref_counts) }
     }
 
     /// Converts this entity handle into a strongly-typed entity handle of the given type.
     /// If this entity handle is not of the specified type, returns itself as an error variant.
     pub fn downcast<T: 'static>(self) -> Result<Entity<T>, AnyEntity> {
-        if TypeId::of::<T>() == self.entity_type {
+        if TypeId::of::<T>() == self.type_id {
             Ok(Entity { any_entity: self, entity_type: PhantomData })
         } else {
             Err(self)
@@ -312,28 +306,28 @@ impl AnyEntity {
 
 impl Clone for AnyEntity {
     fn clone(&self) -> Self {
-        if let Some(entity_map) = self.entity_map.upgrade() {
+        if let Some(entity_map) = self.ref_counts.upgrade() {
             let entity_map = entity_map.read();
-            let count = entity_map.counts.get(self.entity_id).expect("detected over-release of a entity");
+            let count = entity_map.counts.get(self.id).expect("detected over-release of a entity");
             let prev_count = count.fetch_add(1, SeqCst);
             assert_ne!(prev_count, 0, "Detected over-release of a entity.");
         }
 
-        Self { entity_id: self.entity_id, entity_type: self.entity_type, entity_map: Weak::clone(&self.entity_map) }
+        Self { id: self.id, type_id: self.type_id, ref_counts: Weak::clone(&self.ref_counts) }
     }
 }
 
 impl Drop for AnyEntity {
     fn drop(&mut self) {
-        if let Some(entity_map) = self.entity_map.upgrade() {
+        if let Some(entity_map) = self.ref_counts.upgrade() {
             let entity_map = entity_map.upgradable_read();
-            let count = entity_map.counts.get(self.entity_id).expect("detected over-release of a handle.");
+            let count = entity_map.counts.get(self.id).expect("detected over-release of a handle.");
             let prev_count = count.fetch_sub(1, SeqCst);
             assert_ne!(prev_count, 0, "Detected over-release of a entity.");
             if prev_count == 1 {
                 // We were the last reference to this entity, so we can remove it.
                 let mut entity_map = RwLockUpgradableReadGuard::upgrade(entity_map);
-                entity_map.dropped_entity_ids.push(self.entity_id);
+                entity_map.dropped_entity_ids.push(self.id);
             }
         }
     }
@@ -349,14 +343,14 @@ impl<T> From<Entity<T>> for AnyEntity {
 impl Hash for AnyEntity {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.entity_id.hash(state);
+        self.id.hash(state);
     }
 }
 
 impl PartialEq for AnyEntity {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        self.entity_id == other.entity_id
+        self.id == other.id
     }
 }
 
@@ -365,7 +359,7 @@ impl Eq for AnyEntity {}
 impl Ord for AnyEntity {
     #[inline]
     fn cmp(&self, other: &Self) -> Ordering {
-        self.entity_id.cmp(&other.entity_id)
+        self.id.cmp(&other.id)
     }
 }
 
@@ -378,7 +372,7 @@ impl PartialOrd for AnyEntity {
 
 impl fmt::Debug for AnyEntity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("AnyEntity").field("entity_id", &self.entity_id.as_u64()).finish()
+        f.debug_struct("AnyEntity").field("entity_id", &self.id.as_u64()).finish()
     }
 }
 
@@ -404,7 +398,7 @@ impl<T: 'static> Entity<T> {
     /// Get the entity ID associated with this entity.
     #[inline]
     pub const fn entity_id(&self) -> EntityId {
-        self.any_entity.entity_id
+        self.any_entity.id
     }
 
     /// Downgrade this entity pointer to a non-retaining weak pointer.
@@ -469,7 +463,7 @@ impl<T> Clone for Entity<T> {
 impl<T> fmt::Debug for Entity<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Entity")
-            .field("entity_id", &self.any_entity.entity_id)
+            .field("entity_id", &self.any_entity.id)
             .field("entity_type", &type_name::<T>())
             .finish()
     }
@@ -514,71 +508,63 @@ impl<T: 'static> PartialOrd for Entity<T> {
 
 /// A type erased, weak reference to a entity.
 #[derive(Clone)]
-#[expect(clippy::struct_field_names, reason = "entity_ prefix keeps the fields distinct from the entity's own")]
 pub struct AnyWeakEntity {
-    pub(crate) entity_id: EntityId,
-    entity_type: TypeId,
-    entity_ref_counts: Weak<RwLock<EntityRefCounts>>,
+    pub(crate) id: EntityId,
+    type_id: TypeId,
+    ref_counts: Weak<RwLock<EntityRefCounts>>,
 }
 
 impl AnyWeakEntity {
     /// Get the entity ID associated with this weak reference.
     #[inline]
     pub const fn entity_id(&self) -> EntityId {
-        self.entity_id
+        self.id
     }
 
     /// Check if this weak handle can be upgraded, or if the entity has already been dropped.
     pub fn is_upgradable(&self) -> bool {
         let ref_count = self
-            .entity_ref_counts
+            .ref_counts
             .upgrade()
-            .and_then(|ref_counts| Some(ref_counts.read().counts.get(self.entity_id)?.load(SeqCst)))
+            .and_then(|ref_counts| Some(ref_counts.read().counts.get(self.id)?.load(SeqCst)))
             .unwrap_or(0);
         ref_count > 0
     }
 
     /// Upgrade this weak entity reference to a strong reference.
     pub(crate) fn upgrade(&self) -> Option<AnyEntity> {
-        let ref_counts = &self.entity_ref_counts.upgrade()?;
+        let ref_counts = &self.ref_counts.upgrade()?;
         let ref_counts = ref_counts.read();
-        let ref_count = ref_counts.counts.get(self.entity_id)?;
+        let ref_count = ref_counts.counts.get(self.id)?;
 
         if atomic_incr_if_not_zero(ref_count) == 0 {
-            // entity_id is in dropped_entity_ids
+            // id is in dropped_entity_ids
             return None;
         }
         drop(ref_counts);
 
-        Some(AnyEntity {
-            entity_id: self.entity_id,
-            entity_type: self.entity_type,
-            entity_map: Weak::clone(&self.entity_ref_counts),
-        })
+        Some(AnyEntity { id: self.id, type_id: self.type_id, ref_counts: Weak::clone(&self.ref_counts) })
     }
 
     /// Creates a weak entity that can never be upgraded.
     fn new_invalid() -> Self {
         /// Counts down from `u64::MAX` so ids never collide with slotmap's, which count up from 0.
         static UNIQUE_NON_CONFLICTING_ID_GENERATOR: AtomicU64 = AtomicU64::new(u64::MAX);
-        let entity_id = UNIQUE_NON_CONFLICTING_ID_GENERATOR.fetch_sub(1, SeqCst);
+        let id = UNIQUE_NON_CONFLICTING_ID_GENERATOR.fetch_sub(1, SeqCst);
 
         Self {
             // Safety: the id may be unspecified if slotmap changes its representation, but it is never used while
-            // `entity_ref_counts` is `Weak::new()` (can't upgrade), which is the invariant that matters.
-            entity_id: entity_id.into(),
-            entity_type: TypeId::of::<()>(),
-            entity_ref_counts: Weak::new(),
+            // `ref_counts` is `Weak::new()` (can't upgrade), which is the invariant that matters.
+            id: id.into(),
+            type_id: TypeId::of::<()>(),
+            ref_counts: Weak::new(),
         }
     }
 }
 
 impl fmt::Debug for AnyWeakEntity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct(type_name::<Self>())
-            .field("entity_id", &self.entity_id)
-            .field("entity_type", &self.entity_type)
-            .finish()
+        f.debug_struct(type_name::<Self>()).field("entity_id", &self.id).field("entity_type", &self.type_id).finish()
     }
 }
 
@@ -592,14 +578,14 @@ impl<T> From<WeakEntity<T>> for AnyWeakEntity {
 impl Hash for AnyWeakEntity {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.entity_id.hash(state);
+        self.id.hash(state);
     }
 }
 
 impl PartialEq for AnyWeakEntity {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        self.entity_id == other.entity_id
+        self.id == other.id
     }
 }
 
@@ -608,7 +594,7 @@ impl Eq for AnyWeakEntity {}
 impl Ord for AnyWeakEntity {
     #[inline]
     fn cmp(&self, other: &Self) -> Ordering {
-        self.entity_id.cmp(&other.entity_id)
+        self.id.cmp(&other.id)
     }
 }
 
@@ -631,7 +617,7 @@ pub struct WeakEntity<T> {
 impl<T> fmt::Debug for WeakEntity<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct(type_name::<Self>())
-            .field("entity_id", &self.any_entity.entity_id)
+            .field("entity_id", &self.any_entity.id)
             .field("entity_type", &type_name::<T>())
             .finish()
     }

@@ -131,7 +131,6 @@ struct VisibleEntriesForWorktree {
     index: OnceCell<HashSet<Arc<RelPath>>>,
 }
 
-#[expect(clippy::struct_field_names, reason = "fields are named after their state types")]
 struct State {
     last_worktree_root_id: Option<ProjectEntryId>,
     /// Leaf entry to its selected ancestor, for auto-folded dirs where one panel

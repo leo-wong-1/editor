@@ -81,7 +81,6 @@ impl From<SvgIcon> for Icon {
 }
 
 #[derive(Clone, IntoElement)]
-#[expect(clippy::struct_field_names, reason = "no clearer name for the icon an Icon draws")]
 pub struct Icon {
     icon: SvgIcon,
     color: Color,
