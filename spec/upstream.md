@@ -82,8 +82,8 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed upstream commit: `e0c88ef2` (2026-12-04). The next pass
-  starts at `git log --reverse e0c88ef2..upstream/main`.
+- Last reviewed upstream commit: `0b8d056a5f` (2026-12-05). The next pass
+  starts at `git log --reverse 0b8d056a5f..upstream/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -126,8 +126,14 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 - Open candidates from the `e0c88ef2` pass: #67202 (Quick Look in the
   project panel), #67752 (hunk controls kept off the cursor line), #67329
   (reopen LSP buffers when a worktree root moves).
+- Open candidates from the `0b8d056a5f` pass: the selectable mermaid code
+  view from #67816 (only the copied-placeholder fix is ported), and #67865
+  (`h_full` children that stopped filling content-sized rows after Taffy
+  0.16; the fork's own rows were not checked).
 - Not applicable: #67779 (Markdown preview follows its own theme): the fork
-  has one theme and no preview theme setting. Done in the fork's own code:
+  has one theme and no preview theme setting. #67878 (rebuild the view's
+  display link on becoming visible): the fork already makes a new link each
+  time a window becomes visible. Done in the fork's own code:
   #67732 (project search seed from the focused side of a split diff).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
