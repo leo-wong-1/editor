@@ -38,7 +38,7 @@ impl RenderOnce for SplitButton {
             .relative()
             .rounded_sm()
             .child(div().flex_grow_1().child(self.left))
-            .child(Divider::vertical().h_full().color(crate::DividerColor::Border))
+            .child(Divider::vertical().h_auto().self_stretch().color(crate::DividerColor::Border))
             .child(self.right)
             .child(div().absolute().inset_0().rounded_sm().shadow(vec![outline]))
             .bg(ElevationIndex::Surface.on_elevation_bg())

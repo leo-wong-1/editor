@@ -106,6 +106,7 @@ impl RenderOnce for TabBar {
                 this.child(
                     h_flex()
                         .flex_none()
+                        .self_stretch()
                         .gap(DynamicSpacing::Base04.rems())
                         .px(DynamicSpacing::Base06.rems())
                         .children(self.start_children),

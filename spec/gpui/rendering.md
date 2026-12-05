@@ -84,6 +84,18 @@
   text state against an engine rebuilt every frame. Any change to matching,
   eviction, skipping or measure retention must keep it passing.
 
+## Filling a row's height
+
+- Since Taffy 0.16 a percentage height (`h_full`, `size_full`) in a flex row
+  whose height comes from its content resolves to `auto`: the child shrinks
+  to its own content, and an empty one to 0. `h_flex` centres its items, so
+  nothing stretches it either.
+- To match the height of content-sized siblings (dividers, gutters, button
+  columns, drag strips), use `self_stretch()`, which needs the child's height
+  to be `auto` (`h_auto()` over a preset height such as `Divider`'s `h_4`).
+- A stretched item in a row of definite height has a definite height itself,
+  so `h_full` inside it resolves again (tab bar's start children).
+
 ## Pixel snapping
 
 Painted edges land on whole device pixels, otherwise output blurs. Rounding

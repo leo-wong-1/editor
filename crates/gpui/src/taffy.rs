@@ -1554,4 +1554,48 @@ mod tests {
         assert_eq!(min_content_size.width, AvailableSpace::MinContent);
         assert_eq!(min_content_size.height, AvailableSpace::MinContent);
     }
+
+    #[test]
+    fn stretched_child_fills_a_content_sized_row_and_percent_height_does_not() {
+        let flex_row = |style: Style| Style { display: Display::Flex, align_items: Some(AlignItems::Center), ..style };
+        let width = |width: f32| {
+            let mut style = Style::default();
+            style.size.width = px(width).into();
+            style
+        };
+        let full_height = |width: f32| Style { size: size(px(width).into(), relative(1.).into()), ..Style::default() };
+        let stretched = |style: Style| Style { align_self: Some(AlignItems::Stretch), ..style };
+
+        // A content-sized row: a percentage height has nothing to resolve against.
+        let drawn = Harness::new().draw(&container(
+            column(),
+            vec![container(
+                flex_row(Style::default()),
+                vec![
+                    container(sized(10., 40.), vec![]),
+                    container(full_height(10.), vec![]),
+                    container(stretched(width(10.)), vec![]),
+                    container(width(10.), vec![]),
+                ],
+            )],
+        ));
+        assert_eq!(drawn.bounds[1].size.height, px(0.));
+        assert_eq!(drawn.bounds[2].size.height, px(40.));
+        assert_eq!(drawn.bounds[3].size.height, px(0.));
+
+        // A stretched item in a row of definite height gives its children a definite height.
+        let drawn = Harness::new().draw(&container(
+            column(),
+            vec![container(
+                flex_row(sized(300., 40.)),
+                vec![container(
+                    stretched(flex_row(width(50.))),
+                    vec![container(flex_row(full_height(50.)), vec![container(full_height(10.), vec![])])],
+                )],
+            )],
+        ));
+        assert_eq!(drawn.bounds[0].size.height, px(40.));
+        assert_eq!(drawn.bounds[1].size.height, px(40.));
+        assert_eq!(drawn.bounds[2].size.height, px(40.));
+    }
 }

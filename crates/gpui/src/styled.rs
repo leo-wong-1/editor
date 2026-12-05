@@ -2,6 +2,7 @@ use crate as gpui;
 use crate::AbsoluteLength;
 use crate::AlignContent;
 use crate::AlignItems;
+use crate::AlignSelf;
 use crate::CursorStyle;
 use crate::DefiniteLength;
 use crate::Display;
@@ -245,6 +246,13 @@ pub trait Styled: Sized {
         self
     }
 
+    /// Fills the container's cross axis, even one sized by its content, where `h_full` in a row doesn't.
+    /// [Docs](https://tailwindcss.com/docs/align-self#stretch).
+    fn self_stretch(mut self) -> Self {
+        self.style().align_self = Some(AlignSelf::Stretch);
+        self
+    }
+
     /// Sets the element to justify flex items against the start of the container's main axis.
     /// [Docs](https://tailwindcss.com/docs/justify-content#start).
     fn justify_start(mut self) -> Self {
@@ -431,5 +439,18 @@ pub trait Styled: Sized {
     fn grid_cols_max_content(mut self, cols: u16) -> Self {
         self.style().grid_cols = Some(GridTemplate { repeat: cols, min_size: GridTemplateMinSize::MaxContent });
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::AlignSelf;
+    use crate::Styled as _;
+    use crate::div;
+
+    #[test]
+    fn self_stretch_sets_align_self() {
+        let mut element = div().self_stretch();
+        assert_eq!(element.style().align_self, Some(AlignSelf::Stretch));
     }
 }
