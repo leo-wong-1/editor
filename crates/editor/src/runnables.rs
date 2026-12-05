@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use clock::Global;
@@ -69,8 +70,39 @@ impl RunnableData {
         self.runnables.get(&buffer_id)?.1.get(&buffer_row)
     }
 
-    fn all_runnables(&self) -> impl Iterator<Item = &RunnableTasks> {
-        self.runnables.values().flat_map(|(_, tasks)| tasks.values())
+    fn is_empty(&self) -> bool {
+        self.runnables.values().all(|(_, tasks)| tasks.is_empty())
+    }
+
+    /// The runnables in `rows` of a buffer at `version`. Stored rows match only the version they
+    /// were computed at, so a changed buffer yields all of its runnables, once per `scanned`.
+    fn runnables_in_rows<'a>(
+        &'a self,
+        buffer_id: BufferId,
+        version: &Global,
+        rows: RangeInclusive<BufferRow>,
+        scanned: &mut FxHashSet<BufferId>,
+    ) -> impl Iterator<Item = &'a RunnableTasks> + use<'a> {
+        let entry = self.runnables.get(&buffer_id);
+        let rows = match entry {
+            Some((stored, _)) if version != stored => scanned.insert(buffer_id).then_some(0..=BufferRow::MAX),
+            _ => Some(rows),
+        };
+        entry.zip(rows).into_iter().flat_map(|((_, tasks), rows)| tasks.range(rows).map(|(_, tasks)| tasks))
+    }
+
+    /// Stores tasks for a row computed at `version`. A buffer's rows share one version, so rows
+    /// from an older version give way and rows older than the stored ones are dropped.
+    fn insert(&mut self, buffer_id: BufferId, version: &Global, row: BufferRow, new_tasks: RunnableTasks) {
+        let (stored, tasks) = self.runnables.entry(buffer_id).or_default();
+        if stored.changed_since(version) {
+            return;
+        }
+        if stored != version {
+            tasks.clear();
+            stored.clone_from(version);
+        }
+        tasks.insert(row, new_tasks);
     }
 
     fn task_status(&self, (buffer_id, buffer_row): (BufferId, BufferRow)) -> Option<RunnableTaskStatus> {
@@ -261,8 +293,11 @@ impl Editor {
                     let buffer_snapshot = location.target.buffer.read(cx).snapshot();
                     if let Some(offset) = multi_buffer_snapshot.anchor_in_excerpt(location.target.range.start) {
                         let start = location.target.range.start.to_point(&buffer_snapshot);
-                        let tasks = acc.entry((buffer_snapshot.buffer_id(), start.row)).or_insert_with(|| {
-                            RunnableTasks { source: RunnableSource::Lsp(Vec::new()), offset, column: start.column }
+                        let (_, tasks) = acc.entry((buffer_snapshot.buffer_id(), start.row)).or_insert_with(|| {
+                            (
+                                buffer_snapshot.version().clone(),
+                                RunnableTasks { source: RunnableSource::Lsp(Vec::new()), offset, column: start.column },
+                            )
                         });
                         if let RunnableSource::Lsp(tasks) = &mut tasks.source {
                             tasks.push(task);
@@ -276,10 +311,13 @@ impl Editor {
 
             let rows = scanned
                 .iter()
-                .flat_map(|(buffer_id, _, found)| found.iter().map(move |found| (*buffer_id, found)))
-                .filter_map(|(buffer_id, (row, anchor, column, source))| {
+                .flat_map(|(buffer_id, version, found)| found.iter().map(move |found| (*buffer_id, version, found)))
+                .filter_map(|(buffer_id, version, (row, anchor, column, source))| {
                     let offset = multi_buffer_snapshot.anchor_in_excerpt(*anchor)?;
-                    Some(((buffer_id, *row), RunnableTasks { source: source.clone(), offset, column: *column }))
+                    Some((
+                        (buffer_id, *row),
+                        (version.clone(), RunnableTasks { source: source.clone(), offset, column: *column }),
+                    ))
                 })
                 .collect::<Vec<_>>();
             editor
@@ -294,11 +332,10 @@ impl Editor {
                     editor.runnables.queried_version = queried_version;
 
                     // Each language has one source, so syntax and LSP rows never collide.
-                    for ((buffer_id, row), new_tasks) in rows.into_iter().chain(lsp_tasks_by_rows) {
-                        let Some(buffer) = editor.buffer().read(cx).buffer(buffer_id) else {
-                            continue;
-                        };
-                        editor.insert_runnables(buffer_id, buffer.read(cx).version(), row, new_tasks);
+                    for ((buffer_id, row), (version, new_tasks)) in rows.into_iter().chain(lsp_tasks_by_rows) {
+                        if editor.buffer().read(cx).buffer(buffer_id).is_some() {
+                            editor.runnables.insert(buffer_id, &version, row, new_tasks);
+                        }
                     }
                 })
                 .ok();
@@ -440,29 +477,29 @@ impl Editor {
             }))
     }
 
-    fn insert_runnables(&mut self, buffer: BufferId, version: Global, row: BufferRow, new_tasks: RunnableTasks) {
-        let (old_version, tasks) = self.runnables.runnables.entry(buffer).or_default();
-        if !old_version.changed_since(&version) {
-            *old_version = version;
-            tasks.insert(row, new_tasks);
-        }
-    }
-
     pub(super) fn active_run_indicators(
         &self,
         range: Range<DisplayRow>,
         snapshot: &DisplaySnapshot,
         cx: &App,
     ) -> FxHashSet<DisplayRow> {
-        if self.runnables.all_runnables().next().is_none() {
+        if self.runnables.is_empty() {
             return FxHashSet::default();
         }
         let offset_range_start = snapshot.display_point_to_point(DisplayPoint::new(range.start, 0), Bias::Left);
 
         let offset_range_end = snapshot.display_point_to_point(DisplayPoint::new(range.end, 0), Bias::Right);
 
-        self.runnables
-            .all_runnables()
+        let mut scanned = FxHashSet::default();
+        snapshot
+            .buffer_snapshot()
+            .range_to_buffer_ranges(offset_range_start..offset_range_end)
+            .into_iter()
+            .flat_map(|(buffer, buffer_range, _)| {
+                let rows =
+                    buffer.offset_to_point(buffer_range.start.0).row..=buffer.offset_to_point(buffer_range.end.0).row;
+                self.runnables.runnables_in_rows(buffer.buffer_id(), buffer.version(), rows, &mut scanned)
+            })
             .filter_map(|tasks| {
                 let multibuffer_point = tasks.offset.to_point(snapshot.buffer_snapshot());
                 if multibuffer_point < offset_range_start || multibuffer_point > offset_range_end {
@@ -543,6 +580,58 @@ mod tests {
         assert_eq!(tags[0].0.as_ref(), "word");
         assert_eq!(symbol.as_deref(), Some("s"));
         assert!(scan_runnables(&language(None), snapshot).is_empty());
+    }
+
+    fn tasks(column: u32) -> RunnableTasks {
+        RunnableTasks { source: RunnableSource::Lsp(Vec::new()), offset: Anchor::Min, column }
+    }
+
+    fn version(value: u32) -> Global {
+        let mut version = Global::default();
+        version.observe(clock::Lamport { value });
+        version
+    }
+
+    fn columns<'a>(found: impl Iterator<Item = &'a RunnableTasks>) -> Vec<u32> {
+        found.map(|tasks| tasks.column).collect()
+    }
+
+    #[test]
+    fn insert_keeps_one_version_per_buffer() {
+        let buffer = BufferId::new(1).unwrap();
+        let mut data = RunnableData::new();
+        assert!(data.is_empty());
+
+        data.insert(buffer, &version(1), 3, tasks(3));
+        data.insert(buffer, &version(1), 5, tasks(5));
+        assert!(!data.is_empty());
+        assert_eq!(data.runnables[&buffer].1.len(), 2);
+
+        data.insert(buffer, &version(2), 7, tasks(7));
+        assert_eq!(data.runnables[&buffer].0, version(2));
+        assert_eq!(data.runnables[&buffer].1.keys().copied().collect::<Vec<_>>(), [7]);
+
+        data.insert(buffer, &version(1), 3, tasks(3));
+        assert_eq!(data.runnables[&buffer].1.keys().copied().collect::<Vec<_>>(), [7]);
+    }
+
+    #[test]
+    fn runnables_in_rows_scans_a_changed_buffer_once() {
+        let buffer = BufferId::new(1).unwrap();
+        let other = BufferId::new(2).unwrap();
+        let mut data = RunnableData::new();
+        for row in [1, 4, 9] {
+            data.insert(buffer, &version(1), row, tasks(row));
+        }
+
+        let mut scanned = FxHashSet::default();
+        assert_eq!(columns(data.runnables_in_rows(buffer, &version(1), 2..=9, &mut scanned)), [4, 9]);
+        assert!(scanned.is_empty());
+
+        assert_eq!(columns(data.runnables_in_rows(buffer, &version(2), 2..=3, &mut scanned)), [1, 4, 9]);
+        assert!(columns(data.runnables_in_rows(buffer, &version(2), 2..=3, &mut scanned)).is_empty());
+
+        assert!(columns(data.runnables_in_rows(other, &version(1), 0..=9, &mut scanned)).is_empty());
     }
 
     #[test]

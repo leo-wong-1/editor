@@ -39,6 +39,9 @@ instead of a template silently failing to resolve.
   first task is what a left click launches. A runnable whose language builds
   nothing (e.g. a JS test with no detected test runner) shows an icon that
   does nothing.
+- A buffer's stored runnables share the version they were computed at. A
+  frame looks up only the rows in view, unless the buffer has changed since,
+  when it checks all of that buffer's runnables until the next refresh.
 - Only the buffer's own language contributes runnables; code
   embedded in it (e.g. a markdown code block) does not.
 - Markdown fenced code blocks tagged `sh`/`shell`, `bash`, `zsh`, `fish` or
