@@ -86,6 +86,8 @@ or UNC prefixes. There is no path-style abstraction; code uses
 - Git operations (including clones and commit signing) require
   authentication that works without user input, such as an SSH agent or cached
   credentials. Password/passphrase requests fail instead of opening a prompt.
+  GPG signing is not wrapped: git runs the configured program as-is, so a
+  passphrase-protected key that is not cached in gpg-agent may show pinentry.
 - The askpass crate, password dialogs, and askpass helper modes are removed.
 - GPUI has no credential storage API; the platform layer never touches the
   macOS Keychain.

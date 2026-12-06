@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::env;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fmt;
@@ -42,7 +41,6 @@ use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use text::LineEnding;
 use util::paths;
-use util::shell::ShellKind;
 
 use crate::Oid;
 use crate::RepoPath;
@@ -1988,7 +1986,7 @@ impl GitRepository for RealGitRepository {
                 cmd.arg("--author").arg(format!("{name} <{email}>"));
             }
 
-            run_git_command(git, env, cmd).await?;
+            run_git_command(cmd).await?;
 
             Ok(())
         }
@@ -2027,7 +2025,7 @@ impl GitRepository for RealGitRepository {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
 
-            run_git_command(git, env, command).await
+            run_git_command(command).await
         }
         .boxed()
     }
@@ -2047,7 +2045,7 @@ impl GitRepository for RealGitRepository {
             command.envs(env.iter());
             command.arg(remote_name).args(branch_name).stdout(Stdio::piped()).stderr(Stdio::piped());
 
-            run_git_command(git, env, command).await
+            run_git_command(command).await
         }
         .boxed()
     }
@@ -2065,7 +2063,7 @@ impl GitRepository for RealGitRepository {
             // `--continue` would otherwise open an editor for the commit message.
             command.envs(env.iter()).env("GIT_EDITOR", "true").stdout(Stdio::piped()).stderr(Stdio::piped());
 
-            run_git_command(git, env, command).await
+            run_git_command(command).await
         }
         .boxed()
     }
@@ -2084,7 +2082,7 @@ impl GitRepository for RealGitRepository {
             let mut command = git.build_command(&["fetch", &remote_name]);
             command.envs(env.iter()).stdout(Stdio::piped()).stderr(Stdio::piped());
 
-            run_git_command(git, env, command).await
+            run_git_command(command).await
         }
         .boxed()
     }
@@ -2498,41 +2496,7 @@ fn git_status_args(path_prefixes: &[RepoPath]) -> Vec<OsString> {
 /// a mid-rebase stop keeps track of them.
 const PULL_ARGS: &[&str] = &["pull", "--rebase", "--autostash"];
 
-async fn run_git_command(
-    git: GitBinary,
-    env: Arc<FxHashMap<String, String>>,
-    mut command: Command,
-) -> Result<RemoteCommandOutput> {
-    let git = git.envs((*env).clone());
-    // GPG can launch pinentry independently of Git, including while rebasing.
-    // Allow cached/unprotected keys, but fail when a passphrase is needed.
-    let signing_dir = tempfile::Builder::new().prefix("ed-git-signing").tempdir()?;
-    let config_count = env
-        .get("GIT_CONFIG_COUNT")
-        .cloned()
-        .or_else(|| env::var("GIT_CONFIG_COUNT").ok())
-        .unwrap_or_else(|| "0".to_owned())
-        .parse::<usize>()
-        .context("Invalid GIT_CONFIG_COUNT")?;
-    for (offset, (key, default_program)) in
-        [("gpg.openpgp.program", "gpg"), ("gpg.x509.program", "gpgsm")].into_iter().enumerate()
-    {
-        let program = match git.run(&["config", "--get", key]).await {
-            Ok(program) => program,
-            Err(_) if key == "gpg.openpgp.program" => {
-                git.run(&["config", "--get", "gpg.program"]).await.unwrap_or_else(|_| default_program.to_owned())
-            }
-            Err(_) => default_program.to_owned(),
-        };
-        let program = ShellKind::Posix.try_quote(&program).context("Failed to quote signing program")?;
-        let wrapper = signing_dir.path().join(default_program);
-        async_macos::fs::write(&wrapper, format!("#!/bin/sh\nexec {program} --batch --pinentry-mode error \"$@\"\n"))
-            .await?;
-        util::fs::make_file_executable(&wrapper).await?;
-        let index = config_count + offset;
-        command.env(format!("GIT_CONFIG_KEY_{index}"), key).env(format!("GIT_CONFIG_VALUE_{index}"), &wrapper);
-    }
-    command.env("GIT_CONFIG_COUNT", (config_count + 2).to_string());
+async fn run_git_command(mut command: Command) -> Result<RemoteCommandOutput> {
     // Override inherited prompt helpers as well as terminal input.
     command
         // An ssh `ControlPersist` master outlives the app in its coalition,

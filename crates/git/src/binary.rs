@@ -5,23 +5,16 @@ use std::process::ExitStatus;
 use anyhow::Result;
 use async_macos::command::Command;
 use async_macos::command::new_command;
-use rustc_hash::FxHashMap;
 use thiserror::Error;
 
 pub(crate) struct GitBinary {
     path: PathBuf,
     working_directory: PathBuf,
-    envs: FxHashMap<String, String>,
 }
 
 impl GitBinary {
-    pub(crate) fn new(git_binary_path: PathBuf, working_directory: PathBuf) -> Self {
-        Self { path: git_binary_path, working_directory, envs: FxHashMap::default() }
-    }
-
-    pub(crate) fn envs(mut self, envs: FxHashMap<String, String>) -> Self {
-        self.envs = envs;
-        self
+    pub(crate) const fn new(git_binary_path: PathBuf, working_directory: PathBuf) -> Self {
+        Self { path: git_binary_path, working_directory }
     }
 
     pub(crate) async fn run<S>(&self, args: &[S]) -> Result<String>
@@ -69,7 +62,6 @@ impl GitBinary {
 
         command.args(args);
 
-        command.envs(&self.envs);
         command
     }
 }
