@@ -85,8 +85,8 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed upstream commit: `0b8d056a5f` (2026-12-05). The next pass
-  starts at `git log --reverse 0b8d056a5f..upstream/main`.
+- Last reviewed upstream commit: `ce8287d2db` (2026-12-06). The next pass
+  starts at `git log --reverse ce8287d2db..upstream/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -151,5 +151,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   display link on becoming visible): the fork already makes a new link each
   time a window becomes visible. Done in the fork's own code:
   #67732 (project search seed from the focused side of a split diff).
+- From the `ce8287d2db` pass: #67876 and #67896 are ported. Not applicable:
+  #67877 (list tasks once per refresh) and #67882 (Rust doc test query): the
+  fork builds runnable tasks only on click and takes Rust runnables from
+  rust-analyzer. Open candidate: #67744 (open terminal output or selection
+  in an editor buffer).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
