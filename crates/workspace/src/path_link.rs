@@ -8,9 +8,9 @@ use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
 use itertools::Itertools as _;
+use path::PathWithPosition;
+use path::normalize_lexically;
 use path::rel_path::RelPath;
-use util::paths::PathWithPosition;
-use util::paths::normalize_lexically;
 use worktree::Entry;
 use worktree::Worktree;
 
@@ -280,7 +280,7 @@ fn local_paths_to_check(
             if maybe_path.starts_with("~") {
                 if let Ok(stripped_maybe_path) = maybe_path.strip_prefix("~") {
                     paths_to_check.push(PathWithPosition {
-                        path: util::paths::home_dir().join(stripped_maybe_path),
+                        path: path::home_dir().join(stripped_maybe_path),
                         row: path_to_check.row,
                         column: path_to_check.column,
                     });

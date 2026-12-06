@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use itertools::Itertools as _;
-use util::paths::SanitizedPath;
+use path::SanitizedPath;
 
 /// Equal when containing the same paths regardless of order; `ordered_paths()` returns
 /// them in the original order.

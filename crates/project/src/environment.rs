@@ -15,8 +15,8 @@ use gpui::EventEmitter;
 use gpui::Task;
 use language::Buffer;
 use rustc_hash::FxHashMap;
-use util::shell::Shell;
-use util::shell_env;
+use shell::Shell;
+use shell::shell_env;
 use worktree::Worktree;
 
 use crate::worktree_store::WorktreeStore;

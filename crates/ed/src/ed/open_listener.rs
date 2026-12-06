@@ -13,7 +13,7 @@ use git_ui_core::file_diff_view::FileDiffView;
 use gpui::AsyncApp;
 use gpui::Global;
 use gpui::WindowHandle;
-use util::paths::PathWithPosition;
+use path::PathWithPosition;
 use workspace::OpenResult;
 use workspace::Workspace;
 use workspace::item::ItemHandle;

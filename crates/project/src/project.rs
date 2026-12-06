@@ -113,6 +113,7 @@ use lsp_types::InsertTextMode;
 use lsp_types::request::Request;
 pub use manifest_tree::ManifestProvidersStore;
 pub(crate) use manifest_tree::ManifestTree;
+use path::SanitizedPath;
 use path::rel_path::RelPath;
 pub use project_search::Search;
 pub use project_search::SearchResults;
@@ -132,7 +133,6 @@ use text::BufferId;
 use text::ToOffset;
 use text::ToPointUtf16;
 use text::Transaction;
-use util::paths::SanitizedPath;
 use worktree::CreatedEntry;
 use worktree::Entry;
 use worktree::File;
@@ -739,7 +739,7 @@ impl DirectoryLister {
         let fs = Arc::clone(self.0.read(cx).fs());
         cx.background_spawn(async move {
             let mut results = vec![];
-            let expanded = util::paths::expand_tilde(&path);
+            let expanded = path::expand_tilde(&path);
             let query = Path::new(expanded.as_ref());
             let mut response = fs.read_dir(query).await?;
             while let Some(path) = response.next().await {
@@ -1876,7 +1876,7 @@ impl Project {
     }
 
     pub fn resolve_abs_path(&self, path: &str, cx: &App) -> Task<Option<ResolvedPath>> {
-        let expanded = PathBuf::from(util::paths::expand_tilde(path).into_owned());
+        let expanded = PathBuf::from(path::expand_tilde(path).into_owned());
         let fs = Arc::clone(&self.fs);
         cx.background_spawn(async move {
             let metadata = fs.metadata(&expanded).await.ok().flatten();

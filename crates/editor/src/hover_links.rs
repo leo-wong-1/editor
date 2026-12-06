@@ -17,6 +17,7 @@ use linkify::LinkFinder;
 use linkify::LinkKind;
 use lsp::LanguageServerId;
 use multi_buffer::Anchor;
+use path::PathWithPosition;
 use project::LocationLink;
 use project::Project;
 use project::ProjectPath;
@@ -26,7 +27,6 @@ use sum_tree::Bias;
 use text::OffsetRangeExt as _;
 use text::ToOffset as _;
 use util::markdown::source_position_from_fragment;
-use util::paths::PathWithPosition;
 use workspace::pane::NavigationEntry;
 
 use crate::DisplayPoint;

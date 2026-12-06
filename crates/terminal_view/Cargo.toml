@@ -17,6 +17,7 @@ icons.workspace = true
 itertools.workspace = true
 language.workspace = true
 log.workspace = true
+path.workspace = true
 project.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
@@ -25,7 +26,6 @@ task.workspace = true
 terminal.workspace = true
 theme.workspace = true
 ui.workspace = true
-util.workspace = true
 workspace.workspace = true
 worktree.workspace = true
 

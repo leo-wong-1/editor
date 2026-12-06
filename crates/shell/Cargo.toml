@@ -1,0 +1,23 @@
+[package]
+name = "shell"
+version = "0.1.0"
+edition.workspace = true
+
+[lib]
+doctest = false
+path = "src/shell.rs"
+
+[dependencies]
+anyhow.workspace = true
+async_macos.workspace = true
+libc.workspace = true
+log.workspace = true
+path.workspace = true
+rustc-hash.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+shlex.workspace = true
+util.workspace = true
+
+[lints]
+workspace = true

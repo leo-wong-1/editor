@@ -23,6 +23,7 @@ language.workspace = true
 log.workspace = true
 multi_buffer.workspace = true
 notifications.workspace = true
+path.workspace = true
 picker.workspace = true
 project.workspace = true
 rope.workspace = true
@@ -30,7 +31,6 @@ rustc-hash.workspace = true
 terminal.workspace = true
 theme.workspace = true
 ui.workspace = true
-util.workspace = true
 watch.workspace = true
 workspace.workspace = true
 

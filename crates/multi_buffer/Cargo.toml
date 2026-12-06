@@ -25,7 +25,6 @@ smallvec.workspace = true
 sum_tree.workspace = true
 text.workspace = true
 theme.workspace = true
-util.workspace = true
 
 [lints]
 workspace = true

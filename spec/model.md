@@ -53,6 +53,7 @@ ed (binary: wires everything, opens windows)
      └─ workspace          (views: window shell, panes, docks, items)
          ├─ project        (models: everything one open project knows)
          │   ├─ worktree, language, lsp, git, fs, task, terminal
+         │   └─ shell      (shell kind and quoting, login env capture)
          ├─ ui             (stateless components)
          └─ gpui, settings, theme
 ```
@@ -76,6 +77,10 @@ ed (binary: wires everything, opens windows)
   toggle by `workspace`; search and git graph actions by sibling crates) and
   app-level ones. Moving a type between crates keeps its namespace, so
   keymaps don't change.
+- Shell knowledge (which shell, how to quote for it, capturing the login
+  shell's environment, starting children in a new session) lives in `shell`,
+  and path helpers live in `path`; `util` holds neither. Helpers with a single user live in that crate, not in
+  `util`.
 - `ed` (`initialize_workspace`) is the only place that knows every piece: it
   adds the panels, status bar items and pane toolbars to each new
   `Workspace` via `observe_new`.

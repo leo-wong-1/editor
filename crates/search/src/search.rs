@@ -12,6 +12,7 @@ use gpui::FocusHandle;
 use gpui::IntoElement;
 use gpui::actions;
 use icons::SvgIcon;
+use path::PathMatcher;
 use project::search::SearchQuery;
 pub use project_search::ProjectSearchView;
 use ui::ButtonCommon as _;
@@ -20,7 +21,6 @@ use ui::IconButton;
 use ui::IconButtonShape;
 use ui::Toggleable as _;
 use ui::Tooltip;
-use util::paths::PathMatcher;
 use workspace::WorkspaceActions;
 
 use crate::project_search::ProjectSearchBar;

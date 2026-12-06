@@ -5,7 +5,7 @@ use gpui::px;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use serde::Serialize;
-use util::shell::Shell;
+use shell::Shell;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct TerminalSettings {

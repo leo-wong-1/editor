@@ -127,7 +127,7 @@ name = "app_paths"
 version = "0.1.0"
 dependencies = [
  "ignore",
- "util",
+ "path",
 ]
 
 [[package]]
@@ -272,7 +272,6 @@ dependencies = [
  "rope",
  "sum_tree",
  "text",
- "util",
 ]
 
 [[package]]
@@ -417,7 +416,6 @@ dependencies = [
  "picker",
  "theme",
  "ui",
- "util",
  "workspace",
 ]
 
@@ -635,6 +633,7 @@ dependencies = [
  "markdown_preview",
  "multi_buffer",
  "outline_panel",
+ "path",
  "percent-encoding",
  "picker",
  "project",
@@ -644,6 +643,7 @@ dependencies = [
  "rustc-hash",
  "search",
  "serde_json",
+ "shell",
  "svg_preview",
  "terminal",
  "terminal_view",
@@ -835,8 +835,8 @@ name = "file_icons"
 version = "0.1.0"
 dependencies = [
  "icons",
+ "path",
  "rustc-hash",
- "util",
 ]
 
 [[package]]
@@ -863,7 +863,6 @@ dependencies = [
  "sum_tree",
  "theme",
  "ui",
- "util",
  "workspace",
 ]
 
@@ -958,6 +957,7 @@ dependencies = [
  "log",
  "objc2-core-foundation",
  "parking_lot 0.13.0",
+ "path",
  "rope",
  "rustc-hash",
  "rustix",
@@ -1111,7 +1111,6 @@ dependencies = [
  "text",
  "thiserror",
  "time",
- "util",
 ]
 
 [[package]]
@@ -1180,6 +1179,7 @@ dependencies = [
  "log",
  "multi_buffer",
  "notifications",
+ "path",
  "picker",
  "project",
  "rope",
@@ -1187,7 +1187,6 @@ dependencies = [
  "terminal",
  "theme",
  "ui",
- "util",
  "watch",
  "workspace",
 ]
@@ -1214,12 +1213,12 @@ dependencies = [
  "gpui",
  "language",
  "multi_buffer",
+ "path",
  "rope",
  "sum_tree",
  "text",
  "theme",
  "ui",
- "util",
  "workspace",
 ]
 
@@ -1544,12 +1543,12 @@ dependencies = [
  "icons",
  "language",
  "log",
+ "path",
  "project",
  "serde",
  "serde_json",
  "theme",
  "ui",
- "util",
  "workspace",
 ]
 
@@ -1684,7 +1683,6 @@ dependencies = [
  "picker",
  "project",
  "ui",
- "util",
  "workspace",
 ]
 
@@ -1700,9 +1698,9 @@ dependencies = [
  "languages",
  "lexer",
  "project",
+ "shell",
  "theme",
  "ui",
- "util",
  "workspace",
 ]
 
@@ -1728,7 +1726,6 @@ dependencies = [
  "text",
  "theme",
  "ui",
- "util",
  "workspace",
  "worktree",
 ]
@@ -1916,7 +1913,6 @@ dependencies = [
  "text",
  "theme",
  "ui",
- "util",
  "workspace",
 ]
 
@@ -2109,7 +2105,6 @@ dependencies = [
  "sum_tree",
  "text",
  "theme",
- "util",
 ]
 
 [[package]]
@@ -2407,6 +2402,10 @@ name = "path"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "globset",
+ "itertools",
+ "regex",
+ "serde",
 ]
 
 [[package]]
@@ -2567,6 +2566,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+ "shell",
  "snippet",
  "sum_tree",
  "task",
@@ -2683,6 +2683,7 @@ dependencies = [
  "icons",
  "language",
  "log",
+ "path",
  "picker",
  "project",
  "theme",
@@ -2946,6 +2947,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "shell"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async_macos",
+ "libc",
+ "log",
+ "path",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "shlex",
+ "util",
 ]
 
 [[package]]
@@ -3254,6 +3271,7 @@ dependencies = [
  "regex",
  "rustc-hash",
  "serde",
+ "shell",
  "sysinfo",
  "task",
  "theme",
@@ -3286,6 +3304,7 @@ dependencies = [
  "itertools",
  "language",
  "log",
+ "path",
  "project",
  "regex",
  "rustc-hash",
@@ -3294,7 +3313,6 @@ dependencies = [
  "terminal",
  "theme",
  "ui",
- "util",
  "workspace",
  "worktree",
 ]
@@ -3666,17 +3684,11 @@ name = "util"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async_macos",
- "globset",
  "itertools",
  "libc",
  "log",
- "path",
  "regex",
- "rustc-hash",
- "serde",
  "serde_json",
- "shlex",
 ]
 
 [[package]]

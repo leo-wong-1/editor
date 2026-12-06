@@ -30,6 +30,7 @@ use gpui::rems;
 use language::Buffer;
 use multi_buffer::Anchor;
 use multi_buffer::ToPoint as _;
+use path::FILE_ROW_COLUMN_DELIMITER;
 use rope::Point;
 use sum_tree::Bias;
 use ui::Color;
@@ -38,7 +39,6 @@ use ui::LabelCommon as _;
 use ui::StyledExt as _;
 use ui::h_flex;
 use ui::v_flex;
-use util::paths::FILE_ROW_COLUMN_DELIMITER;
 use workspace::DismissDecision;
 use workspace::ModalView;
 

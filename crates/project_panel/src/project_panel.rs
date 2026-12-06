@@ -2,10 +2,9 @@ use actions::menu;
 use actions::search as search_actions;
 use editor::actions::MoveToBeginningOfLine;
 use editor::actions::MoveToEndOfLine;
+use path::SortMode;
+use path::SortOrder;
 use ui::utils as ui_utils;
-use util::paths;
-use util::paths::SortMode;
-use util::paths::SortOrder;
 use workspace::CopyPath;
 use workspace::CopyRelativePath;
 
@@ -2735,7 +2734,7 @@ impl Focusable for ProjectPanel {
 fn cmp_worktree_entries(a: &Entry, b: &Entry) -> cmp::Ordering {
     let a = (&*a.path, a.is_file());
     let b = (&*b.path, b.is_file());
-    paths::compare_rel_paths_by(a, b, SortMode::DirectoriesFirst, SortOrder::Default)
+    path::compare_rel_paths_by(a, b, SortMode::DirectoriesFirst, SortOrder::Default)
 }
 
 fn sort_worktree_entries(entries: &mut [impl AsRef<Entry>]) {

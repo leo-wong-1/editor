@@ -1,23 +1,8 @@
-use std::env;
-use std::ffi::CStr;
 use std::io;
 use std::iter;
-use std::mem::MaybeUninit;
-use std::path::Path;
-use std::ptr;
-
-pub mod process;
-
-pub mod shell;
-
-pub mod shell_builder;
-
-pub mod shell_env;
 
 pub mod disambiguate;
 pub mod markdown;
-pub mod paths;
-pub mod size;
 mod string;
 
 use std::cmp;
@@ -29,8 +14,6 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use itertools::Either;
 use regex::Regex;
-
-pub use self::shell::get_system_shell;
 
 /// Removes characters from the end of the string if its length is greater than `max_chars` and
 /// appends "..." to the string. Returns string unchanged if its length is smaller than max_chars.
@@ -132,101 +115,6 @@ pub fn increase_open_file_limit() -> Result<()> {
     }
 
     Ok(())
-}
-
-fn load_shell_from_passwd() -> Result<()> {
-    let buflen = match unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) } {
-        n if n < 0 => 1024,
-        n => n as usize,
-    };
-    let mut buffer = Vec::<libc::c_char>::with_capacity(buflen);
-
-    let mut pwd: MaybeUninit<libc::passwd> = MaybeUninit::uninit();
-    let mut result: *mut libc::passwd = ptr::null_mut();
-
-    let uid = unsafe { libc::getuid() };
-    let status = unsafe { libc::getpwuid_r(uid, pwd.as_mut_ptr(), buffer.as_mut_ptr(), buflen, &raw mut result) };
-    anyhow::ensure!(!result.is_null(), "passwd entry for uid {uid} not found");
-
-    // SAFETY: If `getpwuid_r` doesn't error, we have the entry here.
-    let entry = unsafe { pwd.assume_init() };
-
-    anyhow::ensure!(status == 0, "call to getpwuid_r failed. uid: {uid}, status: {status}");
-    anyhow::ensure!(
-        entry.pw_uid == uid,
-        "passwd entry has different uid ({}) than getuid ({}) returned",
-        entry.pw_uid,
-        uid,
-    );
-
-    let shell = unsafe { CStr::from_ptr(entry.pw_shell).to_str().expect("shell path is utf-8") };
-    let should_set_shell =
-        env::var("SHELL").map_or(true, |shell_env| shell_env != shell && !Path::new(&shell_env).exists());
-
-    if should_set_shell {
-        log::info!("updating SHELL environment variable to value from passwd entry: {shell:?}");
-        unsafe {
-            env::set_var("SHELL", shell);
-        }
-    }
-
-    Ok(())
-}
-
-/// Returns a shell escaped path for the current ed executable.
-fn get_shell_safe_ed_path(shell_kind: shell::ShellKind) -> Result<String> {
-    use anyhow::Context as _;
-    use paths::PathExt as _;
-    let ed_path = env::current_exe().context("Failed to determine current ed executable path.")?;
-    ed_path.try_shell_safe(shell_kind).context("Failed to shell-escape ed executable path.")
-}
-
-pub async fn load_login_shell_environment() -> Result<()> {
-    use anyhow::Context as _;
-
-    if let Err(error) = load_shell_from_passwd() {
-        log::error!("{error:#}");
-    }
-
-    // `cd` into `$HOME` so tools hooking `cd` (direnv, asdf, mise) adjust the env as a
-    // shell spawned there would have it.
-    for (name, value) in shell_env::capture(get_system_shell(), &[], paths::home_dir())
-        .await
-        .with_context(|| format!("capturing environment with {:?}", get_system_shell()))?
-    {
-        // The capture shell increments SHLVL; propagating it would make spawned terminals
-        // start at 2 instead of 1.
-        if name == "SHLVL" {
-            continue;
-        }
-        unsafe {
-            env::set_var(&name, &value);
-        }
-    }
-
-    log::info!(
-        "set environment variables from shell:{}, path:{}",
-        env::var("SHELL").unwrap_or_default(),
-        env::var("PATH").unwrap_or_default(),
-    );
-
-    Ok(())
-}
-
-/// A new session keeps interactive shells from taking control of the terminal; see
-/// <https://registerspill.thorstenball.com/p/how-to-lose-control-of-your-shell>.
-fn set_pre_exec_to_start_new_session(command: &mut std::process::Command) -> &mut std::process::Command {
-    // safety: code in pre_exec should be signal safe.
-    // https://man7.org/linux/man-pages/man7/signal-safety.7.html
-
-    unsafe {
-        use std::os::unix::process::CommandExt as _;
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    };
-    command
 }
 
 /// Objects merge recursively key by key; any other colliding value, arrays included, is

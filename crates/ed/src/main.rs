@@ -4,7 +4,7 @@ use std::thread;
 
 use ed::control_server;
 use search::buffer_search;
-use util::shell_env;
+use shell::shell_env;
 mod ed;
 mod logger;
 
@@ -175,7 +175,7 @@ fn main() {
     if !stdout_is_a_pty() {
         app.background_executor()
             .spawn(async {
-                if let Err(error) = util::load_login_shell_environment().await {
+                if let Err(error) = shell_env::load_login_shell_environment().await {
                     log::error!("{error:#}");
                 }
             })

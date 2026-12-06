@@ -14,14 +14,14 @@ use gpui::Task;
 use gpui::WeakEntity;
 use path::rel_path::RelPath;
 use rustc_hash::FxHashMap;
+use shell::Shell;
+use shell::ShellBuilder;
+use shell::get_system_shell;
 use task::SpawnInTerminal;
 use terminal::Terminal;
 use terminal::TerminalBuilder;
 use terminal::TerminalMode;
 use terminal::terminal_settings::TerminalSettings;
-use util::get_system_shell;
-use util::shell::Shell;
-use util::shell_builder::ShellBuilder;
 
 use crate::Project;
 
@@ -57,7 +57,7 @@ impl Project {
     ) -> Task<Result<Entity<Terminal>>> {
         let path: Option<Arc<Path>> = if let Some(cwd) = &task.cwd {
             let cwd = cwd.to_string_lossy();
-            let tilde_substituted = util::paths::expand_tilde(&cwd);
+            let tilde_substituted = path::expand_tilde(&cwd);
             Some(Arc::from(Path::new(tilde_substituted.as_ref())))
         } else {
             self.active_project_directory(cx)

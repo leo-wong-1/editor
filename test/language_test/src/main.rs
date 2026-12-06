@@ -209,7 +209,7 @@ fn main() {
     // Language servers are found through the login shell's environment, which the project
     // captures by running this binary with `--printenv` (as `ed` does).
     if sample.as_deref() == Some("--printenv".as_ref()) {
-        util::shell_env::print_env();
+        shell::shell_env::print_env();
         return;
     }
     let screenshot = args.next().map(PathBuf::from);

@@ -6,6 +6,11 @@ use std::path::Path;
 use serde::Deserialize;
 use serde::Serialize;
 
+mod shell_builder;
+pub mod shell_env;
+
+pub use shell_builder::ShellBuilder;
+
 /// Shell configuration to open the terminal with.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
@@ -80,6 +85,22 @@ impl ShellKind {
     pub fn try_quote<'a>(&self, arg: &'a str) -> Option<Cow<'a, str>> {
         shlex::try_quote(arg).ok()
     }
+}
+
+/// A new session keeps interactive shells from taking control of the terminal; see
+/// <https://registerspill.thorstenball.com/p/how-to-lose-control-of-your-shell>.
+pub fn set_pre_exec_to_start_new_session(command: &mut std::process::Command) -> &mut std::process::Command {
+    // safety: code in pre_exec should be signal safe.
+    // https://man7.org/linux/man-pages/man7/signal-safety.7.html
+
+    unsafe {
+        use std::os::unix::process::CommandExt as _;
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    };
+    command
 }
 
 #[cfg(test)]

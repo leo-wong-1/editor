@@ -19,10 +19,10 @@ use rope::PointUtf16;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use serde::Serialize;
+use shell::ShellKind;
 use task::SpawnInTerminal;
 use text::BufferId;
 use text::ToPointUtf16 as _;
-use util::shell::ShellKind;
 
 use crate::LocationLink;
 use crate::lsp_store::LspStore;

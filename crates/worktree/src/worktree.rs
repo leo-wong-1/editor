@@ -94,6 +94,8 @@ pub(crate) use ignore::IgnoreKind;
 pub(crate) use ignore::IgnoreStack;
 use language::DiskState;
 use language::WorktreeId;
+use path::SanitizedPath;
+use path::home_dir;
 use path::rel_path::RelPath;
 use path::rel_path::RelPathBuf;
 use rope::Rope;
@@ -111,8 +113,6 @@ use sum_tree::Summary;
 use sum_tree::TreeMap;
 use sum_tree::TreeSet;
 use text::LineEnding;
-use util::paths::SanitizedPath;
-use util::paths::home_dir;
 pub use worktree_settings::WorktreeSettings;
 
 const FS_WATCH_LATENCY: Duration = Duration::from_millis(100);

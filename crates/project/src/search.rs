@@ -21,9 +21,9 @@ use gpui::Entity;
 use language::Buffer;
 use language::BufferSnapshot;
 use language::CharKind;
+use path::PathMatcher;
 use path::rel_path::RelPath;
 use text::Anchor;
-use util::paths::PathMatcher;
 
 #[derive(Debug)]
 pub enum SearchResult {
@@ -687,7 +687,7 @@ fn invalid_data() -> anyhow::Error {
 
 #[cfg(test)]
 mod tests {
-    use util::paths::PathMatcher;
+    use path::PathMatcher;
 
     use super::SearchQuery;
 

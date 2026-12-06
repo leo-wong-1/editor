@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::vec;
 
+use ::path::SanitizedPath;
 use ::path::rel_path::RelPath;
 use anyhow::Context as _;
 use anyhow::Result;
@@ -40,7 +41,6 @@ use lsp_types::notification::DidChangeWatchedFiles;
 use lsp_types::notification::DidRenameFiles;
 use lsp_types::request::WillRenameFiles;
 use rustc_hash::FxHashMap;
-use util::paths::SanitizedPath;
 use worktree::PathChange;
 use worktree::ProjectEntryId;
 use worktree::Worktree;

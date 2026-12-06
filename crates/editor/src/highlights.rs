@@ -17,11 +17,11 @@ use multi_buffer::Anchor;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToPoint as _;
+use path::PathMatcher;
 use project::search::SearchQuery;
 use rope::Point;
 use rustc_hash::FxHashMap;
 use theme::Theme;
-use util::paths::PathMatcher;
 
 use super::BackgroundHighlight;
 use super::Editor;

@@ -21,13 +21,12 @@ use globset::GlobBuilder;
 use globset::GlobSet;
 use globset::GlobSetBuilder;
 use itertools::Itertools as _;
-use path::rel_path::RelPath;
-use path::rel_path::RelPathBuf;
 use regex::Regex;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::shell::ShellKind;
+use crate::rel_path::RelPath;
+use crate::rel_path::RelPathBuf;
 
 /// Returns the path to the user's home directory.
 pub fn home_dir() -> &'static PathBuf {
@@ -54,9 +53,6 @@ pub trait PathExt {
 
     /// All extensions joined, e.g. `tar.gz` or `stories.tsx`.
     fn multiple_extensions(&self) -> Option<String>;
-
-    /// Try to make a shell-safe representation of the path.
-    fn try_shell_safe(&self, shell_kind: ShellKind) -> anyhow::Result<String>;
 }
 
 impl<T: AsRef<Path>> PathExt for T {
@@ -96,12 +92,6 @@ impl<T: AsRef<Path>> PathExt for T {
         }
 
         Some(parts.into_iter().join("."))
-    }
-
-    fn try_shell_safe(&self, shell_kind: ShellKind) -> anyhow::Result<String> {
-        use anyhow::Context as _;
-        let path_str = self.as_ref().to_str().with_context(|| "Path contains invalid UTF-8")?;
-        shell_kind.try_quote(path_str).as_deref().map(ToOwned::to_owned).context("Failed to quote path")
     }
 }
 
@@ -774,8 +764,6 @@ mod tests {
 
     use std::cmp::Ordering;
 
-    use path::rel_path::RelPath;
-
     use super::PathWithPosition;
     use super::SortMode;
     use super::SortOrder;
@@ -784,6 +772,7 @@ mod tests {
     use super::expand_tilde;
     use super::home_dir;
     use super::natural_sort;
+    use crate::rel_path::RelPath;
 
     #[test]
     fn expand_tilde_only_expands_own_home() {

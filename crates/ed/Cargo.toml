@@ -10,6 +10,7 @@ name = "ed"
 path = "src/main.rs"
 
 [dependencies]
+path.workspace = true
 rope.workspace = true
 multi_buffer.workspace = true
 actions.workspace = true
@@ -50,6 +51,7 @@ recent_projects.workspace = true
 rustc-hash.workspace = true
 search.workspace = true
 serde_json.workspace = true
+shell.workspace = true
 svg_preview.workspace = true
 terminal.workspace = true
 terminal_view.workspace = true

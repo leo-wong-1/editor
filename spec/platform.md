@@ -14,7 +14,9 @@ remote server is removed (see `collaboration-and-telemetry.md`).
 Paths are Unix-only: `/`-separated with no drive
 or UNC prefixes. There is no path-style abstraction; code uses
 `std::path::Path` semantics directly, plus the `/`-string helpers in the
-`path` crate (`join`, `join_path`, `normalize`, `split`).
+`path` crate (`join`, `join_path`, `normalize`, `split`). All path helpers
+live in `path` (relative paths, `~` expansion, glob matching, `path:row:col`
+parsing, path sort orders); `util` has none.
 
 ## Behaviour
 

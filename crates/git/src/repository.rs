@@ -40,7 +40,6 @@ use rope::Rope;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use text::LineEnding;
-use util::paths;
 
 use crate::Oid;
 use crate::RepoPath;
@@ -80,7 +79,7 @@ fn original_repo_path_from_common_dir(common_dir: &Path) -> Option<PathBuf> {
 }
 
 fn normalize_git_metadata_path(path: &Path) -> Result<PathBuf> {
-    paths::normalize_lexically(path)
+    path::normalize_lexically(path)
         .map_err(|err| anyhow!("git metadata path escapes its filesystem root: {path:?}: {err}"))
 }
 
@@ -1136,7 +1135,7 @@ impl GitRepository for RealGitRepository {
 
                 let path = PathBuf::from(&raw_path);
                 let path = if let Some(path) = raw_path.strip_prefix("~/") {
-                    paths::home_dir().join(path)
+                    path::home_dir().join(path)
                 } else if path.is_relative() {
                     working_directory.join(path)
                 } else {

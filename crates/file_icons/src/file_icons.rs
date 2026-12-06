@@ -4,7 +4,7 @@ use std::path::Path;
 use std::str;
 
 use icons::SvgIcon;
-use util::paths::PathExt as _;
+use path::PathExt as _;
 
 use crate::table::ICONS;
 

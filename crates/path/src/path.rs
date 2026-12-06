@@ -6,7 +6,22 @@ use std::path::PathBuf;
 
 use anyhow::Context as _;
 
+mod paths;
 pub mod rel_path;
+
+pub use paths::FILE_ROW_COLUMN_DELIMITER;
+pub use paths::NormalizeError;
+pub use paths::PathExt;
+pub use paths::PathMatcher;
+pub use paths::PathWithPosition;
+pub use paths::SanitizedPath;
+pub use paths::SortMode;
+pub use paths::SortOrder;
+pub use paths::compare_paths;
+pub use paths::compare_rel_paths_by;
+pub use paths::expand_tilde;
+pub use paths::home_dir;
+pub use paths::normalize_lexically;
 
 /// Joins `right` onto `left` with a `/`, without normalizing. Returns `None`
 /// when `right` is absolute or either side isn't valid UTF-8.

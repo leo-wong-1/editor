@@ -20,6 +20,7 @@ use gpui::SharedString;
 use gpui::StyledText;
 use gpui::Task;
 use gpui::Window;
+use path::compare_paths;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::DirectoryItem;
@@ -31,7 +32,6 @@ use ui::LabelLike;
 use ui::ListItem;
 use ui::ListItemSpacing;
 use ui::Toggleable as _;
-use util::paths::compare_paths;
 use workspace::Workspace;
 
 pub(crate) struct OpenPathPrompt;
@@ -494,7 +494,7 @@ impl PickerDelegate for OpenPathDelegate {
                     PathBuf::from(&self.prompt_root)
                 } else {
                     match path::join_path_preserving_components(
-                        Path::new(util::paths::expand_tilde(parent_path).as_ref()),
+                        Path::new(path::expand_tilde(parent_path).as_ref()),
                         candidate.path.string.as_str(),
                     ) {
                         Ok(confirmed_path) => confirmed_path,
@@ -518,7 +518,7 @@ impl PickerDelegate for OpenPathDelegate {
                         PathBuf::from(&self.prompt_root)
                     } else {
                         match path::join_path_preserving_components(
-                            Path::new(util::paths::expand_tilde(parent_path).as_ref()),
+                            Path::new(path::expand_tilde(parent_path).as_ref()),
                             user_input.file.string.as_str(),
                         ) {
                             Ok(prompted_path) => prompted_path,

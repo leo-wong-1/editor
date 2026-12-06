@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use ignore::gitignore;
-use util::paths::SanitizedPath;
-use util::paths::home_dir;
+use path::SanitizedPath;
+use path::home_dir;
 
 /// The application name, used for the XDG data, cache, and state
 /// directories and the log file name. Must match the editor binary name.

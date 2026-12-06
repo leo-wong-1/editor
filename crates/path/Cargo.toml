@@ -9,6 +9,10 @@ path = "src/path.rs"
 
 [dependencies]
 anyhow.workspace = true
+globset.workspace = true
+itertools.workspace = true
+regex = { workspace = true, features = ["unicode-bool", "unicode-gencat"] }
+serde = { workspace = true, features = ["derive"] }
 
 [lints]
 workspace = true

@@ -27,6 +27,7 @@ task.workspace = true
 theme.workspace = true
 thiserror.workspace = true
 url.workspace = true
+shell.workspace = true
 util.workspace = true
 vte = { version = "0.15.0", features = ["ansi"] }
 

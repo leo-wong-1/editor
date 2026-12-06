@@ -10,17 +10,11 @@ path = "src/util.rs"
 
 [dependencies]
 anyhow.workspace = true
-async_macos.workspace = true
-globset.workspace = true
 itertools.workspace = true
 libc.workspace = true
 log.workspace = true
-path.workspace = true
 regex = { workspace = true, features = ["unicode-bool", "unicode-gencat"] }
-rustc-hash.workspace = true
-serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-shlex.workspace = true
 
 [lints]
 workspace = true

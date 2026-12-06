@@ -46,6 +46,7 @@ use gpui::px;
 use language::BufferSnapshot;
 use language::WorktreeId;
 use open_path::OpenPathPrompt;
+use path::PathWithPosition;
 use path::rel_path::RelPath;
 use picker::Picker;
 use picker::PickerDelegate;
@@ -77,8 +78,6 @@ use ui::Toggleable as _;
 use ui::Tooltip;
 use ui::h_flex;
 use ui::v_flex;
-use util::paths;
-use util::paths::PathWithPosition;
 use workspace::MAX_RECENT_SELECTIONS;
 use workspace::ModalView;
 use workspace::OpenOptions;
@@ -1246,7 +1245,7 @@ impl FileFinderDelegate {
         };
 
         if file_name_positions.is_empty() {
-            let user_home_path = paths::home_dir().to_string_lossy();
+            let user_home_path = path::home_dir().to_string_lossy();
             if !user_home_path.is_empty() && full_path.starts_with(&*user_home_path) {
                 full_path.replace_range(0..user_home_path.len(), "~");
                 full_path_positions.retain_mut(|pos| {

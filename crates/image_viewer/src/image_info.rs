@@ -13,7 +13,6 @@ use project::image_store::RasterImageFormat;
 use ui::Label;
 use ui::LabelCommon as _;
 use ui::LabelSize;
-use util::size::format_file_size;
 use workspace::ItemHandle;
 use workspace::StatusItemView;
 use workspace::Workspace;
@@ -54,7 +53,7 @@ impl Render for ImageInfo {
 
         let mut components = Vec::new();
         components.push(format!("{}x{}", metadata.width, metadata.height));
-        components.push(format_file_size(metadata.file_size, false));
+        components.push(format_file_size(metadata.file_size));
 
         if let Some(colors) = metadata.colors {
             components.push(format!("{} channels, {} bits per pixel", colors.channels, colors.bits_per_pixel()));
@@ -98,5 +97,30 @@ impl StatusItemView for ImageInfo {
             self.metadata = None;
         }
         cx.notify();
+    }
+}
+
+fn format_file_size(size: u64) -> String {
+    if size < 1024 {
+        format!("{size}B")
+    } else if size < 1024 * 1024 {
+        format!("{:.1}KiB", size as f64 / 1024.0)
+    } else {
+        format!("{:.1}MiB", size as f64 / (1024.0 * 1024.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_file_size;
+
+    #[test]
+    fn format_file_size_uses_binary_units() {
+        assert_eq!(format_file_size(0), "0B");
+        assert_eq!(format_file_size(1023), "1023B");
+        assert_eq!(format_file_size(1024), "1.0KiB");
+        assert_eq!(format_file_size(1536), "1.5KiB");
+        assert_eq!(format_file_size(1024 * 1024), "1.0MiB");
+        assert_eq!(format_file_size(5 * 1024 * 1024 + 512 * 1024), "5.5MiB");
     }
 }

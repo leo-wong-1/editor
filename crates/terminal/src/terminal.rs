@@ -7,11 +7,12 @@ use std::mem;
 use futures::channel::mpsc::UnboundedSender;
 use futures::future;
 use futures::io::AsyncRead;
-use util::process::Child;
-use util::shell;
+
+use crate::process::Child;
 mod mappings;
 
 mod alacritty;
+mod process;
 mod pty_info;
 pub mod terminal_settings;
 
@@ -82,12 +83,12 @@ use pty_info::PtyProcessInfo;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use serde::Serialize;
+use shell::Shell;
 use task::SpawnInTerminal;
 use terminal_settings::CursorShape as SettingsCursorShape;
 use terminal_settings::TerminalSettings;
 use theme::Theme;
 use thiserror::Error;
-use util::shell::Shell;
 use util::truncate_and_trailoff;
 pub use vte::ansi::Color;
 use vte::ansi::Handler;
@@ -2244,10 +2245,8 @@ struct SubprocessHandle {
 
 impl SubprocessHandle {
     fn kill(&self) {
-        if let Some(child) = self.child.lock().as_mut()
-            && let Err(error) = child.kill()
-        {
-            log::error!("{error:#}");
+        if let Some(child) = self.child.lock().as_mut() {
+            child.kill();
         }
     }
 }

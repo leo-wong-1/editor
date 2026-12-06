@@ -9,7 +9,7 @@ path = "src/app_paths.rs"
 
 [dependencies]
 ignore.workspace = true
-util.workspace = true
+path.workspace = true
 
 [lints]
 workspace = true

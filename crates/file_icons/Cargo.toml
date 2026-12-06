@@ -9,8 +9,8 @@ path = "src/file_icons.rs"
 
 [dependencies]
 icons.workspace = true
+path.workspace = true
 rustc-hash.workspace = true
-util.workspace = true
 
 [lints]
 workspace = true

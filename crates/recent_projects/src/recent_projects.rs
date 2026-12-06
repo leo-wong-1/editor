@@ -39,6 +39,7 @@ use gpui::div;
 use gpui::px;
 use gpui::rems;
 use language::WorktreeId;
+use path::PathExt as _;
 use picker::Picker;
 use picker::PickerDelegate;
 use picker::ScrollBehavior;
@@ -75,7 +76,6 @@ use ui::Tooltip;
 use ui::h_flex;
 use ui::v_flex;
 use util::disambiguate;
-use util::paths::PathExt as _;
 use workspace::ModalView;
 use workspace::OpenMode;
 use workspace::OpenOptions;
@@ -978,7 +978,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                 let mut path_start_offset = 0;
                 let (match_labels, paths): (Vec<_>, Vec<_>) = identity_paths
                     .ordered_paths()
-                    .map(util::paths::PathExt::compact)
+                    .map(path::PathExt::compact)
                     .map(|path| {
                         let highlighted_text = highlights_for_path(path.as_ref(), &hit.positions, path_start_offset);
                         path_start_offset += highlighted_text.1.text.len();

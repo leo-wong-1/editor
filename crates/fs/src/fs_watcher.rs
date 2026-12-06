@@ -17,8 +17,8 @@ use futures::StreamExt as _;
 use gpui::BackgroundExecutor;
 use gpui::Task;
 use parking_lot::Mutex;
+use path::SanitizedPath;
 use rustc_hash::FxHashMap;
-use util::paths::SanitizedPath;
 
 use crate::Fs;
 use crate::PathEvent;

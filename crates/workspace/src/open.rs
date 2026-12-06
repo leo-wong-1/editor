@@ -16,13 +16,13 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::WindowHandle;
+use path::SanitizedPath;
 use path::rel_path::RelPath;
 use project::DirectoryLister;
 use project::Project;
 use project::ProjectPath;
 use project::ResolvedPath;
 use url::Url;
-use util::paths::SanitizedPath;
 use worktree::ProjectEntryId;
 use worktree::Worktree;
 
