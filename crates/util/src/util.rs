@@ -1,19 +1,10 @@
-use std::io;
-use std::iter;
-
 pub mod disambiguate;
-pub mod markdown;
 mod string;
 
 use std::cmp;
 use std::cmp::Ordering;
 use std::ops::Range;
 use std::ops::RangeInclusive;
-use std::sync::LazyLock;
-
-use anyhow::Result;
-use itertools::Either;
-use regex::Regex;
 
 /// Removes characters from the end of the string if its length is greater than `max_chars` and
 /// appends "..." to the string. Returns string unchanged if its length is smaller than max_chars.
@@ -68,163 +59,6 @@ where
     }
 }
 
-/// Exits when running as root: it would leave root-owned config and state files behind.
-#[expect(clippy::print_stderr, reason = "fatal message before logging is set up")]
-pub fn prevent_root_execution() {
-    if unsafe { libc::geteuid() } == 0 {
-        eprintln!("Error: running ed as root or via sudo is not allowed.");
-        std::process::exit(1);
-    }
-}
-
-/// Call during startup, before spawning children that will inherit the limit.
-pub fn increase_open_file_limit() -> Result<()> {
-    fn get() -> io::Result<libc::rlimit> {
-        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } {
-            0 => Ok(limit),
-            _ => Err(io::Error::last_os_error()),
-        }
-    }
-
-    fn set(soft: libc::rlim_t, hard: libc::rlim_t) -> io::Result<()> {
-        let limit = libc::rlimit { rlim_cur: soft, rlim_max: hard };
-        match unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) } {
-            0 => Ok(()),
-            _ => Err(io::Error::last_os_error()),
-        }
-    }
-
-    use anyhow::Context as _;
-
-    let libc::rlimit { rlim_cur: soft_limit, rlim_max: hard_limit } = get().context("getrlimit(RLIMIT_NOFILE)")?;
-    // These are startup targets, not OS ceilings. Preserve higher inherited limits.
-    let mut requested_limit = hard_limit.min(10_240);
-
-    while requested_limit > soft_limit {
-        let Err(error) = set(requested_limit, hard_limit) else {
-            log::info!("raised open file soft limit from {soft_limit} to {requested_limit}");
-            return Ok(());
-        };
-
-        // Some systems enforce a ceiling below the reported hard limit.
-        if error.raw_os_error() != Some(libc::EINVAL) || requested_limit == soft_limit + 1 {
-            return Err(error).context("setrlimit(RLIMIT_NOFILE)");
-        }
-        requested_limit = soft_limit + (requested_limit - soft_limit) / 2;
-    }
-
-    Ok(())
-}
-
-/// Objects merge recursively key by key; any other colliding value, arrays included, is
-/// replaced wholesale.
-pub fn merge_json_value_into(source: serde_json::Value, target: &mut serde_json::Value) {
-    use serde_json::Value;
-
-    match (source, target) {
-        (Value::Object(source), Value::Object(target)) => {
-            for (key, value) in source {
-                if let Some(target) = target.get_mut(&key) {
-                    merge_json_value_into(value, target);
-                } else {
-                    target.insert(key, value);
-                }
-            }
-        }
-        (source, target) => *target = source,
-    }
-}
-
-pub fn union_json_value_into(source: serde_json::Value, target: &mut serde_json::Value) {
-    use serde_json::Value;
-
-    match (source, target) {
-        (Value::Object(source), Value::Object(target)) => {
-            for (key, value) in source {
-                if let Some(target) = target.get_mut(&key) {
-                    union_json_value_into(value, target);
-                } else {
-                    target.insert(key, value);
-                }
-            }
-        }
-        (Value::Array(source), Value::Array(target)) => {
-            for value in source {
-                if !target.contains(&value) {
-                    target.push(value);
-                }
-            }
-        }
-        (source, target) => *target = source,
-    }
-}
-
-pub fn expanded_and_wrapped_usize_range(
-    range: Range<usize>,
-    additional_before: usize,
-    additional_after: usize,
-    wrap_length: usize,
-) -> impl Iterator<Item = usize> {
-    let start_wraps = range.start < additional_before;
-    let end_wraps = wrap_length < range.end + additional_after;
-    if start_wraps && end_wraps {
-        Either::Left(0..wrap_length)
-    } else if start_wraps {
-        let wrapped_start = (range.start + wrap_length).saturating_sub(additional_before);
-        if wrapped_start <= range.end {
-            Either::Left(0..wrap_length)
-        } else {
-            Either::Right((0..range.end + additional_after).chain(wrapped_start..wrap_length))
-        }
-    } else if end_wraps {
-        let wrapped_end = range.end + additional_after - wrap_length;
-        if range.start <= wrapped_end {
-            Either::Left(0..wrap_length)
-        } else {
-            Either::Right((0..wrapped_end).chain(range.start - additional_before..wrap_length))
-        }
-    } else {
-        Either::Left((range.start - additional_before)..(range.end + additional_after))
-    }
-}
-
-/// Each step is modulo `wrap_length` and bounded by `additional_before`/`additional_after`;
-/// overlap from wrapping is not emitted twice.
-pub fn wrapped_usize_outward_from(
-    start: usize,
-    additional_before: usize,
-    additional_after: usize,
-    wrap_length: usize,
-) -> impl Iterator<Item = usize> {
-    let mut count = 0;
-    let mut after_offset = 1;
-    let mut before_offset = 1;
-
-    iter::from_fn(move || {
-        count += 1;
-        if count > wrap_length {
-            None
-        } else if count == 1 {
-            Some(start % wrap_length)
-        } else if after_offset <= additional_after && after_offset <= before_offset {
-            let value = (start + after_offset) % wrap_length;
-            after_offset += 1;
-            Some(value)
-        } else if before_offset <= additional_before {
-            let value = (start + wrap_length - before_offset) % wrap_length;
-            before_offset += 1;
-            Some(value)
-        } else if after_offset <= additional_after {
-            let value = (start + after_offset) % wrap_length;
-            after_offset += 1;
-            Some(value)
-        } else {
-            None
-        }
-    })
-}
-
 pub trait RangeExt<T> {
     fn sorted(&self) -> Self;
     fn to_inclusive(&self) -> RangeInclusive<T>;
@@ -265,46 +99,5 @@ impl<T: Ord + Clone> RangeExt<T> for RangeInclusive<T> {
 
     fn contains_inclusive(&self, other: &Range<T>) -> bool {
         self.start() <= &other.start && &other.end <= self.end()
-    }
-}
-
-fn emoji_regex() -> &'static Regex {
-    static EMOJI_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new("(\\p{Emoji}|\u{200D})").expect("valid regex"));
-    &EMOJI_REGEX
-}
-
-/// Returns true if the given string consists of emojis only.
-/// E.g. "👨‍👩‍👧‍👧👋" will return true, but "👋!" will return false.
-pub fn word_consists_of_emojis(s: &str) -> bool {
-    let mut prev_end = 0;
-    for capture in emoji_regex().find_iter(s) {
-        if capture.start() != prev_end {
-            return false;
-        }
-        prev_end = capture.end();
-    }
-    prev_end == s.len()
-}
-
-#[derive(Debug)]
-pub enum ConnectionResult<O> {
-    Timeout,
-    ConnectionReset,
-    Result(Result<O>),
-}
-
-impl<O> ConnectionResult<O> {
-    pub fn into_response(self) -> Result<O> {
-        match self {
-            ConnectionResult::Timeout => anyhow::bail!("Request timed out"),
-            ConnectionResult::ConnectionReset => anyhow::bail!("Server reset the connection"),
-            ConnectionResult::Result(r) => r,
-        }
-    }
-}
-
-impl<O> From<Result<O>> for ConnectionResult<O> {
-    fn from(result: Result<O>) -> Self {
-        ConnectionResult::Result(result)
     }
 }

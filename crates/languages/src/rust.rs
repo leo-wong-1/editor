@@ -41,7 +41,6 @@ use regex::Regex;
 use rustc_hash::FxHashMap;
 use serde_json::json;
 use smallvec::SmallVec;
-use util::merge_json_value_into;
 
 use crate::LanguageDef;
 
@@ -591,8 +590,29 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
     }]
 }
 
+/// Objects merge recursively key by key; any other colliding value, arrays included, is
+/// replaced wholesale.
+fn merge_json_value_into(source: serde_json::Value, target: &mut serde_json::Value) {
+    use serde_json::Value;
+
+    match (source, target) {
+        (Value::Object(source), Value::Object(target)) => {
+            for (key, value) in source {
+                if let Some(target) = target.get_mut(&key) {
+                    merge_json_value_into(value, target);
+                } else {
+                    target.insert(key, value);
+                }
+            }
+        }
+        (source, target) => *target = source,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::merge_json_value_into;
+
     #[test]
     fn semantic_token_rules_map_to_theme_styles() {
         let rules = super::languages()[0].parse_config().semantic_token_rules;
@@ -818,5 +838,12 @@ mod tests {
     fn ignores_other_paths() {
         assert_eq!(library_root("/Users/me/projects/editor/crates/project/src/project.rs"), None);
         assert_eq!(library_root("/c/registry/src/idx"), None);
+    }
+
+    #[test]
+    fn merge_json_value_into_merges_objects_and_replaces_the_rest() {
+        let mut target = json!({"a": {"b": 1, "c": [1]}, "d": 1});
+        merge_json_value_into(json!({"a": {"c": [2], "e": true}, "d": "x"}), &mut target);
+        assert_eq!(target, json!({"a": {"b": 1, "c": [2], "e": true}, "d": "x"}));
     }
 }

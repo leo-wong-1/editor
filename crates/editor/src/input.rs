@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use anyhow::Context as _;
 use language::BracketPair;
 use multi_buffer::Anchor;
@@ -1597,7 +1599,7 @@ impl Editor {
                     containing_word.push(ch);
                 }
                 let containing_word = containing_word.chars().rev().collect::<String>();
-                if util::word_consists_of_emojis(containing_word.as_str()) {
+                if word_consists_of_emojis(containing_word.as_str()) {
                     chars.reverse();
                     return Some(chars.iter().collect());
                 }
@@ -2528,5 +2530,36 @@ fn comment_suffix_range(
         start..end
     } else {
         end..end
+    }
+}
+
+fn emoji_regex() -> &'static Regex {
+    static EMOJI_REGEX: LazyLock<Regex> = LazyLock::new(|| Regex::new("(\\p{Emoji}|\u{200D})").expect("valid regex"));
+    &EMOJI_REGEX
+}
+
+/// Returns true if the given string consists of emojis only.
+/// E.g. "👨‍👩‍👧‍👧👋" will return true, but "👋!" will return false.
+fn word_consists_of_emojis(s: &str) -> bool {
+    let mut prev_end = 0;
+    for capture in emoji_regex().find_iter(s) {
+        if capture.start() != prev_end {
+            return false;
+        }
+        prev_end = capture.end();
+    }
+    prev_end == s.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::word_consists_of_emojis;
+
+    #[test]
+    fn word_consists_of_emojis_rejects_other_chars() {
+        assert!(word_consists_of_emojis("👨‍👩‍👧‍👧👋"));
+        assert!(word_consists_of_emojis(""));
+        assert!(!word_consists_of_emojis("👋!"));
+        assert!(!word_consists_of_emojis("a👋"));
     }
 }

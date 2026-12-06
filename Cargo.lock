@@ -1872,7 +1872,6 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
- "util",
 ]
 
 [[package]]
@@ -1996,7 +1995,6 @@ dependencies = [
  "sum_tree",
  "theme",
  "ui",
- "util",
 ]
 
 [[package]]
@@ -3682,14 +3680,6 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "util"
 version = "0.1.0"
-dependencies = [
- "anyhow",
- "itertools",
- "libc",
- "log",
- "regex",
- "serde_json",
-]
 
 [[package]]
 name = "uuid"

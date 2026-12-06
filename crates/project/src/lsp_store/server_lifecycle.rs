@@ -73,7 +73,6 @@ use lsp_types::request::WorkspaceFoldersRequest;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
-use util::union_json_value_into;
 use worktree::File;
 use worktree::Worktree;
 
@@ -1852,11 +1851,38 @@ impl LspStore {
     }
 }
 
+fn union_json_value_into(source: serde_json::Value, target: &mut serde_json::Value) {
+    use serde_json::Value;
+
+    match (source, target) {
+        (Value::Object(source), Value::Object(target)) => {
+            for (key, value) in source {
+                if let Some(target) = target.get_mut(&key) {
+                    union_json_value_into(value, target);
+                } else {
+                    target.insert(key, value);
+                }
+            }
+        }
+        (Value::Array(source), Value::Array(target)) => {
+            for value in source {
+                if !target.contains(&value) {
+                    target.push(value);
+                }
+            }
+        }
+        (source, target) => *target = source,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::ServerHealth;
     use super::ServerStatusParams;
     use super::command_override;
+    use super::union_json_value_into;
 
     #[test]
     fn command_override_returns_the_servers_argv() {
@@ -1893,5 +1919,12 @@ mod tests {
         );
         let params: ServerStatusParams = serde_json::from_str(r#"{"health":"ok","quiescent":false}"#).unwrap();
         assert_eq!(params, ServerStatusParams { health: ServerHealth::Ok, message: None });
+    }
+
+    #[test]
+    fn union_json_value_into_merges_objects_and_unions_arrays() {
+        let mut target = json!({"a": {"b": 1, "c": [1, 2]}, "d": 1});
+        union_json_value_into(json!({"a": {"c": [2, 3], "e": true}, "d": "x"}), &mut target);
+        assert_eq!(target, json!({"a": {"b": 1, "c": [1, 2, 3], "e": true}, "d": "x"}));
     }
 }

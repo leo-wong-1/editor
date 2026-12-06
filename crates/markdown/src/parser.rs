@@ -14,7 +14,6 @@ use pulldown_cmark::Parser;
 pub use pulldown_cmark::TagEnd as MarkdownTagEnd;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
-use util::markdown::generate_heading_slug;
 
 use crate::MarkdownOptions;
 use crate::path_range::PathWithRange;
@@ -831,9 +830,31 @@ fn extract_code_block_content_range(text: &str) -> Range<usize> {
     range
 }
 
+/// Generates a URL-friendly slug from heading text (e.g. "Hello World" → "hello-world").
+fn generate_heading_slug(text: &str) -> String {
+    text.trim()
+        .chars()
+        .filter_map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                Some(c.to_lowercase().next().unwrap_or(c))
+            } else if c == ' ' {
+                Some('-')
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generate_heading_slug_keeps_word_chars_and_dashes_spaces() {
+        assert_eq!(generate_heading_slug("  Hello World! "), "hello-world");
+        assert_eq!(generate_heading_slug("a_b-c.d"), "a_b-cd");
+    }
 
     #[test]
     fn event_for_marks_substituted_text() {

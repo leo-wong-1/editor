@@ -2,22 +2,6 @@ use std::fmt;
 use std::fmt::Display;
 use std::fmt::Formatter;
 
-/// Generates a URL-friendly slug from heading text (e.g. "Hello World" → "hello-world").
-pub fn generate_heading_slug(text: &str) -> String {
-    text.trim()
-        .chars()
-        .filter_map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' {
-                Some(c.to_lowercase().next().unwrap_or(c))
-            } else if c == ' ' {
-                Some('-')
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 /// Returns true if the URL starts with a URI scheme (RFC 3986 §3.1).
 fn has_uri_scheme(url: &str) -> bool {
     let mut chars = url.chars();
@@ -124,4 +108,37 @@ fn count_max_consecutive_chars(text: &str, search: char) -> usize {
         }
     }
     max_count.max(cur_count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MarkdownInlineCode;
+    use super::source_position_from_fragment;
+    use super::split_local_url_fragment;
+
+    #[test]
+    fn split_local_url_fragment_ignores_absolute_urls() {
+        assert_eq!(split_local_url_fragment("a.md#intro"), ("a.md", Some("intro")));
+        assert_eq!(split_local_url_fragment("a.md#"), ("a.md", None));
+        assert_eq!(split_local_url_fragment("a.md"), ("a.md", None));
+        assert_eq!(split_local_url_fragment("https://x.com/a#b"), ("https://x.com/a#b", None));
+    }
+
+    #[test]
+    fn source_position_from_fragment_is_zero_based() {
+        assert_eq!(source_position_from_fragment("L10"), Some((9, 0)));
+        assert_eq!(source_position_from_fragment("L3C4"), Some((2, 3)));
+        assert_eq!(source_position_from_fragment("3:4-5"), Some((2, 3)));
+        assert_eq!(source_position_from_fragment("L0"), None);
+        assert_eq!(source_position_from_fragment("intro"), None);
+    }
+
+    #[test]
+    fn markdown_inline_code_picks_enough_backticks() {
+        assert_eq!(MarkdownInlineCode("a\tb").to_string(), "`a b`");
+        assert_eq!(MarkdownInlineCode("a\nb").to_string(), "`a b`");
+        assert_eq!(MarkdownInlineCode("a`b").to_string(), "``a`b``");
+        assert_eq!(MarkdownInlineCode("`a").to_string(), "`` `a ``");
+        assert_eq!(MarkdownInlineCode("  ").to_string(), "`  `");
+    }
 }

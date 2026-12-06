@@ -42,6 +42,7 @@ use gpui::div;
 use gpui::px;
 use gpui::rems;
 use gpui::uniform_list;
+use itertools::Either;
 use itertools::Itertools as _;
 use language::Buffer;
 use language::CodeLabel;
@@ -601,12 +602,8 @@ impl CompletionsMenu {
 
         // Expand the range to resolve more completions than are predicted to be visible, to reduce
         // jank on navigation.
-        let entry_indices = util::expanded_and_wrapped_usize_range(
-            entry_range,
-            RESOLVE_BEFORE_ITEMS,
-            RESOLVE_AFTER_ITEMS,
-            entries.len(),
-        );
+        let entry_indices =
+            expanded_and_wrapped_usize_range(entry_range, RESOLVE_BEFORE_ITEMS, RESOLVE_AFTER_ITEMS, entries.len());
 
         // Avoid work by sometimes filtering out completions that already have documentation.
         // This filtering doesn't happen if the completions are currently being updated.
@@ -664,7 +661,7 @@ impl CompletionsMenu {
     fn start_markdown_parse_for_nearby_entries(&self, cx: &mut Context<Editor>) {
         // Nearer items are enqueued first, so they end up further back in the cache; acceptable since
         // `get_or_create_markdown` moves the selection to the front.
-        let entry_indices = util::wrapped_usize_outward_from(
+        let entry_indices = wrapped_usize_outward_from(
             self.selected_item,
             MARKDOWN_CACHE_BEFORE_ITEMS,
             MARKDOWN_CACHE_AFTER_ITEMS,
@@ -1782,6 +1779,71 @@ impl CodeActionsMenu {
     }
 }
 
+fn expanded_and_wrapped_usize_range(
+    range: Range<usize>,
+    additional_before: usize,
+    additional_after: usize,
+    wrap_length: usize,
+) -> impl Iterator<Item = usize> {
+    let start_wraps = range.start < additional_before;
+    let end_wraps = wrap_length < range.end + additional_after;
+    if start_wraps && end_wraps {
+        Either::Left(0..wrap_length)
+    } else if start_wraps {
+        let wrapped_start = (range.start + wrap_length).saturating_sub(additional_before);
+        if wrapped_start <= range.end {
+            Either::Left(0..wrap_length)
+        } else {
+            Either::Right((0..range.end + additional_after).chain(wrapped_start..wrap_length))
+        }
+    } else if end_wraps {
+        let wrapped_end = range.end + additional_after - wrap_length;
+        if range.start <= wrapped_end {
+            Either::Left(0..wrap_length)
+        } else {
+            Either::Right((0..wrapped_end).chain(range.start - additional_before..wrap_length))
+        }
+    } else {
+        Either::Left((range.start - additional_before)..(range.end + additional_after))
+    }
+}
+
+/// Each step is modulo `wrap_length` and bounded by `additional_before`/`additional_after`;
+/// overlap from wrapping is not emitted twice.
+fn wrapped_usize_outward_from(
+    start: usize,
+    additional_before: usize,
+    additional_after: usize,
+    wrap_length: usize,
+) -> impl Iterator<Item = usize> {
+    let mut count = 0;
+    let mut after_offset = 1;
+    let mut before_offset = 1;
+
+    iter::from_fn(move || {
+        count += 1;
+        if count > wrap_length {
+            None
+        } else if count == 1 {
+            Some(start % wrap_length)
+        } else if after_offset <= additional_after && after_offset <= before_offset {
+            let value = (start + after_offset) % wrap_length;
+            after_offset += 1;
+            Some(value)
+        } else if before_offset <= additional_before {
+            let value = (start + wrap_length - before_offset) % wrap_length;
+            before_offset += 1;
+            Some(value)
+        } else if after_offset <= additional_after {
+            let value = (start + after_offset) % wrap_length;
+            after_offset += 1;
+            Some(value)
+        } else {
+            None
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use fuzzy::StringMatch;
@@ -1792,6 +1854,8 @@ mod tests {
     use text::BufferId;
 
     use super::CompletionsMenu;
+    use super::expanded_and_wrapped_usize_range;
+    use super::wrapped_usize_outward_from;
 
     fn completion(label: &str) -> Completion {
         Completion {
@@ -1860,5 +1924,25 @@ mod tests {
             &completions,
         );
         assert_eq!(sorted.iter().map(|m| m.candidate_id).collect::<Vec<_>>(), [1, 0]);
+    }
+
+    #[test]
+    fn expanded_and_wrapped_usize_range_wraps_around() {
+        let collect =
+            |range, before, after, len| expanded_and_wrapped_usize_range(range, before, after, len).collect::<Vec<_>>();
+        assert_eq!(collect(2..3, 1, 1, 10), vec![1, 2, 3]);
+        assert_eq!(collect(0..1, 2, 1, 10), vec![0, 1, 8, 9]);
+        assert_eq!(collect(8..9, 1, 2, 10), vec![0, 7, 8, 9]);
+        assert_eq!(collect(0..1, 5, 5, 4), vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn wrapped_usize_outward_from_alternates_and_wraps() {
+        let collect =
+            |start, before, after, len| wrapped_usize_outward_from(start, before, after, len).collect::<Vec<_>>();
+        assert_eq!(collect(5, 2, 2, 10), vec![5, 6, 4, 7, 3]);
+        assert_eq!(collect(0, 1, 1, 10), vec![0, 1, 9]);
+        assert_eq!(collect(1, 5, 5, 3), vec![1, 2, 0]);
+        assert_eq!(collect(3, 0, 2, 10), vec![3, 4, 5]);
     }
 }

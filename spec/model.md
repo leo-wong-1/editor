@@ -80,7 +80,8 @@ ed (binary: wires everything, opens windows)
 - Shell knowledge (which shell, how to quote for it, capturing the login
   shell's environment, starting children in a new session) lives in `shell`,
   and path helpers live in `path`; `util` holds neither. Helpers with a single user live in that crate, not in
-  `util`.
+  `util`, and a helper goes to the domain crate when all its users already depend on it (markdown text in
+  `markdown`, `ConnectionResult` in `lsp`). `util` has no dependencies.
 - `ed` (`initialize_workspace`) is the only place that knows every piece: it
   adds the panels, status bar items and pane toolbars to each new
   `Workspace` via `observe_new`.

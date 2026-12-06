@@ -137,7 +137,6 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 use serde_json::value::RawValue;
-use util::ConnectionResult;
 
 const JSON_RPC_VERSION: &str = "2.0";
 const CONTENT_LEN_HEADER: &str = "Content-Length: ";
@@ -459,6 +458,29 @@ impl Display for ResponseError {
 }
 
 impl error::Error for ResponseError {}
+
+#[derive(Debug)]
+pub enum ConnectionResult<O> {
+    Timeout,
+    ConnectionReset,
+    Result(Result<O>),
+}
+
+impl<O> ConnectionResult<O> {
+    pub fn into_response(self) -> Result<O> {
+        match self {
+            ConnectionResult::Timeout => anyhow::bail!("Request timed out"),
+            ConnectionResult::ConnectionReset => anyhow::bail!("Server reset the connection"),
+            ConnectionResult::Result(r) => r,
+        }
+    }
+}
+
+impl<O> From<Result<O>> for ConnectionResult<O> {
+    fn from(result: Result<O>) -> Self {
+        ConnectionResult::Result(result)
+    }
+}
 
 pub trait LspRequestFuture<O>: Future<Output = ConnectionResult<O>> {
     fn id(&self) -> i32;
@@ -1723,6 +1745,14 @@ impl Drop for Subscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_result_into_response() {
+        assert_eq!(ConnectionResult::Result(Ok(1)).into_response().unwrap(), 1);
+        assert_eq!(ConnectionResult::from(Ok::<_, anyhow::Error>(2)).into_response().unwrap(), 2);
+        assert!(ConnectionResult::<()>::Timeout.into_response().unwrap_err().to_string().contains("timed out"));
+        assert!(ConnectionResult::<()>::ConnectionReset.into_response().unwrap_err().to_string().contains("reset"));
+    }
 
     #[test]
     fn protocol_errors_are_the_json_rpc_request_rejections() {

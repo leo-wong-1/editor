@@ -8,7 +8,7 @@ use gpui::Context;
 use gpui::PromptLevel;
 use gpui::Window;
 use itertools::Itertools as _;
-use util::markdown::MarkdownInlineCode;
+use markdown::MarkdownInlineCode;
 use workspace::notifications::DetachAndPromptErr as _;
 
 use super::GitPanel;

@@ -8,13 +8,5 @@ description = "A collection of utility structs and functions used by ed and GPUI
 doctest = false
 path = "src/util.rs"
 
-[dependencies]
-anyhow.workspace = true
-itertools.workspace = true
-libc.workspace = true
-log.workspace = true
-regex = { workspace = true, features = ["unicode-bool", "unicode-gencat"] }
-serde_json.workspace = true
-
 [lints]
 workspace = true

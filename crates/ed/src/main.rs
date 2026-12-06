@@ -114,7 +114,7 @@ fn fail_to_open_window(e: &anyhow::Error, _cx: &mut App) {
 
 #[expect(clippy::print_stdout, clippy::print_stderr, reason = "startup messages before logging is set up")]
 fn main() {
-    util::prevent_root_execution();
+    prevent_root_execution();
 
     let args = Args::parse();
 
@@ -147,7 +147,7 @@ fn main() {
     }
     install_panic_hook();
 
-    if let Err(error) = util::increase_open_file_limit() {
+    if let Err(error) = increase_open_file_limit() {
         log::error!("{error:#}");
     }
 
@@ -476,5 +476,71 @@ fn parse_url_arg(arg: &str, _cx: &App) -> String {
                 format!("file://{arg}")
             }
         }
+    }
+}
+
+/// Exits when running as root: it would leave root-owned config and state files behind.
+#[expect(clippy::print_stderr, reason = "fatal message before logging is set up")]
+fn prevent_root_execution() {
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("Error: running ed as root or via sudo is not allowed.");
+        process::exit(1);
+    }
+}
+
+/// Call during startup, before spawning children that will inherit the limit.
+fn increase_open_file_limit() -> Result<()> {
+    fn get() -> io::Result<libc::rlimit> {
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } {
+            0 => Ok(limit),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    fn set(soft: libc::rlim_t, hard: libc::rlim_t) -> io::Result<()> {
+        let limit = libc::rlimit { rlim_cur: soft, rlim_max: hard };
+        match unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
+    use anyhow::Context as _;
+
+    let libc::rlimit { rlim_cur: soft_limit, rlim_max: hard_limit } = get().context("getrlimit(RLIMIT_NOFILE)")?;
+    // These are startup targets, not OS ceilings. Preserve higher inherited limits.
+    let mut requested_limit = hard_limit.min(10_240);
+
+    while requested_limit > soft_limit {
+        let Err(error) = set(requested_limit, hard_limit) else {
+            log::info!("raised open file soft limit from {soft_limit} to {requested_limit}");
+            return Ok(());
+        };
+
+        // Some systems enforce a ceiling below the reported hard limit.
+        if error.raw_os_error() != Some(libc::EINVAL) || requested_limit == soft_limit + 1 {
+            return Err(error).context("setrlimit(RLIMIT_NOFILE)");
+        }
+        requested_limit = soft_limit + (requested_limit - soft_limit) / 2;
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::increase_open_file_limit;
+
+    #[test]
+    fn increase_open_file_limit_keeps_at_least_the_inherited_limit() {
+        let soft_limit = || {
+            let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+            assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+            limit.rlim_cur
+        };
+        let before = soft_limit();
+        increase_open_file_limit().unwrap();
+        assert!(soft_limit() >= before);
     }
 }

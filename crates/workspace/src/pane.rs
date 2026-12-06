@@ -67,6 +67,7 @@ use gpui::relative;
 use icons::SvgIcon;
 use itertools::Itertools as _;
 use language::WorktreeId;
+use markdown::MarkdownInlineCode;
 use parking_lot::Mutex;
 use project::DirectoryLister;
 use project::Project;
@@ -107,7 +108,6 @@ use ui::right_click_menu;
 use ui::utils;
 use ui::v_flex;
 use util::disambiguate;
-use util::markdown::MarkdownInlineCode;
 use util::truncate_and_remove_front;
 use worktree::ProjectEntryId;
 

@@ -8,6 +8,7 @@ mod path_range;
 mod rendered_text;
 mod selection;
 mod style;
+mod text;
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -114,6 +115,9 @@ pub use style::HeadingLevelStyles;
 pub use style::MarkdownStyle;
 use sum_tree::Bias;
 use sum_tree::TreeMap;
+pub use text::MarkdownInlineCode;
+pub use text::source_position_from_fragment;
+pub use text::split_local_url_fragment;
 use theme::SyntaxTheme;
 use ui::Checkbox;
 use ui::CopyButton;
