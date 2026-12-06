@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::io;
 use std::mem::MaybeUninit;
 use std::ops::RangeInclusive;
@@ -673,8 +674,6 @@ pub(super) fn make_content(term: &Term<ZedListener>, last_content: &Content) -> 
         cell: terminal_cell_from_alacritty(ic.cell),
     }));
 
-    let selection_text = if content.selection.is_some() { term.selection_to_string() } else { None };
-
     let grid = term.grid();
     let (last_hovered_word, grid_lines_change) = adjusted_last_hovered_word(grid, last_content);
 
@@ -693,7 +692,7 @@ pub(super) fn make_content(term: &Term<ZedListener>, last_content: &Content) -> 
         display_offset: grid.display_offset(),
         columns: grid.columns(),
         screen_lines: grid.screen_lines(),
-        selection_text,
+        selection_text: OnceCell::new(),
         selection: content.selection.map(terminal_selection_range_from_alacritty),
         cursor: Cursor::from_alacritty(content.cursor),
         cursor_char: term.grid()[content.cursor.point].c,
@@ -794,5 +793,21 @@ mod tests {
         assert!(!has_text_at(&term, Point::new(0, 0)));
         term.grid_mut()[AlacPoint::new(Line(0), Column(2))].c = '\0';
         assert!(!has_text_at(&term, Point::new(0, 2)));
+    }
+
+    #[test]
+    fn make_content_leaves_selection_text_to_the_reader() {
+        let (tx, _rx) = unbounded();
+        let term = new_term(&Config::default(), TerminalBounds::default(), tx, 0);
+        let mut term = term.lock();
+        for (column, c) in "one two".chars().enumerate() {
+            term.grid_mut()[AlacPoint::new(Line(0), Column(column))].c = c;
+        }
+        let selection = Selection::simple_range(Range::new(Point::new(0, 0), Point::new(0, 2)));
+        set_selection(&mut term, Some(&selection));
+        let content = make_content(&term, &Content::default());
+        assert!(content.selection.is_some());
+        assert!(content.selection_text.get().is_none());
+        assert_eq!(selection_text(&term).as_deref(), Some("one"));
     }
 }

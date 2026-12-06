@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::env;
 use std::io;
 use std::iter;
@@ -429,7 +430,7 @@ pub struct Content {
     pub display_offset: usize,
     columns: usize,
     screen_lines: usize,
-    pub selection_text: Option<String>,
+    selection_text: OnceCell<Option<String>>,
     pub selection: Option<SelectionRange>,
     pub cursor: Cursor,
     pub cursor_char: char,
@@ -463,7 +464,7 @@ impl Default for Content {
             display_offset: Default::default(),
             columns: Default::default(),
             screen_lines: Default::default(),
-            selection_text: Option::default(),
+            selection_text: OnceCell::new(),
             selection: Option::default(),
             cursor: Cursor { shape: CursorShape::Block, point: Point::new(0, 0) },
             cursor_char: Default::default(),
@@ -1385,6 +1386,12 @@ impl Terminal {
 
     pub const fn last_content(&self) -> &Content {
         &self.last_content
+    }
+
+    /// The selected text as of the first call after the latest sync, which locks the terminal.
+    /// Sync doesn't build it, since copying a large selection on every frame is slow.
+    pub fn selection_text(&self) -> Option<&str> {
+        self.last_content.selection_text.get_or_init(|| selection_text(&self.term.lock_unfair())).as_deref()
     }
 
     pub fn set_cursor_shape(&mut self, cursor_shape: SettingsCursorShape) {

@@ -924,12 +924,7 @@ impl Render for TerminalView {
                     if !this.terminal.read(cx).mouse_mode(event.modifiers.shift) {
                         let had_selection = this.terminal.read(cx).last_content.selection.is_some();
                         let has_selection = if had_selection {
-                            this.terminal
-                                .read(cx)
-                                .last_content
-                                .selection_text
-                                .as_ref()
-                                .is_some_and(|text| !text.is_empty())
+                            this.terminal.read(cx).selection_text().is_some_and(|text| !text.is_empty())
                         } else {
                             this.terminal.update(cx, |terminal, _| terminal.select_word_at_event_position(event))
                         };
@@ -1265,7 +1260,7 @@ impl SearchableItem for TerminalView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> String {
-        self.terminal().read(cx).last_content.selection_text.clone().unwrap_or_default()
+        self.terminal().read(cx).selection_text().unwrap_or_default().to_owned()
     }
 
     /// Focus match at given index into the Vec of matches.
