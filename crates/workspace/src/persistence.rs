@@ -4,6 +4,7 @@ use futures::future;
 use futures::lock;
 use project::git_store;
 pub(crate) mod model;
+pub(crate) mod path_list;
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -25,10 +26,10 @@ use rustc_hash::FxHashSet;
 use serde::Deserialize;
 use serde::Serialize;
 use time::OffsetDateTime;
-use util::path_list::PathList;
 
 use self::model::SerializedWorkspace;
 use self::model::SessionWorkspace;
+use crate::PathList;
 use crate::Workspace;
 
 /// Name of the global file, under the data dir, that lists recent projects,
@@ -419,7 +420,6 @@ mod tests {
 
     use path::rel_path::RelPath;
     use time::OffsetDateTime;
-    use util::path_list::PathList;
 
     use super::ProjectLocation;
     use super::ProjectsFile;
@@ -428,6 +428,7 @@ mod tests {
     use super::dedupe_recent_workspaces;
     use super::is_in_workspace_state_dir;
     use super::workspace_state_path;
+    use crate::persistence::path_list::PathList;
 
     fn local(paths: &[&str]) -> ProjectLocation {
         ProjectLocation { paths: paths.iter().map(PathBuf::from).collect() }

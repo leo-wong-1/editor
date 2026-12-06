@@ -10,11 +10,11 @@ use gpui::WeakEntity;
 use project::Project;
 use serde::Deserialize;
 use serde::Serialize;
-use util::path_list::PathList;
 
 use crate::Member;
 use crate::Pane;
 use crate::PaneAxis;
+use crate::PathList;
 use crate::Workspace;
 use crate::item::ItemHandle;
 use crate::item_registry::SerializableItemRegistry;

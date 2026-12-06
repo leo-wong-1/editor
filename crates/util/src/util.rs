@@ -16,7 +16,6 @@ pub mod shell_env;
 
 pub mod disambiguate;
 pub mod markdown;
-pub mod path_list;
 pub mod paths;
 pub mod size;
 mod string;

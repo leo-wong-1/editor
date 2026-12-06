@@ -171,6 +171,7 @@ pub use persistence::delete_recent_workspace_group;
 pub use persistence::last_session_workspaces;
 pub use persistence::model::DockStructure;
 pub use persistence::model::SessionWorkspace;
+pub use persistence::path_list::PathList;
 pub use persistence::recent_project_workspaces;
 use project::DirectoryLister;
 use project::Project;
@@ -194,7 +195,6 @@ pub use toolbar::ToolbarItemLocation;
 pub use toolbar::ToolbarItemView;
 use ui::h_flex;
 use ui::utils::TRAFFIC_LIGHT_POSITION;
-use util::path_list::PathList;
 use worktree::Worktree;
 
 use crate::docks::adjust_active_dock_size_by_px;

@@ -5,8 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use itertools::Itertools as _;
-
-use crate::paths::SanitizedPath;
+use util::paths::SanitizedPath;
 
 /// Equal when containing the same paths regardless of order; `ordered_paths()` returns
 /// them in the original order.
@@ -33,7 +32,7 @@ impl Hash for PathList {
 }
 
 impl PathList {
-    pub fn new<P: AsRef<Path>>(paths: &[P]) -> Self {
+    pub(crate) fn new<P: AsRef<Path>>(paths: &[P]) -> Self {
         let mut indexed_paths: Vec<(usize, PathBuf)> =
             paths.iter().enumerate().map(|(ix, path)| (ix, SanitizedPath::new(path).into())).collect();
         indexed_paths.sort_by(|(_, a), (_, b)| a.cmp(b));
@@ -42,7 +41,7 @@ impl PathList {
         Self { paths, order }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.paths.is_empty()
     }
 
@@ -54,5 +53,44 @@ impl PathList {
     /// Get the paths in the original order.
     pub fn ordered_paths(&self) -> impl Iterator<Item = &PathBuf> {
         self.order.iter().zip(self.paths.iter()).sorted_by_key(|(i, _)| **i).map(|(_, path)| path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::hash::DefaultHasher;
+
+    use super::*;
+
+    fn hash_of(list: &PathList) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        list.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    #[test]
+    fn new_sorts_paths_and_keeps_original_order() {
+        let list = PathList::new(&["/b", "/c", "/a"]);
+        assert_eq!(list.paths(), [PathBuf::from("/a"), PathBuf::from("/b"), PathBuf::from("/c")]);
+        assert_eq!(
+            list.ordered_paths().cloned().collect::<Vec<_>>(),
+            [PathBuf::from("/b"), PathBuf::from("/c"), PathBuf::from("/a")]
+        );
+    }
+
+    #[test]
+    fn is_empty() {
+        assert!(PathList::new::<&str>(&[]).is_empty());
+        assert!(PathList::default().is_empty());
+        assert!(!PathList::new(&["/a"]).is_empty());
+    }
+
+    #[test]
+    fn eq_and_hash_ignore_order() {
+        let a = PathList::new(&["/x", "/y"]);
+        let b = PathList::new(&["/y", "/x"]);
+        assert_eq!(a, b);
+        assert_eq!(hash_of(&a), hash_of(&b));
+        assert_ne!(a, PathList::new(&["/x"]));
     }
 }
