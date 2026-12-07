@@ -13,15 +13,7 @@ use workspace::notifications::DetachAndPromptErr as _;
 
 use super::GitPanel;
 use super::SelectionTargetKind;
-use super::prompt;
 use crate::file_list::GitStatusEntry;
-
-#[derive(strum::EnumIter, strum::VariantNames)]
-#[strum(serialize_all = "title_case")]
-enum DeleteCancel {
-    Delete,
-    Cancel,
-}
 
 /// Message and confirm label for reverting several entries at once, or `None`
 /// when there is nothing to revert.
@@ -35,13 +27,6 @@ fn bulk_revert_prompt(tracked_count: usize, untracked_count: usize) -> Option<(S
             "Discard and Delete",
         )),
     }
-}
-
-#[derive(strum::EnumIter, strum::VariantNames)]
-#[strum(serialize_all = "title_case")]
-enum RestoreCancel {
-    RestoreTrackedFiles,
-    Cancel,
 }
 
 impl GitPanel {
@@ -331,9 +316,14 @@ impl GitPanel {
             util::write_str!(details, "\nand {} more…", entries.len() - 5);
         }
 
-        let prompt = prompt("Discard changes to these files?", Some(&details), window, cx);
+        let prompt = window.prompt(
+            PromptLevel::Info,
+            "Discard changes to these files?",
+            Some(&details),
+            &["Restore Tracked Files", "Cancel"],
+        );
         cx.spawn_in(window, async move |this, cx| {
-            if matches!(prompt.await, Ok(RestoreCancel::RestoreTrackedFiles)) {
+            if prompt.await == Ok(0) {
                 this.update_in(cx, |this, window, cx| {
                     this.perform_checkout(entries, window, cx);
                 })
@@ -372,11 +362,15 @@ impl GitPanel {
             util::write_str!(details, "\nand {} more…", to_delete.len() - 5);
         }
 
-        let prompt = prompt("Do you want to delete these files?", Some(&details), window, cx);
+        let prompt = window.prompt(
+            PromptLevel::Info,
+            "Do you want to delete these files?",
+            Some(&details),
+            &["Delete", "Cancel"],
+        );
         cx.spawn_in(window, async move |this, cx| {
-            match prompt.await? {
-                DeleteCancel::Delete => {}
-                DeleteCancel::Cancel => return Ok(()),
+            if prompt.await? != 0 {
+                return Ok(());
             }
             let tasks = workspace.update(cx, |workspace, cx| {
                 to_delete

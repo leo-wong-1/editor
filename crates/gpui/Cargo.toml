@@ -42,7 +42,6 @@ serde_json.workspace = true
 slotmap.workspace = true
 smallvec.workspace = true
 smol_str = { version = "0", default-features = false, features = ["serde"] }
-strum.workspace = true
 sum_tree.workspace = true
 taffy = {
   version = "0",

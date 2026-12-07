@@ -16,7 +16,6 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use smallvec::SmallVec;
-use strum::IntoEnumIterator as _;
 
 use crate::ns::NSInteger;
 use crate::ns::NSUInteger;
@@ -87,7 +86,7 @@ impl Pasteboard {
             }
 
             // Finally, try the various supported image types.
-            for format in ImageFormat::iter() {
+            for format in ImageFormat::ALL {
                 if let Some(item) = self.read_image(format) {
                     return Some(item);
                 }

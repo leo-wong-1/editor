@@ -32,7 +32,6 @@ use multi_buffer::MultiBufferOffset;
 use super::GitPanel;
 use super::MAX_PANEL_EDITOR_LINES;
 use super::commit_message_editor;
-use super::prompt;
 
 impl GitPanel {
     fn commit_message_buffer(&self, cx: &App) -> Entity<Buffer> {
@@ -275,19 +274,11 @@ impl GitPanel {
             if pushed_to.is_empty() {
                 Ok(true)
             } else {
-                #[derive(strum::EnumIter, strum::VariantNames)]
-                #[strum(serialize_all = "title_case")]
-                enum CancelUncommit {
-                    Uncommit,
-                    Cancel,
-                }
                 let detail = format!("This commit was already pushed to {}.", pushed_to.into_iter().join(", "));
-                let result = cx.update(|window, cx| prompt("Are you sure?", Some(&detail), window, cx))?.await?;
-
-                match result {
-                    CancelUncommit::Cancel => Ok(false),
-                    CancelUncommit::Uncommit => Ok(true),
-                }
+                let answer = cx.update(|window, _| {
+                    window.prompt(PromptLevel::Info, "Are you sure?", Some(&detail), &["Uncommit", "Cancel"])
+                })?;
+                Ok(answer.await? == 0)
             }
         }
     }

@@ -43,7 +43,6 @@ use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use serde::Serialize;
 use smallvec::SmallVec;
-use strum::EnumIter;
 
 use crate::Action;
 // lint: expect(module_cycle)
@@ -1234,7 +1233,7 @@ impl From<Image> for ClipboardItem {
 }
 
 /// One of the editor's supported image formats (e.g. PNG, JPEG) - used when dealing with images in the clipboard.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, EnumIter, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum ImageFormat {
     // Sorted most to least likely to be pasted, as clipboard matching iterates in this order.
     /// .png.
@@ -1250,6 +1249,9 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
+    /// Every format, most to least likely to be pasted.
+    pub const ALL: [Self; 5] = [Self::Png, Self::Jpeg, Self::Webp, Self::Gif, Self::Svg];
+
     /// Returns the mime type for the ImageFormat.
     const fn mime_type(self) -> &'static str {
         match self {
@@ -1274,8 +1276,10 @@ impl ImageFormat {
 
     /// Returns the ImageFormat for the given mime type, including known aliases.
     pub fn from_mime_type(mime_type: &str) -> Option<Self> {
-        use strum::IntoEnumIterator as _;
-        Self::iter().find(|format| format.mime_type() == mime_type).or_else(|| Self::from_mime_type_alias(mime_type))
+        Self::ALL
+            .into_iter()
+            .find(|format| format.mime_type() == mime_type)
+            .or_else(|| Self::from_mime_type_alias(mime_type))
     }
 
     /// Legacy or shortened non-canonical mime types some producers still use.
@@ -1481,6 +1485,15 @@ mod tests {
     fn clipboard_text_hash_is_deterministic() {
         assert_eq!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hello"));
         assert_ne!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hellO"));
+    }
+
+    #[test]
+    fn image_format_from_mime_type() {
+        for format in ImageFormat::ALL {
+            assert_eq!(ImageFormat::from_mime_type(format.mime_type()), Some(format));
+        }
+        assert_eq!(ImageFormat::from_mime_type("image/jpg"), Some(ImageFormat::Jpeg));
+        assert_eq!(ImageFormat::from_mime_type("image/bmp"), None);
     }
 
     // 1x1 2-frame animated WebP (frame 0: red, frame 1: blue, 100ms delay each).

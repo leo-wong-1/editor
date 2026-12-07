@@ -15,4 +15,5 @@
 - merge lsp and lsp_types?
 
 # framework
-- replace anyhow and thiserror with exception
+- replace anyhow and thiserror with exception (create foundation crate?)
+- move to pure server/client arch? easy to test, easy for agent, but with latency

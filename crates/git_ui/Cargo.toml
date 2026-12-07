@@ -39,7 +39,6 @@ project.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
-strum.workspace = true
 theme.workspace = true
 time.workspace = true
 time_format.workspace = true

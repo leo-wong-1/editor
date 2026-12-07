@@ -43,7 +43,6 @@ use gpui::Focusable;
 use gpui::KeyContext;
 use gpui::Pixels;
 use gpui::Point;
-use gpui::PromptLevel;
 use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Subscription;
@@ -66,8 +65,6 @@ use project::git_store::pending_op;
 use project::git_store::pending_op::PendingOps;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
-use strum::IntoEnumIterator;
-use strum::VariantNames;
 use theme::built_in::BUFFER_LINE_HEIGHT;
 use ui::ContextMenu;
 use ui::PopoverMenuHandle;
@@ -134,14 +131,6 @@ actions!(
         ToggleTreeView,
     ]
 );
-
-fn prompt<T>(msg: &str, detail: Option<&str>, window: &Window, cx: &App) -> Task<anyhow::Result<T>>
-where
-    T: IntoEnumIterator + VariantNames + 'static,
-{
-    let rx = window.prompt(PromptLevel::Info, msg, detail, T::VARIANTS);
-    cx.spawn(async move |_| Ok(T::iter().nth(rx.await?).expect("prompt answer is a variant index")))
-}
 
 // We only allow a single remote operation at a time to avoid concurrent
 // credential prompts and competing ref/working-tree updates.

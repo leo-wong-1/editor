@@ -14,12 +14,10 @@ use gpui::div;
 use gpui::px;
 use gpui::svg;
 use icons::SvgIcon;
-use strum::EnumIter;
-use strum::EnumString;
 
 const ICON_DECORATION_SIZE: Pixels = px(11.);
 
-#[derive(Debug, PartialEq, Eq, Copy, Clone, EnumIter, EnumString)]
+#[derive(Debug, PartialEq, Eq, Copy, Clone)]
 pub enum IconDecorationKind {
     X,
     Dot,

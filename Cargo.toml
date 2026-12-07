@@ -140,7 +140,6 @@ serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 shlex = "2.0"
 slotmap = "1.0.6"
 smallvec = { version = "1.6", features = ["const_new", "union"] }
-strum = { version = "0.28", features = ["derive"] }
 syn = { version = "3.0", default-features = false, features = ["proc-macro"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror = "2.0.12"
