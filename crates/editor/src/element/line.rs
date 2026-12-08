@@ -831,11 +831,11 @@ impl LineWithInvisibles {
     }
 
     pub(crate) fn alignment_offset(&self, text_align: TextAlign, content_width: Pixels) -> Pixels {
-        let line_width = self.width;
+        let free_width = (content_width - self.width).max(Pixels::ZERO);
         match text_align {
             TextAlign::Left => px(0.0),
-            TextAlign::Center => (content_width - line_width) / 2.0,
-            TextAlign::Right => content_width - line_width,
+            TextAlign::Center => free_width / 2.0,
+            TextAlign::Right => free_width,
         }
     }
 }
@@ -972,6 +972,7 @@ mod tests {
     use gpui::ShapedGlyph;
     use gpui::ShapedLine;
     use gpui::StrikethroughStyle;
+    use gpui::TextAlign;
     use gpui::TextRun;
     use gpui::TextStyle;
     use gpui::UnderlineStyle;
@@ -1006,6 +1007,30 @@ mod tests {
         let again = LineWithInvisibles::from_content(Rc::clone(&content));
         assert!(again.has_content(&content));
         assert!(again.cacheable_content().is_some());
+    }
+
+    #[test]
+    fn alignment_offset_starts_an_overflowing_line_at_the_content_origin() {
+        let line = |width| LineWithInvisibles {
+            content: Rc::new(LineContent {
+                fragments: SmallVec::new(),
+                invisibles: Vec::new(),
+                diagnostic_underline_severity_ranges: Vec::new(),
+                len: 0,
+                width,
+                font_size: px(14.),
+            }),
+            elements: SmallVec::new(),
+            point_diagnostics: Vec::new(),
+        };
+        let content_width = px(100.);
+        let offsets = |width| {
+            [TextAlign::Left, TextAlign::Center, TextAlign::Right]
+                .map(|align| line(width).alignment_offset(align, content_width))
+        };
+        assert_eq!(offsets(px(40.)), [px(0.), px(30.), px(60.)]);
+        assert_eq!(offsets(px(100.)), [px(0.); 3]);
+        assert_eq!(offsets(px(120.)), [px(0.); 3]);
     }
 
     #[test]
