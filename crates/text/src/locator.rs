@@ -48,8 +48,14 @@ impl Locator {
         let rhs = rhs.0.iter().copied().chain(iter::repeat(u64::MAX));
         let mut location = SmallVec::new();
         for (lhs, rhs) in lhs.zip(rhs) {
+            let gap = rhs.saturating_sub(lhs);
             // This shift is essential! It optimizes for the common case of sequential typing.
-            let mid = lhs + ((rhs.saturating_sub(lhs)) >> 48);
+            let mid = match gap >> 48 {
+                // Take the slot just below `rhs` before adding a digit, so a run of backward
+                // edits (held backspace) doesn't get a longer locator with every edit.
+                0 if gap > 1 => rhs - 1,
+                step => lhs + step,
+            };
             location.push(mid);
             if mid > lhs {
                 break;
@@ -88,5 +94,46 @@ impl sum_tree::ContextLessSummary for Locator {
 
     fn add_summary(&mut self, summary: &Self) {
         self.assign(summary);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Locator;
+
+    #[test]
+    fn typing_at_cursor_stays_at_depth_2() {
+        let suffix = Locator::between(&Locator::min(), &Locator::max());
+        let mut prev = Locator::between(&Locator::min(), &suffix);
+        assert_eq!(prev.0.len(), 1);
+        for _ in 0..10_000 {
+            let next = Locator::between(&prev, &suffix);
+            assert!(prev < next && next < suffix);
+            assert!(next.0.len() <= 2);
+            prev = next;
+        }
+    }
+
+    #[test]
+    fn sequential_backward_edits_stay_at_depth_2() {
+        let preceding = Locator::min();
+        let mut prefix = Locator::between(&preceding, &Locator::max());
+        for _ in 0..10_000 {
+            let new_prefix = Locator::between(&preceding, &prefix);
+            assert!(preceding < new_prefix && new_prefix < prefix);
+            assert_eq!(new_prefix.0.len(), 1);
+            let deleted = Locator::between(&new_prefix, &prefix);
+            assert!(new_prefix < deleted && deleted < prefix);
+            assert_eq!(deleted.0.len(), 2);
+            prefix = new_prefix;
+        }
+    }
+
+    #[test]
+    fn between_adjacent_locators_adds_a_digit() {
+        let lhs = Locator::between(&Locator::min(), &Locator::max());
+        let rhs = Locator::between(&lhs, &Locator::max());
+        let mid = Locator::between(&lhs, &rhs);
+        assert!(lhs < mid && mid < rhs);
     }
 }
