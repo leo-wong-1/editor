@@ -32,6 +32,14 @@
 - `.gitignore`, `.git` files, `commondir`, `MERGE_MSG` and the commit template
   are read only when they are regular files, so a FIFO can't block the
   scanner or job queue.
+- Gitignore matching is our own copy of ripgrep's `ignore` matcher in
+  `worktree`, without the crate and its walker deps. Rules follow
+  gitignore(5): the last match wins and a bare `!` is a no-op. Matching is
+  case-sensitive. One invalid glob drops the whole file.
+- The global excludes file is `core.excludesFile` from `GIT_CONFIG_GLOBAL`
+  (else `~/.gitconfig`, then `$XDG_CONFIG_HOME/git/config`), then the system
+  config, else `$XDG_CONFIG_HOME/git/ignore`. The key is matched in any
+  section and `include` is not followed. It is resolved once per launch.
 - Trust Directory is offered only when `git rev-parse` fails with git's
   `safe.directory` hint; any other failure shows "Failed to open the
   repository" with the error.

@@ -2,7 +2,8 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 
-use ignore::gitignore::Gitignore;
+use crate::gitignore::Gitignore;
+use crate::gitignore::Match;
 
 #[derive(Clone, Debug)]
 pub(crate) struct IgnoreStack {
@@ -78,10 +79,7 @@ impl IgnoreStack {
                 } else {
                     abs_path
                 };
-                match ignore.matched(abs_path, is_dir) {
-                    ignore::Match::None | ignore::Match::Whitelist(_) => false,
-                    ignore::Match::Ignore(_) => true,
-                }
+                ignore.matched(abs_path, is_dir).is_ignore()
             }
             IgnoreStackEntry::RepoExclude { ignore, parent } => {
                 // Ignore rules from a repository that does not contain this path.
@@ -95,28 +93,28 @@ impl IgnoreStack {
                 }
 
                 match ignore.matched(abs_path, is_dir) {
-                    ignore::Match::None => IgnoreStack {
+                    Match::None => IgnoreStack {
                         repo_root: self.repo_root.clone(),
                         global_ignore_root: self.global_ignore_root.clone(),
                         top: Arc::clone(parent),
                     }
                     .is_abs_path_ignored(abs_path, is_dir),
-                    ignore::Match::Ignore(_) => true,
-                    ignore::Match::Whitelist(_) => false,
+                    Match::Ignore => true,
+                    Match::Whitelist => false,
                 }
             }
             IgnoreStackEntry::Some { abs_base_path, ignore, parent: prev } => {
                 match ignore
                     .matched(abs_path.strip_prefix(abs_base_path).expect("path is inside the ignore base"), is_dir)
                 {
-                    ignore::Match::None => IgnoreStack {
+                    Match::None => IgnoreStack {
                         repo_root: self.repo_root.clone(),
                         global_ignore_root: self.global_ignore_root.clone(),
                         top: Arc::clone(prev),
                     }
                     .is_abs_path_ignored(abs_path, is_dir),
-                    ignore::Match::Ignore(_) => true,
-                    ignore::Match::Whitelist(_) => false,
+                    Match::Ignore => true,
+                    Match::Whitelist => false,
                 }
             }
         }

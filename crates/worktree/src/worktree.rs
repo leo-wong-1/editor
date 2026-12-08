@@ -4,6 +4,7 @@ use std::slice;
 use std::str;
 
 use futures::future;
+mod gitignore;
 mod ignore;
 mod worktree_settings;
 
@@ -31,8 +32,6 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 use std::time::Instant;
 
-use ::ignore::gitignore::Gitignore;
-use ::ignore::gitignore::GitignoreBuilder;
 use anyhow::Context as _;
 use anyhow::Result;
 use async_channel::Sender;
@@ -81,6 +80,7 @@ use git::REFTABLE_DIR;
 use git::REPO_EXCLUDE;
 use git::SEQUENCER_DIR;
 use git::status::GitSummary;
+use gitignore::Gitignore;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncApp;
@@ -1991,11 +1991,7 @@ async fn build_gitignore_with_root(abs_path: &Path, root: &Path, fs: &Fs) -> Res
         .load_regular_file(abs_path)
         .await
         .with_context(|| format!("failed to load gitignore file at {}", abs_path.display()))?;
-    let mut builder = GitignoreBuilder::new(root);
-    for line in contents.lines() {
-        builder.add_line(Some(abs_path.into()), line)?;
-    }
-    Ok(builder.build()?)
+    Gitignore::new(root, &contents).with_context(|| format!("failed to parse gitignore file at {}", abs_path.display()))
 }
 
 impl Deref for Worktree {
@@ -2529,11 +2525,8 @@ impl BackgroundScanner {
 
         log::trace!("containing git repository: {containing_git_repository:?}");
 
-        let global_gitignore_file = app_paths::global_gitignore_path();
-        let mut global_gitignore_events = if let Some(global_gitignore_path) = &global_gitignore_file
-            && scanning_enabled
-            && self.track_git_repositories
-        {
+        let global_gitignore_path = app_paths::global_gitignore_path();
+        let mut global_gitignore_events = if scanning_enabled && self.track_git_repositories {
             let is_file = self.fs.is_file(global_gitignore_path).await;
             let global_gitignore = if is_file {
                 build_gitignore(global_gitignore_path, self.fs.as_ref()).await.ok().map(Arc::new)
@@ -2671,9 +2664,7 @@ impl BackgroundScanner {
                 }
 
                 _ = global_gitignore_events.next().fuse() => {
-                    if let Some(path) = &global_gitignore_file {
-                        self.update_global_gitignore(path).await;
-                    }
+                    self.update_global_gitignore(global_gitignore_path).await;
                 }
 
                 () = root_path_check_timer => {

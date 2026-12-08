@@ -8,7 +8,6 @@ doctest = false
 path = "src/app_paths.rs"
 
 [dependencies]
-ignore.workspace = true
 path.workspace = true
 
 [lints]

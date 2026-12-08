@@ -7,8 +7,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use ignore::gitignore;
 use path::SanitizedPath;
+use path::expand_tilde;
 use path::home_dir;
 
 /// The application name, used for the XDG data, cache, and state
@@ -98,9 +98,54 @@ fn git_global_config_files_for(home: &Path, xdg_config_home: Option<OsString>) -
     [home.join(".gitconfig"), xdg_config_home.join("git").join("config")]
 }
 
-pub fn global_gitignore_path() -> Option<PathBuf> {
-    static GLOBAL_GITIGNORE_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
-    GLOBAL_GITIGNORE_PATH.get_or_init(gitignore::gitconfig_excludes_path).clone()
+/// Git's `core.excludesFile`, else its default `$XDG_CONFIG_HOME/git/ignore`; the file may not exist.
+pub fn global_gitignore_path() -> &'static PathBuf {
+    static GLOBAL_GITIGNORE_PATH: OnceLock<PathBuf> = OnceLock::new();
+    GLOBAL_GITIGNORE_PATH.get_or_init(|| {
+        let [home_config, xdg_config] = git_global_config_files();
+        let default = xdg_config.with_file_name("ignore");
+        let config_files = git_config_files_by_precedence(
+            &[home_config, xdg_config],
+            env::var_os("GIT_CONFIG_GLOBAL"),
+            env::var_os("GIT_CONFIG_SYSTEM"),
+        );
+        config_files
+            .iter()
+            .find_map(|file| parse_excludes_file(&String::from_utf8_lossy(&fs::read(file).ok()?)))
+            .unwrap_or(default)
+    })
+}
+
+/// Highest precedence first; `GIT_CONFIG_GLOBAL` replaces both global files, as in git 2.32+.
+fn git_config_files_by_precedence(
+    global_files: &[PathBuf],
+    git_config_global: Option<OsString>,
+    git_config_system: Option<OsString>,
+) -> Vec<PathBuf> {
+    let mut files = match git_config_global.filter(|path| !path.is_empty()) {
+        Some(path) => vec![PathBuf::from(path)],
+        None => global_files.to_vec(),
+    };
+    files
+        .push(git_config_system.filter(|path| !path.is_empty()).map_or_else(|| "/etc/gitconfig".into(), PathBuf::from));
+    files
+}
+
+/// Reads `excludesfile` from any section, like ripgrep does; the last one wins, as in git.
+fn parse_excludes_file(config: &str) -> Option<PathBuf> {
+    config
+        .lines()
+        .filter_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            if !key.trim().eq_ignore_ascii_case("excludesfile") {
+                return None;
+            }
+            let value = value.trim();
+            let value = value.strip_prefix('"').unwrap_or(value).trim_start();
+            let value = value.strip_suffix('"').unwrap_or(value).trim_end();
+            (!value.is_empty() && !value.contains(char::is_whitespace)).then(|| PathBuf::from(&*expand_tilde(value)))
+        })
+        .next_back()
 }
 
 #[cfg(test)]
@@ -111,7 +156,9 @@ mod tests {
 
     use super::APP_NAME;
     use super::base_dir;
+    use super::git_config_files_by_precedence;
     use super::git_global_config_files_for;
+    use super::parse_excludes_file;
 
     #[test]
     fn git_global_config_files_follow_xdg_config_home() {
@@ -145,5 +192,40 @@ mod tests {
         let dir = base_dir(None, "state", "ED_TEST_UNSET_XDG_VAR", ".local/state");
         assert!(dir.is_absolute());
         assert!(dir.ends_with(PathBuf::from(".local/state").join(APP_NAME)));
+    }
+
+    #[test]
+    fn parse_excludes_file_reads_the_value() {
+        assert_eq!(parse_excludes_file("[core]\nexcludesFile = /foo/bar"), Some(PathBuf::from("/foo/bar")));
+        assert_eq!(parse_excludes_file("[core]\n\texcludesfile=\"/foo/bar\"  "), Some(PathBuf::from("/foo/bar")));
+        assert_eq!(parse_excludes_file("excludesFile = C:/RUNNER~1/x"), Some(PathBuf::from("C:/RUNNER~1/x")));
+        assert_eq!(parse_excludes_file("excludesfile = /a\nexcludesfile = /b"), Some(PathBuf::from("/b")));
+        assert_eq!(parse_excludes_file("excludesFile = ~/foo"), Some(PathBuf::from(&*path::expand_tilde("~/foo"))));
+    }
+
+    #[test]
+    fn parse_excludes_file_skips_other_or_invalid_values() {
+        assert_eq!(parse_excludes_file("[core]\nexcludeFile = /foo/bar"), None);
+        assert_eq!(parse_excludes_file("[core]\nexcludesFile = \" \"~/foo/bar \" \""), None);
+        assert_eq!(parse_excludes_file("excludesFile ="), None);
+        assert_eq!(parse_excludes_file("excludesfile = /a\nexcludesfile = a b"), Some(PathBuf::from("/a")));
+        assert_eq!(parse_excludes_file(""), None);
+    }
+
+    #[test]
+    fn git_config_files_by_precedence_honors_overrides() {
+        let global = [PathBuf::from("/h/.gitconfig"), PathBuf::from("/x/git/config")];
+        assert_eq!(
+            git_config_files_by_precedence(&global, None, None),
+            [PathBuf::from("/h/.gitconfig"), PathBuf::from("/x/git/config"), PathBuf::from("/etc/gitconfig")]
+        );
+        assert_eq!(
+            git_config_files_by_precedence(&global, Some("/g".into()), Some("/s".into())),
+            [PathBuf::from("/g"), PathBuf::from("/s")]
+        );
+        assert_eq!(
+            git_config_files_by_precedence(&global, Some(OsString::new()), Some(OsString::new())),
+            [PathBuf::from("/h/.gitconfig"), PathBuf::from("/x/git/config"), PathBuf::from("/etc/gitconfig")]
+        );
     }
 }
