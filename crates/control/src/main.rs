@@ -15,8 +15,6 @@ use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use clap::Args;
 use clap::Parser;
 use clap::Subcommand;
@@ -35,6 +33,8 @@ use control::State;
 use control::Text;
 use control::Tree;
 use control::WindowInfo;
+use exception::Exception;
+use exception::exception;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -240,7 +240,7 @@ fn main() {
     }
 }
 
-fn run(cli: Cli) -> Result<()> {
+fn run(cli: Cli) -> Result<(), Exception> {
     if let CliCommand::Launch { app, fresh, user_data_dir, timeout, args } = cli.command {
         return launch(app, fresh, user_data_dir, timeout, &args);
     }
@@ -345,33 +345,35 @@ struct Client {
 }
 
 impl Client {
-    fn request<T: DeserializeOwned>(&self, command: Command) -> Result<T> {
+    fn request<T: DeserializeOwned>(&self, command: Command) -> Result<T, Exception> {
         let value = control::send(&self.socket, &Request { window: self.window, command })?;
         Ok(serde_json::from_value(value)?)
     }
 
-    fn resolve_point(&self, target: &Target) -> Result<(f32, f32)> {
+    fn resolve_point(&self, target: &Target) -> Result<(f32, f32), Exception> {
         if let Some(point) = target.selector.at {
             return Ok(point);
         }
         let tree: Tree = self.request(Command::Tree)?;
         let matches = find_targets(&tree, target);
         let rect = match (matches.as_slice(), target.nth) {
-            ([], _) => anyhow::bail!("nothing matches {}", describe_target(target)),
-            (_, Some(nth)) => matches.get(nth).with_context(|| format!("only {} matches", matches.len()))?.rect,
+            ([], _) => return Err(exception!(format!("nothing matches {}", describe_target(target)))),
+            (_, Some(nth)) => {
+                matches.get(nth).ok_or_else(|| exception!(format!("only {} matches", matches.len())))?.rect
+            }
             ([only], None) => only.rect,
             (_, None) => {
                 let mut message = format!("{} matches {}; pass --nth:", matches.len(), describe_target(target));
                 for (ix, found) in matches.iter().enumerate() {
                     write!(message, "\n  {ix}: {} {}", found.label, format_rect(&found.rect))?;
                 }
-                anyhow::bail!(message)
+                return Err(exception!(message));
             }
         };
         Ok(rect.center())
     }
 
-    fn wait(&self, target: &Target, focused: bool, gone: bool, timeout: f32) -> Result<()> {
+    fn wait(&self, target: &Target, focused: bool, gone: bool, timeout: f32) -> Result<(), Exception> {
         let deadline = Instant::now() + Duration::from_secs_f32(timeout);
         loop {
             let tree: Tree = self.request(Command::Tree)?;
@@ -384,19 +386,20 @@ impl Client {
             if found != gone {
                 return Ok(());
             }
-            anyhow::ensure!(
-                Instant::now() < deadline,
-                "timed out waiting for {}{}",
-                describe_target(target),
-                if gone { " to disappear" } else { "" }
-            );
+            if Instant::now() >= deadline {
+                return Err(exception!(format!(
+                    "timed out waiting for {}{}",
+                    describe_target(target),
+                    if gone { " to disappear" } else { "" }
+                )));
+            }
             thread::sleep(Duration::from_millis(100));
         }
     }
 
     /// Servers report work only once they get to it, so idle has to hold for a
     /// while before it counts.
-    fn wait_lsp(&self, server: Option<&str>, timeout: f32) -> Result<()> {
+    fn wait_lsp(&self, server: Option<&str>, timeout: f32) -> Result<(), Exception> {
         const QUIET: Duration = Duration::from_secs(1);
         let deadline = Instant::now() + Duration::from_secs_f32(timeout);
         let mut idle_since = None;
@@ -419,7 +422,7 @@ impl Client {
                 for status in &servers {
                     write!(message, "\n  {}: {}", status.name, status.work.join(", "))?;
                 }
-                anyhow::bail!(message)
+                return Err(exception!(message));
             }
             thread::sleep(Duration::from_millis(200));
         }
@@ -547,12 +550,12 @@ fn format_perf(perf: &Perf) -> String {
     out
 }
 
-fn print_json<T: serde::Serialize>(value: &T) -> Result<()> {
+fn print_json<T: serde::Serialize>(value: &T) -> Result<(), Exception> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
 
-fn resolve_socket(socket: Option<PathBuf>) -> Result<PathBuf> {
+fn resolve_socket(socket: Option<PathBuf>) -> Result<PathBuf, Exception> {
     if let Some(socket) = socket.or_else(|| env::var_os(control::SOCKET_ENV).map(PathBuf::from)) {
         return Ok(socket);
     }
@@ -567,11 +570,11 @@ fn resolve_socket(socket: Option<PathBuf>) -> Result<PathBuf> {
         }
     }
     match live.len() {
-        0 => anyhow::bail!("no running app with automation enabled; start one with `edctl launch`"),
+        0 => Err(exception!("no running app with automation enabled; start one with `edctl launch`")),
         1 => Ok(live.remove(0)),
         _ => {
             let sockets: Vec<String> = live.iter().map(|socket| socket.display().to_string()).collect();
-            anyhow::bail!("several apps are running; pass --socket:\n  {}", sockets.join("\n  "))
+            Err(exception!(format!("several apps are running; pass --socket:\n  {}", sockets.join("\n  "))))
         }
     }
 }
@@ -582,7 +585,7 @@ fn launch(
     user_data_dir: Option<PathBuf>,
     timeout: f32,
     args: &[String],
-) -> Result<()> {
+) -> Result<(), Exception> {
     let app = match app {
         Some(app) => app,
         None => env::current_exe()?.with_file_name("ed"),
@@ -607,13 +610,14 @@ fn launch(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child = command.spawn().with_context(|| format!("failed to start {}", app.display()))?;
+    let mut child =
+        command.spawn().map_err(|error| exception!(format!("failed to start {}", app.display()), source = error))?;
     let socket = control::socket_path_for_pid(child.id());
 
     let deadline = Instant::now() + Duration::from_secs_f32(timeout);
     loop {
         if let Some(status) = child.try_wait()? {
-            anyhow::bail!("{} exited with {status} before opening a window", app.display());
+            return Err(exception!(format!("{} exited with {status} before opening a window", app.display())));
         }
         let request = Request { window: None, command: Command::Windows };
         if let Ok(windows) = control::send(&socket, &request)
@@ -621,7 +625,9 @@ fn launch(
         {
             break;
         }
-        anyhow::ensure!(Instant::now() < deadline, "timed out waiting for {} to open a window", app.display());
+        if Instant::now() >= deadline {
+            return Err(exception!(format!("timed out waiting for {} to open a window", app.display())));
+        }
         thread::sleep(Duration::from_millis(100));
     }
 
@@ -654,7 +660,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires ED_CONTROL_SOCKET from edctl launch --fresh"]
-    fn fresh_window_paints_its_root() -> anyhow::Result<()> {
+    fn fresh_window_paints_its_root() -> Result<(), exception::Exception> {
         let socket = std::env::var_os(control::SOCKET_ENV).expect("set ED_CONTROL_SOCKET to the fresh instance");
         let client = super::Client { socket: socket.into(), window: None };
         let tree: control::Tree = client.request(control::Command::Tree)?;

@@ -13,6 +13,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 
+use exception::Exception;
+use exception::exception;
 use macos as platform;
 
 /// An item in the trash, with enough information to restore it.
@@ -32,67 +34,60 @@ impl TrashItem {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum TrashError {
-    #[error("cannot trash a filesystem root")]
-    TargetedRoot,
-    #[error("could not canonicalize {}", original.display())]
-    CanonicalizePath { original: PathBuf },
-    #[error("{} is no longer in the trash", path.display())]
-    NoLongerInTrash { path: PathBuf },
-    #[error("{} already exists", path.display())]
-    RestoreCollision { path: PathBuf },
-    #[error("{}: {source}", path.display())]
-    FileSystem { path: PathBuf, source: io::Error },
-    #[error("{description}")]
-    Unknown { description: String },
+pub mod error_code {
+    use exception::ErrorCode;
+
+    /// A restore whose original path is taken.
+    pub const RESTORE_COLLISION: ErrorCode = ErrorCode::new("RESTORE_COLLISION");
 }
 
 /// Moves `path` to the trash. Symlinks are trashed themselves, not their
 /// targets.
-pub fn delete_with_info(path: impl AsRef<Path>) -> Result<TrashItem, TrashError> {
+pub fn delete_with_info(path: impl AsRef<Path>) -> Result<TrashItem, Exception> {
     platform::delete(&canonicalize_parent(path.as_ref())?)
 }
 
-/// Moves `item` back to its original path, failing with
-/// [`TrashError::RestoreCollision`] if something exists there.
-pub fn restore(item: &TrashItem) -> Result<(), TrashError> {
+/// Moves `item` back to its original path, failing with [`error_code::RESTORE_COLLISION`] if something
+/// exists there.
+pub fn restore(item: &TrashItem) -> Result<(), Exception> {
     platform::restore(item)
 }
 
 type FsError = (PathBuf, io::Error);
 
 /// Makes `path` absolute and resolves symlinks in its parent only.
-fn canonicalize_parent(path: &Path) -> Result<PathBuf, TrashError> {
-    let path = path::absolute(path).map_err(|source| TrashError::FileSystem { path: path.to_owned(), source })?;
-    let parent = path.parent().ok_or(TrashError::TargetedRoot)?;
-    let name = path.file_name().ok_or_else(|| TrashError::CanonicalizePath { original: path.clone() })?;
-    #[expect(clippy::map_err_ignore, reason = "CanonicalizePath carries only the path")]
-    let parent = parent.canonicalize().map_err(|_| TrashError::CanonicalizePath { original: parent.to_owned() })?;
+fn canonicalize_parent(path: &Path) -> Result<PathBuf, Exception> {
+    let path = path::absolute(path)
+        .map_err(|error| exception!(format!("could not make {} absolute", path.display()), source = error))?;
+    let parent = path.parent().ok_or_else(|| exception!("cannot trash a filesystem root"))?;
+    let name = path.file_name().ok_or_else(|| exception!(format!("could not canonicalize {}", path.display())))?;
+    let parent = parent
+        .canonicalize()
+        .map_err(|error| exception!(format!("could not canonicalize {}", parent.display()), source = error))?;
     Ok(parent.join(name))
 }
 
 /// Like `try_exists`, but a broken symlink counts as existing.
-fn virtually_exists(path: &Path) -> Result<bool, TrashError> {
+fn virtually_exists(path: &Path) -> Result<bool, Exception> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(source) => Err(TrashError::FileSystem { path: path.to_owned(), source }),
+        Err(error) => Err(exception!(format!("could not read {}", path.display()), source = error)),
     }
 }
 
-fn restore_from(file_in_trash: &Path, item: &TrashItem) -> Result<(), TrashError> {
+fn restore_from(file_in_trash: &Path, item: &TrashItem) -> Result<(), Exception> {
     if !virtually_exists(file_in_trash)? {
-        return Err(TrashError::NoLongerInTrash { path: file_in_trash.to_owned() });
+        return Err(exception!(format!("{} is no longer in the trash", file_in_trash.display())));
     }
     let original_path = item.original_path();
     fs::create_dir_all(&item.original_parent)
-        .map_err(|source| TrashError::FileSystem { path: item.original_parent.clone(), source })?;
-    move_no_replace(file_in_trash, &original_path).map_err(|(path, source)| {
-        if source.kind() == ErrorKind::AlreadyExists && path == original_path {
-            TrashError::RestoreCollision { path }
+        .map_err(|error| exception!(format!("could not create {}", item.original_parent.display()), source = error))?;
+    move_no_replace(file_in_trash, &original_path).map_err(|(path, error)| {
+        if error.kind() == ErrorKind::AlreadyExists && path == original_path {
+            exception!(format!("{} already exists", path.display()), code = error_code::RESTORE_COLLISION)
         } else {
-            TrashError::FileSystem { path, source }
+            exception!(format!("could not restore {}", path.display()), source = error)
         }
     })
 }
@@ -148,8 +143,8 @@ mod tests {
     use std::os::unix;
     use std::path::PathBuf;
 
-    use crate::TrashError;
     use crate::delete_with_info;
+    use crate::error_code::RESTORE_COLLISION;
     use crate::move_no_replace;
     use crate::restore;
 
@@ -217,13 +212,14 @@ mod tests {
 
         fs::write(&file, "replacement").unwrap();
         let error = restore(&file_item).unwrap_err();
-        assert!(matches!(error, TrashError::RestoreCollision { ref path } if *path == file), "{error:?}");
+        assert_eq!(error.code, Some(RESTORE_COLLISION), "{error}");
+        assert_eq!(error.message, format!("{} already exists", file.display()));
         assert_eq!(fs::read_to_string(&file).unwrap(), "replacement");
 
         fs::remove_file(&file).unwrap();
         restore(&file_item).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "content");
-        assert!(matches!(restore(&file_item), Err(TrashError::NoLongerInTrash { .. })));
+        assert!(restore(&file_item).unwrap_err().message.ends_with("is no longer in the trash"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

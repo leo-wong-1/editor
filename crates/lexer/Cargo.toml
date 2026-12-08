@@ -8,7 +8,7 @@ doctest = false
 path = "src/lexer.rs"
 
 [dependencies]
-anyhow.workspace = true
+exception.workspace = true
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["derive"] }
 toml.workspace = true

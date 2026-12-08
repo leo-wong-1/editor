@@ -33,6 +33,8 @@ use anyhow::Context as _;
 use anyhow::Result;
 use async_macos::command::new_command;
 use async_macos::unblock;
+use exception::Exception;
+use exception::exception;
 use futures::Stream;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
@@ -73,31 +75,6 @@ pub struct PathEvent {
 impl From<PathEvent> for PathBuf {
     fn from(event: PathEvent) -> Self {
         event.path
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum TrashRestoreError {
-    #[error("The specified `path` ({}) was not found in the system's trash.", path.display())]
-    NotFound { path: PathBuf },
-    #[error("File or directory ({}) already exists at the restore destination.", path.display())]
-    Collision { path: PathBuf },
-    // Unreachable in theory (undo consumes Change::Trashed); kept as an error so duplicate messages don't crash.
-    #[error("The item was already restored")]
-    AlreadyRestored,
-    #[error("Unknown error ({description})")]
-    Unknown { description: String },
-}
-
-impl From<trash::TrashError> for TrashRestoreError {
-    fn from(err: trash::TrashError) -> Self {
-        match err {
-            trash::TrashError::RestoreCollision { path } => TrashRestoreError::Collision { path },
-            trash::TrashError::NoLongerInTrash { path } => TrashRestoreError::NotFound { path },
-            trash::TrashError::Unknown { description } => TrashRestoreError::Unknown { description },
-            // lint: expect(wildcard_match) only some variants matter here
-            other => TrashRestoreError::Unknown { description: other.to_string() },
-        }
     }
 }
 
@@ -363,7 +340,10 @@ impl Fs {
         // `canonicalize`) keeps symlinks so trashing a link doesn't trash its target.
         let path = path::absolute(path).context("Could not make the path absolute")?;
 
-        let item = unblock(move || trash::delete_with_info(path)).await.context("Could not trash file or dir")?;
+        let item = unblock(move || trash::delete_with_info(path))
+            .await
+            .map_err(anyhow::Error::msg)
+            .context("Could not trash file or dir")?;
 
         Ok(self.trash.lock().insert(item))
     }
@@ -616,8 +596,10 @@ impl Fs {
         self.trash.lock().get(trash_id).map(trash::TrashItem::original_path)
     }
 
-    pub async fn restore(&self, trash_id: TrashId) -> result::Result<PathBuf, TrashRestoreError> {
-        let item = self.trash.lock().get(trash_id).cloned().ok_or(TrashRestoreError::AlreadyRestored)?;
+    pub async fn restore(&self, trash_id: TrashId) -> result::Result<PathBuf, Exception> {
+        // Unreachable in theory (undo consumes Change::Trashed); an error so duplicate messages don't crash.
+        let item =
+            self.trash.lock().get(trash_id).cloned().ok_or_else(|| exception!("the item was already restored"))?;
         let restored_item_path = item.original_path();
 
         let (tx, rx) = oneshot::channel();

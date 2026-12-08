@@ -432,8 +432,8 @@ dependencies = [
 name = "control"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "clap",
+ "exception",
  "serde",
  "serde_json",
 ]
@@ -737,6 +737,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "exception"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -935,6 +942,7 @@ dependencies = [
  "async-channel",
  "async_macos",
  "dispatch2",
+ "exception",
  "futures",
  "git",
  "gpui",
@@ -950,7 +958,6 @@ dependencies = [
  "slotmap",
  "tempfile",
  "text",
- "thiserror",
  "trash",
  "unicode-normalization",
  "util",
@@ -1714,7 +1721,7 @@ dependencies = [
 name = "lexer"
 version = "0.1.0"
 dependencies = [
- "anyhow",
+ "exception",
  "rustc-hash",
  "serde",
  "toml 1.2.3+spec-1.1.0",
@@ -2530,6 +2537,7 @@ dependencies = [
  "actions",
  "anyhow",
  "editor",
+ "exception",
  "file_icons",
  "fs",
  "futures",
@@ -2551,6 +2559,7 @@ dependencies = [
  "smallvec",
  "svg_preview",
  "theme",
+ "trash",
  "ui",
  "util",
  "workspace",
@@ -2983,7 +2992,7 @@ dependencies = [
 name = "snippet"
 version = "0.1.0"
 dependencies = [
- "anyhow",
+ "exception",
  "smallvec",
 ]
 
@@ -3440,9 +3449,9 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 name = "trash"
 version = "0.1.0"
 dependencies = [
+ "exception",
  "log",
  "objc2-foundation",
- "thiserror",
 ]
 
 [[package]]

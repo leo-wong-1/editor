@@ -3,10 +3,10 @@ mod built_in;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use anyhow::Context as _;
-use anyhow::Result;
 pub use built_in::SnippetDefinition;
 pub use built_in::snippets_for;
+use exception::Exception;
+use exception::exception;
 use smallvec::SmallVec;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,10 +22,11 @@ pub struct TabStop {
 }
 
 impl Snippet {
-    pub fn parse(source: &str) -> Result<Self> {
+    pub fn parse(source: &str) -> Result<Self, Exception> {
         let mut text = String::with_capacity(source.len());
         let mut tabstops = BTreeMap::new();
-        parse_snippet(source, false, &mut text, &mut tabstops).context("failed to parse snippet")?;
+        parse_snippet(source, false, &mut text, &mut tabstops)
+            .map_err(|error| exception!("failed to parse snippet", source = error))?;
 
         let len = text.len().cast_signed();
         let final_tabstop = tabstops.remove(&0);
@@ -50,7 +51,7 @@ fn parse_snippet<'a>(
     nested: bool,
     text: &mut String,
     tabstops: &mut BTreeMap<usize, TabStop>,
-) -> Result<&'a str> {
+) -> Result<&'a str, Exception> {
     loop {
         match source.chars().next() {
             None => return Ok(""),
@@ -93,7 +94,7 @@ fn parse_tabstop<'a>(
     mut source: &'a str,
     text: &mut String,
     tabstops: &mut BTreeMap<usize, TabStop>,
-) -> Result<&'a str> {
+) -> Result<&'a str, Exception> {
     let tabstop_start = text.len();
     let tabstop_index;
     let mut choices = None;
@@ -114,7 +115,7 @@ fn parse_tabstop<'a>(
         if source.starts_with('}') {
             source = &source[1..];
         } else {
-            anyhow::bail!("expected a closing brace");
+            return Err(exception!("expected a closing brace"));
         }
     } else {
         let (index, rest) = parse_int(source)?;
@@ -130,14 +131,16 @@ fn parse_tabstop<'a>(
     Ok(source)
 }
 
-fn parse_int(source: &str) -> Result<(usize, &str)> {
+fn parse_int(source: &str) -> Result<(usize, &str), Exception> {
     let len = source.find(|c: char| !c.is_ascii_digit()).unwrap_or(source.len());
-    anyhow::ensure!(len > 0, "expected an integer");
+    if len == 0 {
+        return Err(exception!("expected an integer"));
+    }
     let (prefix, suffix) = source.split_at(len);
     Ok((prefix.parse()?, suffix))
 }
 
-fn parse_choices<'a>(mut source: &'a str, text: &mut String) -> Result<(&'a str, Option<Vec<String>>)> {
+fn parse_choices<'a>(mut source: &'a str, text: &mut String) -> Result<(&'a str, Option<Vec<String>>), Exception> {
     let mut found_default_choice = false;
     let mut current_choice = String::new();
     let mut choices = Vec::new();
@@ -170,7 +173,7 @@ fn parse_choices<'a>(mut source: &'a str, text: &mut String) -> Result<(&'a str,
             Some(_) => {
                 let chunk_end = source
                     .find([',', '|', '\\'])
-                    .context("Placeholder choice doesn't contain closing pipe-character '|'")?;
+                    .ok_or_else(|| exception!("Placeholder choice doesn't contain closing pipe-character '|'"))?;
                 let (chunk, rest) = source.split_at(chunk_end);
 
                 if !found_default_choice {
@@ -181,5 +184,29 @@ fn parse_choices<'a>(mut source: &'a str, text: &mut String) -> Result<(&'a str,
                 source = rest;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_tabstops_and_choices() {
+        let snippet = Snippet::parse("a${1|x,y|}b$0").unwrap();
+        assert_eq!(snippet.text, "axb");
+        assert_eq!(snippet.tabstops[0].choices, Some(vec!["x".to_owned(), "y".to_owned()]));
+        assert_eq!(snippet.tabstops[1].ranges[0], 3..3);
+    }
+
+    #[test]
+    fn parse_error_stacks_cause() {
+        let error = Snippet::parse("${1:a").unwrap_err();
+        assert_eq!(error.message, "failed to parse snippet");
+        assert!(error.to_string().contains("\n1: ERROR expected a closing brace at crates/snippet/"), "{error}");
+        let error = Snippet::parse("${1|a").unwrap_err();
+        assert!(error.to_string().contains("closing pipe-character"));
+        let error = Snippet::parse("$x").unwrap_err();
+        assert!(error.to_string().contains("expected an integer"));
     }
 }

@@ -1660,7 +1660,7 @@ impl Editor {
 
         let snippet = if let Some(snippet_body) = &action.snippet {
             if action.language.is_none() && action.name.is_none() {
-                Snippet::parse(snippet_body)?
+                Snippet::parse(snippet_body).map_err(anyhow::Error::msg)?
             } else {
                 bail!("`snippet` is mutually exclusive with `language` and `name`")
             }
@@ -1669,7 +1669,7 @@ impl Editor {
                 .into_iter()
                 .find(|snippet| snippet.name == *name)
                 .context("snippet not found")?;
-            Snippet::parse(&snippet.body)?
+            Snippet::parse(&snippet.body).map_err(anyhow::Error::msg)?
         } else {
             // todo(andrew): open modal to select snippet
             bail!("`name` or `snippet` is required")

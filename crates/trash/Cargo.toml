@@ -8,9 +8,9 @@ doctest = false
 path = "src/trash.rs"
 
 [dependencies]
+exception.workspace = true
 log.workspace = true
 objc2-foundation = { workspace = true, features = ["NSFileManager"] }
-thiserror.workspace = true
 
 [lints]
 workspace = true

@@ -11,8 +11,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -387,19 +387,21 @@ pub struct Durations {
 }
 
 /// Send one request and wait for its response.
-pub fn send(socket: &Path, request: &Request) -> Result<Value> {
-    let mut stream =
-        UnixStream::connect(socket).with_context(|| format!("failed to connect to {}", socket.display()))?;
+pub fn send(socket: &Path, request: &Request) -> Result<Value, Exception> {
+    let mut stream = UnixStream::connect(socket)
+        .map_err(|error| exception!(format!("failed to connect to {}", socket.display()), source = error))?;
     let mut line = serde_json::to_string(request)?;
     line.push('\n');
     stream.write_all(line.as_bytes())?;
 
     let mut response = String::new();
     BufReader::new(stream).read_line(&mut response)?;
-    anyhow::ensure!(!response.is_empty(), "the app closed the connection without responding");
+    if response.is_empty() {
+        return Err(exception!("the app closed the connection without responding"));
+    }
     match serde_json::from_str::<Response>(&response)? {
         Response::Ok(value) => Ok(value),
-        Response::Error(error) => Err(anyhow::anyhow!(error)),
+        Response::Error(error) => Err(exception!(error)),
     }
 }
 

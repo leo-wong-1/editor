@@ -1117,7 +1117,7 @@ impl Worktree {
         let worktree_abs_path = self.abs_path();
 
         cx.spawn(async move |this, cx| {
-            let path_buf = fs.restore(trash_id).await?;
+            let path_buf = fs.restore(trash_id).await.map_err(anyhow::Error::msg)?;
             let path = path_buf.strip_prefix(worktree_abs_path).context("Could not strip prefix")?;
             let path = Arc::from(RelPath::new(path)?.as_ref());
 

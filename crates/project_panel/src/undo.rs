@@ -13,8 +13,8 @@ use std::sync::atomic::Ordering;
 use anyhow::Context as _;
 use anyhow::Result;
 use anyhow::anyhow;
+use exception::Exception;
 use fs::TrashId;
-use fs::TrashRestoreError;
 use futures::channel::mpsc;
 use gpui::App;
 use gpui::AppContext as _;
@@ -561,12 +561,7 @@ impl Inner {
                 workspace.project().update(cx, |project, cx| project.restore_entry(worktree_id, trash_id, cx))
             })
             .await
-            .map_err(|err| match err.downcast_ref::<TrashRestoreError>() {
-                Some(TrashRestoreError::Collision { .. }) => {
-                    anyhow!("Failed to restore `{name}`. Something already exists at its original location.")
-                }
-                _ => anyhow!("Failed to restore `{name}`. It may have been permanently deleted."),
-            })
+            .map_err(|error| restore_error(&error, &name))
     }
 
     /// `error` is rendered as markdown, so backticked file names show as inline code.
@@ -645,6 +640,16 @@ impl Inner {
     }
 }
 
+// The trash's exception reaches here wrapped in anyhow by `Worktree::restore_entry`.
+fn restore_error(error: &anyhow::Error, name: &str) -> anyhow::Error {
+    match error.downcast_ref::<Exception>().and_then(|error| error.code) {
+        Some(trash::error_code::RESTORE_COLLISION) => {
+            anyhow!("Failed to restore `{name}`. Something already exists at its original location.")
+        }
+        _ => anyhow!("Failed to restore `{name}`. It may have been permanently deleted."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::io;
@@ -652,6 +657,22 @@ mod tests {
     use anyhow::Context as _;
 
     use super::already_exists_error;
+    use super::restore_error;
+
+    #[test]
+    fn restore_error_tells_collision_from_other_failures() {
+        let collision = exception::exception!("taken", code = trash::error_code::RESTORE_COLLISION);
+        let error = anyhow::Error::msg(collision).context("restore");
+        assert_eq!(
+            restore_error(&error, "a").to_string(),
+            "Failed to restore `a`. Something already exists at its original location."
+        );
+        let error = anyhow::Error::msg(exception::exception!("gone"));
+        assert_eq!(
+            restore_error(&error, "a").to_string(),
+            "Failed to restore `a`. It may have been permanently deleted."
+        );
+    }
 
     #[test]
     fn already_exists_error_finds_io_error_in_chain() {

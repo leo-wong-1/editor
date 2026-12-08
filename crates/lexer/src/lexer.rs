@@ -385,8 +385,25 @@ mod tests {
         rules = [{ word = "ident" }]
     "##;
 
-    fn compile(source: &str) -> anyhow::Result<Grammar> {
+    fn compile(source: &str) -> Result<Grammar, exception::Exception> {
         Ok(compile::compile_all(&[source])?.remove(0))
+    }
+
+    #[test]
+    fn compile_error_stacks_grammar_mode_and_rule() {
+        let error = compile(
+            r#"
+            name = "Bad"
+            [mode.main]
+            rules = [{ lit = "a" }, { lit = "b", push = "nope" }]
+        "#,
+        )
+        .err()
+        .unwrap();
+        assert_eq!(error.message, "grammar `Bad`");
+        let stack = error.to_string();
+        assert!(stack.contains("\n1: ERROR mode `main`, rule 2 at crates/lexer/"), "{stack}");
+        assert!(stack.contains("\n2: ERROR unknown mode `nope` at crates/lexer/"), "{stack}");
     }
 
     fn lexed<'a, 'b>(grammar: &'b Grammar, source: &'a str) -> Vec<(&'a str, &'b str)> {

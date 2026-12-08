@@ -19,6 +19,7 @@ control = { path = "crates/control" }
 derive_refineable = { path = "crates/refineable/derive_refineable" }
 diagnostics = { path = "crates/diagnostics" }
 editor = { path = "crates/editor" }
+exception = { path = "crates/exception" }
 file_content = { path = "crates/file_content" }
 file_icons = { path = "crates/file_icons" }
 finder = { path = "crates/finder" }
