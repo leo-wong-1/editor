@@ -7,6 +7,9 @@ use resvg::tiny_skia::Pixmap;
 use resvg::tiny_skia::Transform;
 use skrifa::MetadataProvider as _;
 use smallvec::SmallVec;
+use usvg::FontData;
+use usvg::FontKey;
+use usvg::FontdbResolver;
 use usvg::fontdb::Database;
 use usvg::fontdb::Family;
 use usvg::fontdb::ID;
@@ -61,6 +64,65 @@ fn select_emoji_font(ch: char, fonts: &[ID], db: &Database, families: &[&str]) -
     None
 }
 
+struct SystemFonts {
+    db: Arc<Database>,
+    ids: Vec<ID>,
+}
+
+static SYSTEM_FONTS: LazyLock<SystemFonts> = LazyLock::new(|| {
+    let mut db = Database::new();
+    db.load_system_fonts();
+    let ids = db.faces().map(|face| face.id).collect();
+    SystemFonts { db: Arc::new(db), ids }
+});
+
+/// Loads system fonts on first use. Keys are indices into `SystemFonts::ids`, matching the keys
+/// `FontdbResolver` assigns, so selection can delegate to it.
+struct SystemFontResolver {
+    fontdb: FontdbResolver,
+}
+
+impl SystemFontResolver {
+    fn new() -> Self {
+        Self { fontdb: FontdbResolver::new(|| Arc::clone(&SYSTEM_FONTS.db)) }
+    }
+
+    fn key(id: ID) -> Option<FontKey> {
+        let index = SYSTEM_FONTS.ids.iter().position(|&candidate| candidate == id)?;
+        Some(FontKey(index as u64))
+    }
+}
+
+impl usvg::FontResolver for SystemFontResolver {
+    fn select_font(&self, font: &usvg::Font) -> Option<FontKey> {
+        if let Some(key) = self.fontdb.select_font(font) {
+            return Some(key);
+        }
+        // fontdb doesn't recognize CSS system font keywords like "system-ui"
+        // or "ui-sans-serif", so fall back to sans-serif before any face.
+        let db = &SYSTEM_FONTS.db;
+        let sans_query = usvg::fontdb::Query { families: &[Family::SansSerif], ..Default::default() };
+        let id = db.query(&sans_query).or_else(|| db.faces().next().map(|f| f.id))?;
+        Self::key(id)
+    }
+
+    fn select_fallback(&self, ch: char, font: &usvg::Font, used: &[FontKey]) -> Option<FontKey> {
+        if is_emoji_presentation(ch) {
+            let fonts = &SYSTEM_FONTS;
+            let used_ids =
+                used.iter().filter_map(|key| fonts.ids.get(usize::try_from(key.0).ok()?).copied()).collect::<Vec<_>>();
+            if let Some(id) = select_emoji_font(ch, &used_ids, &fonts.db, EMOJI_FONT_FAMILIES) {
+                return Self::key(id);
+            }
+        }
+        self.fontdb.select_fallback(ch, font, used)
+    }
+
+    fn load(&self, key: FontKey) -> Option<FontData> {
+        self.fontdb.load(key)
+    }
+}
+
 /// When rendering SVGs, we render them at twice the size to get a higher-quality result.
 pub const SMOOTH_SVG_SCALE_FACTOR: f32 = 2.;
 
@@ -73,7 +135,8 @@ pub struct RenderSvgParams {
 #[derive(Clone)]
 /// A struct holding everything necessary to render SVGs.
 pub struct SvgRenderer {
-    usvg_options: Arc<usvg::Options<'static>>,
+    usvg_options: Arc<usvg::Options>,
+    font_resolver: Arc<SystemFontResolver>,
 }
 
 /// Retain this to rasterize at several scales: parsing resolves fonts and converts text to paths,
@@ -108,47 +171,17 @@ impl From<f32> for SvgSize {
 impl SvgRenderer {
     /// Creates a new SVG renderer.
     pub(crate) fn new() -> Self {
-        static SYSTEM_FONT_DB: LazyLock<Arc<Database>> = LazyLock::new(|| {
-            let mut db = Database::new();
-            db.load_system_fonts();
-            Arc::new(db)
-        });
-
-        let default_font_resolver = usvg::FontResolver::default_font_selector();
-        let font_resolver = Box::new({
-            move |font: &usvg::Font, db: &mut Arc<Database>| {
-                if db.is_empty() {
-                    *db = SYSTEM_FONT_DB.clone();
-                }
-                if let Some(id) = default_font_resolver(font, db) {
-                    return Some(id);
-                }
-                // fontdb doesn't recognize CSS system font keywords like "system-ui"
-                // or "ui-sans-serif", so fall back to sans-serif before any face.
-                let sans_query = usvg::fontdb::Query { families: &[Family::SansSerif], ..Default::default() };
-                db.query(&sans_query).or_else(|| db.faces().next().map(|f| f.id))
-            }
-        });
-        let default_fallback_selection = usvg::FontResolver::default_fallback_selector();
-        let fallback_selection = Box::new(move |ch: char, fonts: &[ID], db: &mut Arc<Database>| {
-            if is_emoji_presentation(ch)
-                && let Some(id) = select_emoji_font(ch, fonts, db.as_ref(), EMOJI_FONT_FAMILIES)
-            {
-                return Some(id);
-            }
-
-            default_fallback_selection(ch, fonts, db)
-        });
-        let options = usvg::Options {
-            font_resolver: usvg::FontResolver { select_font: font_resolver, select_fallback: fallback_selection },
-            ..Default::default()
-        };
-        Self { usvg_options: Arc::new(options) }
+        Self { usvg_options: Arc::new(usvg::Options::default()), font_resolver: Arc::new(SystemFontResolver::new()) }
     }
 
     /// Parses SVG data into a [`ParsedSvg`] that can be rasterized at any scale.
     pub fn parse_svg(&self, bytes: &[u8]) -> Result<ParsedSvg, usvg::Error> {
-        usvg::Tree::from_data(bytes, &self.usvg_options).map(ParsedSvg)
+        self.parse_tree(bytes).map(ParsedSvg)
+    }
+
+    fn parse_tree(&self, bytes: &[u8]) -> Result<usvg::Tree, usvg::Error> {
+        let resolvers = usvg::Resolvers { font: &*self.font_resolver, ..Default::default() };
+        usvg::Tree::from_data(bytes, &self.usvg_options, &resolvers)
     }
 
     /// Rasterizes a previously parsed SVG into an image buffer.
@@ -194,7 +227,7 @@ impl SvgRenderer {
     }
 
     fn render_pixmap(&self, bytes: &[u8], size: SvgSize) -> Result<Pixmap, usvg::Error> {
-        let tree = usvg::Tree::from_data(bytes, &self.usvg_options)?;
+        let tree = self.parse_tree(bytes)?;
         rasterize_tree(&tree, size)
     }
 }
@@ -236,11 +269,61 @@ fn rasterize_tree(tree: &usvg::Tree, size: SvgSize) -> Result<Pixmap, usvg::Erro
 
 #[cfg(test)]
 mod tests {
+    use usvg::FontKey;
+    use usvg::FontResolver as _;
     use usvg::fontdb::Database;
     use usvg::fontdb::Family;
     use usvg::fontdb::Query;
 
+    use super::SYSTEM_FONTS;
+    use super::SystemFontResolver;
     use super::font_has_char;
+
+    fn text_font(family: &str) -> usvg::Font {
+        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg"><text font-family="{family}">a</text></svg>"#);
+        let mut font = None;
+        let resolver = SystemFontResolver::new();
+        let resolvers = usvg::Resolvers { font: &resolver, ..Default::default() };
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &resolvers).unwrap();
+        for node in tree.root().children() {
+            if let usvg::Node::Text(text) = node {
+                font = Some(text.chunks()[0].spans()[0].font().clone());
+            }
+        }
+        font.expect("text node keeps its font")
+    }
+
+    #[test]
+    fn key_matches_system_font_index() {
+        let id = SYSTEM_FONTS.ids[3];
+        assert_eq!(SystemFontResolver::key(id), Some(FontKey(3)));
+    }
+
+    #[test]
+    fn select_font_falls_back_for_css_keywords() {
+        let resolver = SystemFontResolver::new();
+        let key = resolver.select_font(&text_font("system-ui")).expect("a face is selected");
+        assert!(resolver.load(key).is_some());
+    }
+
+    #[test]
+    fn select_fallback_prefers_emoji_font() {
+        let resolver = SystemFontResolver::new();
+        let font = text_font("Helvetica");
+        let base = resolver.select_font(&font).unwrap();
+        let key = resolver.select_fallback('😀', &font, &[base]).expect("an emoji face is selected");
+        let id = SYSTEM_FONTS.ids[key.0 as usize];
+        let family = &SYSTEM_FONTS.db.face(id).unwrap().families[0].0;
+        assert!(super::EMOJI_FONT_FAMILIES.contains(&family.as_str()), "{family}");
+    }
+
+    #[test]
+    fn renders_text_with_system_fonts() {
+        let renderer = super::SvgRenderer::new();
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><text y="15" font-family="system-ui">Hi</text></svg>"#;
+        let pixmap = renderer.render_pixmap(svg, super::SvgSize::ScaleFactor(1.)).unwrap();
+        assert!(pixmap.pixels().iter().any(|p| p.alpha() > 0));
+    }
 
     #[test]
     fn parsed_size_uses_the_authored_viewport() {

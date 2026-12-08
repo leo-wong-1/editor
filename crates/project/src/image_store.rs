@@ -128,7 +128,7 @@ pub struct ImageItem {
 impl ImageItem {
     fn compute_metadata_from_bytes(image_bytes: &[u8]) -> Result<ImageMetadata> {
         let Ok(image_format) = image::guess_format(image_bytes) else {
-            let svg = usvg::Tree::from_data(image_bytes, &usvg::Options::default())?;
+            let svg = usvg::Tree::from_data(image_bytes, &usvg::Options::default(), &usvg::Resolvers::default())?;
             let size = svg.size().to_int_size();
             return Ok(ImageMetadata {
                 width: size.width(),
@@ -594,7 +594,7 @@ impl LocalImageStore {
 fn create_gpui_image(content: Vec<u8>) -> Result<Arc<gpui::Image>> {
     let Ok(format) = image::guess_format(&content) else {
         // SVG has no magic bytes; accept content that parses as one.
-        usvg::Tree::from_data(&content, &usvg::Options::default())?;
+        usvg::Tree::from_data(&content, &usvg::Options::default(), &usvg::Resolvers::default())?;
         return Ok(Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, content)));
     };
 
