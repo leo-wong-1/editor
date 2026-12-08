@@ -157,10 +157,12 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   rust-analyzer. Open candidate: #67744 (open terminal output or selection
   in an editor buffer).
 - From the `278361180c` pass: #67907, #67908, #61894 and #67975 are ported.
-  Not taken: #67917 (per-window glyph and font caches). It removes lock
-  contention the fork doesn't have (glyph bounds and atlas lookups are
-  foreground-only): measured on the fork's lookup path it saves about 6 ns a
-  glyph, 40 µs on a 6,000-glyph frame. #67754 (on-type formatting that strips
+  #67917 (per-window glyph and font caches) is taken in part: the glyph cache
+  only, without upstream's atlas invalidation flag, since the fork's atlas
+  never removes glyph tiles (`platform.md`). Measured on the fork's lookup
+  path it saves about 6 ns a glyph, 40 µs on a 6,000-glyph frame; the locks
+  are foreground-only, so there is no contention to remove. The font id and
+  metrics caches were not taken. Not taken: #67754 (on-type formatting that strips
   the cursor line's indent): a Roslyn workaround, and the fork has no C#.
   #67920 (Merman themes): the fork has its own `mermaid` compiler. Latent in
   the fork, fix if a caller appears: #67866 (`AnchoredPositionMode::Local`

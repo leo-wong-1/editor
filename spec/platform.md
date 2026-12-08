@@ -291,6 +291,10 @@ from the installed app only resolve the panic location itself.
   or in colour (polychrome atlas). A font draws in colour when it has `COLR`,
   `CBDT` or `sbix` tables, decided per font, not per glyph. There is no
   subpixel/LCD text pipeline and no text rendering mode setting.
+- Each window caches the raster bounds and atlas tile of the glyphs it has
+  painted (up to 16,384, then it starts over), so a repeated glyph takes no
+  text system or atlas lock. The atlas never removes a glyph tile; a change
+  that evicts glyph tiles must also clear this cache.
 - The window-sized path render targets are allocated by the first frame that
   draws paths and released when the drawable size changes, so a window without
   paths holds none.
