@@ -1743,12 +1743,10 @@ impl BlockMapWriter<'_> {
         let mut ranges = Vec::new();
         let mut companion_buffer_ids = FxHashSet::default();
         for buffer_id in buffer_ids {
-            if fold {
-                self.block_map.folded_buffers.insert(buffer_id);
-            } else {
-                self.block_map.folded_buffers.remove(&buffer_id);
+            // Every edit unfolds its buffer; only a real change needs the buffer's rows re-synced.
+            if set_buffer_folded(&mut self.block_map.folded_buffers, buffer_id, fold) {
+                ranges.extend(multi_buffer_snapshot.range_for_buffer(buffer_id));
             }
-            ranges.extend(multi_buffer_snapshot.range_for_buffer(buffer_id));
             if let Some(companion) = &self.companion
                 && companion.inverse.is_some()
                 && let Some(diff) = multi_buffer_snapshot.diff_for_buffer_id(buffer_id)
@@ -2428,9 +2426,30 @@ fn stacked_block_rows(above: impl Iterator<Item = Option<(u32, bool)>>) -> u32 {
     above.map_while(|block| block.filter(|(_, is_replacement)| !is_replacement)).map(|(height, _)| height).sum()
 }
 
+/// Returns whether the buffer's folded state changed.
+fn set_buffer_folded(folded_buffers: &mut FxHashSet<BufferId>, buffer_id: BufferId, fold: bool) -> bool {
+    if fold { folded_buffers.insert(buffer_id) } else { folded_buffers.remove(&buffer_id) }
+}
+
 #[cfg(test)]
 mod tests {
+    use rustc_hash::FxHashSet;
+    use text::BufferId;
+
+    use super::set_buffer_folded;
     use super::stacked_block_rows;
+
+    #[test]
+    fn set_buffer_folded_reports_changes_only() {
+        let id = BufferId::new(1).unwrap();
+        let mut folded = FxHashSet::default();
+        assert!(!set_buffer_folded(&mut folded, id, false));
+        assert!(set_buffer_folded(&mut folded, id, true));
+        assert!(!set_buffer_folded(&mut folded, id, true));
+        assert!(folded.contains(&id));
+        assert!(set_buffer_folded(&mut folded, id, false));
+        assert!(folded.is_empty());
+    }
 
     #[test]
     fn stacked_block_rows_works() {
