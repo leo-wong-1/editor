@@ -6,11 +6,11 @@ use std::fmt::Formatter;
 use std::hash::Hash;
 use std::hash::Hasher;
 use std::marker::PhantomData;
+use std::ops::Deref;
+use std::ops::DerefMut;
 
 use anyhow::Result;
 use anyhow::anyhow;
-use derive_more::Deref;
-use derive_more::DerefMut;
 
 use super::Window;
 // lint: expect(module_cycle)
@@ -42,12 +42,23 @@ impl From<u64> for WindowId {
 
 /// A handle to a window with a specific root view type.
 /// Note that this does not keep the window alive on its own.
-#[derive(Deref, DerefMut)]
 pub struct WindowHandle<V> {
-    #[deref]
-    #[deref_mut]
     any_handle: AnyWindowHandle,
     state_type: PhantomData<fn(V) -> V>,
+}
+
+impl<V> Deref for WindowHandle<V> {
+    type Target = AnyWindowHandle;
+
+    fn deref(&self) -> &Self::Target {
+        &self.any_handle
+    }
+}
+
+impl<V> DerefMut for WindowHandle<V> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.any_handle
+    }
 }
 
 impl<V> Debug for WindowHandle<V> {

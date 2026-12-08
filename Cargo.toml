@@ -83,7 +83,6 @@ async-trait = "0.1"
 base64 = "0.23"
 bitflags = "2.6.0"
 clap = { version = "4.4", features = ["derive", "wrap_help"] }
-derive_more = { version = "2.1", features = ["deref", "deref_mut", "from_str"] }
 dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
 encoding_rs = "0.8"
 etagere = "0.3"

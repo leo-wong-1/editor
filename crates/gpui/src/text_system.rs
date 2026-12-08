@@ -19,10 +19,6 @@ use std::sync::atomic::AtomicUsize;
 
 use anyhow::Context as _;
 use anyhow::anyhow;
-use derive_more::Add;
-use derive_more::Deref;
-use derive_more::FromStr;
-use derive_more::Sub;
 pub use font_features::FontFeatures;
 pub(crate) use line::DecorationRun;
 pub use line::ShapedLine;
@@ -275,12 +271,18 @@ impl TextSystem {
 }
 
 /// The GPUI text layout subsystem.
-#[derive(Deref)]
 pub struct WindowTextSystem {
     line_layout_cache: LineLayoutCache,
     font_runs_buffer: Cell<Vec<FontRun>>,
-    #[deref]
     text_system: Arc<TextSystem>,
+}
+
+impl Deref for WindowTextSystem {
+    type Target = Arc<TextSystem>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.text_system
+    }
 }
 
 impl WindowTextSystem {
@@ -593,7 +595,7 @@ impl DerefMut for LineWrapperHandle {
 
 /// The degree of blackness or stroke thickness of a font. This value ranges from 100.0 to 900.0,
 /// with 400.0 as normal.
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize, Add, Sub, FromStr)]
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FontWeight(pub f32);
 

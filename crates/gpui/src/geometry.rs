@@ -17,17 +17,10 @@ use std::ops::MulAssign;
 use std::ops::Neg;
 use std::ops::Range;
 use std::ops::Sub;
+use std::ops::SubAssign;
 
 use anyhow::Context as _;
 use anyhow::anyhow;
-use derive_more::Add;
-use derive_more::AddAssign;
-use derive_more::Div;
-use derive_more::DivAssign;
-use derive_more::Mul;
-use derive_more::Neg;
-use derive_more::Sub;
-use derive_more::SubAssign;
 use refineable::Refineable;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -73,24 +66,19 @@ pub trait Along {
     fn apply_along(&self, axis: Axis, f: impl FnOnce(Self::Unit) -> Self::Unit) -> Self;
 }
 
+// Arithmetic on the inner value of `f32`/`i32` newtypes; `Div<f32>` divides by a scalar.
+macro_rules! newtype_ops {
+    ($ty:ident: $($op:ident $(<$rhs:ty>)?),*) => { $(newtype_ops!(@ $ty $op $(<$rhs>)?);)* };
+    (@ $ty:ident Add) => { impl Add for $ty { type Output = Self; fn add(self, rhs: Self) -> Self { Self(self.0 + rhs.0) } } };
+    (@ $ty:ident Sub) => { impl Sub for $ty { type Output = Self; fn sub(self, rhs: Self) -> Self { Self(self.0 - rhs.0) } } };
+    (@ $ty:ident AddAssign) => { impl AddAssign for $ty { fn add_assign(&mut self, rhs: Self) { self.0 += rhs.0; } } };
+    (@ $ty:ident SubAssign) => { impl SubAssign for $ty { fn sub_assign(&mut self, rhs: Self) { self.0 -= rhs.0; } } };
+    (@ $ty:ident Div<$rhs:ty>) => { impl Div<$rhs> for $ty { type Output = Self; fn div(self, rhs: $rhs) -> Self { Self(self.0 / rhs) } } };
+    (@ $ty:ident Neg) => { impl Neg for $ty { type Output = Self; fn neg(self) -> Self { Self(-self.0) } } };
+}
+
 /// A location in 2D cartesian space.
-#[derive(
-    Refineable,
-    Default,
-    Add,
-    AddAssign,
-    Sub,
-    SubAssign,
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Serialize,
-    Deserialize,
-    Hash,
-    Neg,
-)]
+#[derive(Refineable, Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Hash)]
 #[refineable(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Point<T: Clone + Debug + Default + PartialEq> {
@@ -152,6 +140,37 @@ where
     /// Get the position of this point, relative to the given origin.
     pub fn relative_to(&self, origin: &Point<T>) -> Point<T> {
         point(self.x.clone() - origin.x.clone(), self.y.clone() - origin.y.clone())
+    }
+}
+
+impl<T: Add<Output = T> + Clone + Debug + Default + PartialEq> Add for Point<T> {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        Self { x: self.x + rhs.x, y: self.y + rhs.y }
+    }
+}
+
+impl<T: AddAssign + Clone + Debug + Default + PartialEq> AddAssign for Point<T> {
+    fn add_assign(&mut self, rhs: Self) {
+        self.x += rhs.x;
+        self.y += rhs.y;
+    }
+}
+
+impl<T: Neg<Output = T> + Clone + Debug + Default + PartialEq> Neg for Point<T> {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self { x: -self.x, y: -self.y }
+    }
+}
+
+impl<T: Sub<Output = T> + Clone + Debug + Default + PartialEq> Sub for Point<T> {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self {
+        Self { x: self.x - rhs.x, y: self.y - rhs.y }
     }
 }
 
@@ -221,7 +240,7 @@ impl<T: Clone + Debug + Default + PartialEq + Display> Display for Point<T> {
 }
 
 /// A two-dimensional size with width and height in a given unit.
-#[derive(Add, Clone, Copy, Default, Deserialize, Div, Hash, Neg, PartialEq, Refineable, Serialize, Sub)]
+#[derive(Clone, Copy, Default, Deserialize, Hash, PartialEq, Refineable, Serialize)]
 #[refineable(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub struct Size<T: Clone + Debug + Default + PartialEq> {
@@ -307,6 +326,34 @@ where
             width: if self.width >= other.width { other.width.clone() } else { self.width.clone() },
             height: if self.height >= other.height { other.height.clone() } else { self.height.clone() },
         }
+    }
+}
+
+impl<T: Add<Output = T> + Clone + Debug + Default + PartialEq> Add for Size<T> {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        Self { width: self.width + rhs.width, height: self.height + rhs.height }
+    }
+}
+
+impl<T: Sub<Output = T> + Clone + Debug + Default + PartialEq> Sub for Size<T> {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self {
+        Self { width: self.width - rhs.width, height: self.height - rhs.height }
+    }
+}
+
+impl<T, S> Div<S> for Size<T>
+where
+    T: Div<S, Output = T> + Clone + Debug + Default + PartialEq,
+    S: Clone,
+{
+    type Output = Self;
+
+    fn div(self, rhs: S) -> Self {
+        Self { width: self.width / rhs.clone(), height: self.height / rhs }
     }
 }
 
@@ -1010,9 +1057,7 @@ impl From<Pixels> for Corners<Pixels> {
 }
 
 /// Represents an angle in Radians.
-#[derive(
-    Clone, Copy, Default, Add, AddAssign, Sub, SubAssign, Neg, Div, DivAssign, PartialEq, Serialize, Deserialize, Debug,
-)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
 #[repr(transparent)]
 pub(crate) struct Radians(pub(crate) f32);
 
@@ -1022,9 +1067,7 @@ pub(crate) const fn radians(value: f32) -> Radians {
 }
 
 /// A type representing a percentage value.
-#[derive(
-    Clone, Copy, Default, Add, AddAssign, Sub, SubAssign, Neg, Div, DivAssign, PartialEq, Serialize, Deserialize, Debug,
-)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
 #[repr(transparent)]
 struct Percentage(f32);
 
@@ -1034,10 +1077,13 @@ impl From<Percentage> for Radians {
     }
 }
 
+newtype_ops!(Pixels: Add, Sub, AddAssign, SubAssign, Neg, Div<f32>);
+newtype_ops!(ScaledPixels: Add, Sub);
+newtype_ops!(Rems: Neg);
+newtype_ops!(DevicePixels: Add, Sub, AddAssign);
+
 /// Logical pixels, the base UI unit; `f32` for sub-pixel precision.
-#[derive(
-    Clone, Copy, Default, Add, AddAssign, Sub, SubAssign, Neg, Div, DivAssign, PartialEq, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[repr(transparent)]
 pub struct Pixels(pub(crate) f32);
 
@@ -1269,23 +1315,7 @@ impl From<usize> for Pixels {
 }
 
 /// Physical pixels on the display, unaffected by the scale factor.
-#[derive(
-    Add,
-    AddAssign,
-    Clone,
-    Copy,
-    Default,
-    Div,
-    Eq,
-    Hash,
-    Ord,
-    PartialEq,
-    PartialOrd,
-    Sub,
-    SubAssign,
-    Serialize,
-    Deserialize,
-)]
+#[derive(Clone, Copy, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[repr(transparent)]
 pub struct DevicePixels(pub i32);
 
@@ -1350,7 +1380,7 @@ impl From<usize> for DevicePixels {
 }
 
 /// Pixels multiplied by the device's scale factor.
-#[derive(Clone, Copy, Default, Add, AddAssign, Sub, SubAssign, Div, DivAssign, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 #[repr(transparent)]
 pub struct ScaledPixels(pub f32);
 
@@ -1479,7 +1509,7 @@ impl MulAssign<f32> for ScaledPixels {
 }
 
 /// A length in rems, relative to the window's font size set with [`Window::set_rem_size`](crate::Window::set_rem_size).
-#[derive(Clone, Copy, Default, Add, Sub, Mul, Div, Neg, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub struct Rems(pub f32);
 
 impl Rems {
@@ -1530,12 +1560,23 @@ impl TryFrom<&'_ str> for Rems {
 }
 
 /// An absolute length in pixels or rems.
-#[derive(Clone, Copy, Neg, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum AbsoluteLength {
     /// A length in pixels.
     Pixels(Pixels),
     /// A length in rems.
     Rems(Rems),
+}
+
+impl Neg for AbsoluteLength {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        match self {
+            Self::Pixels(pixels) => Self::Pixels(-pixels),
+            Self::Rems(rems) => Self::Rems(-rems),
+        }
+    }
 }
 
 impl AbsoluteLength {
@@ -1641,12 +1682,23 @@ impl Serialize for AbsoluteLength {
 }
 
 /// A non-auto length: pixels, rems, or a fraction of the parent.
-#[derive(Clone, Copy, Neg, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum DefiniteLength {
     /// An absolute length specified in pixels or rems.
     Absolute(AbsoluteLength),
     /// A relative length specified as a fraction of the parent's size, between 0 and 1.
     Fraction(f32),
+}
+
+impl Neg for DefiniteLength {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        match self {
+            Self::Absolute(length) => Self::Absolute(-length),
+            Self::Fraction(fraction) => Self::Fraction(-fraction),
+        }
+    }
 }
 
 impl DefiniteLength {
@@ -2509,5 +2561,50 @@ mod tests {
         assert_eq!(length_in_pixels.to_pixels(base_size, rem_size), Pixels::from(42.0));
         assert_eq!(length_in_rems.to_pixels(base_size, rem_size), Pixels::from(32.0));
         assert_eq!(length_as_fraction.to_pixels(base_size, rem_size), Pixels::from(50.0));
+    }
+
+    #[test]
+    fn newtype_ops() {
+        let mut pixels = px(3.0) + px(2.0) - px(1.0);
+        pixels += px(4.0);
+        pixels -= px(2.0);
+        assert_eq!(pixels, px(6.0));
+        assert_eq!(-pixels, px(-6.0));
+        assert_eq!(pixels / 2.0, px(3.0));
+
+        assert_eq!(ScaledPixels(3.0) + ScaledPixels(1.0) - ScaledPixels(2.0), ScaledPixels(2.0));
+        assert_eq!(-rems(1.5), rems(-1.5));
+
+        let mut device = DevicePixels(3) + DevicePixels(2) - DevicePixels(1);
+        device += DevicePixels(4);
+        assert_eq!(device, DevicePixels(8));
+    }
+
+    #[test]
+    fn point_ops() {
+        let mut p = point(px(1.0), px(2.0)) + point(px(3.0), px(4.0));
+        assert_eq!(p, point(px(4.0), px(6.0)));
+        p += point(px(1.0), px(1.0));
+        assert_eq!(p - point(px(5.0), px(5.0)), point(px(0.0), px(2.0)));
+        assert_eq!(-p, point(px(-5.0), px(-7.0)));
+    }
+
+    #[test]
+    fn size_ops() {
+        let s: Size<Pixels> = size(px(4.0), px(6.0));
+        assert_eq!(s + size(px(1.0), px(2.0)), size(px(5.0), px(8.0)));
+        assert_eq!(s - size(px(1.0), px(2.0)), size(px(3.0), px(4.0)));
+        assert_eq!(s / 2.0, size(px(2.0), px(3.0)));
+    }
+
+    #[test]
+    fn length_neg() {
+        assert!(matches!(-AbsoluteLength::Pixels(px(2.0)), AbsoluteLength::Pixels(p) if p == px(-2.0)));
+        assert!(matches!(-AbsoluteLength::Rems(rems(2.0)), AbsoluteLength::Rems(r) if r == rems(-2.0)));
+        assert!(matches!(-DefiniteLength::Fraction(0.5), DefiniteLength::Fraction(f) if f == -0.5));
+        assert!(matches!(
+            -DefiniteLength::Absolute(AbsoluteLength::Pixels(px(1.0))),
+            DefiniteLength::Absolute(AbsoluteLength::Pixels(p)) if p == px(-1.0)
+        ));
     }
 }

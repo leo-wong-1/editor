@@ -1,8 +1,8 @@
+use std::ops::Deref;
+use std::ops::DerefMut;
 use std::ops::Range;
 use std::sync::Arc;
 
-use derive_more::Deref;
-use derive_more::DerefMut;
 use smallvec::SmallVec;
 
 // lint: expect(module_cycle)
@@ -55,14 +55,26 @@ pub(crate) struct DecorationRun {
 }
 
 /// A line of text that has been shaped and decorated.
-#[derive(Clone, Default, Debug, Deref, DerefMut)]
+#[derive(Clone, Default, Debug)]
 pub struct ShapedLine {
-    #[deref]
-    #[deref_mut]
     pub(crate) layout: Arc<LineLayout>,
     /// The text that was shaped for this line.
     pub text: SharedString,
     pub(crate) decoration_runs: SmallVec<[DecorationRun; 32]>,
+}
+
+impl Deref for ShapedLine {
+    type Target = Arc<LineLayout>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.layout
+    }
+}
+
+impl DerefMut for ShapedLine {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.layout
+    }
 }
 
 impl ShapedLine {
@@ -224,14 +236,26 @@ impl ShapedLine {
 }
 
 /// A line of text that has been shaped, decorated, and wrapped by the text layout system.
-#[derive(Default, Debug, Deref, DerefMut)]
+#[derive(Default, Debug)]
 pub(crate) struct WrappedLine {
-    #[deref]
-    #[deref_mut]
     pub(crate) layout: Arc<WrappedLineLayout>,
     /// The text that was shaped for this line.
     pub(crate) text: SharedString,
     pub(crate) decoration_runs: Vec<DecorationRun>,
+}
+
+impl Deref for WrappedLine {
+    type Target = Arc<WrappedLineLayout>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.layout
+    }
+}
+
+impl DerefMut for WrappedLine {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.layout
+    }
 }
 
 impl WrappedLine {

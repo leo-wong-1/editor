@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 use std::hash::Hash;
+use std::ops::Deref;
 
-use derive_more::Deref;
 use smallvec::SmallVec;
 
 use super::ContentMask;
@@ -75,17 +75,24 @@ impl HitboxId {
 
 /// A rectangular region that potentially blocks hitboxes inserted prior.
 /// See [Window::insert_hitbox] for more details.
-#[derive(Clone, Debug, Deref)]
+#[derive(Clone, Debug)]
 pub struct Hitbox {
     /// A unique identifier for the hitbox.
     pub id: HitboxId,
     /// The bounds of the hitbox.
-    #[deref]
     pub bounds: Bounds<Pixels>,
     /// The content mask when the hitbox was inserted.
     pub(crate) content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub(crate) behavior: HitboxBehavior,
+}
+
+impl Deref for Hitbox {
+    type Target = Bounds<Pixels>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.bounds
+    }
 }
 
 impl Hitbox {

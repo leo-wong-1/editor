@@ -1,10 +1,10 @@
+use std::ops::Deref;
+use std::ops::DerefMut;
 use std::rc::Rc;
 use std::rc::Weak;
 
 use anyhow::Context as _;
 use anyhow::bail;
-use derive_more::Deref;
-use derive_more::DerefMut;
 
 use super::Context;
 use super::WeakEntity;
@@ -228,13 +228,25 @@ impl AppContext for AsyncApp {
 
 /// A cloneable, owned handle to the application context,
 /// composed with the window associated with the current task.
-#[derive(Clone, Deref, DerefMut)]
+#[derive(Clone)]
 pub struct AsyncWindowContext {
-    #[deref]
-    #[deref_mut]
     app: AsyncApp,
     // lint: expect(module_cycle)
     window: AnyWindowHandle,
+}
+
+impl Deref for AsyncWindowContext {
+    type Target = AsyncApp;
+
+    fn deref(&self) -> &Self::Target {
+        &self.app
+    }
+}
+
+impl DerefMut for AsyncWindowContext {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.app
+    }
 }
 
 impl AsyncWindowContext {

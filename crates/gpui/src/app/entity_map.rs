@@ -20,8 +20,6 @@ use std::thread::panicking;
 
 use anyhow::Context as _;
 use anyhow::Result;
-use derive_more::Deref;
-use derive_more::DerefMut;
 use parking_lot::RwLock;
 use parking_lot::RwLockUpgradableReadGuard;
 use rustc_hash::FxHashSet;
@@ -267,8 +265,21 @@ impl Drop for LeaseInner {
     }
 }
 
-#[derive(Deref, DerefMut)]
 pub(crate) struct Slot<T>(Entity<T>);
+
+impl<T> ops::Deref for Slot<T> {
+    type Target = Entity<T>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T> ops::DerefMut for Slot<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
 
 /// A dynamically typed reference to a entity, which can be downcast into a `Entity<T>`.
 pub struct AnyEntity {
@@ -378,12 +389,23 @@ impl fmt::Debug for AnyEntity {
 
 /// A strong, well-typed reference to a struct which is managed
 /// by GPUI.
-#[derive(Deref, DerefMut)]
 pub struct Entity<T> {
-    #[deref]
-    #[deref_mut]
     any_entity: AnyEntity,
     entity_type: PhantomData<fn(T) -> T>,
+}
+
+impl<T> ops::Deref for Entity<T> {
+    type Target = AnyEntity;
+
+    fn deref(&self) -> &Self::Target {
+        &self.any_entity
+    }
+}
+
+impl<T> ops::DerefMut for Entity<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.any_entity
+    }
 }
 
 impl<T: 'static> Entity<T> {
@@ -606,12 +628,23 @@ impl PartialOrd for AnyWeakEntity {
 }
 
 /// A weak reference to a entity of the given type.
-#[derive(Deref, DerefMut)]
 pub struct WeakEntity<T> {
-    #[deref]
-    #[deref_mut]
     any_entity: AnyWeakEntity,
     entity_type: PhantomData<fn(T) -> T>,
+}
+
+impl<T> ops::Deref for WeakEntity<T> {
+    type Target = AnyWeakEntity;
+
+    fn deref(&self) -> &Self::Target {
+        &self.any_entity
+    }
+}
+
+impl<T> ops::DerefMut for WeakEntity<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.any_entity
+    }
 }
 
 impl<T> fmt::Debug for WeakEntity<T> {

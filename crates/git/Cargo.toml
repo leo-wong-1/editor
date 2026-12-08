@@ -11,7 +11,6 @@ path = "src/git.rs"
 anyhow.workspace = true
 async-channel.workspace = true
 async_macos.workspace = true
-derive_more.workspace = true
 file_content.workspace = true
 futures.workspace = true
 gpui.workspace = true

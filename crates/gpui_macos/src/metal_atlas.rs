@@ -1,10 +1,10 @@
 use std::borrow::Cow;
+use std::ops::Deref;
+use std::ops::DerefMut;
 use std::ptr::NonNull;
 
 use anyhow::Context as _;
 use anyhow::Result;
-use derive_more::Deref;
-use derive_more::DerefMut;
 use etagere::BucketedAtlasAllocator;
 use gpui::AtlasBackend;
 use gpui::AtlasKey;
@@ -273,8 +273,21 @@ fn point_from_etagere(value: etagere::Point) -> Point<DevicePixels> {
     Point { x: DevicePixels::from(value.x), y: DevicePixels::from(value.y) }
 }
 
-#[derive(Deref, DerefMut)]
 struct AssertSend<T>(T);
+
+impl<T> Deref for AssertSend<T> {
+    type Target = T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<T> DerefMut for AssertSend<T> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
 
 unsafe impl<T> Send for AssertSend<T> {}
 
