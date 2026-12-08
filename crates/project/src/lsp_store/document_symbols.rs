@@ -9,7 +9,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferSnapshot;
 use language::OutlineItem;
@@ -89,16 +88,18 @@ impl LspStore {
                     servers_to_query = Some(missing_servers);
                 } else {
                     let snapshot = buffer.read(cx).snapshot();
-                    return Task::ready(
-                        cached
+                    return Task::ready({
+                        let mut symbols = cached
                             .symbols
                             .values()
                             .flatten()
-                            .unique()
+                            .collect::<FxHashSet<_>>()
+                            .into_iter()
                             .cloned()
-                            .sorted_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot))
-                            .collect(),
-                    );
+                            .collect::<Vec<_>>();
+                        symbols.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                        symbols
+                    });
                 }
             }
             if let Some(document_symbols) = &lsp_data.document_symbols
@@ -181,14 +182,18 @@ impl LspStore {
                                     doc_symbols.fetched_servers = queried_servers;
                                 }
                             }
-                            doc_symbols
-                                .symbols
-                                .values()
-                                .flatten()
-                                .unique()
-                                .cloned()
-                                .sorted_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot))
-                                .collect()
+                            {
+                                let mut symbols = doc_symbols
+                                    .symbols
+                                    .values()
+                                    .flatten()
+                                    .collect::<FxHashSet<_>>()
+                                    .into_iter()
+                                    .cloned()
+                                    .collect::<Vec<_>>();
+                                symbols.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                                symbols
+                            }
                         })
                         .map_err(Arc::new)
                 }

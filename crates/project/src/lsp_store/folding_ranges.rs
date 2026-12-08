@@ -8,7 +8,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
-use itertools::Itertools as _;
 use language::Buffer;
 use lsp::LanguageServerId;
 use rustc_hash::FxHashMap;
@@ -82,15 +81,11 @@ impl LspStore {
                     servers_to_query = Some(missing_servers);
                 } else {
                     let snapshot = buffer.read(cx).snapshot();
-                    return Task::ready(
-                        cached
-                            .ranges
-                            .values()
-                            .flatten()
-                            .cloned()
-                            .sorted_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot))
-                            .collect(),
-                    );
+                    return Task::ready({
+                        let mut ranges = cached.ranges.values().flatten().cloned().collect::<Vec<_>>();
+                        ranges.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                        ranges
+                    });
                 }
             }
             if let Some(folding_ranges) = &lsp_data.folding_ranges
@@ -157,13 +152,11 @@ impl LspStore {
                                 }
                             }
                             let snapshot = buffer.read(cx).snapshot();
-                            folding
-                                .ranges
-                                .values()
-                                .flatten()
-                                .cloned()
-                                .sorted_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot))
-                                .collect()
+                            {
+                                let mut ranges = folding.ranges.values().flatten().cloned().collect::<Vec<_>>();
+                                ranges.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                                ranges
+                            }
                         })
                         .map_err(Arc::new)
                 }

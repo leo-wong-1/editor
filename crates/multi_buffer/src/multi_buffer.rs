@@ -1,7 +1,6 @@
 use std::hash::Hash;
 use std::hash::Hasher;
 
-use itertools::Itertools as _;
 use text::OffsetRangeExt as _;
 
 mod anchor;
@@ -1652,17 +1651,17 @@ impl MultiBufferSnapshot {
         let query_range = range.start.to_point(self)..range.end.to_point(self);
         self.lift_buffer_metadata(query_range.clone(), move |buffer, buffer_range| {
             let diff = self.diff_state(buffer.buffer_id())?;
-            let iter = if let Some(main_buffer) = &diff.main_buffer {
+            let iter: Box<dyn Iterator<Item = _>> = if let Some(main_buffer) = &diff.main_buffer {
                 let buffer_start = buffer.point_to_offset(buffer_range.start);
                 let buffer_end = buffer.point_to_offset(buffer_range.end);
-                itertools::Either::Left(
+                Box::new(
                     diff.hunks_intersecting_base_text_range(buffer_start..buffer_end, main_buffer)
                         .map(move |hunk| (hunk, buffer, true)),
                 )
             } else {
                 let buffer_start = buffer.anchor_before(buffer_range.start);
                 let buffer_end = buffer.anchor_after(buffer_range.end);
-                itertools::Either::Right(
+                Box::new(
                     diff.hunks_intersecting_range(buffer_start..buffer_end, buffer)
                         .map(move |hunk| (hunk, buffer, false)),
                 )
@@ -1788,14 +1787,14 @@ impl MultiBufferSnapshot {
         let mut cursor = self.excerpts.cursor::<ExcerptSummary>(());
         'anchors: while let Some(anchor) = anchors.peek() {
             let buffer_id = anchor.buffer_id;
-            let mut same_buffer_anchors = anchors.peeking_take_while(|a| a.buffer_id == buffer_id);
+            let same_buffer = |a: &text::Anchor| a.buffer_id == buffer_id;
 
             let Some(buffer) = self.buffers.get(&buffer_id) else {
-                result.extend(same_buffer_anchors.map(|_| None));
+                result.extend(iter::from_fn(|| anchors.next_if(same_buffer)).map(|_| None));
                 continue;
             };
             let path = &buffer.path_key;
-            let Some(mut next) = same_buffer_anchors.next() else {
+            let Some(mut next) = anchors.next_if(same_buffer) else {
                 continue 'anchors;
             };
             cursor.seek_forward(path, Bias::Left);
@@ -1810,7 +1809,7 @@ impl MultiBufferSnapshot {
                     if excerpt.range.context.start.cmp(&next, buffer_snapshot).is_gt() {
                         // so we skip it and try the next anchor
                         result.push(None);
-                        let Some(anchor) = same_buffer_anchors.next() else {
+                        let Some(anchor) = anchors.next_if(same_buffer) else {
                             continue 'anchors;
                         };
                         next = anchor;
@@ -1819,11 +1818,14 @@ impl MultiBufferSnapshot {
                         // record it and all following anchors that are within
                         result.push(Some(Anchor::in_buffer(excerpt.path_key_index, next)));
                         result.extend(
-                            same_buffer_anchors
-                                .peeking_take_while(|a| excerpt.range.context.end.cmp(a, buffer_snapshot).is_ge())
-                                .map(|a| Some(Anchor::in_buffer(excerpt.path_key_index, a))),
+                            iter::from_fn(|| {
+                                anchors.next_if(|a| {
+                                    same_buffer(a) && excerpt.range.context.end.cmp(a, buffer_snapshot).is_ge()
+                                })
+                            })
+                            .map(|a| Some(Anchor::in_buffer(excerpt.path_key_index, a))),
                         );
-                        let Some(anchor) = same_buffer_anchors.next() else {
+                        let Some(anchor) = anchors.next_if(same_buffer) else {
                             continue 'anchors;
                         };
                         next = anchor;
@@ -1836,7 +1838,7 @@ impl MultiBufferSnapshot {
             }
             // account for `next`
             result.push(None);
-            result.extend(same_buffer_anchors.map(|_| None));
+            result.extend(iter::from_fn(|| anchors.next_if(same_buffer)).map(|_| None));
         }
 
         result

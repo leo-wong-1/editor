@@ -24,7 +24,6 @@ use derive_more::Deref;
 use derive_more::FromStr;
 use derive_more::Sub;
 pub use font_features::FontFeatures;
-use itertools::Itertools as _;
 pub(crate) use line::DecorationRun;
 pub use line::ShapedLine;
 pub(crate) use line::WrappedLine;
@@ -159,7 +158,7 @@ impl TextSystem {
         panic!(
             "failed to resolve font '{}' or any of the fallbacks: {}",
             font.family,
-            self.fallback_font_stack.iter().map(|fallback| &fallback.family).join(", ")
+            self.fallback_font_stack.iter().map(|fallback| fallback.family.as_ref()).collect::<Vec<&str>>().join(", ")
         );
     }
 

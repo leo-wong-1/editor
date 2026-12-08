@@ -11,7 +11,6 @@ use futures::future::join_all;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Task;
-use itertools::Itertools as _;
 use language::ContextProvider;
 use language::FoundRunnable;
 use language::LspAdapter;
@@ -228,7 +227,7 @@ impl ContextProvider for TypeScriptContextProvider {
 fn replace_test_name_parameters(test_name: &str) -> String {
     static PATTERN: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(\$([A-Za-z0-9_\.]+|[\#])|%[psdifjo#\$%])").expect("valid regex"));
-    PATTERN.split(test_name).map(regex::escape).join("(.+?)")
+    PATTERN.split(test_name).map(regex::escape).collect::<Vec<_>>().join("(.+?)")
 }
 
 /// Settings for TypeScript, TSX and JavaScript.

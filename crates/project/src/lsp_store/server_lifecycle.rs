@@ -25,7 +25,6 @@ use gpui::PromptLevel;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
-use itertools::Itertools as _;
 use language::BinaryStatus;
 use language::Buffer;
 use language::CachedLspAdapter;
@@ -1005,7 +1004,7 @@ impl LspStore {
         let mut messages_to_report = Vec::new();
         let (new_tree, to_stop) = {
             let mut rebase = local.lsp_tree.rebase();
-            let buffers = buffer_store
+            let mut buffers = buffer_store
                 .read(cx)
                 .buffers()
                 .filter_map(|buffer| {
@@ -1017,7 +1016,8 @@ impl LspStore {
                     let language = raw_buffer.language().cloned()?;
                     Some((file, language, raw_buffer.buffer_id()))
                 })
-                .sorted_by_key(|(file, _, _)| Reverse(file.worktree.read(cx).is_visible()));
+                .collect::<Vec<_>>();
+            buffers.sort_by_key(|(file, _, _)| Reverse(file.worktree.read(cx).is_visible()));
             for (file, language, buffer_id) in buffers {
                 let worktree_id = file.worktree_id(cx);
                 let Some(worktree) = local.worktree_store.read(cx).worktree_for_id(worktree_id, cx) else {

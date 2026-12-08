@@ -7,7 +7,6 @@ use gpui::AppContext as _;
 use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
-use itertools::Itertools as _;
 use path::PathWithPosition;
 use path::normalize_lexically;
 use path::rel_path::RelPath;
@@ -67,17 +66,14 @@ pub fn resolve_open_target(
     let mut potential_paths = Vec::new();
     let original_path = PathWithPosition::from_path(PathBuf::from(maybe_path));
     let path_with_position = PathWithPosition::parse_str(maybe_path);
-    let worktree_candidates = workspace
-        .read(cx)
-        .worktrees(cx)
-        .sorted_by_key(|worktree| {
-            let worktree_root = worktree.read(cx).abs_path();
-            match cwd.and_then(|cwd| worktree_root.strip_prefix(cwd).ok()) {
-                Some(cwd_child) => cwd_child.components().count(),
-                None => usize::MAX,
-            }
-        })
-        .collect::<Vec<_>>();
+    let mut worktree_candidates = workspace.read(cx).worktrees(cx).collect::<Vec<_>>();
+    worktree_candidates.sort_by_key(|worktree| {
+        let worktree_root = worktree.read(cx).abs_path();
+        match cwd.and_then(|cwd| worktree_root.strip_prefix(cwd).ok()) {
+            Some(cwd_child) => cwd_child.components().count(),
+            None => usize::MAX,
+        }
+    });
 
     let prefixes_to_strip: &[&str] = match matching {
         PathMatching::Heuristic => &["a", "b", "."],

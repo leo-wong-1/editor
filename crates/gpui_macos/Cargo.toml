@@ -21,7 +21,6 @@ etagere.workspace = true
 futures.workspace = true
 gpui.workspace = true
 image.workspace = true
-itertools.workspace = true
 log.workspace = true
 objc2 = "0.6.5"
 objc2-app-kit = {

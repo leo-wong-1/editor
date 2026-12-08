@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::cmp::min;
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::iter;
 use std::ops::Range;
@@ -42,8 +43,6 @@ use gpui::div;
 use gpui::px;
 use gpui::rems;
 use gpui::uniform_list;
-use itertools::Either;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::CodeLabel;
 use language::LanguageName;
@@ -349,7 +348,10 @@ impl CompletionsMenu {
             .iter()
             .enumerate()
             .map(|(id, completion)| StringMatchCandidate::new(id, completion.filter_text()))
-            .into_group_map_by(|candidate| completions[candidate.id].match_start)
+            .fold(HashMap::<_, Vec<_>>::new(), |mut groups, candidate| {
+                groups.entry(completions[candidate.id].match_start).or_default().push(candidate);
+                groups
+            })
             .into_iter()
             .collect();
         let label_match_state = LabelMatchState::new(&completions);
@@ -699,7 +701,7 @@ impl CompletionsMenu {
         let mut markdown_cache = self.markdown_cache.borrow_mut();
 
         let mut has_completion_match_cache_entry = false;
-        let mut matching_entry = markdown_cache.iter().find_position(|(key, _)| match key {
+        let mut matching_entry = markdown_cache.iter().enumerate().find(|(_, (key, _))| match key {
             MarkdownCacheKey::ForCandidate { candidate_id: id } => *id == candidate_id,
             MarkdownCacheKey::ForCompletionMatch { .. } => {
                 has_completion_match_cache_entry = true;
@@ -709,14 +711,14 @@ impl CompletionsMenu {
 
         if has_completion_match_cache_entry && matching_entry.is_none() {
             if let Some(source) = source {
-                matching_entry = markdown_cache.iter().find_position(|(key, _)| {
+                matching_entry = markdown_cache.iter().enumerate().find(|(_, (key, _))| {
                     matches!(key, MarkdownCacheKey::ForCompletionMatch { markdown_source, .. }
                                 if markdown_source == source)
                 });
             } else {
                 // Reuse docs when new_text matches to reduce flicker while typing; resolution corrects any wrong guess.
                 let completion = &completions[candidate_id];
-                matching_entry = markdown_cache.iter().find_position(|(key, _)| {
+                matching_entry = markdown_cache.iter().enumerate().find(|(_, (key, _))| {
                     matches!(key, MarkdownCacheKey::ForCompletionMatch { new_text, .. }
                                 if new_text == &completion.new_text)
                 });
@@ -1139,7 +1141,7 @@ impl CompletionsMenu {
                     };
                     (*query_start, query_for_batch)
                 })
-                .collect_vec();
+                .collect::<Vec<_>>();
 
             let mut filter_match_results = vec![];
             let mut label_match_results = iter::repeat_n(None, label_match_candidates.len()).collect::<Box<[_]>>();
@@ -1168,7 +1170,7 @@ impl CompletionsMenu {
                         let label_candidate = label_match_candidates.get(filter_match.candidate_id)?;
                         (filter_match.string != label_candidate.string).then_some(label_candidate)
                     })
-                    .collect_vec();
+                    .collect::<Vec<_>>();
                 if matching_label_candidates.is_empty() {
                     filter_match_results.extend(filter_matches);
                     continue;
@@ -1788,23 +1790,23 @@ fn expanded_and_wrapped_usize_range(
     let start_wraps = range.start < additional_before;
     let end_wraps = wrap_length < range.end + additional_after;
     if start_wraps && end_wraps {
-        Either::Left(0..wrap_length)
+        (0..wrap_length).chain(0..0)
     } else if start_wraps {
         let wrapped_start = (range.start + wrap_length).saturating_sub(additional_before);
         if wrapped_start <= range.end {
-            Either::Left(0..wrap_length)
+            (0..wrap_length).chain(0..0)
         } else {
-            Either::Right((0..range.end + additional_after).chain(wrapped_start..wrap_length))
+            (0..range.end + additional_after).chain(wrapped_start..wrap_length)
         }
     } else if end_wraps {
         let wrapped_end = range.end + additional_after - wrap_length;
         if range.start <= wrapped_end {
-            Either::Left(0..wrap_length)
+            (0..wrap_length).chain(0..0)
         } else {
-            Either::Right((0..wrapped_end).chain(range.start - additional_before..wrap_length))
+            (0..wrapped_end).chain(range.start - additional_before..wrap_length)
         }
     } else {
-        Either::Left((range.start - additional_before)..(range.end + additional_after))
+        ((range.start - additional_before)..(range.end + additional_after)).chain(0..0)
     }
 }
 

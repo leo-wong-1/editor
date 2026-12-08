@@ -45,7 +45,6 @@ use super::EditorEvent;
 use super::Entity;
 use super::InsertTextFormat;
 use super::InsertTextMode;
-use super::Itertools as _;
 use super::LanguageServerId;
 use super::LinkedEdits;
 use super::LspAction;
@@ -871,14 +870,14 @@ fn snippet_completions(
                         ((snippet_ix, prefix_ix), prefix, word_count)
                     })
                 })
-                .collect_vec();
+                .collect::<Vec<_>>();
             sorted_snippet_candidates.sort_unstable_by_key(|(_, _, word_count)| Reverse(*word_count));
 
             // Each prefix may be matched multiple times; the completion menu must filter out duplicates.
 
             let buffer_windows = snippet_candidate_suffixes(&max_buffer_window, &is_word_char)
                 .take(sorted_snippet_candidates.first().map_or_default(|(_, _, word_count)| *word_count))
-                .collect_vec();
+                .collect::<Vec<_>>();
 
             // Each match also remembers how many characters from the buffer it consumed
             let mut matches: Vec<(StringMatch, usize)> = vec![];
@@ -904,7 +903,7 @@ fn snippet_completions(
                     .enumerate() // index in `sorted_snippet_candidates`
                     // First char must match
                     .filter(|(_ix, prefix)| {
-                        itertools::equal(
+                        Iterator::eq(
                             prefix.chars().next().into_iter().flat_map(char::to_lowercase),
                             buffer_window.chars().next().into_iter().flat_map(char::to_lowercase),
                         )

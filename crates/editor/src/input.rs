@@ -46,7 +46,6 @@ use super::HighlightStyle;
 use super::IndentKind;
 use super::IndentSize;
 use super::InsertSnippet;
-use super::Itertools as _;
 use super::LanguageScope;
 use super::LinkedEdits;
 use super::MultiBufferPoint;
@@ -1255,12 +1254,9 @@ impl Editor {
 
         let snapshot = self.display_snapshot(cx);
         let buffer = snapshot.buffer_snapshot();
-        let selections = self
-            .selections
-            .all::<MultiBufferOffset>(&snapshot)
-            .into_iter()
-            // subtracting the offset requires sorting
-            .sorted_by_key(|i| i.start);
+        let mut selections = self.selections.all::<MultiBufferOffset>(&snapshot);
+        // subtracting the offset requires sorting
+        selections.sort_by_key(|i| i.start);
 
         let full_edits = selections
             .into_iter()
@@ -1660,7 +1656,7 @@ impl Editor {
             .all::<MultiBufferOffset>(&self.display_snapshot(cx))
             .into_iter()
             .map(|selection| selection.range())
-            .collect_vec();
+            .collect::<Vec<_>>();
 
         let snippet = if let Some(snippet_body) = &action.snippet {
             if action.language.is_none() && action.name.is_none() {

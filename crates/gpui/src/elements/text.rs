@@ -5,7 +5,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use itertools::Itertools as _;
 use smallvec::SmallVec;
 
 use crate::App;
@@ -664,7 +663,15 @@ impl TextLayout {
 
     /// The text for this layout.
     pub fn text(&self) -> String {
-        self.0.borrow().as_ref().expect("text layout is measured").lines.iter().map(|s| &s.text).join("\n")
+        self.0
+            .borrow()
+            .as_ref()
+            .expect("text layout is measured")
+            .lines
+            .iter()
+            .map(|s| s.text.as_ref())
+            .collect::<Vec<&str>>()
+            .join("\n")
     }
 }
 

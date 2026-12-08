@@ -7,7 +7,6 @@ use git_ui_core::notifications::show_error_toast;
 use gpui::Context;
 use gpui::PromptLevel;
 use gpui::Window;
-use itertools::Itertools as _;
 use markdown::MarkdownInlineCode;
 use workspace::notifications::DetachAndPromptErr as _;
 
@@ -311,6 +310,7 @@ impl GitPanel {
             .filter_map(|entry| entry.repo_path.as_ref().file_name())
             .map(ToOwned::to_owned)
             .take(5)
+            .collect::<Vec<_>>()
             .join("\n");
         if entries.len() > 5 {
             util::write_str!(details, "\nand {} more…", entries.len() - 5);
@@ -356,6 +356,7 @@ impl GitPanel {
             .iter()
             .map(|entry| entry.repo_path.as_ref().file_name().map_or_default(ToOwned::to_owned))
             .take(5)
+            .collect::<Vec<_>>()
             .join("\n");
 
         if to_delete.len() > 5 {

@@ -1,4 +1,5 @@
 use std::fmt::Debug;
+use std::iter;
 use std::mem;
 use std::ops;
 use std::slice;
@@ -53,7 +54,6 @@ use gpui::point;
 use gpui::px;
 use gpui::relative;
 use gpui::size;
-use itertools::Itertools as _;
 use language::CursorShape as EditorCursorShape;
 use rustc_hash::FxHashMap;
 use terminal::Cell;
@@ -433,8 +433,10 @@ impl TerminalElement {
         let mut match_ix = 0;
 
         // First pass: collect all cells and their backgrounds
-        let linegroups = grid.into_iter().chunk_by(|cell| cell.point().line);
-        for (line_index, (_, line)) in linegroups.into_iter().enumerate() {
+        let mut grid = grid.peekable();
+        let mut line_index = 0;
+        while let Some(line_number) = grid.peek().map(|cell| cell.point().line) {
+            let line = iter::from_fn(|| grid.next_if(|cell| cell.point().line == line_number));
             let display_line = start_line_offset + (line_index as u32).cast_signed();
 
             // Flush any existing batch at line boundaries
@@ -561,6 +563,7 @@ impl TerminalElement {
                 }
                 pending_blanks = 0;
             }
+            line_index += 1;
         }
 
         // Flush any remaining batch
@@ -1185,12 +1188,10 @@ impl Element for TerminalElement {
 
                     TerminalElement::layout_grid(
                         cells
-                            .iter()
-                            .chunk_by(|c| c.point.line)
-                            .into_iter()
+                            .chunk_by(|a, b| a.point.line == b.point.line)
                             .skip(rows_above_viewport)
                             .take(visible_row_count)
-                            .flat_map(|(_, line_cells)| line_cells),
+                            .flatten(),
                         (rows_above_viewport as u32).cast_signed(),
                         &text_style,
                         hover_match.as_ref().map(|hover_match| (link_style, hover_match)),

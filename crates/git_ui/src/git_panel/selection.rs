@@ -4,7 +4,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::ScrollStrategy;
 use gpui::Window;
-use itertools::Itertools as _;
 use project::ProjectPath;
 use project::git_store::Repository;
 use rustc_hash::FxHashSet;
@@ -605,7 +604,8 @@ impl GitPanel {
 
     pub(super) fn change_entries_by_path(&self) -> impl Iterator<Item = &GitStatusEntry> {
         // A grouping can project one changed file into multiple list rows.
-        self.entries.iter().filter_map(GitListEntry::status_entry).unique_by(|entry| entry.repo_path.clone())
+        let mut seen = FxHashSet::default();
+        self.entries.iter().filter_map(GitListEntry::status_entry).filter(move |entry| seen.insert(&entry.repo_path))
     }
 
     pub(super) fn directory_descendants(&self, entry_index: usize) -> Option<&[GitStatusEntry]> {

@@ -1,4 +1,5 @@
 use std::collections::hash_map;
+use std::iter;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +12,6 @@ use gpui::HighlightStyle;
 use gpui::StrikethroughStyle;
 use gpui::Task;
 use gpui::UnderlineStyle;
-use itertools::Itertools as _;
 use language::LanguageName;
 use language::LanguageRegistry;
 use language::language_settings::SemanticTokenColorOverride;
@@ -278,17 +278,17 @@ fn buffer_into_editor_highlights<'a, 'b>(
     interner: &'b mut HighlightStyleInterner,
     theme: &'a SyntaxTheme,
 ) -> impl Iterator<Item = SemanticTokenHighlight> + use<'a, 'b> {
-    multi_buffer_snapshot
+    let mut anchors = multi_buffer_snapshot
         .text_anchors_to_visible_anchors(buffer_tokens.iter().flat_map(|token| [token.range.start, token.range.end]))
-        .into_iter()
-        .tuples::<(_, _)>()
-        .zip(buffer_tokens)
-        .filter_map(move |((multi_buffer_start, multi_buffer_end), token)| {
+        .into_iter();
+    iter::from_fn(move || Some((anchors.next()?, anchors.next()?))).zip(buffer_tokens).filter_map(
+        move |((multi_buffer_start, multi_buffer_end), token)| {
             let range = multi_buffer_start?..multi_buffer_end?;
             let style = convert_token(stylizer, theme, token.token_type, token.token_modifiers)?;
             let style = interner.intern(style);
             Some(SemanticTokenHighlight { range, style, precedence })
-        })
+        },
+    )
 }
 
 fn convert_token(

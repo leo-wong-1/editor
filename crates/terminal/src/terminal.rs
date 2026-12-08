@@ -70,7 +70,6 @@ use gpui::Window;
 use gpui::actions;
 use gpui::black;
 use gpui::px;
-use itertools::Itertools as _;
 use log::trace;
 use mappings::mouse::alt_scroll;
 use mappings::mouse::grid_point;
@@ -713,14 +712,14 @@ impl TerminalError {
             format!(
                 "{} {} ({})",
                 self.program.as_deref().unwrap_or("<system defined shell>"),
-                self.args.as_ref().into_iter().flatten().format(" "),
+                self.args.as_deref().unwrap_or_default().join(" "),
                 title_override
             )
         } else {
             format!(
                 "{} {}",
                 self.program.as_deref().unwrap_or("<system defined shell>"),
-                self.args.as_ref().into_iter().flatten().format(" ")
+                self.args.as_deref().unwrap_or_default().join(" ")
             )
         }
     }

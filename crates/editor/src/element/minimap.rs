@@ -40,7 +40,6 @@ use gpui::point;
 use gpui::px;
 use gpui::quad;
 use gpui::size;
-use itertools::Itertools as _;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferPoint;
 use rustc_hash::FxHashMap;
@@ -377,7 +376,7 @@ impl EditorElement {
                 end: point.row(),
                 color: color.opacity(MinimapMarkerTrack::CURSOR_LINE_OPACITY),
             })
-            .collect_vec();
+            .collect::<Vec<_>>();
         track.quads_for_ranges(cursor_ranges, MinimapMarkerLane::Cursor)
     }
 
@@ -457,11 +456,12 @@ impl EditorElement {
                         }
 
                         if is_singleton {
-                            let diagnostics = snapshot
+                            let mut diagnostics = snapshot
                                 .buffer_snapshot()
                                 .diagnostics_in_range::<Point>(Point::zero()..max_point)
-                                // We want to sort by severity, in order to paint the most severe diagnostics last.
-                                .sorted_by_key(|diagnostic| Reverse(diagnostic.diagnostic.severity));
+                                .collect::<Vec<_>>();
+                            // We want to sort by severity, in order to paint the most severe diagnostics last.
+                            diagnostics.sort_by_key(|diagnostic| Reverse(diagnostic.diagnostic.severity));
 
                             let marker_row_ranges = diagnostics.into_iter().map(|diagnostic| {
                                 let start_display = diagnostic.range.start.to_display_point(&snapshot.display_snapshot);

@@ -20,7 +20,6 @@ use globset::Glob;
 use globset::GlobBuilder;
 use globset::GlobSet;
 use globset::GlobSetBuilder;
-use itertools::Itertools as _;
 use regex::Regex;
 use serde::Deserialize;
 use serde::Serialize;
@@ -91,7 +90,7 @@ impl<T: AsRef<Path>> PathExt for T {
             return None;
         }
 
-        Some(parts.into_iter().join("."))
+        Some(parts.join("."))
     }
 }
 

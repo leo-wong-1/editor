@@ -32,7 +32,6 @@ use gpui::actions;
 use gpui::defer;
 use gpui::div;
 use icons::SvgIcon;
-use itertools::Itertools as _;
 use project::Project;
 use rustc_hash::FxHashMap;
 use task::SpawnInTerminal;
@@ -430,13 +429,10 @@ impl TerminalPanel {
                 .map(move |(index, terminal_view)| (index, pane.clone(), terminal_view))
         };
 
-        self.center
-            .panes()
-            .into_iter()
-            .cloned()
-            .flat_map(pane_terminal_views)
-            .sorted_by_key(|(_, _, terminal_view)| terminal_view.entity_id())
-            .collect()
+        let mut terminal_views =
+            self.center.panes().into_iter().cloned().flat_map(pane_terminal_views).collect::<Vec<_>>();
+        terminal_views.sort_by_key(|(_, _, terminal_view)| terminal_view.entity_id());
+        terminal_views
     }
 
     fn activate_terminal_view(

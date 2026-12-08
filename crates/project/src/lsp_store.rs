@@ -80,7 +80,6 @@ use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::defer;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferRow;
 use language::CachedLspAdapter;
@@ -1047,7 +1046,7 @@ impl LspStore {
             Err(error) => {
                 let error_string = format!("{error:#}");
                 log::error!("Formatting failed: {error_string}");
-                self.last_formatting_failure.replace(error_string.lines().join(" "));
+                self.last_formatting_failure.replace(error_string.lines().collect::<Vec<_>>().join(" "));
             }
         }
     }
@@ -1651,8 +1650,9 @@ impl LspStore {
         let symbol_query = self.definition_symbol_query(buffer, position, cx);
         let buffer = buffer.clone();
         cx.spawn(async move |this, cx| {
-            let definitions: Vec<_> =
-                definitions_task.await.into_iter().flat_map(|(_, definitions)| definitions).dedup().collect();
+            let mut definitions: Vec<_> =
+                definitions_task.await.into_iter().flat_map(|(_, definitions)| definitions).collect();
+            definitions.dedup();
             if definitions.is_empty()
                 && let Some(query) = symbol_query
             {
@@ -1677,7 +1677,10 @@ impl LspStore {
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
         let declarations_task = self.request_multiple_lsp_locally(buffer, &GetDeclarations { position }, cx);
         cx.background_spawn(async move {
-            Ok(Some(declarations_task.await.into_iter().flat_map(|(_, declarations)| declarations).dedup().collect()))
+            let mut declarations: Vec<_> =
+                declarations_task.await.into_iter().flat_map(|(_, declarations)| declarations).collect();
+            declarations.dedup();
+            Ok(Some(declarations))
         })
     }
 
@@ -1689,14 +1692,10 @@ impl LspStore {
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
         let type_definitions_task = self.request_multiple_lsp_locally(buffer, &GetTypeDefinitions { position }, cx);
         cx.background_spawn(async move {
-            Ok(Some(
-                type_definitions_task
-                    .await
-                    .into_iter()
-                    .flat_map(|(_, type_definitions)| type_definitions)
-                    .dedup()
-                    .collect(),
-            ))
+            let mut type_definitions: Vec<_> =
+                type_definitions_task.await.into_iter().flat_map(|(_, type_definitions)| type_definitions).collect();
+            type_definitions.dedup();
+            Ok(Some(type_definitions))
         })
     }
 
@@ -1708,14 +1707,10 @@ impl LspStore {
     ) -> Task<Result<Option<Vec<LocationLink>>>> {
         let implementations_task = self.request_multiple_lsp_locally(buffer, &GetImplementations { position }, cx);
         cx.background_spawn(async move {
-            Ok(Some(
-                implementations_task
-                    .await
-                    .into_iter()
-                    .flat_map(|(_, implementations)| implementations)
-                    .dedup()
-                    .collect(),
-            ))
+            let mut implementations: Vec<_> =
+                implementations_task.await.into_iter().flat_map(|(_, implementations)| implementations).collect();
+            implementations.dedup();
+            Ok(Some(implementations))
         })
     }
 
@@ -1727,7 +1722,10 @@ impl LspStore {
     ) -> Task<Result<Option<Vec<Location>>>> {
         let references_task = self.request_multiple_lsp_locally(buffer, &GetReferences { position }, cx);
         cx.background_spawn(async move {
-            Ok(Some(references_task.await.into_iter().flat_map(|(_, references)| references).dedup().collect()))
+            let mut references: Vec<_> =
+                references_task.await.into_iter().flat_map(|(_, references)| references).collect();
+            references.dedup();
+            Ok(Some(references))
         })
     }
 
@@ -2862,7 +2860,7 @@ async fn populate_labels_for_symbols(
 }
 
 fn collapse_newlines(text: &str, separator: &str) -> String {
-    text.lines().map(str::trim).filter(|line| !line.is_empty()).join(separator)
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(separator)
 }
 
 #[cfg(test)]

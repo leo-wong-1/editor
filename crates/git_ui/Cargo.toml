@@ -27,7 +27,6 @@ git.workspace = true
 git_ui_core.workspace = true
 gpui.workspace = true
 indexmap.workspace = true
-itertools.workspace = true
 language.workspace = true
 log.workspace = true
 lsp.workspace = true

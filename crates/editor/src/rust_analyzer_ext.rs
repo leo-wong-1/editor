@@ -10,7 +10,6 @@ use gpui::AsyncWindowContext;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::Capability;
 use language::Language;
@@ -330,7 +329,11 @@ fn view_title(kind: &str, subject: &str) -> String {
 /// Names of nested outline symbols, outermost first, e.g. `Foo::new`.
 fn symbol_path(symbols: &[OutlineItem<text::Anchor>]) -> String {
     // The last name of `impl Trait for Foo` is the type.
-    symbols.iter().filter_map(|symbol| symbol.name_ranges.last().map(|range| &symbol.text[range.clone()])).join("::")
+    symbols
+        .iter()
+        .filter_map(|symbol| symbol.name_ranges.last().map(|range| &symbol.text[range.clone()]))
+        .collect::<Vec<_>>()
+        .join("::")
 }
 
 async fn open_read_only(

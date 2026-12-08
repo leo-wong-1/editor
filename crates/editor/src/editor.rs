@@ -405,8 +405,6 @@ use indent_guides::ActiveIndentGuidesState;
 use inlays::InlaySplice;
 use inlays::inlay_hints::InlayHintRefreshReason;
 pub use items::MAX_TAB_TITLE_LEN;
-use itertools::Either;
-use itertools::Itertools;
 use language::AutoindentMode;
 use language::BlockCommentConfig;
 use language::BracketPair;
@@ -3575,14 +3573,12 @@ pub fn styled_runs_for_code_label<'a>(
 ) -> impl 'a + Iterator<Item = (Range<usize>, HighlightStyle)> {
     let fade_out = HighlightStyle { fade_out: Some(0.35), ..Default::default() };
 
-    if label.runs.is_empty() {
-        let desc_start = label.filter_range.end;
-        let fade_run = (desc_start < label.text.len()).then_some((desc_start..label.text.len(), fade_out));
-        return Either::Left(fade_run.into_iter());
-    }
+    let desc_start = label.filter_range.end;
+    let fade_run =
+        (label.runs.is_empty() && desc_start < label.text.len()).then_some((desc_start..label.text.len(), fade_out));
 
     let mut prev_end = label.filter_range.end;
-    Either::Right(label.runs.iter().enumerate().flat_map(move |(ix, (range, highlight_id))| {
+    fade_run.into_iter().chain(label.runs.iter().enumerate().flat_map(move |(ix, (range, highlight_id))| {
         let style = if *highlight_id == language::HighlightId::TABSTOP_INSERT_ID {
             HighlightStyle { color: Some(cursor_colors.cursor), ..Default::default() }
         } else if *highlight_id == language::HighlightId::TABSTOP_REPLACE_ID {

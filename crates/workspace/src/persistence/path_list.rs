@@ -4,7 +4,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use itertools::Itertools as _;
 use path::SanitizedPath;
 
 /// Equal when containing the same paths regardless of order; `ordered_paths()` returns
@@ -52,7 +51,9 @@ impl PathList {
 
     /// Get the paths in the original order.
     pub fn ordered_paths(&self) -> impl Iterator<Item = &PathBuf> {
-        self.order.iter().zip(self.paths.iter()).sorted_by_key(|(i, _)| **i).map(|(_, path)| path)
+        let mut paths = self.order.iter().zip(self.paths.iter()).collect::<Vec<_>>();
+        paths.sort_by_key(|(i, _)| **i);
+        paths.into_iter().map(|(_, path)| path)
     }
 }
 

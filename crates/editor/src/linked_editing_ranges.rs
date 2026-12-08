@@ -7,7 +7,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::Buffer;
 use rustc_hash::FxHashMap;
 use sum_tree::Bias;
@@ -114,11 +113,11 @@ pub(super) fn refresh_linked_ranges(editor: &mut Editor, window: &Window, cx: &C
                         let mut insert_sorted_anchor = |key: &Range<Anchor>, value: &Range<Anchor>| {
                             siblings.entry(key.clone()).or_default().push(value.clone());
                         };
-                        for items in edits.into_iter().combinations(2) {
-                            let Ok([first, second]): Result<[_; 2], _> = items.try_into() else { unreachable!() };
-
-                            insert_sorted_anchor(&first, &second);
-                            insert_sorted_anchor(&second, &first);
+                        for (ix, first) in edits.iter().enumerate() {
+                            for second in &edits[ix + 1..] {
+                                insert_sorted_anchor(first, second);
+                                insert_sorted_anchor(second, first);
+                            }
                         }
                         let mut siblings: Vec<(_, _)> = siblings.into_iter().collect();
                         siblings.sort_by(|lhs, rhs| lhs.0.cmp(&rhs.0, &snapshot));
@@ -194,7 +193,7 @@ impl LinkedEdits {
         for (buffer, ranges_edits) in self.0 {
             buffer.update(cx, |buffer, cx| {
                 let snapshot = buffer.snapshot();
-                let edits = ranges_edits
+                let mut edits = ranges_edits
                     .into_iter()
                     .map(|(range, text)| {
                         let mut start = range.start.to_point(&snapshot);
@@ -207,7 +206,8 @@ impl LinkedEdits {
 
                         (start..end, text)
                     })
-                    .sorted_by_key(|(range, _)| range.start);
+                    .collect::<Vec<_>>();
+                edits.sort_by_key(|(range, _)| range.start);
 
                 buffer.edit(edits, None, cx);
             });

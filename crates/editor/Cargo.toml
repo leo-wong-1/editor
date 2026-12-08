@@ -24,7 +24,6 @@ git.workspace = true
 gpui.workspace = true
 icons.workspace = true
 indexmap.workspace = true
-itertools.workspace = true
 language.workspace = true
 linkify.workspace = true
 log.workspace = true

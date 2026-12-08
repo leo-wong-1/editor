@@ -11,7 +11,6 @@ use std::ops::Sub;
 use std::sync::Arc;
 
 use gpui::Pixels;
-use itertools::Either;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferDimension;
 use multi_buffer::MultiBufferOffset;
@@ -1020,11 +1019,12 @@ where
 {
     // Without collapsed content, coalescing in buffer point space is equivalent to coalescing in
     // display point space, so skip the per-selection display-coordinate round trip.
-    if !expand_blocks || !map.has_collapsed_content() {
-        Either::Left(resolve_selections_without_display_round_trip(selections, map))
+    let (without_round_trip, via_round_trip) = if !expand_blocks || !map.has_collapsed_content() {
+        (Some(resolve_selections_without_display_round_trip(selections, map)), None)
     } else {
-        Either::Right(resolve_selections_via_display_round_trip(selections, map))
-    }
+        (None, Some(resolve_selections_via_display_round_trip(selections, map)))
+    };
+    without_round_trip.into_iter().flatten().chain(via_round_trip.into_iter().flatten())
 }
 
 fn resolve_selections_without_display_round_trip<'a, D, I>(

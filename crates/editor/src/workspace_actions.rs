@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use std::path::PathBuf;
@@ -17,7 +18,6 @@ use gpui::Entity;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::Capability;
 use multi_buffer::BufferOffset;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -476,7 +476,10 @@ impl Editor {
                         .to_point(buffer.read(cx)),
                 )
             })
-            .into_group_map();
+            .fold(HashMap::<_, Vec<_>>::new(), |mut groups, (buffer, range)| {
+                groups.entry(buffer).or_default().push(range);
+                groups
+            });
 
         cx.spawn_in(window, async move |_, cx| {
             workspace.update_in(cx, |workspace, window, cx| {

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::iter;
 
 use anyhow::Context as _;
@@ -26,7 +27,6 @@ use super::EXPAND_EXCERPT_LINES;
 use super::Editor;
 use super::EditorEvent;
 use super::EditorMode;
-use super::Either;
 use super::Entity;
 use super::ExpandExcerptDirection;
 use super::ExpandExcerpts;
@@ -50,7 +50,6 @@ use super::HighlightKey;
 use super::HoverLink;
 use super::ItemHandle as _;
 use super::ItemNavHistory;
-use super::Itertools as _;
 use super::LanguageServerId;
 use super::Location;
 use super::LocationLink;
@@ -1227,7 +1226,10 @@ impl Editor {
 
                         !location.contains_inclusive(&selection_point.range())
                     })
-                    .into_group_map()
+                    .fold(HashMap::<_, Vec<_>>::new(), |mut groups, (key, value)| {
+                        groups.entry(key).or_default().push(value);
+                        groups
+                    })
             })?;
             if locations.is_empty() {
                 return anyhow::Ok(Navigated::No);
@@ -1287,13 +1289,14 @@ impl Editor {
             }
 
             workspace.update_in(cx, |workspace, window, cx| {
+                let mut seen = HashSet::new();
                 let target = locations
                     .iter()
                     .flat_map(|(k, v)| iter::repeat(k.clone()).zip(v))
                     .map(|(buffer, location)| buffer.read(cx).text_for_range(location.clone()).collect::<String>())
-                    .filter(|text| !text.contains('\n'))
-                    .unique()
+                    .filter(|text| !text.contains('\n') && seen.insert(text.clone()))
                     .take(3)
+                    .collect::<Vec<_>>()
                     .join(", ");
                 let title = if target.is_empty() { "References".to_owned() } else { format!("References to {target}") };
                 Self::open_locations_in_multibuffer(
@@ -1426,6 +1429,10 @@ impl Editor {
         cx: &mut Context<Editor>,
     ) -> Task<Result<Navigated>> {
         // Separate out url and file links, we can only handle one of them at most or an arbitrary number of locations
+        enum UrlOrFile {
+            Url(String),
+            File(hover_links::ResolvedFileTarget),
+        }
         let mut first_url_or_file = None;
         let definitions: Vec<_> = definitions
             .into_iter()
@@ -1436,11 +1443,11 @@ impl Editor {
                     Some(cx.background_spawn(computation))
                 }
                 HoverLink::Url(url) => {
-                    first_url_or_file = Some(Either::Left(url));
+                    first_url_or_file = Some(UrlOrFile::Url(url));
                     None
                 }
                 HoverLink::File(file_target) => {
-                    first_url_or_file = Some(Either::Right(file_target));
+                    first_url_or_file = Some(UrlOrFile::File(file_target));
                     None
                 }
             })
@@ -1462,7 +1469,10 @@ impl Editor {
                         let buffer = location.buffer.read(cx);
                         (location.buffer, location.range.to_point(buffer))
                     })
-                    .into_group_map()
+                    .fold(HashMap::<_, Vec<_>>::new(), |mut groups, (key, value)| {
+                        groups.entry(key).or_default().push(value);
+                        groups
+                    })
             })?;
             let num_locations = locations.values_mut().map(merge_location_ranges).sum::<usize>();
 
@@ -1475,15 +1485,16 @@ impl Editor {
                 };
                 let title = editor
                     .update_in(cx, |_, _, cx| {
+                        let mut seen = HashSet::new();
                         let target = locations
                             .iter()
                             .flat_map(|(k, v)| iter::repeat(k.clone()).zip(v))
                             .map(|(buffer, location)| {
                                 buffer.read(cx).text_for_range(location.clone()).collect::<String>()
                             })
-                            .filter(|text| !text.contains('\n'))
-                            .unique()
+                            .filter(|text| !text.contains('\n') && seen.insert(text.clone()))
                             .take(3)
+                            .collect::<Vec<_>>()
                             .join(", ");
                         if target.is_empty() { tab_kind.to_owned() } else { format!("{tab_kind} for {target}") }
                     })
@@ -1524,13 +1535,13 @@ impl Editor {
             } else if num_locations == 0 {
                 // If there is one url or file, open it directly
                 match first_url_or_file {
-                    Some(Either::Left(url)) => {
+                    Some(UrlOrFile::Url(url)) => {
                         cx.update(|_window, cx| {
                             cx.open_url(&url);
                         })?;
                         Ok(Navigated::Yes)
                     }
-                    Some(Either::Right(file_target)) => {
+                    Some(UrlOrFile::File(file_target)) => {
                         // TODO(andrew): open as a preview tab like other single-file code navigation
                         let Some(workspace) = workspace else {
                             return Ok(Navigated::No);
@@ -2142,7 +2153,7 @@ fn merge_location_ranges(ranges: &mut Vec<Range<Point>>) -> usize {
         }
     }
     let fits_in_one_excerpt =
-        ranges.iter().tuple_windows().all(|(a, b)| b.start.row - a.end.row <= 2 * EXCERPT_CONTEXT_LINES);
+        ranges.windows(2).all(|pair| pair[1].start.row - pair[0].end.row <= 2 * EXCERPT_CONTEXT_LINES);
     if fits_in_one_excerpt { 1 } else { ranges.len() }
 }
 

@@ -16,7 +16,6 @@ anyhow.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 gpui.workspace = true
-itertools.workspace = true
 language.workspace = true
 lexer.workspace = true
 log.workspace = true

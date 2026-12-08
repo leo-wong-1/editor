@@ -14,7 +14,6 @@ use gpui::Entity;
 use gpui::Pixels;
 use gpui::Task;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::BufferRow;
 use language::BufferSnapshot;
 use language::language_settings::InlayHintKind;
@@ -842,14 +841,15 @@ impl Editor {
                             }
                             let buffer_snapshot = snapshot.buffer_snapshot();
                             let position = target.position.bias_right(buffer_snapshot);
-                            let hint = Self::visible_inlay_hints(editor.display_map.read(cx))
-                                .filter(|hint| {
-                                    hint.position.bias_right(buffer_snapshot).cmp(&position, buffer_snapshot).is_eq()
-                                        && hint.text().chars().eq(text.chars())
-                                        && snapshot.is_inlay_visible(hint.id, hint.position)
-                                })
-                                .exactly_one()
-                                .ok()?;
+                            let mut hints = Self::visible_inlay_hints(editor.display_map.read(cx)).filter(|hint| {
+                                hint.position.bias_right(buffer_snapshot).cmp(&position, buffer_snapshot).is_eq()
+                                    && hint.text().chars().eq(text.chars())
+                                    && snapshot.is_inlay_visible(hint.id, hint.position)
+                            });
+                            let hint = hints.next()?;
+                            if hints.next().is_some() {
+                                return None;
+                            }
                             vec![HintTarget { hint_id: hint.id, position: hint.position, ..*target }]
                         } else {
                             if editor.selections.all_anchors(&snapshot) != selections
@@ -1085,7 +1085,7 @@ impl Editor {
         });
 
         let mut inserted_hint_text: FxHashMap<usize, FxHashMap<String, LanguageServerId>> = FxHashMap::default();
-        let new_hints = new_hints
+        let mut new_hints = new_hints
             .into_iter()
             // Hidden kinds must not claim a dedup slot, or they could suppress a visible
             // identical hint from another server.
@@ -1104,8 +1104,8 @@ impl Editor {
             // Skip already shown hints; `added_hints` is updated after the splice.
             .filter(|(_, hint_id, _, _)| !inlay_hints.added_hints.contains_key(hint_id) && seen_ids.insert(*hint_id))
             .map(|(_, hint_id, hint, _)| (hint_id, hint))
-            .sorted_by(|(_, a), (_, b)| a.position.cmp(&b.position, &buffer_snapshot))
             .collect::<Vec<_>>();
+        new_hints.sort_by(|(_, a), (_, b)| a.position.cmp(&b.position, &buffer_snapshot));
 
         // Re-biased displayed hints go first: at equal positions `InlayMap::splice` places
         // later insertions after earlier ones, so they keep preceding the new hints.

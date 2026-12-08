@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ops::Range;
 
 use futures::FutureExt as _;
@@ -6,7 +7,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::HighlightStyle;
 use gpui::Task;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::LanguageAwareStyling;
 use language::OutlineItem;
@@ -63,6 +63,7 @@ impl Editor {
             return;
         };
 
+        let mut seen = HashSet::new();
         let buffers_to_query = self
             .visible_buffers(cx)
             .into_iter()
@@ -71,7 +72,7 @@ impl Editor {
                 let id = buffer.read(cx).buffer_id();
                 (for_buffer.is_none_or(|target| target == id) && lsp_symbols_enabled(buffer.read(cx))).then_some(buffer)
             })
-            .unique_by(|buffer| buffer.read(cx).buffer_id())
+            .filter(|buffer| seen.insert(buffer.read(cx).buffer_id()))
             .collect::<Vec<_>>();
 
         let mut symbols_altered = false;

@@ -14,7 +14,6 @@ editor.workspace = true
 futures.workspace = true
 gpui.workspace = true
 icons.workspace = true
-itertools.workspace = true
 language.workspace = true
 log.workspace = true
 path.workspace = true

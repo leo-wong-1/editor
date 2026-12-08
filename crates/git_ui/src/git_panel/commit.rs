@@ -25,7 +25,6 @@ use gpui::PromptLevel;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::Buffer;
 use multi_buffer::MultiBufferOffset;
 
@@ -274,7 +273,7 @@ impl GitPanel {
             if pushed_to.is_empty() {
                 Ok(true)
             } else {
-                let detail = format!("This commit was already pushed to {}.", pushed_to.into_iter().join(", "));
+                let detail = format!("This commit was already pushed to {}.", pushed_to.join(", "));
                 let answer = cx.update(|window, _| {
                     window.prompt(PromptLevel::Info, "Are you sure?", Some(&detail), &["Uncommit", "Cancel"])
                 })?;

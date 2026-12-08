@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use async_macos::yield_now;
 use gpui::App;
-use itertools::Itertools as _;
 use language::BufferSnapshot;
 use language::CharClassifier;
 use language::DiagnosticEntryRef;
@@ -182,7 +181,8 @@ impl MultiBufferSnapshot {
                 })
                 .collect()
         })?;
-        Some(results.into_iter().map(|(range, ())| range).tuples())
+        let mut ranges = results.into_iter().map(|(range, ())| range);
+        Some(iter::from_fn(move || Some((ranges.next()?, ranges.next()?))))
     }
 
     pub fn bracket_ranges<T: ToOffset>(
@@ -205,7 +205,8 @@ impl MultiBufferSnapshot {
                 })
                 .collect()
         })?;
-        Some(results.into_iter().map(|(range, ())| range).tuples())
+        let mut ranges = results.into_iter().map(|(range, ())| range);
+        Some(iter::from_fn(move || Some((ranges.next()?, ranges.next()?))))
     }
 
     fn line_indents(

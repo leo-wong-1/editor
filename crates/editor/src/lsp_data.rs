@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -7,7 +8,6 @@ use gpui::App;
 use gpui::Context;
 use gpui::Entity;
 use gpui::Task;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferSnapshot;
 use multi_buffer::BufferOffset;
@@ -23,6 +23,7 @@ impl Editor {
     }
 
     pub(super) fn lsp_data_buffers(&self, for_buffer: Option<BufferId>, cx: &mut Context<Self>) -> Vec<Entity<Buffer>> {
+        let mut seen = HashSet::new();
         self.visible_buffers(cx)
             .into_iter()
             .filter(|buffer| self.is_lsp_relevant(buffer.read(cx).file(), cx))
@@ -32,7 +33,7 @@ impl Editor {
                 for_buffer.is_none_or(|for_buffer| for_buffer == buffer_id)
                     && self.registered_buffers.contains_key(&buffer_id)
             })
-            .unique_by(|buffer| buffer.read(cx).buffer_id())
+            .filter(|buffer| seen.insert(buffer.read(cx).buffer_id()))
             .collect()
     }
 

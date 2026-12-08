@@ -39,7 +39,6 @@ use gpui::Result;
 use gpui::SystemMenuType;
 use gpui::WindowAppearance;
 use gpui::WindowParams;
-use itertools::Itertools as _;
 use objc2::ClassType as _;
 use objc2::DefinedClass as _;
 use objc2::MainThreadMarker;
@@ -350,9 +349,10 @@ impl MacPlatform {
                 MenuItem::Action { name, action, os_action, checked, disabled } => {
                     // Intentionally uses earlier bindings, unlike the usual display precedence.
                     // See https://github.com/zed-industries/zed/issues/23621
-                    let keystrokes = keymap
-                        .bindings_for_action(action.as_ref())
-                        .find_or_first(|binding| {
+                    let bindings = keymap.bindings_for_action(action.as_ref()).collect::<Vec<_>>();
+                    let keystrokes = bindings
+                        .iter()
+                        .find(|binding| {
                             binding.predicate().is_none_or(|predicate| {
                                 predicate.eval(DEFAULT_CONTEXT.get_or_init(|| {
                                     let mut workspace_context = KeyContext::new_with_defaults();
@@ -368,7 +368,8 @@ impl MacPlatform {
                                 }))
                             })
                         })
-                        .map(gpui::KeyBinding::keystrokes);
+                        .or_else(|| bindings.first())
+                        .map(|binding| binding.keystrokes());
 
                     let selector = match os_action {
                         Some(gpui::OsAction::Cut) => sel!(cut:),

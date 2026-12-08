@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::mem;
 
 use git::RepoPath;
@@ -7,7 +8,6 @@ use git::status::StageStatus;
 use gpui::App;
 use gpui::Context;
 use gpui::Window;
-use itertools::Itertools as _;
 use project::git_store::Repository;
 use project::git_store::RepositoryId;
 
@@ -254,7 +254,12 @@ impl GitPanel {
                 let result = this
                     .update(cx, |this, cx| {
                         let task = active_repository.update(cx, |repo, cx| {
-                            let repo_paths = entries.iter().map(|entry| entry.repo_path.clone()).unique().collect();
+                            let mut seen = HashSet::new();
+                            let repo_paths = entries
+                                .iter()
+                                .filter(|entry| seen.insert(&entry.repo_path))
+                                .map(|entry| entry.repo_path.clone())
+                                .collect();
                             if stage {
                                 repo.stage_entries(repo_paths, cx)
                             } else {

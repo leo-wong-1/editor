@@ -25,7 +25,6 @@ use gpui::Subscription;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
-use itertools::Itertools as _;
 use lsp::LanguageServer;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
@@ -327,6 +326,7 @@ impl LspLogView {
                 .iter()
                 .filter_map(|uri| uri.to_file_path().ok())
                 .map(|path| path.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
                 .join(", "),
             CAPABILITIES = serde_json::to_string_pretty(&info.capabilities)
                 .unwrap_or_else(|e| format!("Failed to serialize capabilities: {e}")),

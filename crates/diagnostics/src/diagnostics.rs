@@ -44,7 +44,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferRow;
 use language::BufferSnapshot;
@@ -240,7 +239,9 @@ impl ProjectDiagnosticsEditor {
                 .filter_map(|anchor| Some(snapshot.anchor_to_buffer_anchor(anchor.start)?.0.buffer_id))
                 .collect::<FxHashSet<_>>()
         });
-        for buffer_id in snapshot.excerpts().map(|excerpt| excerpt.context.start.buffer_id).dedup() {
+        let mut buffer_ids = snapshot.excerpts().map(|excerpt| excerpt.context.start.buffer_id).collect::<Vec<_>>();
+        buffer_ids.dedup();
+        for buffer_id in buffer_ids {
             if retain_selections && selected_buffers.contains(&buffer_id) {
                 continue;
             }
@@ -443,11 +444,12 @@ impl ProjectDiagnosticsEditor {
                     let is_dirty = multi_buffer.buffer(buffer_id).is_none_or(|buffer| buffer.read(cx).is_dirty());
                     match retain_excerpts {
                         RetainExcerpts::Dirty if !is_dirty => Vec::new(),
-                        RetainExcerpts::All | RetainExcerpts::Dirty => multi_buffer
-                            .snapshot(cx)
-                            .excerpts_for_buffer(buffer_id)
-                            .sorted_by(|a, b| cmp_excerpts(&buffer_snapshot, a, b))
-                            .collect(),
+                        RetainExcerpts::All | RetainExcerpts::Dirty => {
+                            let mut excerpts =
+                                multi_buffer.snapshot(cx).excerpts_for_buffer(buffer_id).collect::<Vec<_>>();
+                            excerpts.sort_by(|a, b| cmp_excerpts(&buffer_snapshot, a, b));
+                            excerpts
+                        }
                     }
                 })
             })?;
@@ -515,7 +517,7 @@ impl ProjectDiagnosticsEditor {
                     }
                 }
 
-                let editor_blocks = anchor_ranges.into_iter().zip_eq(result_blocks).filter_map(|(anchor, block)| {
+                let editor_blocks = anchor_ranges.into_iter().zip(result_blocks).filter_map(|(anchor, block)| {
                     let block = block?;
                     let editor = this.editor.downgrade();
                     Some(BlockProperties {

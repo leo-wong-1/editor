@@ -20,9 +20,6 @@ use std::time::Instant;
 
 use anyhow::Result;
 use futures::channel::oneshot;
-use itertools::FoldWhile::Continue;
-use itertools::FoldWhile::Done;
-use itertools::Itertools as _;
 use raw_window_handle::HandleError;
 use raw_window_handle::HasDisplayHandle;
 use raw_window_handle::HasWindowHandle;
@@ -541,16 +538,18 @@ impl Frame {
     }
 
     fn cursor_style(&self, window: &Window) -> Option<CursorStyle> {
-        self.cursor_styles
-            .iter()
-            .rev()
-            .fold_while(None, |style, request| match request.hitbox_id {
-                None => Done(Some(request.style)),
-                Some(hitbox_id) => Continue(
-                    style.or_else(|| hitbox_id.is_hovered_ignoring_last_input(window).then_some(request.style)),
-                ),
-            })
-            .into_inner()
+        let mut style = None;
+        for request in self.cursor_styles.iter().rev() {
+            match request.hitbox_id {
+                None => return Some(request.style),
+                Some(hitbox_id) => {
+                    if style.is_none() && hitbox_id.is_hovered_ignoring_last_input(window) {
+                        style = Some(request.style);
+                    }
+                }
+            }
+        }
+        style
     }
 
     fn hit_test(&self, position: Point<Pixels>) -> HitTest {

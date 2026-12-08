@@ -16,7 +16,6 @@ async_macos.workspace = true
 anyhow.workspace = true
 editor.workspace = true
 gpui.workspace = true
-itertools.workspace = true
 language.workspace = true
 log.workspace = true
 lsp.workspace = true

@@ -86,15 +86,14 @@ fn commit_tag_chips(tag_names: &[SharedString]) -> Option<impl IntoElement> {
                         move |_window, _cx| {
                             v_flex()
                                 .gap_1()
-                                .children(itertools::Itertools::intersperse_with(
-                                    hidden_tags.iter().map(|tag_name| {
-                                        Label::new(tag_name.clone())
-                                            .size(LabelSize::Small)
-                                            .buffer_font()
-                                            .into_any_element()
-                                    }),
-                                    || Divider::horizontal().into_any_element(),
-                                ))
+                                .children(hidden_tags.iter().enumerate().flat_map(|(ix, tag_name)| {
+                                    let divider = (ix > 0).then(|| Divider::horizontal().into_any_element());
+                                    let label = Label::new(tag_name.clone())
+                                        .size(LabelSize::Small)
+                                        .buffer_font()
+                                        .into_any_element();
+                                    divider.into_iter().chain([label])
+                                }))
                                 .into_any_element()
                         },
                     )))

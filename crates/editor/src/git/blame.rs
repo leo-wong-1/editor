@@ -21,7 +21,6 @@ use gpui::Task;
 use gpui::TextStyle;
 use gpui::WeakEntity;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferSnapshot;
 use multi_buffer::MultiBuffer;
@@ -595,7 +594,8 @@ impl GitBlame {
                 cx.notify();
                 if !all_errors.is_empty() {
                     this.project.update(cx, |_, cx| {
-                        let all_errors = all_errors.into_iter().map(|e| format!("{e:#}")).dedup().collect::<Vec<_>>();
+                        let mut all_errors = all_errors.into_iter().map(|e| format!("{e:#}")).collect::<Vec<_>>();
+                        all_errors.dedup();
                         let all_errors = all_errors.join(", ");
                         if this.user_triggered {
                             log::error!("failed to get git blame data: {all_errors}");

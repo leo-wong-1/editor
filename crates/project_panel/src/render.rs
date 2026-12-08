@@ -751,21 +751,22 @@ impl ProjectPanel {
                 .into_any()
         });
 
-        let mut separator_index = 0;
-        itertools::intersperse_with(path_component_elements, move || {
-            separator_index += 1;
-            self.render_entry_path_separator(
-                entry_id,
-                separator_index,
-                components_len,
-                is_sticky,
-                is_file,
-                filename_text_color,
-                &delimiter,
-                folded_ancestors,
-                cx,
-            )
-            .into_any()
+        path_component_elements.enumerate().flat_map(move |(index, component)| {
+            let separator = (index > 0).then(|| {
+                self.render_entry_path_separator(
+                    entry_id,
+                    index,
+                    components_len,
+                    is_sticky,
+                    is_file,
+                    filename_text_color,
+                    &delimiter,
+                    folded_ancestors,
+                    cx,
+                )
+                .into_any()
+            });
+            separator.into_iter().chain([component])
         })
     }
 

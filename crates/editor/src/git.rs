@@ -1,5 +1,7 @@
 pub(super) mod blame;
 
+use std::iter;
+
 use ::git::Oid;
 use ::git::RepoPath;
 use ::git::Restore;
@@ -59,7 +61,6 @@ use super::IconButton;
 use super::IconButtonShape;
 use super::IconSize;
 use super::IntoElement as _;
-use super::Itertools as _;
 use super::MultiBufferDiffHunk;
 use super::MultiBufferRow;
 use super::OpenGitBlameCommit;
@@ -210,10 +211,11 @@ impl Editor {
 
     fn resolve_diff_hunks(&self, hunks: Vec<MultiBufferDiffHunk>, cx: &App) -> Vec<ResolvedDiffHunks> {
         let multibuffer = self.buffer().read(cx);
-        let chunk_by = hunks.into_iter().chunk_by(|hunk| hunk.buffer_id);
+        let mut hunks = hunks.into_iter().peekable();
         let mut resolved = Vec::new();
 
-        for (source_buffer_id, hunks) in &chunk_by {
+        while let Some(source_buffer_id) = hunks.peek().map(|hunk| hunk.buffer_id) {
+            let hunks = iter::from_fn(|| hunks.next_if(|hunk| hunk.buffer_id == source_buffer_id)).collect::<Vec<_>>();
             let Some(diff) = multibuffer.diff_for(source_buffer_id) else {
                 continue;
             };

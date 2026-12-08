@@ -65,7 +65,6 @@ use gpui::div;
 use gpui::px;
 use gpui::relative;
 use icons::SvgIcon;
-use itertools::Itertools as _;
 use language::WorktreeId;
 use markdown::MarkdownInlineCode;
 use parking_lot::Mutex;
@@ -195,7 +194,7 @@ pub(crate) async fn confirm_close_running_items(
         return Ok(true);
     }
     let answer = cx.update(|window, cx| {
-        let detail = items.iter().map(|item| item.tab_content_text(0, cx)).join("\n");
+        let detail = items.iter().map(|item| item.tab_content_text(0, cx)).collect::<Vec<_>>().join("\n");
         window.prompt(PromptLevel::Warning, RUNNING_PROCESS_MESSAGE, Some(&detail), &["Close", "Cancel"])
     })?;
     Ok(answer.await == Ok(0))
@@ -645,7 +644,7 @@ impl Pane {
     fn alternate_file(&mut self, _: &AlternateFile, window: &mut Window, cx: &mut Context<Pane>) {
         let (_, alternative) = &self.alternate_file_items;
         if let Some(alternative) = alternative {
-            let existing = self.items().find_position(|item| item.item_id() == alternative.id());
+            let existing = self.items().enumerate().find(|(_, item)| item.item_id() == alternative.id());
             if let Some((ix, _)) = existing {
                 self.activate_item(ix, true, true, window, cx);
             } else if let Some(upgraded) = alternative.upgrade() {
@@ -1534,9 +1533,13 @@ impl Pane {
             });
         }
         if file_names.len() > 6 {
-            format!("{}\n.. and {} more", file_names.iter().take(5).join("\n"), file_names.len() - 5)
+            format!(
+                "{}\n.. and {} more",
+                file_names.iter().take(5).map(String::as_str).collect::<Vec<_>>().join("\n"),
+                file_names.len() - 5
+            )
         } else {
-            file_names.into_iter().join("\n")
+            file_names.into_iter().collect::<Vec<_>>().join("\n")
         }
     }
 

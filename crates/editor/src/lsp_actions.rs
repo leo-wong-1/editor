@@ -22,7 +22,6 @@ use gpui::Task;
 use gpui::Window;
 use gpui::div;
 use gpui::px;
-use itertools::Itertools as _;
 use language::LanguageAwareStyling;
 use lsp_types::CodeActionKind;
 use multi_buffer::Anchor;
@@ -414,7 +413,7 @@ impl Editor {
             .all_adjusted(&self.display_snapshot(cx))
             .into_iter()
             .map(|selection| selection.range())
-            .collect_vec();
+            .collect::<Vec<_>>();
 
         Some(self.perform_format(project, FormatTarget::Ranges(ranges), window, cx))
     }

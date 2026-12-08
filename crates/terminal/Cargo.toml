@@ -14,7 +14,6 @@ anyhow.workspace = true
 async-channel.workspace = true
 futures.workspace = true
 gpui.workspace = true
-itertools.workspace = true
 libc.workspace = true
 log.workspace = true
 parking_lot.workspace = true

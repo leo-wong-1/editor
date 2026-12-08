@@ -8,7 +8,6 @@ use gpui::Context;
 use gpui::Pixels;
 use gpui::Window;
 use gpui::px;
-use itertools::Itertools as _;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::ToOffset as _;
@@ -154,13 +153,8 @@ impl Editor {
             })
             .collect();
 
-        let rows_anchors_count: Vec<usize> = cursor_data
-            .iter()
-            .map(|cursor| cursor.row)
-            .chunk_by(|&row| row)
-            .into_iter()
-            .map(|(_, group)| group.count())
-            .collect();
+        let rows_anchors_count: Vec<usize> =
+            cursor_data.chunk_by(|a, b| a.row == b.row).map(<[CursorData]>::len).collect();
         let max_columns = rows_anchors_count.iter().max().copied().unwrap_or(0);
         let mut rows_x_offset = vec![px(0.); rows_anchors_count.len()];
         let mut edits = Vec::new();
@@ -331,6 +325,7 @@ impl Editor {
                 let trailing = &trimmed_start[trimmed.len()..];
                 format!("{}{}{}", leading, trimmed.to_case(case), trailing)
             })
+            .collect::<Vec<_>>()
             .join("\n")
     }
 

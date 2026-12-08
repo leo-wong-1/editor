@@ -13,7 +13,6 @@ actions.workspace = true
 gpui.workspace = true
 gpui_macros.workspace = true
 icons.workspace = true
-itertools.workspace = true
 log.workspace = true
 refineable.workspace = true
 serde.workspace = true

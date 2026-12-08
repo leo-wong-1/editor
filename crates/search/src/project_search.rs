@@ -69,7 +69,6 @@ use gpui::Window;
 use gpui::actions;
 use gpui::div;
 use icons::SvgIcon;
-use itertools::Itertools as _;
 use language::Buffer;
 use multi_buffer::Anchor;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -581,13 +580,13 @@ impl ProjectSearch {
             project
                 .search_history_mut(SearchInputKind::Query)
                 .add(&mut self.search_history_cursor, query.as_str().to_owned());
-            let included = query.as_inner().files_to_include().sources().join(",");
+            let included = query.as_inner().files_to_include().sources().collect::<Vec<_>>().join(",");
             if !included.is_empty() {
                 project
                     .search_history_mut(SearchInputKind::Include)
                     .add(&mut self.search_included_history_cursor, included);
             }
-            let excluded = query.as_inner().files_to_exclude().sources().join(",");
+            let excluded = query.as_inner().files_to_exclude().sources().collect::<Vec<_>>().join(",");
             if !excluded.is_empty() {
                 project
                     .search_history_mut(SearchInputKind::Exclude)

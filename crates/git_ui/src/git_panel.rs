@@ -53,7 +53,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::px;
-use itertools::Itertools as _;
 use language::Buffer;
 use multi_buffer::ExcerptBoundaryInfo;
 use multi_buffer::MultiBuffer;
@@ -814,7 +813,11 @@ impl GitPanel {
         }
         let repo = repo.read(cx);
         cx.write_to_clipboard(ClipboardItem::new_string(
-            paths.into_iter().map(|path| repo.repo_path_to_abs_path(&path).to_string_lossy().into_owned()).join("\n"),
+            paths
+                .into_iter()
+                .map(|path| repo.repo_path_to_abs_path(&path).to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("\n"),
         ));
     }
 
@@ -825,7 +828,7 @@ impl GitPanel {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(
-            paths.into_iter().map(|path| path.display().to_owned()).join("\n"),
+            paths.into_iter().map(|path| path.display().to_owned()).collect::<Vec<_>>().join("\n"),
         ));
     }
 

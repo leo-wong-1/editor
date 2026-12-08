@@ -35,7 +35,6 @@ use gpui::quad;
 use gpui::rems;
 use gpui::size;
 use gpui::transparent_black;
-use itertools::Itertools as _;
 use multi_buffer::ExpandExcerptDirection;
 use multi_buffer::ExpandInfo;
 use multi_buffer::MultiBufferRow;
@@ -295,7 +294,7 @@ impl EditorElement {
                         cx,
                     )
                 })
-                .collect_vec()
+                .collect::<Vec<_>>()
         })
     }
 

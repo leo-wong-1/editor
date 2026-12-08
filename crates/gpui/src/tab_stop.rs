@@ -152,7 +152,6 @@ impl TabStopMap {
 mod tests {
     use std::sync::Arc;
 
-    use itertools::Itertools as _;
     use parking_lot::RwLock;
 
     use crate::FocusHandle;
@@ -290,7 +289,7 @@ mod tests {
         }
 
         fn assert(mut self) {
-            let mut expected = self.expected.iter().map(|(_, id)| *id).collect_vec();
+            let mut expected = self.expected.iter().map(|(_, id)| *id).collect::<Vec<_>>();
 
             // Check next order
             let forward_found = self.traverse_tab_map(TabStopMap::next);

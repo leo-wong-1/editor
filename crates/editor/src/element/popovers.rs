@@ -19,7 +19,6 @@ use gpui::div;
 use gpui::point;
 use gpui::px;
 use gpui::size;
-use itertools::Itertools as _;
 use theme::built_in::BUFFER_LINE_HEIGHT;
 use ui::POPOVER_Y_PADDING;
 
@@ -135,7 +134,7 @@ impl EditorElement {
         )?;
 
         let (menu_ix, (_, menu_bounds)) =
-            laid_out_popovers.iter().find_position(|(x, _)| matches!(x, CursorPopoverType::CodeContextMenu))?;
+            laid_out_popovers.iter().enumerate().find(|(_, (x, _))| matches!(x, CursorPopoverType::CodeContextMenu))?;
         let last_ix = laid_out_popovers.len() - 1;
         let menu_is_last = menu_ix == last_ix;
         let first_popover_bounds = laid_out_popovers[0].1;
@@ -464,12 +463,13 @@ impl EditorElement {
             cx: &mut App,
         ) {
             let mut current_y = hovered_point.y;
-            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
+            let last_ix = measured_hover_popovers.len().saturating_sub(1);
+            for (ix, popover) in measured_hover_popovers.into_iter().enumerate() {
                 let size = popover.size;
                 let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y - size.height);
 
                 window.defer_draw(popover.element, popover_origin, 2, None);
-                if position.is_first() || !position.is_last() {
+                if ix == 0 || ix != last_ix {
                     let origin = point(popover_origin.x, popover_origin.y - HOVER_POPOVER_GAP);
                     draw_occluder(size.width, origin, window, cx);
                 }
@@ -486,12 +486,13 @@ impl EditorElement {
             cx: &mut App,
         ) {
             let mut current_y = hovered_point.y + line_height;
-            for (position, popover) in measured_hover_popovers.into_iter().with_position() {
+            let last_ix = measured_hover_popovers.len().saturating_sub(1);
+            for (ix, popover) in measured_hover_popovers.into_iter().enumerate() {
                 let size = popover.size;
                 let popover_origin = point(hovered_point.x + popover.horizontal_offset, current_y);
 
                 window.defer_draw(popover.element, popover_origin, 2, None);
-                if position.is_first() || !position.is_last() {
+                if ix == 0 || ix != last_ix {
                     let origin = point(popover_origin.x, popover_origin.y + size.height);
                     draw_occluder(size.width, origin, window, cx);
                 }
@@ -547,12 +548,12 @@ impl EditorElement {
 
         let measured_hover_popovers = hover_popovers
             .into_iter()
-            .with_position()
-            .map(|(position, mut hover_popover)| {
+            .enumerate()
+            .map(|(ix, mut hover_popover)| {
                 let size = hover_popover.layout_as_root(AvailableSpace::min_size(), window, cx);
                 let horizontal_offset =
                     (hitbox.top_right().x - POPOVER_RIGHT_OFFSET - (hovered_point.x + size.width)).min(Pixels::ZERO);
-                if !position.is_first() {
+                if ix > 0 {
                     overall_height += HOVER_POPOVER_GAP;
                 }
                 overall_height += size.height;
@@ -614,12 +615,13 @@ impl EditorElement {
             });
             if let Some(origin) = origin_surrounding_menu {
                 let mut current_y = origin.y;
-                for (position, popover) in measured_hover_popovers.into_iter().with_position() {
+                let last_ix = measured_hover_popovers.len().saturating_sub(1);
+                for (ix, popover) in measured_hover_popovers.into_iter().enumerate() {
                     let size = popover.size;
                     let popover_origin = point(origin.x, current_y);
 
                     window.defer_draw(popover.element, popover_origin, 2, None);
-                    if position.is_first() || !position.is_last() {
+                    if ix == 0 || ix != last_ix {
                         let origin = point(popover_origin.x, popover_origin.y + size.height);
                         draw_occluder(size.width, origin, window, cx);
                     }

@@ -5,7 +5,6 @@ use gpui::Entity;
 use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::ClientCommand;
 use project::CodeAction;
@@ -120,7 +119,7 @@ impl Editor {
                 let snapshot = buffer.read(cx).snapshot();
                 let offset = position.to_offset(&snapshot);
                 let row = position.to_point(&snapshot).row;
-                actions
+                let mut actions = actions
                     .into_iter()
                     .filter(|(_, action)| {
                         let range = action.range.to_offset(&snapshot);
@@ -130,7 +129,10 @@ impl Editor {
                             range.start <= offset && offset <= range.end
                         }
                     })
-                    .sorted_by_key(|(id, _)| *id)
+                    .collect::<Vec<_>>();
+                actions.sort_by_key(|(id, _)| *id);
+                actions
+                    .into_iter()
                     .map(|(id, action)| {
                         let needs_resolve = !action.resolved
                             && matches!(&action.lsp_action, LspAction::CodeLens(lens) if lens.command.is_none());

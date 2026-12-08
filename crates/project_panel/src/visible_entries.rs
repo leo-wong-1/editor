@@ -17,7 +17,6 @@ use gpui::Context;
 use gpui::Focusable as _;
 use gpui::Window;
 use icons::SvgIcon;
-use itertools::Itertools as _;
 use language::WorktreeId;
 use path::rel_path::RelPath;
 use project::GitEntry;
@@ -718,21 +717,30 @@ impl ProjectPanel {
                     first_iter.next();
                 }
 
-                let first = first_iter
-                    .enumerate()
-                    .take_while_inclusive(|(count, entry)| entry.entry != root_entry || *count == 0_usize)
-                    .map(|(_, entry)| entry)
-                    .find(|ele| predicate(*ele, tree_id))
-                    .map(GitEntryRef::to_owned);
+                let mut first = None;
+                for (count, entry) in first_iter.enumerate() {
+                    if predicate(entry, tree_id) {
+                        first = Some(entry.to_owned());
+                        break;
+                    }
+                    if entry.entry == root_entry && count != 0 {
+                        break;
+                    }
+                }
 
                 let second_iter = GitTraversal::new(&repo_snapshots, worktree.entries(true, 0_usize));
 
                 let second = if reverse_search {
-                    second_iter
-                        .take_while_inclusive(|ele| ele.id != start.entry_id)
-                        .filter(|ele| predicate(*ele, tree_id))
-                        .last()
-                        .map(GitEntryRef::to_owned)
+                    let mut last = None;
+                    for ele in second_iter {
+                        if predicate(ele, tree_id) {
+                            last = Some(ele);
+                        }
+                        if ele.id == start.entry_id {
+                            break;
+                        }
+                    }
+                    last.map(GitEntryRef::to_owned)
                 } else {
                     second_iter
                         .take_while(|ele| ele.id != start.entry_id)

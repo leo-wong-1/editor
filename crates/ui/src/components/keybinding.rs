@@ -197,8 +197,8 @@ fn render_keybinding_keystroke_with_style(
 ) -> Vec<AnyElement> {
     let size = size.into();
     let mut elements = Vec::new();
-    let modifiers = render_modifiers_with_style(keystroke.modifiers(), platform_style, color, size, true, style)
-        .collect::<Vec<_>>();
+    let modifiers =
+        render_modifiers_with_style(keystroke.modifiers(), platform_style, color, size, style).collect::<Vec<_>>();
     if style == KeyBindingStyle::Label && !modifiers.is_empty() {
         elements.push(h_flex().children(modifiers).mr_0p5().into_any_element());
     } else {
@@ -235,10 +235,8 @@ fn render_modifiers_with_style(
     platform_style: PlatformStyle,
     color: Option<Color>,
     size: Option<AbsoluteLength>,
-    trailing_separator: bool,
     style: KeyBindingStyle,
 ) -> impl Iterator<Item = AnyElement> {
-    #[derive(Clone)]
     enum KeyOrIcon {
         Key(&'static str),
         Icon(SvgIcon),
@@ -264,26 +262,19 @@ fn render_modifiers_with_style(
         ]
     };
 
-    let platform_keys =
-        table.into_iter().filter(|modifier| modifier.enabled).map(move |modifier| match platform_style {
-            PlatformStyle::Mac => Some(modifier.mac),
-        });
-
-    let separator = match platform_style {
-        PlatformStyle::Mac => None,
-    };
-
-    let platform_keys = itertools::intersperse(platform_keys, separator.clone());
-
-    platform_keys.chain((modifiers.modified() && trailing_separator).then_some(separator)).flatten().map(
-        move |key_or_icon| match key_or_icon {
+    table
+        .into_iter()
+        .filter(|modifier| modifier.enabled)
+        .map(move |modifier| match platform_style {
+            PlatformStyle::Mac => modifier.mac,
+        })
+        .map(move |key_or_icon| match key_or_icon {
             KeyOrIcon::Key(key) => match style {
                 KeyBindingStyle::Default => Key::new(key, color).size(size).into_any_element(),
                 KeyBindingStyle::Label => LabelKey::new(key, color).size(size).into_any_element(),
             },
             KeyOrIcon::Icon(icon) => KeyIcon::new(icon, color).size(size).into_any_element(),
-        },
-    )
+        })
 }
 
 #[derive(IntoElement)]

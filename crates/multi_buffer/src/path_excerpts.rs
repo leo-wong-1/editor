@@ -6,7 +6,6 @@ use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
-use itertools::Itertools as _;
 use language::Buffer;
 use language::BufferSnapshot;
 use rope::Point;
@@ -202,13 +201,16 @@ impl MultiBuffer {
             return;
         }
         sorted_anchors.sort_by(|a, b| a.cmp(b, &snapshot));
-        let buffers = sorted_anchors.into_iter().chunk_by(|anchor| anchor.path);
+        let buffers = sorted_anchors.chunk_by(|a, b| a.path == b.path);
         let mut cursor = snapshot.excerpts.cursor::<ExcerptSummary>(());
 
-        for (path_index, excerpt_anchors) in &buffers {
-            let path = snapshot.path_keys.get_index(path_index.0 as usize).expect("anchor from wrong multibuffer");
+        for excerpt_anchors in buffers {
+            let path = snapshot
+                .path_keys
+                .get_index(excerpt_anchors[0].path.0 as usize)
+                .expect("anchor from wrong multibuffer");
 
-            let mut excerpt_anchors = excerpt_anchors.peekable();
+            let mut excerpt_anchors = excerpt_anchors.iter().peekable();
             let mut ranges = Vec::new();
 
             cursor.seek_forward(path, Bias::Left);

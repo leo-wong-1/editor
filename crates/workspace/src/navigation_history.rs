@@ -12,7 +12,6 @@ use gpui::Entity;
 use gpui::EntityId;
 use gpui::Task;
 use gpui::Window;
-use itertools::Itertools as _;
 use language::WorktreeId;
 use path::rel_path::RelPath;
 use project::ProjectPath;
@@ -112,9 +111,10 @@ impl Workspace {
             }
         }
 
+        let mut history = history.into_iter().collect::<Vec<_>>();
+        history.sort_by_key(|(_, (_, order))| *order);
         let mut recent_history = history
             .into_iter()
-            .sorted_by_key(|(_, (_, order))| *order)
             .map(|(project_path, (fs_path, _))| (project_path, fs_path))
             .rev()
             .filter(move |(history_path, abs_path)| {
