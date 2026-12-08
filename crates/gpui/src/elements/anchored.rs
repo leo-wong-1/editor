@@ -258,10 +258,49 @@ impl AnchoredPositionMode {
                 (anchor_position, bounds)
             }
             AnchoredPositionMode::Local => {
-                let anchor_position = anchor_position.unwrap_or_default();
-                let bounds = Bounds::from_anchor_and_size(anchor, bounds.origin + anchor_position + offset, size);
+                let anchor_position = bounds.origin + anchor_position.unwrap_or_default();
+                let bounds = Bounds::from_anchor_and_size(anchor, anchor_position + offset, size);
                 (anchor_position, bounds)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AnchoredPositionMode;
+    use crate::Anchor;
+    use crate::Bounds;
+    use crate::point;
+    use crate::px;
+    use crate::size;
+
+    #[test]
+    fn position_and_bounds_are_in_window_coordinates() {
+        let parent = Bounds::new(point(px(100.), px(50.)), size(px(10.), px(10.)));
+        let position = Some(point(px(20.), px(20.)));
+        let menu = size(px(200.), px(100.));
+        let offset = Some(point(px(1.), px(2.)));
+
+        let (origin, bounds) =
+            AnchoredPositionMode::Local.get_position_and_bounds(position, Anchor::TopRight, menu, parent, offset);
+        assert_eq!(origin, point(px(120.), px(70.)));
+        assert_eq!(bounds, Bounds::new(point(px(-79.), px(72.)), menu));
+        // Switching the anchor about the returned position stays next to the parent.
+        assert_eq!(Bounds::from_anchor_and_size(Anchor::TopLeft, origin, menu).origin, point(px(120.), px(70.)));
+
+        let (origin, bounds) =
+            AnchoredPositionMode::Local.get_position_and_bounds(None, Anchor::TopLeft, menu, parent, None);
+        assert_eq!(origin, parent.origin);
+        assert_eq!(bounds, Bounds::new(parent.origin, menu));
+
+        let (origin, bounds) =
+            AnchoredPositionMode::Window.get_position_and_bounds(position, Anchor::TopLeft, menu, parent, offset);
+        assert_eq!(origin, point(px(20.), px(20.)));
+        assert_eq!(bounds, Bounds::new(point(px(21.), px(22.)), menu));
+
+        let (origin, _) =
+            AnchoredPositionMode::Window.get_position_and_bounds(None, Anchor::TopLeft, menu, parent, None);
+        assert_eq!(origin, parent.origin);
     }
 }
