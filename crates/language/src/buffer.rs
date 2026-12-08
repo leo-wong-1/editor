@@ -1310,6 +1310,9 @@ impl Buffer {
                     let mut original_indent_column = None;
                     if let AutoindentMode::Block { original_indent_columns } = &mode {
                         original_indent_column = Some(if new_text.starts_with('\n') {
+                            // Measure the block's indent on its first line with content.
+                            range_of_insertion_to_indent.start +=
+                                leading_blank_lines_len(&new_text[range_of_insertion_to_indent.clone()]);
                             indent_size_for_text(new_text[range_of_insertion_to_indent.clone()].chars()).len
                         } else {
                             original_indent_columns.get(ix).copied().flatten().unwrap_or_else(|| {
@@ -2112,6 +2115,18 @@ fn indent_size_for_line(text: &text::BufferSnapshot, row: u32) -> IndentSize {
     indent_size_for_text(text.chars_at(Point::new(row, 0)))
 }
 
+/// Byte length of the leading whitespace-only lines, keeping the last line even if it is blank.
+fn leading_blank_lines_len(text: &str) -> usize {
+    let mut len = 0;
+    while let Some((line, rest)) = text[len..].split_once('\n')
+        && !rest.is_empty()
+        && line.chars().all(char::is_whitespace)
+    {
+        len += line.len() + 1;
+    }
+    len
+}
+
 fn indent_size_for_text(text: impl Iterator<Item = char>) -> IndentSize {
     let mut result = IndentSize::spaces(0);
     for c in text {
@@ -2506,6 +2521,7 @@ mod tests {
     use super::clears_on_file_deletion;
     use super::for_each_line;
     use super::heading_tree;
+    use super::leading_blank_lines_len;
     use crate::Language;
     use crate::LanguageConfig;
     use crate::LanguageName;
@@ -2522,6 +2538,18 @@ mod tests {
         // A skipped level still nests one deep.
         assert_eq!(heading_tree(&[(0, 1), (5, 3)]), [(0, None), (1, None)]);
         assert_eq!(heading_tree(&[]), []);
+    }
+
+    #[test]
+    fn leading_blank_lines_len_stops_at_content_or_the_last_line() {
+        assert_eq!(leading_blank_lines_len("    c();"), 0);
+        assert_eq!(leading_blank_lines_len("\n    c();"), 1);
+        assert_eq!(leading_blank_lines_len("    \n\t\n        c();\n"), 7);
+        assert_eq!(leading_blank_lines_len("a\n\nb"), 0);
+        // The last line is kept so the range stays inside the edit.
+        assert_eq!(leading_blank_lines_len("\n"), 0);
+        assert_eq!(leading_blank_lines_len("\n\n"), 1);
+        assert_eq!(leading_blank_lines_len(""), 0);
     }
 
     #[test]
