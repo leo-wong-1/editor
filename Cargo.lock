@@ -1743,8 +1743,8 @@ dependencies = [
 
 [[package]]
 name = "lint"
-version = "0.14.0"
-source = "git+https://github.com/neowu/core_rs_workspace.git#3c9a0c6b1fe2aa6bddf217ba099f0e5e4f23641b"
+version = "0.15.0"
+source = "git+https://github.com/neowu/core_rs_workspace.git#70916399f30a5339044f58d4b97bc3dfc835b725"
 dependencies = [
  "proc-macro2",
  "semver",
