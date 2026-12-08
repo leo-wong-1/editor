@@ -94,6 +94,7 @@ pub(crate) use ignore::IgnoreKind;
 pub(crate) use ignore::IgnoreStack;
 use language::DiskState;
 use language::WorktreeId;
+use parking_lot::Mutex;
 use path::SanitizedPath;
 use path::home_dir;
 use path::rel_path::RelPath;
@@ -177,6 +178,14 @@ struct ScanRequest {
     /// Reload the whole tree and every repository's git state.
     rescan: bool,
     done: SmallVec<[oneshot::Sender<()>; 1]>,
+}
+
+impl ScanRequest {
+    fn merge(&mut self, other: ScanRequest) {
+        self.relative_paths.extend(other.relative_paths);
+        self.rescan |= other.rescan;
+        self.done.extend(other.done);
+    }
 }
 
 #[derive(Clone)]
@@ -505,7 +514,7 @@ impl Worktree {
                 {
                     entry.is_hidden = settings.is_path_hidden(path);
                 }
-                cx.foreground_executor().block_on(snapshot.insert_entry(entry, fs.as_ref()));
+                snapshot.insert_entry(entry, None);
             }
 
             let (scan_requests_tx, scan_requests_rx) = async_channel::unbounded();
@@ -685,9 +694,10 @@ impl Worktree {
                     status_updates_tx: scan_states_tx,
                     executor: background,
                     scan_requests_rx,
+                    deferred_rescan: Mutex::new(None),
                     path_prefixes_to_scan_rx,
                     next_entry_id,
-                    state: async_lock::Mutex::new(BackgroundScannerState {
+                    state: Mutex::new(BackgroundScannerState {
                         prev_snapshot: snapshot.snapshot.clone(),
                         snapshot,
                         symlink_paths_by_target: FxHashMap::default(),
@@ -1479,21 +1489,13 @@ impl LocalSnapshot {
             .find(|entry| entry.work_directory.path_key() == PathKey(path.into()))
     }
 
-    async fn insert_entry(&mut self, mut entry: Entry, fs: &Fs) -> Entry {
+    /// `gitignore` is the entry's own contents when it is a `.gitignore` (`load_entry_gitignore`).
+    fn insert_entry(&mut self, mut entry: Entry, gitignore: Option<Gitignore>) -> Entry {
         log::trace!("insert entry {:?}", entry.path);
-        if entry.is_file() && entry.path.file_name() == Some(GITIGNORE) {
+        if let Some(ignore) = gitignore {
             let abs_path = self.absolutize(&entry.path);
-            match build_gitignore(&abs_path, fs).await {
-                Ok(ignore) => {
-                    self.ignores_by_parent_abs_path.insert(
-                        abs_path.parent().expect("gitignore path has a parent").into(),
-                        (Arc::new(ignore), true),
-                    );
-                }
-                Err(error) => {
-                    log::error!("error loading .gitignore file {:?} - {:?}", entry.path, error);
-                }
-            }
+            self.ignores_by_parent_abs_path
+                .insert(abs_path.parent().expect("gitignore path has a parent").into(), (Arc::new(ignore), true));
         }
 
         if entry.kind == EntryKind::PendingDir
@@ -1524,11 +1526,11 @@ impl LocalSnapshot {
         inodes
     }
 
-    async fn ignore_stack_for_abs_path(&self, abs_path: &Path, is_dir: bool, fs: &Fs) -> IgnoreStack {
+    fn ignore_stack_for_abs_path(&self, abs_path: &Path, is_dir: bool, repos: &AncestorRepos) -> IgnoreStack {
         let mut new_ignores = Vec::new();
         let mut repo_excludes = Vec::new();
-        let mut repo_root = None;
-        for (index, ancestor) in abs_path.ancestors().enumerate() {
+        let repo_root = repos.repo_root.clone();
+        for (index, ancestor) in abs_path.ancestors().take(repos.ancestor_count).enumerate() {
             if index > 0 {
                 if let Some((ignore, _)) = self.ignores_by_parent_abs_path.get(ancestor) {
                     new_ignores.push((ancestor, Some(Arc::clone(ignore))));
@@ -1540,19 +1542,6 @@ impl LocalSnapshot {
             // Nested repositories are still governed by outer repositories' `info/exclude`, so collect them all.
             if let Some((repo_exclude, _)) = self.repo_exclude_by_work_dir_abs_path.get(ancestor) {
                 repo_excludes.push(Arc::clone(repo_exclude));
-            }
-
-            let is_repo_root = fs.metadata(&ancestor.join(DOT_GIT)).await.is_ok_and(|metadata| metadata.is_some());
-            if is_repo_root {
-                if repo_root.is_none() {
-                    repo_root = Some(Arc::from(ancestor));
-                }
-
-                // Stop at the repository containing the worktree root, but not at
-                // ones nested below it, where its rules still apply.
-                if self.abs_path.as_path().starts_with(ancestor) {
-                    break;
-                }
             }
         }
 
@@ -1588,9 +1577,15 @@ impl LocalSnapshot {
 }
 
 impl BackgroundScannerState {
-    async fn enqueue_scan_dir(&self, abs_path: Arc<Path>, entry: &Entry, scan_job_tx: &Sender<ScanJob>, fs: &Fs) {
+    /// `ignore_stack` is the one for `abs_path` as a directory.
+    fn enqueue_scan_dir(
+        &self,
+        abs_path: Arc<Path>,
+        entry: &Entry,
+        ignore_stack: IgnoreStack,
+        scan_job_tx: &Sender<ScanJob>,
+    ) {
         let path = Arc::clone(&entry.path);
-        let ignore_stack = self.snapshot.ignore_stack_for_abs_path(&abs_path, true, fs).await;
         let mut ancestor_inodes = self.snapshot.ancestor_inodes_for_path(&path);
 
         if !ancestor_inodes.contains(&entry.inode) {
@@ -1642,15 +1637,6 @@ impl BackgroundScannerState {
         } else {
             Some(existing_entry?.id)
         }
-    }
-
-    async fn insert_entry(&mut self, entry: Entry, fs: &Fs, watcher: &dyn Watcher) -> Entry {
-        let entry = self.snapshot.insert_entry(entry, fs).await;
-        if entry.path.file_name() == Some(DOT_GIT) {
-            self.insert_git_repository(Arc::clone(&entry.path), fs, watcher).await;
-        }
-
-        entry
     }
 
     fn populate_dir(
@@ -1802,69 +1788,14 @@ impl BackgroundScannerState {
         removed_dir_abs_paths
     }
 
-    async fn insert_git_repository(&mut self, dot_git_path: Arc<RelPath>, fs: &Fs, watcher: &dyn Watcher) {
-        let work_dir_path: Arc<RelPath> = if let Some(parent_dir) = dot_git_path.parent() {
-            // Guard against repositories inside the repository metadata
-            if parent_dir.components().any(|component| component == DOT_GIT) {
-                log::debug!(
-                    "not building git repository for nested `.git` directory, `.git` path in the worktree: {dot_git_path:?}"
-                );
-                return;
-            }
-
-            parent_dir.into()
-        } else {
-            // `dot_git_path.parent().is_none()` means `.git` directory is the opened worktree itself,
-            // no files inside that directory are tracked by git, so no need to build the repo around it
-            log::debug!(
-                "not building git repository for the worktree itself, `.git` path in the worktree: {dot_git_path:?}"
-            );
-            return;
-        };
-
-        let dot_git_abs_path = Arc::from(self.snapshot.absolutize(&dot_git_path).as_ref());
-
-        let result = self
-            .insert_git_repository_for_path(
-                WorkDirectory::InProject { relative_path: work_dir_path },
-                dot_git_abs_path,
-                fs,
-                watcher,
-            )
-            .await;
-        if let Err(error) = result {
-            log::error!("{error:#}");
-        }
-    }
-
-    async fn insert_git_repository_for_path(
-        &mut self,
-        work_directory: WorkDirectory,
-        dot_git_abs_path: Arc<Path>,
-        fs: &Fs,
-        watcher: &dyn Watcher,
-    ) -> Result<LocalRepositoryEntry> {
+    fn insert_git_repository(&mut self, repository: DiscoveredRepository) -> Result<()> {
+        let DiscoveredRepository { work_directory, dot_git_abs_path, repository_dir_abs_path, common_dir_abs_path } =
+            repository;
         let work_dir_entry = self
             .snapshot
             .entry_for_path(&work_directory.path_key().0)
             .with_context(|| format!("working directory `{}` not indexed", work_directory.path_key().0.display()))?;
         let work_directory_abs_path = self.snapshot.work_directory_abs_path(&work_directory);
-
-        let (repository_dir_abs_path, common_dir_abs_path) = discover_git_paths(&dot_git_abs_path, fs).await;
-        if let Err(error) = watcher.add(&common_dir_abs_path).context("failed to add common directory to watcher") {
-            log::error!("{error:#}");
-        }
-        if let Err(error) =
-            watcher.add(&repository_dir_abs_path).context("failed to add repository directory to watcher")
-        {
-            log::error!("{error:#}");
-        }
-
-        watch_git_dir_subdirectories(&common_dir_abs_path, fs, watcher).await;
-        if repository_dir_abs_path != common_dir_abs_path {
-            watch_git_dir_subdirectories(&repository_dir_abs_path, fs, watcher).await;
-        }
-
         let work_directory_id = work_dir_entry.id;
 
         // Keep the existing `git_dir_scan_id` on re-insertion: resetting would lose a bump from this cycle,
@@ -1885,11 +1816,105 @@ impl BackgroundScannerState {
             repository_dir_abs_path,
         };
 
-        self.snapshot.git_repositories.insert(work_directory_id, local_repository.clone());
+        self.snapshot.git_repositories.insert(work_directory_id, local_repository);
 
         log::trace!("inserting new local git repository");
-        Ok(local_repository)
+        Ok(())
     }
+}
+
+/// Which ancestors of a path hold a `.git`, read from disk so that building
+/// its ignore stack under the state lock needs no I/O.
+struct AncestorRepos {
+    /// The nearest repository root at or above the path.
+    repo_root: Option<Arc<Path>>,
+    /// How many ancestors, the path itself first, the ignore stack is built from.
+    ancestor_count: usize,
+}
+
+async fn find_ancestor_repos(abs_path: &Path, worktree_abs_path: &Path, fs: &Fs) -> AncestorRepos {
+    let mut repo_root = None;
+    let mut ancestor_count = 0;
+    for ancestor in abs_path.ancestors() {
+        ancestor_count += 1;
+        let is_repo_root = fs.metadata(&ancestor.join(DOT_GIT)).await.is_ok_and(|metadata| metadata.is_some());
+        if is_repo_root {
+            if repo_root.is_none() {
+                repo_root = Some(Arc::from(ancestor));
+            }
+
+            // Stop at the repository containing the worktree root, but not at
+            // ones nested below it, where its rules still apply.
+            if worktree_abs_path.starts_with(ancestor) {
+                break;
+            }
+        }
+    }
+    AncestorRepos { repo_root, ancestor_count }
+}
+
+/// Reads the entry at `path` as a gitignore when it is a `.gitignore` file, for `LocalSnapshot::insert_entry`.
+async fn load_entry_gitignore(path: &RelPath, is_file: bool, abs_path: &Path, fs: &Fs) -> Option<Gitignore> {
+    if !is_file || path.file_name() != Some(GITIGNORE) {
+        return None;
+    }
+    match build_gitignore(abs_path, fs).await {
+        Ok(ignore) => Some(ignore),
+        Err(error) => {
+            log::error!("error loading .gitignore file {path:?} - {error:?}");
+            None
+        }
+    }
+}
+
+/// A repository's git directories, read from disk and watched before the state lock is taken to insert it.
+struct DiscoveredRepository {
+    work_directory: WorkDirectory,
+    dot_git_abs_path: Arc<Path>,
+    repository_dir_abs_path: Arc<Path>,
+    common_dir_abs_path: Arc<Path>,
+}
+
+/// The work directory of the repository whose `.git` is at `dot_git_path`, unless it is one we don't track.
+fn work_directory_for_dot_git(dot_git_path: &RelPath) -> Option<Arc<RelPath>> {
+    let Some(parent_dir) = dot_git_path.parent() else {
+        // `dot_git_path.parent().is_none()` means `.git` directory is the opened worktree itself,
+        // no files inside that directory are tracked by git, so no need to build the repo around it
+        log::debug!(
+            "not building git repository for the worktree itself, `.git` path in the worktree: {dot_git_path:?}"
+        );
+        return None;
+    };
+    // Guard against repositories inside the repository metadata
+    if parent_dir.components().any(|component| component == DOT_GIT) {
+        log::debug!(
+            "not building git repository for nested `.git` directory, `.git` path in the worktree: {dot_git_path:?}"
+        );
+        return None;
+    }
+    Some(parent_dir.into())
+}
+
+async fn discover_repository(
+    work_directory: WorkDirectory,
+    dot_git_abs_path: Arc<Path>,
+    fs: &Fs,
+    watcher: &dyn Watcher,
+) -> DiscoveredRepository {
+    let (repository_dir_abs_path, common_dir_abs_path) = discover_git_paths(&dot_git_abs_path, fs).await;
+    if let Err(error) = watcher.add(&common_dir_abs_path).context("failed to add common directory to watcher") {
+        log::error!("{error:#}");
+    }
+    if let Err(error) = watcher.add(&repository_dir_abs_path).context("failed to add repository directory to watcher") {
+        log::error!("{error:#}");
+    }
+
+    watch_git_dir_subdirectories(&common_dir_abs_path, fs, watcher).await;
+    if repository_dir_abs_path != common_dir_abs_path {
+        watch_git_dir_subdirectories(&repository_dir_abs_path, fs, watcher).await;
+    }
+
+    DiscoveredRepository { work_directory, dot_git_abs_path, repository_dir_abs_path, common_dir_abs_path }
 }
 
 /// Non-recursive watchers (Linux, FreeBSD) miss loose ref updates, so watch each `refs` dir and
@@ -2425,12 +2450,14 @@ impl<'a> sum_tree::Dimension<'a, EntrySummary> for PathKey {
 }
 
 struct BackgroundScanner {
-    state: async_lock::Mutex<BackgroundScannerState>,
+    state: Mutex<BackgroundScannerState>,
     fs: Arc<Fs>,
     fs_case_sensitive: bool,
     status_updates_tx: UnboundedSender<ScanState>,
     executor: BackgroundExecutor,
     scan_requests_rx: async_channel::Receiver<ScanRequest>,
+    /// A full rescan requested while a scan was running, kept for the main loop.
+    deferred_rescan: Mutex<Option<ScanRequest>>,
     path_prefixes_to_scan_rx: async_channel::Receiver<PathPrefixScanRequest>,
     next_entry_id: Arc<AtomicUsize>,
     phase: BackgroundScannerPhase,
@@ -2454,7 +2481,7 @@ impl BackgroundScanner {
         let root_abs_path;
         let scanning_enabled;
         {
-            let state = self.state.lock().await;
+            let state = self.state.lock();
             root_abs_path = Arc::clone(&state.snapshot.abs_path);
             scanning_enabled = state.scanning_enabled;
         }
@@ -2462,7 +2489,7 @@ impl BackgroundScanner {
         // Without a repository in the root, look for one and for gitignores in ancestor dirs.
         let repo = if scanning_enabled && self.track_git_repositories {
             let (ignores, exclude, repo) = discover_ancestor_git_repo(Arc::clone(&self.fs), &root_abs_path).await;
-            let mut state = self.state.lock().await;
+            let mut state = self.state.lock();
             state.snapshot.ignores_by_parent_abs_path.extend(ignores);
             if let Some(exclude) = exclude {
                 let work_directory_abs_path: Arc<Path> = repo.as_ref().map_or_else(
@@ -2481,25 +2508,21 @@ impl BackgroundScanner {
             && scanning_enabled
             && self.track_git_repositories
         {
-            async {
-                let result = self
-                    .state
-                    .lock()
-                    .await
-                    .insert_git_repository_for_path(
-                        work_directory,
-                        ancestor_dot_git.clone().into(),
-                        self.fs.as_ref(),
-                        self.watcher.as_ref(),
-                    )
-                    .await;
-                if let Err(error) = result {
+            let repository = discover_repository(
+                work_directory,
+                ancestor_dot_git.clone().into(),
+                self.fs.as_ref(),
+                self.watcher.as_ref(),
+            )
+            .await;
+            let result = self.state.lock().insert_git_repository(repository);
+            match result {
+                Ok(()) => Some(ancestor_dot_git),
+                Err(error) => {
                     log::error!("{error:#}");
-                    return None;
+                    None
                 }
-                Some(ancestor_dot_git)
             }
-            .await
         } else {
             None
         };
@@ -2512,39 +2535,39 @@ impl BackgroundScanner {
             && self.track_git_repositories
         {
             let is_file = self.fs.is_file(global_gitignore_path).await;
-            self.state.lock().await.snapshot.global_gitignore = if is_file {
+            let global_gitignore = if is_file {
                 build_gitignore(global_gitignore_path, self.fs.as_ref()).await.ok().map(Arc::new)
             } else {
                 None
             };
+            self.state.lock().snapshot.global_gitignore = global_gitignore;
             if is_file {
                 self.fs.watch(global_gitignore_path, FS_WATCH_LATENCY).await.0
             } else {
                 Box::pin(stream::pending())
             }
         } else {
-            self.state.lock().await.snapshot.global_gitignore = None;
+            self.state.lock().snapshot.global_gitignore = None;
             Box::pin(stream::pending())
         };
 
         let (scan_job_tx, scan_job_rx) = async_channel::unbounded();
-        {
-            let mut state = self.state.lock().await;
+        let root_entry = {
+            let mut state = self.state.lock();
             state.snapshot.scan_id += 1;
-            if let Some(mut root_entry) = state.snapshot.root_entry().cloned() {
-                let ignore_stack =
-                    state.snapshot.ignore_stack_for_abs_path(root_abs_path.as_path(), true, self.fs.as_ref()).await;
-                if ignore_stack.is_abs_path_ignored(root_abs_path.as_path(), true) {
-                    root_entry.is_ignored = true;
-                    let mut root_entry = root_entry.clone();
-                    state.reuse_entry_id(&mut root_entry);
-                    state.insert_entry(root_entry, self.fs.as_ref(), self.watcher.as_ref()).await;
-                }
-                if root_entry.is_dir() && state.scanning_enabled {
-                    state
-                        .enqueue_scan_dir(root_abs_path.as_path().into(), &root_entry, &scan_job_tx, self.fs.as_ref())
-                        .await;
-                }
+            state.snapshot.root_entry().cloned()
+        };
+        if let Some(mut root_entry) = root_entry {
+            let ignore_stack = self.ignore_stack_for_abs_path(root_abs_path.as_path(), true).await;
+            let mut state = self.state.lock();
+            if ignore_stack.is_abs_path_ignored(root_abs_path.as_path(), true) {
+                root_entry.is_ignored = true;
+                let mut root_entry = root_entry.clone();
+                state.reuse_entry_id(&mut root_entry);
+                state.snapshot.insert_entry(root_entry, None);
+            }
+            if root_entry.is_dir() && state.scanning_enabled {
+                state.enqueue_scan_dir(root_abs_path.as_path().into(), &root_entry, ignore_stack, &scan_job_tx);
             }
         }
 
@@ -2552,7 +2575,7 @@ impl BackgroundScanner {
         drop(scan_job_tx);
         self.scan_dirs(true, scan_job_rx).await;
         {
-            let mut state = self.state.lock().await;
+            let mut state = self.state.lock();
             state.snapshot.completed_scan_id = state.snapshot.scan_id;
             if state.scanning_enabled {
                 let deferred_scan_dir_count = state.snapshot.deferred_scan_dir_count();
@@ -2567,7 +2590,7 @@ impl BackgroundScanner {
             }
         }
 
-        self.send_status_update(false, SmallVec::new(), &[]).await;
+        self.send_status_update(false, SmallVec::new(), &[]);
 
         // Events during the initial scan get less precise updates, as there was no previous state.
         self.phase = BackgroundScannerPhase::EventsReceivedDuringInitialScan;
@@ -2605,8 +2628,8 @@ impl BackgroundScanner {
                 path_prefix_request = self.path_prefixes_to_scan_rx.recv().fuse() => {
                     let Ok(request) = path_prefix_request else { break };
 
-                    if self.state.lock().await.path_prefixes_to_scan.contains(&request.path) {
-                        self.send_status_update(false, request.done, &[]).await;
+                    if self.state.lock().path_prefixes_to_scan.contains(&request.path) {
+                        self.send_status_update(false, request.done, &[]);
                         continue;
                     }
 
@@ -2616,7 +2639,7 @@ impl BackgroundScanner {
                     if did_scan {
                         let abs_path =
                         {
-                            let mut state = self.state.lock().await;
+                            let mut state = self.state.lock();
                             state.path_prefixes_to_scan.insert(Arc::clone(&request.path));
                             state.snapshot.absolutize(&request.path)
                         };
@@ -2636,7 +2659,7 @@ impl BackgroundScanner {
                             .await;
                         }
                     }
-                    self.send_status_update(false, request.done, &[]).await;
+                    self.send_status_update(false, request.done, &[]);
                 }
 
                 paths = fs_events_rx.next().fuse() => {
@@ -2654,13 +2677,13 @@ impl BackgroundScanner {
                 }
 
                 () = root_path_check_timer => {
-                    let root_path = Arc::clone(&self.state.lock().await.snapshot.abs_path);
+                    let root_path = Arc::clone(&self.state.lock().snapshot.abs_path);
                     match self.fs.canonicalize(root_path.as_path()).await {
                         Ok(_) => root_path_missing = false,
                         Err(error) => {
                             if !root_path_missing {
                                 root_path_missing = true;
-                                self.report_root_moved_or_deleted(&root_path, &error).await;
+                                self.report_root_moved_or_deleted(&root_path, &error);
                             }
                         }
                     }
@@ -2673,16 +2696,16 @@ impl BackgroundScanner {
     /// Handles a rescan of the root (and of each repository's git directories,
     /// which may live outside it) as if the watcher had lost sync.
     async fn rescan_all(&self) {
-        let events = {
-            let state = self.state.lock().await;
-            let root = &state.snapshot.abs_path;
-            let root = self.fs.canonicalize(root.as_path()).await.unwrap_or_else(|_| root.as_path().to_path_buf());
+        let (root, git_dirs) = {
+            let state = self.state.lock();
             let git_dirs = state.snapshot.git_repositories.values().map(|repo| repo.dot_git_abs_path.to_path_buf());
-            iter::once(root)
-                .chain(git_dirs)
-                .map(|path| PathEvent { path, kind: Some(PathEventKind::Rescan) })
-                .collect::<Vec<_>>()
+            (Arc::clone(&state.snapshot.abs_path), git_dirs.collect::<Vec<_>>())
         };
+        let root = self.fs.canonicalize(root.as_path()).await.unwrap_or_else(|_| root.as_path().to_path_buf());
+        let events = iter::once(root)
+            .chain(git_dirs)
+            .map(|path| PathEvent { path, kind: Some(PathEventKind::Rescan) })
+            .collect::<Vec<_>>();
         log::info!("rescanning worktree on request: {events:?}");
         self.process_events(events).await;
     }
@@ -2691,7 +2714,7 @@ impl BackgroundScanner {
         log::debug!("rescanning paths {:?}", request.relative_paths);
 
         {
-            let state = self.state.lock().await;
+            let state = self.state.lock();
             let mut missing_ancestors = Vec::new();
             for path in &request.relative_paths {
                 let mut candidates = Vec::new();
@@ -2714,7 +2737,7 @@ impl BackgroundScanner {
         request.relative_paths.dedup();
         self.forcibly_load_paths(&request.relative_paths).await;
 
-        let root_path = Arc::clone(&self.state.lock().await.snapshot.abs_path);
+        let root_path = Arc::clone(&self.state.lock().snapshot.abs_path);
         let root_canonical_path = self.fs.canonicalize(root_path.as_path()).await;
         let root_canonical_path = match &root_canonical_path {
             Ok(path) => SanitizedPath::new(path),
@@ -2736,7 +2759,7 @@ impl BackgroundScanner {
             .collect::<Vec<_>>();
 
         {
-            let mut state = self.state.lock().await;
+            let mut state = self.state.lock();
             let is_idle = state.snapshot.completed_scan_id == state.snapshot.scan_id;
             state.snapshot.scan_id += 1;
             if is_idle {
@@ -2746,7 +2769,7 @@ impl BackgroundScanner {
 
         self.reload_entries_for_paths(&root_path, root_canonical_path, &request.relative_paths, abs_paths, None).await;
 
-        self.send_status_update(scanning, request.done, &[]).await
+        self.send_status_update(scanning, request.done, &[])
     }
 
     fn normalized_events_for_worktree(
@@ -2804,14 +2827,9 @@ impl BackgroundScanner {
     }
 
     /// Uses the open root handle to find where it moved (or, for single files, reports the deletion).
-    async fn report_root_moved_or_deleted(&self, root_path: &Arc<SanitizedPath>, canonicalize_error: &anyhow::Error) {
-        let new_path = self
-            .state
-            .lock()
-            .await
-            .snapshot
-            .root_file_handle
-            .clone()
+    fn report_root_moved_or_deleted(&self, root_path: &Arc<SanitizedPath>, canonicalize_error: &anyhow::Error) {
+        let root_file_handle = self.state.lock().snapshot.root_file_handle.clone();
+        let new_path = root_file_handle
             .and_then(|handle| match fs::file_current_path(&handle) {
                 Ok(new_path) => Some(new_path),
                 Err(e) => {
@@ -2848,18 +2866,18 @@ impl BackgroundScanner {
             }
         }
 
-        let root_path = Arc::clone(&self.state.lock().await.snapshot.abs_path);
+        let root_path = Arc::clone(&self.state.lock().snapshot.abs_path);
         let root_canonical_path = match self.fs.canonicalize(root_path.as_path()).await {
             Ok(path) => path,
             Err(error) => {
-                self.report_root_moved_or_deleted(&root_path, &error).await;
+                self.report_root_moved_or_deleted(&root_path, &error);
                 return;
             }
         };
         let root_canonical_path = SanitizedPath::new(&root_canonical_path);
 
         {
-            let state = self.state.lock().await;
+            let state = self.state.lock();
             events = Self::normalized_events_for_worktree(&state, root_canonical_path, events);
         }
 
@@ -2874,7 +2892,7 @@ impl BackgroundScanner {
         let mut work_dirs_needing_exclude_update = Vec::new();
 
         {
-            let snapshot = &self.state.lock().await.snapshot;
+            let git_repositories = self.state.lock().snapshot.git_repositories.clone();
 
             let mut ranges_to_drop = SmallVec::<[Range<usize>; 4]>::new();
             // Windows reports a bare `.git` change alongside any file event inside it; acting on it after a filtered
@@ -2950,7 +2968,7 @@ impl BackgroundScanner {
                 // A rescan means dropped events, possibly inside `.git`, so reload every repository whose git dir is
                 // under it.
                 if self.track_git_repositories && matches!(event.kind, Some(PathEventKind::Rescan)) {
-                    for repository in snapshot.git_repositories.values() {
+                    for repository in git_repositories.values() {
                         let affected_by_rescan = [
                             &repository.dot_git_abs_path,
                             &repository.common_dir_abs_path,
@@ -2968,8 +2986,7 @@ impl BackgroundScanner {
 
                 if self.track_git_repositories
                     && abs_path.as_path().ends_with(Path::new(DOT_GIT).join(REPO_EXCLUDE))
-                    && let Some(repository) = snapshot
-                        .git_repositories
+                    && let Some(repository) = git_repositories
                         .values()
                         .find(|repo| repo.common_dir_abs_path.join(REPO_EXCLUDE) == abs_path.as_path())
                 {
@@ -3008,7 +3025,7 @@ impl BackgroundScanner {
         let mut relative_paths = Vec::with_capacity(events.len());
 
         {
-            let snapshot = &self.state.lock().await.snapshot;
+            let snapshot = &self.state.lock().snapshot;
 
             let mut ranges_to_drop = SmallVec::<[Range<usize>; 4]>::new();
 
@@ -3074,7 +3091,7 @@ impl BackgroundScanner {
         }
 
         if !work_dirs_needing_exclude_update.is_empty() {
-            let mut state = self.state.lock().await;
+            let mut state = self.state.lock();
             for work_dir_abs_path in work_dirs_needing_exclude_update {
                 if let Some((_, needs_update)) =
                     state.snapshot.repo_exclude_by_work_dir_abs_path.get_mut(&work_dir_abs_path)
@@ -3084,7 +3101,7 @@ impl BackgroundScanner {
             }
         }
 
-        self.state.lock().await.snapshot.scan_id += 1;
+        self.state.lock().snapshot.scan_id += 1;
 
         let (scan_job_tx, scan_job_rx) = async_channel::unbounded();
         if !relative_paths.is_empty() {
@@ -3112,20 +3129,20 @@ impl BackgroundScanner {
             let mut ignores_to_update = self.ignores_needing_update().await;
             ignores_to_update.extend(affected_repo_roots);
             let ignores_to_update = self.order_ignores(ignores_to_update).await;
-            let snapshot = self.state.lock().await.snapshot.clone();
+            let snapshot = self.state.lock().snapshot.clone();
             self.update_ignore_statuses_for_paths(scan_job_tx, snapshot, ignores_to_update).await;
             self.scan_dirs(false, scan_job_rx).await;
         }
 
         {
-            let mut state = self.state.lock().await;
+            let mut state = self.state.lock();
             state.snapshot.completed_scan_id = state.snapshot.scan_id;
             let dropped_entries = state.removed_entries.rotate().collect::<Vec<_>>();
             for entry in dropped_entries {
                 state.scanned_dirs.remove(&entry.id);
             }
         }
-        self.send_status_update(false, SmallVec::new(), &relative_paths).await;
+        self.send_status_update(false, SmallVec::new(), &relative_paths);
     }
 
     async fn update_global_gitignore(&self, abs_path: &Path) {
@@ -3136,52 +3153,52 @@ impl BackgroundScanner {
                 None
             }
         };
-        let (prev_snapshot, ignore_stack, abs_path) = {
-            let mut state = self.state.lock().await;
+        let abs_path = {
+            let mut state = self.state.lock();
             state.snapshot.global_gitignore = ignore;
-            let abs_path = Arc::clone(state.snapshot.abs_path());
-            let ignore_stack = state.snapshot.ignore_stack_for_abs_path(&abs_path, true, self.fs.as_ref()).await;
-            (state.snapshot.clone(), ignore_stack, abs_path)
+            Arc::clone(state.snapshot.abs_path())
         };
+        let ignore_stack = self.ignore_stack_for_abs_path(&abs_path, true).await;
+        let prev_snapshot = self.state.lock().snapshot.clone();
         let (scan_job_tx, scan_job_rx) = async_channel::unbounded();
         self.update_ignore_statuses_for_paths(scan_job_tx, prev_snapshot, vec![(abs_path, ignore_stack)]).await;
         self.scan_dirs(false, scan_job_rx).await;
-        self.send_status_update(false, SmallVec::new(), &[]).await;
+        self.send_status_update(false, SmallVec::new(), &[]);
     }
 
     async fn forcibly_load_paths(&self, paths: &[Arc<RelPath>]) -> bool {
         let (scan_job_tx, scan_job_rx) = async_channel::unbounded();
-        {
-            let mut state = self.state.lock().await;
+        let unloaded_dirs = {
+            let state = self.state.lock();
             let root_path = Arc::clone(&state.snapshot.abs_path);
-            for path in paths {
-                for ancestor in path.ancestors() {
-                    if let Some(entry) = state.snapshot.entry_for_path(ancestor)
-                        && entry.kind == EntryKind::UnloadedDir
-                    {
-                        let abs_path = if entry.is_external {
-                            entry.canonical_path.as_ref().map_or_else(
-                                || root_path.join(ancestor.as_std_path()),
-                                |path| path.as_ref().to_path_buf(),
-                            )
-                        } else {
-                            root_path.join(ancestor.as_std_path())
-                        };
-                        state.enqueue_scan_dir(abs_path.into(), entry, &scan_job_tx, self.fs.as_ref()).await;
-                        state.paths_to_scan.insert(Arc::clone(path));
-                        break;
-                    }
-                }
-            }
-            drop(scan_job_tx);
+            paths
+                .iter()
+                .filter_map(|path| {
+                    let entry = path.ancestors().find_map(|ancestor| {
+                        state.snapshot.entry_for_path(ancestor).filter(|entry| entry.kind == EntryKind::UnloadedDir)
+                    })?;
+                    let abs_path: Arc<Path> = match &entry.canonical_path {
+                        Some(canonical_path) if entry.is_external => Arc::clone(canonical_path),
+                        _ => root_path.join(entry.path.as_std_path()).into(),
+                    };
+                    Some((Arc::clone(path), abs_path, entry.clone()))
+                })
+                .collect::<Vec<_>>()
+        };
+        for (path, abs_path, entry) in unloaded_dirs {
+            let ignore_stack = self.ignore_stack_for_abs_path(&abs_path, true).await;
+            let mut state = self.state.lock();
+            state.enqueue_scan_dir(abs_path, &entry, ignore_stack, &scan_job_tx);
+            state.paths_to_scan.insert(path);
         }
+        drop(scan_job_tx);
         while let Ok(job) = scan_job_rx.recv().await {
             if let Err(error) = self.scan_dir(&job).await {
                 log::error!("{error:#}");
             }
         }
 
-        !mem::take(&mut self.state.lock().await.paths_to_scan).is_empty()
+        !mem::take(&mut self.state.lock().paths_to_scan).is_empty()
     }
 
     async fn scan_dirs(&self, enable_progress_updates: bool, scan_jobs_rx: async_channel::Receiver<ScanJob>) {
@@ -3190,68 +3207,94 @@ impl BackgroundScanner {
         }
 
         let progress_update_count = AtomicUsize::new(0);
-        self.executor
-            .scoped_priority(Priority::Low, |scope| {
-                for _ in 0..self.executor.num_cpus() {
-                    scope.spawn(async {
-                        let mut last_progress_update_count = 0;
-                        let progress_update_timer = self.progress_timer(enable_progress_updates).fuse();
-                        futures::pin_mut!(progress_update_timer);
+        let workers = self.executor.scoped_priority(Priority::Low, |scope| {
+            for _ in 0..self.executor.num_cpus() {
+                scope.spawn(async {
+                    let mut last_progress_update_count = 0;
+                    let progress_update_timer = self.progress_timer(enable_progress_updates).fuse();
+                    futures::pin_mut!(progress_update_timer);
 
-                        loop {
-                            select_biased! {
-                                // Process any path refresh requests before moving on to process
-                                // the scan queue, so that user operations are prioritized.
-                                request = self.next_scan_request().fuse() => {
-                                    let Ok(request) = request else { break };
-                                    if !self.process_scan_request(request, true).await {
-                                        return;
+                    loop {
+                        select_biased! {
+                            // The atomic counter makes only one worker send each interval's progress update.
+                            () = progress_update_timer => {
+                                match progress_update_count.compare_exchange(
+                                    last_progress_update_count,
+                                    last_progress_update_count + 1,
+                                    SeqCst,
+                                    SeqCst
+                                ) {
+                                    Ok(_) => {
+                                        last_progress_update_count += 1;
+                                        self.send_status_update(true, SmallVec::new(), &[]);
+                                    }
+                                    Err(count) => {
+                                        last_progress_update_count = count;
                                     }
                                 }
+                                progress_update_timer.set(self.progress_timer(enable_progress_updates).fuse());
+                            }
 
-                                // The atomic counter makes only one worker send each interval's progress update.
-                                () = progress_update_timer => {
-                                    match progress_update_count.compare_exchange(
-                                        last_progress_update_count,
-                                        last_progress_update_count + 1,
-                                        SeqCst,
-                                        SeqCst
-                                    ) {
-                                        Ok(_) => {
-                                            last_progress_update_count += 1;
-                                            self.send_status_update(true, SmallVec::new(), &[])
-                                                .await;
-                                        }
-                                        Err(count) => {
-                                            last_progress_update_count = count;
-                                        }
+                            // Recursively load directories from the file system.
+                            job = scan_jobs_rx.recv().fuse() => {
+                                let Ok(job) = job else { break };
+                                if let Err(err) = self.scan_dir(&job).await
+                                    && job.path.is_empty() {
+                                        log::error!("error scanning directory {:?}: {}", job.abs_path, err);
                                     }
-                                    progress_update_timer.set(self.progress_timer(enable_progress_updates).fuse());
-                                }
-
-                                // Recursively load directories from the file system.
-                                job = scan_jobs_rx.recv().fuse() => {
-                                    let Ok(job) = job else { break };
-                                    if let Err(err) = self.scan_dir(&job).await
-                                        && job.path.is_empty() {
-                                            log::error!("error scanning directory {:?}: {}", job.abs_path, err);
-                                        }
-                                }
                             }
                         }
-                    });
-                }
-            })
-            .await;
+                    }
+                });
+            }
+        });
+        self.serve_scan_requests_during(workers).await;
     }
 
-    async fn send_status_update(
+    /// Runs `workers` while this task alone serves path refresh requests, so user operations
+    /// stay ahead of a long scan without racing each other. Returns once the workers finish.
+    async fn serve_scan_requests_during(&self, workers: impl Future<Output = ()>) {
+        let (workers_done_tx, workers_done_rx) = oneshot::channel::<()>();
+        let serve_requests = async {
+            let mut workers_done = workers_done_rx.fuse();
+            loop {
+                select_biased! {
+                    request = self.scan_requests_rx.recv().fuse() => {
+                        let Ok(request) = request else { break };
+                        let request = self.merge_queued_scan_requests(request);
+                        if request.rescan {
+                            self.defer_rescan(request);
+                        } else if !self.process_scan_request(request, true).await {
+                            break;
+                        }
+                    }
+                    _ = workers_done => break,
+                }
+            }
+        };
+        let run_workers = async {
+            workers.await;
+            drop(workers_done_tx);
+        };
+        futures::join!(run_workers, serve_requests);
+    }
+
+    /// A rescan walks the tree itself, so one requested mid-scan waits for the main loop.
+    fn defer_rescan(&self, request: ScanRequest) {
+        let mut deferred = self.deferred_rescan.lock();
+        match deferred.as_mut() {
+            Some(deferred) => deferred.merge(request),
+            None => *deferred = Some(request),
+        }
+    }
+
+    fn send_status_update(
         &self,
         scanning: bool,
         barrier: SmallVec<[oneshot::Sender<()>; 1]>,
         event_roots: &[EventRoot],
     ) -> bool {
-        let mut state = self.state.lock().await;
+        let mut state = self.state.lock();
         if state.changed_paths.is_empty() && event_roots.is_empty() && scanning {
             return true;
         }
@@ -3277,7 +3320,7 @@ impl BackgroundScanner {
         let root_abs_path;
         let root_char_bag;
         {
-            let snapshot = &self.state.lock().await.snapshot;
+            let snapshot = &self.state.lock().snapshot;
             root_abs_path = Arc::clone(snapshot.abs_path());
             root_char_bag = snapshot.root_char_bag;
         }
@@ -3308,7 +3351,7 @@ impl BackgroundScanner {
 
         if let Some(watched_abs_path) = watched_abs_path {
             // Deletion cleanup needs the canonical path even if enumeration fails.
-            let mut state = self.state.lock().await;
+            let mut state = self.state.lock();
             if job.is_external {
                 state
                     .snapshot
@@ -3365,8 +3408,7 @@ impl BackgroundScanner {
 
             if self.track_git_repositories {
                 if child_name == DOT_GIT {
-                    let mut state = self.state.lock().await;
-                    state.insert_git_repository(Arc::clone(&child_path), self.fs.as_ref(), self.watcher.as_ref()).await;
+                    self.insert_git_repository(&child_path).await;
                 } else if child_name == GITIGNORE {
                     match build_gitignore(&child_abs_path, self.fs.as_ref()).await {
                         Ok(ignore) => {
@@ -3386,7 +3428,7 @@ impl BackgroundScanner {
             if self.settings.file_scan_exclusions.is_match(&child_path) {
                 log::debug!("skipping excluded child entry {child_path:?}");
 
-                self.state.lock().await.remove_path_from_snapshot_and_unwatch(&child_path, self.watcher.as_ref(), true);
+                self.state.lock().remove_path_from_snapshot_and_unwatch(&child_path, self.watcher.as_ref(), true);
                 continue;
             }
 
@@ -3436,7 +3478,7 @@ impl BackgroundScanner {
                 }
 
                 if child_metadata.is_dir {
-                    let mut state = self.state.lock().await;
+                    let mut state = self.state.lock();
                     let paths = state.symlink_paths_by_target.entry(Arc::from(canonical_path.clone())).or_default();
                     if !paths.iter().any(|path| path == &child_path) {
                         paths.push(Arc::clone(&child_path));
@@ -3479,7 +3521,7 @@ impl BackgroundScanner {
             new_entries.push(child_entry);
         }
 
-        let mut state = self.state.lock().await;
+        let mut state = self.state.lock();
         // Ids are only reused from removed entries and from children loaded
         // earlier. The initial scan has neither, so it skips the lookups.
         let may_reuse_entry_ids =
@@ -3549,32 +3591,61 @@ impl BackgroundScanner {
 
         let mut new_ancestor_repo = if self.track_git_repositories && relative_paths.iter().any(|path| path.is_empty())
         {
-            Some(discover_ancestor_git_repo(Arc::clone(&self.fs), root_abs_path).await)
+            let (ignores, exclude, repo) = discover_ancestor_git_repo(Arc::clone(&self.fs), root_abs_path).await;
+            let repository = match repo {
+                Some((ancestor_dot_git, work_directory)) => Some(
+                    discover_repository(
+                        work_directory,
+                        ancestor_dot_git.into(),
+                        self.fs.as_ref(),
+                        self.watcher.as_ref(),
+                    )
+                    .await,
+                ),
+                None => None,
+            };
+            Some((ignores, exclude, repository))
         } else {
             None
         };
 
-        let mut state = self.state.lock().await;
+        // Everything else each existing path needs from disk, read here so the
+        // snapshot is updated in one step under the lock.
+        let mut disk_state = Vec::with_capacity(relative_paths.len());
+        for (path, metadata) in relative_paths.iter().zip(metadata.iter()) {
+            let Ok(Some((metadata, _))) = metadata else {
+                disk_state.push(None);
+                continue;
+            };
+            let abs_path = root_abs_path.join(path.as_std_path());
+            let repos = find_ancestor_repos(&abs_path, root_abs_path.as_path(), self.fs.as_ref()).await;
+            let gitignore = load_entry_gitignore(path, !metadata.is_dir, &abs_path, self.fs.as_ref()).await;
+            let repository =
+                if path.file_name() == Some(DOT_GIT) { self.discover_repository_at(path).await } else { None };
+            disk_state.push(Some((repos, gitignore, repository)));
+        }
+
+        let mut state = self.state.lock();
         let doing_recursive_update = scan_queue_tx.is_some();
 
         // Remove before adding so renames are detected regardless of path order.
         let mut paths_to_process = Vec::with_capacity(relative_paths.len());
-        for (path, metadata) in relative_paths.iter().zip(metadata.iter()) {
+        for ((path, metadata), disk_state) in relative_paths.iter().zip(metadata.iter()).zip(disk_state) {
             let path_was_removed = matches!(metadata, Ok(None));
             let removed_descendant_paths = if path_was_removed || doing_recursive_update {
                 state.remove_path_from_snapshot(path, path_was_removed)
             } else {
                 Vec::new()
             };
-            paths_to_process.push((path, metadata, removed_descendant_paths));
+            paths_to_process.push((path, metadata, disk_state, removed_descendant_paths));
         }
 
-        for (path, metadata, removed_descendant_abs_paths) in paths_to_process {
+        for (path, metadata, disk_state, removed_descendant_abs_paths) in paths_to_process {
             let abs_path: Arc<Path> = root_abs_path.join(path.as_std_path()).into();
             match metadata {
                 Ok(Some((metadata, canonical_path))) => {
-                    let ignore_stack =
-                        state.snapshot.ignore_stack_for_abs_path(&abs_path, metadata.is_dir, self.fs.as_ref()).await;
+                    let (repos, gitignore, repository) = disk_state.expect("read for every existing path");
+                    let ignore_stack = state.snapshot.ignore_stack_for_abs_path(&abs_path, metadata.is_dir, &repos);
                     let is_external = !canonical_path.starts_with(root_canonical_path);
                     let entry_id = state.entry_id_for(self.next_entry_id.as_ref(), path, metadata);
                     let mut fs_entry = Entry::new(
@@ -3597,39 +3668,37 @@ impl BackgroundScanner {
                                 && fs_entry.path.is_empty()
                                 && abs_path.file_name() == Some(OsStr::new(DOT_GIT)))
                         {
-                            state.enqueue_scan_dir(abs_path, &fs_entry, scan_queue_tx, self.fs.as_ref()).await;
+                            state.enqueue_scan_dir(abs_path, &fs_entry, ignore_stack, scan_queue_tx);
                         } else {
                             fs_entry.kind = EntryKind::UnloadedDir;
                         }
                     }
 
-                    state.insert_entry(fs_entry.clone(), self.fs.as_ref(), self.watcher.as_ref()).await;
+                    state.snapshot.insert_entry(fs_entry, gitignore);
+                    if let Some(repository) = repository
+                        && let Err(error) = state.insert_git_repository(repository)
+                    {
+                        log::error!("{error:#}");
+                    }
 
                     if path.is_empty()
-                        && let Some((ignores, exclude, repo)) = new_ancestor_repo.take()
+                        && let Some((ignores, exclude, repository)) = new_ancestor_repo.take()
                     {
                         log::trace!("updating ancestor git repository");
                         state.snapshot.ignores_by_parent_abs_path.extend(ignores);
-                        let Some((ancestor_dot_git, work_directory)) = repo else {
+                        let Some(repository) = repository else {
                             continue;
                         };
                         if let Some(exclude) = exclude {
-                            let work_directory_abs_path = state.snapshot.work_directory_abs_path(&work_directory);
+                            let work_directory_abs_path =
+                                state.snapshot.work_directory_abs_path(&repository.work_directory);
 
                             state
                                 .snapshot
                                 .repo_exclude_by_work_dir_abs_path
                                 .insert(work_directory_abs_path.into(), (exclude, false));
                         }
-                        let result = state
-                            .insert_git_repository_for_path(
-                                work_directory,
-                                ancestor_dot_git.into(),
-                                self.fs.as_ref(),
-                                self.watcher.as_ref(),
-                            )
-                            .await;
-                        if let Err(error) = result {
+                        if let Err(error) = state.insert_git_repository(repository) {
                             log::error!("{error:#}");
                         }
                     }
@@ -3679,32 +3748,17 @@ impl BackgroundScanner {
         }
         drop(ignore_queue_tx);
 
-        self.executor
-            .scoped(|scope| {
-                for _ in 0..self.executor.num_cpus() {
-                    scope.spawn(async {
-                        loop {
-                            select_biased! {
-                                // Process any path refresh requests before moving on to process
-                                // the queue of ignore statuses.
-                                request = self.next_scan_request().fuse() => {
-                                    let Ok(request) = request else { break };
-                                    if !self.process_scan_request(request, true).await {
-                                        return;
-                                    }
-                                }
-
-                                // Recursively process directories whose ignores have changed.
-                                job = ignore_queue_rx.recv().fuse() => {
-                                    let Ok(job) = job else { break };
-                                    self.update_ignore_status(job, &prev_snapshot).await;
-                                }
-                            }
-                        }
-                    });
-                }
-            })
-            .await;
+        let workers = self.executor.scoped(|scope| {
+            for _ in 0..self.executor.num_cpus() {
+                scope.spawn(async {
+                    // Recursively process directories whose ignores have changed.
+                    while let Ok(job) = ignore_queue_rx.recv().await {
+                        self.update_ignore_status(job, &prev_snapshot).await;
+                    }
+                });
+            }
+        });
+        self.serve_scan_requests_during(workers).await;
     }
 
     async fn ignores_needing_update(&self) -> Vec<Arc<Path>> {
@@ -3713,7 +3767,7 @@ impl BackgroundScanner {
 
         // First pass: collect updates and drop stale entries without awaiting.
         {
-            let snapshot = &mut self.state.lock().await.snapshot;
+            let snapshot = &mut self.state.lock().snapshot;
             let abs_path = Arc::clone(&snapshot.abs_path);
             let mut repo_exclude_keys_to_remove: Vec<Arc<Path>> = Vec::new();
 
@@ -3785,7 +3839,7 @@ impl BackgroundScanner {
 
         // Second pass: apply updates.
         if !loaded_excludes.is_empty() {
-            let snapshot = &mut self.state.lock().await.snapshot;
+            let snapshot = &mut self.state.lock().snapshot;
 
             for (work_dir_abs_path, exclude) in loaded_excludes {
                 if let Some((existing_exclude, _)) =
@@ -3801,7 +3855,7 @@ impl BackgroundScanner {
 
     async fn order_ignores(&self, mut ignores: Vec<Arc<Path>>) -> Vec<(Arc<Path>, IgnoreStack)> {
         let fs = Arc::clone(&self.fs);
-        let snapshot = self.state.lock().await.snapshot.clone();
+        let snapshot = self.state.lock().snapshot.clone();
         ignores.sort_unstable();
         let mut ignores_to_update = ignores.into_iter().peekable();
 
@@ -3810,7 +3864,8 @@ impl BackgroundScanner {
             while ignores_to_update.peek().is_some_and(|p| p.starts_with(&parent_abs_path)) {
                 ignores_to_update.next().expect("item was just peeked");
             }
-            let ignore_stack = snapshot.ignore_stack_for_abs_path(&parent_abs_path, true, fs.as_ref()).await;
+            let repos = find_ancestor_repos(&parent_abs_path, snapshot.abs_path.as_path(), fs.as_ref()).await;
+            let ignore_stack = snapshot.ignore_stack_for_abs_path(&parent_abs_path, true, &repos);
             result.push((parent_abs_path, ignore_stack));
         }
 
@@ -3859,37 +3914,44 @@ impl BackgroundScanner {
             entry.is_ignored = ignore_stack.is_abs_path_ignored(&abs_path, entry.is_dir());
 
             if entry.is_dir() {
-                let state = self.state.lock().await;
-                let Some(current_entry) = state
-                    .snapshot
-                    .entry_for_id(entry.id)
-                    .filter(|current| current.path == entry.path && current.is_dir())
-                else {
-                    continue;
+                let needs_scan = {
+                    let state = self.state.lock();
+                    let Some(current_entry) = state
+                        .snapshot
+                        .entry_for_id(entry.id)
+                        .filter(|current| current.path == entry.path && current.is_dir())
+                    else {
+                        continue;
+                    };
+                    let is_ignored = entry.is_ignored;
+                    entry = current_entry.clone();
+                    if state
+                        .snapshot
+                        .entries_by_id
+                        .get(&entry.id, ())
+                        .is_some_and(|path_entry| path_entry.scan_id <= snapshot.scan_id)
+                    {
+                        entry.is_ignored = is_ignored;
+                    }
+
+                    // Scan unloaded dirs that became scannable: no longer ignored, or inside a repo exempt from the
+                    // depth limit.
+                    !entry.is_ignored
+                        && entry.kind.is_unloaded()
+                        && (was_ignored || ignore_stack.repo_root.is_some())
+                        && self.should_scan_directory(&state, &entry, ignore_stack.repo_root.is_some())
                 };
-                let is_ignored = entry.is_ignored;
-                entry = current_entry.clone();
-                if state
-                    .snapshot
-                    .entries_by_id
-                    .get(&entry.id, ())
-                    .is_some_and(|path_entry| path_entry.scan_id <= snapshot.scan_id)
-                {
-                    entry.is_ignored = is_ignored;
+                if needs_scan {
+                    let scan_ignore_stack = self.ignore_stack_for_abs_path(&abs_path, true).await;
+                    self.state.lock().enqueue_scan_dir(
+                        Arc::clone(&abs_path),
+                        &entry,
+                        scan_ignore_stack,
+                        &job.scan_queue,
+                    );
                 }
                 let child_ignore_stack = if entry.is_ignored { IgnoreStack::all() } else { ignore_stack.clone() };
 
-                // Scan unloaded dirs that became scannable: no longer ignored, or inside a repo exempt from the depth
-                // limit.
-                if !entry.is_ignored
-                    && entry.kind.is_unloaded()
-                    && (was_ignored || ignore_stack.repo_root.is_some())
-                    && self.should_scan_directory(&state, &entry, ignore_stack.repo_root.is_some())
-                {
-                    state.enqueue_scan_dir(Arc::clone(&abs_path), &entry, &job.scan_queue, self.fs.as_ref()).await;
-                }
-
-                drop(state);
                 job.ignore_queue
                     .send(UpdateIgnoreStatusJob {
                         abs_path: Arc::clone(&abs_path),
@@ -3906,7 +3968,7 @@ impl BackgroundScanner {
             }
         }
 
-        let state = &mut self.state.lock().await;
+        let state = &mut self.state.lock();
         let mut entries_by_id_edits = Vec::new();
         let mut entries_by_path_edits = Vec::new();
         for (entry_id, path, is_ignored) in ignore_changes {
@@ -3939,79 +4001,115 @@ impl BackgroundScanner {
 
     async fn update_git_repositories(&self, dot_git_paths: Vec<PathBuf>) -> Vec<Arc<Path>> {
         log::trace!("reloading repositories: {dot_git_paths:?}");
-        let mut state = self.state.lock().await;
-        let scan_id = state.snapshot.scan_id;
         let mut affected_repo_roots = Vec::new();
         for dot_git_dir in dot_git_paths {
-            // A linked worktree's commondir is the main `.git`, so a ref update there refreshes every repository using
-            // it.
-            let existing_work_directory_ids = state
-                .snapshot
-                .git_repositories
-                .iter()
-                .filter_map(|(&work_directory_id, repo)| {
-                    let dot_git_dir = SanitizedPath::new(&dot_git_dir);
-                    (SanitizedPath::new(repo.common_dir_abs_path.as_ref()) == dot_git_dir
-                        || SanitizedPath::new(repo.repository_dir_abs_path.as_ref()) == dot_git_dir
-                        || SanitizedPath::new(repo.dot_git_abs_path.as_ref()) == dot_git_dir)
-                        .then_some(work_directory_id)
-                })
-                .collect::<Vec<_>>();
+            let new_dot_git_path = {
+                let mut state = self.state.lock();
+                let scan_id = state.snapshot.scan_id;
+                // A linked worktree's commondir is the main `.git`, so a ref update there refreshes every repository
+                // using it.
+                let existing_work_directory_ids = state
+                    .snapshot
+                    .git_repositories
+                    .iter()
+                    .filter_map(|(&work_directory_id, repo)| {
+                        let dot_git_dir = SanitizedPath::new(&dot_git_dir);
+                        (SanitizedPath::new(repo.common_dir_abs_path.as_ref()) == dot_git_dir
+                            || SanitizedPath::new(repo.repository_dir_abs_path.as_ref()) == dot_git_dir
+                            || SanitizedPath::new(repo.dot_git_abs_path.as_ref()) == dot_git_dir)
+                            .then_some(work_directory_id)
+                    })
+                    .collect::<Vec<_>>();
 
-            if existing_work_directory_ids.is_empty() {
+                if !existing_work_directory_ids.is_empty() {
+                    for work_directory_id in existing_work_directory_ids {
+                        state.snapshot.git_repositories.update(&work_directory_id, |entry| {
+                            entry.git_dir_scan_id = scan_id;
+                        });
+                    }
+                    continue;
+                }
                 let Ok(relative) = dot_git_dir.strip_prefix(state.snapshot.abs_path()) else {
                     // `.git` outside the root isn't ours: gitfiles of linked worktrees and submodules, or a late
                     // commondir rescan after the repository was unregistered.
                     continue;
                 };
-                affected_repo_roots.push(dot_git_dir.parent().expect(".git dir has a parent").into());
-                state
-                    .insert_git_repository(
-                        RelPath::new(relative).expect("repo path is relative").into_arc(),
-                        self.fs.as_ref(),
-                        self.watcher.as_ref(),
-                    )
-                    .await;
-            } else {
-                for work_directory_id in existing_work_directory_ids {
-                    state.snapshot.git_repositories.update(&work_directory_id, |entry| {
-                        entry.git_dir_scan_id = scan_id;
-                    });
-                }
-            }
+                RelPath::new(relative).expect("repo path is relative").into_arc()
+            };
+            affected_repo_roots.push(dot_git_dir.parent().expect(".git dir has a parent").into());
+            self.insert_git_repository(&new_dot_git_path).await;
         }
 
         // Remove any git repositories whose .git entry no longer exists.
-        let snapshot = &mut state.snapshot;
-        let mut ids_to_preserve = FxHashSet::default();
-        for (&work_directory_id, entry) in snapshot.git_repositories.iter() {
-            let exists_in_snapshot = snapshot.entry_for_id(work_directory_id).is_some_and(|entry| {
-                snapshot
-                    .entry_for_path(
-                        &entry.path.join(RelPath::from_unix_str(DOT_GIT).expect(".git is a valid relative path")),
-                    )
-                    .is_some()
-            });
+        let dot_git_abs_paths_to_check = {
+            let state = self.state.lock();
+            let snapshot = &state.snapshot;
+            snapshot
+                .git_repositories
+                .iter()
+                .filter(|&(&work_directory_id, _)| {
+                    !snapshot.entry_for_id(work_directory_id).is_some_and(|entry| {
+                        snapshot
+                            .entry_for_path(
+                                &entry
+                                    .path
+                                    .join(RelPath::from_unix_str(DOT_GIT).expect(".git is a valid relative path")),
+                            )
+                            .is_some()
+                    })
+                })
+                .map(|(&work_directory_id, entry)| (work_directory_id, Arc::clone(&entry.dot_git_abs_path)))
+                .collect::<Vec<_>>()
+        };
 
-            // Drop only on confirmed absence (`Ok(None)`); transient errors under churn would make the repository
-            // flap and GitStore re-create it with fresh `RepositoryId`s.
-            let dot_git_present = !matches!(self.fs.metadata(&entry.dot_git_abs_path).await, Ok(None));
-
-            if exists_in_snapshot || dot_git_present {
-                ids_to_preserve.insert(work_directory_id);
+        // Drop only on confirmed absence (`Ok(None)`); transient errors under churn would make the repository
+        // flap and GitStore re-create it with fresh `RepositoryId`s.
+        let mut ids_to_remove = FxHashSet::default();
+        for (work_directory_id, dot_git_abs_path) in dot_git_abs_paths_to_check {
+            if matches!(self.fs.metadata(&dot_git_abs_path).await, Ok(None)) {
+                ids_to_remove.insert(work_directory_id);
             }
         }
 
-        snapshot.git_repositories.retain(|work_directory_id, entry| {
-            let preserve = ids_to_preserve.contains(work_directory_id);
-            if !preserve {
-                affected_repo_roots.push(entry.dot_git_abs_path.parent().expect(".git dir has a parent").into());
-                snapshot.repo_exclude_by_work_dir_abs_path.remove(&entry.work_directory_abs_path);
-            }
-            preserve
-        });
+        if !ids_to_remove.is_empty() {
+            let mut state = self.state.lock();
+            let snapshot = &mut state.snapshot;
+            snapshot.git_repositories.retain(|work_directory_id, entry| {
+                let remove = ids_to_remove.contains(work_directory_id);
+                if remove {
+                    affected_repo_roots.push(entry.dot_git_abs_path.parent().expect(".git dir has a parent").into());
+                    snapshot.repo_exclude_by_work_dir_abs_path.remove(&entry.work_directory_abs_path);
+                }
+                !remove
+            });
+        }
 
         affected_repo_roots
+    }
+
+    /// The ignore stack for `abs_path` in the current snapshot; the disk reads happen before the lock is taken.
+    async fn ignore_stack_for_abs_path(&self, abs_path: &Path, is_dir: bool) -> IgnoreStack {
+        let root_abs_path = Arc::clone(&self.state.lock().snapshot.abs_path);
+        let repos = find_ancestor_repos(abs_path, root_abs_path.as_path(), self.fs.as_ref()).await;
+        self.state.lock().snapshot.ignore_stack_for_abs_path(abs_path, is_dir, &repos)
+    }
+
+    /// Reads the repository whose `.git` is at `dot_git_path`, unless that `.git` is one we don't track.
+    async fn discover_repository_at(&self, dot_git_path: &RelPath) -> Option<DiscoveredRepository> {
+        let relative_path = work_directory_for_dot_git(dot_git_path)?;
+        let dot_git_abs_path: Arc<Path> = self.state.lock().snapshot.absolutize(dot_git_path).into();
+        let work_directory = WorkDirectory::InProject { relative_path };
+        Some(discover_repository(work_directory, dot_git_abs_path, self.fs.as_ref(), self.watcher.as_ref()).await)
+    }
+
+    async fn insert_git_repository(&self, dot_git_path: &RelPath) {
+        let Some(repository) = self.discover_repository_at(dot_git_path).await else {
+            return;
+        };
+        let result = self.state.lock().insert_git_repository(repository);
+        if let Err(error) = result {
+            log::error!("{error:#}");
+        }
     }
 
     async fn progress_timer(&self, running: bool) {
@@ -4041,14 +4139,21 @@ impl BackgroundScanner {
                 .any(|p| entry.path.starts_with(p))
     }
 
+    /// The main loop's next request: a rescan deferred by a scan goes first.
     async fn next_scan_request(&self) -> Result<ScanRequest> {
-        let mut request = self.scan_requests_rx.recv().await?;
+        let deferred = self.deferred_rescan.lock().take();
+        let request = match deferred {
+            Some(request) => request,
+            None => self.scan_requests_rx.recv().await?,
+        };
+        Ok(self.merge_queued_scan_requests(request))
+    }
+
+    fn merge_queued_scan_requests(&self, mut request: ScanRequest) -> ScanRequest {
         while let Ok(next_request) = self.scan_requests_rx.try_recv() {
-            request.relative_paths.extend(next_request.relative_paths);
-            request.rescan |= next_request.rescan;
-            request.done.extend(next_request.done);
+            request.merge(next_request);
         }
-        Ok(request)
+        request
     }
 }
 
@@ -4855,5 +4960,465 @@ mod tests {
         let result = block_on(decode_file_text_to_rope(&fs, &path));
         std::fs::remove_file(&path).unwrap();
         result.unwrap_err();
+    }
+
+    fn test_fs() -> Arc<Fs> {
+        Fs::new(BackgroundExecutor::new(Arc::new(ThreadDispatcher)))
+    }
+
+    /// A fresh directory for one test; canonical, as the scanner compares it with event paths.
+    fn temp_root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("worktree_{name}_{}", std::process::id()));
+        if root.exists() {
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::canonicalize(&root).unwrap()
+    }
+
+    fn write_file(root: &Path, path: &str, contents: &str) {
+        let abs_path = root.join(path);
+        std::fs::create_dir_all(abs_path.parent().unwrap()).unwrap();
+        std::fs::write(abs_path, contents).unwrap();
+    }
+
+    fn rel(path: &str) -> Arc<RelPath> {
+        RelPath::new(Path::new(path)).unwrap().into_arc()
+    }
+
+    fn test_entry(path: &str, kind: EntryKind, id: usize, inode: u64) -> Entry {
+        Entry {
+            id: ProjectEntryId::from_usize(id),
+            kind,
+            path: rel(path),
+            inode,
+            mtime: None,
+            size: 0,
+            canonical_path: None,
+            is_ignored: false,
+            is_hidden: false,
+            is_always_included: false,
+            is_external: false,
+            char_bag: CharBag::default(),
+            is_fifo: false,
+            is_writable: true,
+        }
+    }
+
+    fn test_state(root: &Path) -> BackgroundScannerState {
+        let snapshot = LocalSnapshot {
+            snapshot: Snapshot::new(WorktreeId::from_usize(1), RelPath::empty_arc(), root.into()),
+            global_gitignore: None,
+            repo_exclude_by_work_dir_abs_path: FxHashMap::default(),
+            ignores_by_parent_abs_path: FxHashMap::default(),
+            git_repositories: TreeMap::default(),
+            root_file_handle: None,
+            external_canonical_to_relative: BTreeMap::default(),
+        };
+        BackgroundScannerState {
+            prev_snapshot: snapshot.snapshot.clone(),
+            snapshot,
+            symlink_paths_by_target: FxHashMap::default(),
+            scanned_dirs: FxHashSet::default(),
+            watched_dir_abs_paths_by_entry_id: FxHashMap::default(),
+            path_prefixes_to_scan: FxHashSet::default(),
+            paths_to_scan: FxHashSet::default(),
+            removed_entries: RemovedEntries::default(),
+            changed_paths: Vec::new(),
+            scanning_enabled: true,
+        }
+    }
+
+    /// A scanner over `root` with only the root entry loaded; the channel ends it would stop without are kept open.
+    struct TestScanner {
+        scanner: BackgroundScanner,
+        root: PathBuf,
+        _status_updates_rx: mpsc::UnboundedReceiver<ScanState>,
+        scan_requests_tx: Sender<ScanRequest>,
+        _path_prefixes_to_scan_tx: Sender<PathPrefixScanRequest>,
+    }
+
+    impl TestScanner {
+        fn new(root: PathBuf) -> Self {
+            let executor = BackgroundExecutor::new(Arc::new(ThreadDispatcher));
+            let fs = Fs::new(executor.clone());
+            let next_entry_id = Arc::new(AtomicUsize::new(1));
+            let mut state = test_state(&root);
+            let metadata = block_on(fs.metadata(&root)).unwrap().unwrap();
+            let root_entry = Entry::new(
+                RelPath::empty_arc(),
+                &metadata,
+                ProjectEntryId::new(&next_entry_id),
+                state.snapshot.root_char_bag,
+                None,
+            );
+            state.snapshot.insert_entry(root_entry, None);
+
+            let (status_updates_tx, status_updates_rx) = mpsc::unbounded();
+            let (scan_requests_tx, scan_requests_rx) = async_channel::unbounded();
+            let (path_prefixes_to_scan_tx, path_prefixes_to_scan_rx) = async_channel::unbounded();
+            let scanner = BackgroundScanner {
+                state: Mutex::new(state),
+                fs,
+                fs_case_sensitive: true,
+                status_updates_tx,
+                executor,
+                scan_requests_rx,
+                deferred_rescan: Mutex::new(None),
+                path_prefixes_to_scan_rx,
+                next_entry_id,
+                phase: BackgroundScannerPhase::Events,
+                watcher: Arc::new(NullWatcher),
+                settings: WorktreeSettings::get().clone(),
+                track_git_repositories: true,
+                is_single_file: false,
+            };
+            Self {
+                scanner,
+                root,
+                _status_updates_rx: status_updates_rx,
+                scan_requests_tx,
+                _path_prefixes_to_scan_tx: path_prefixes_to_scan_tx,
+            }
+        }
+
+        /// Reports a change at `path` (relative to the root) and waits for the scanner to settle.
+        fn change(&self, path: &str) {
+            let event = PathEvent { path: self.root.join(path), kind: Some(PathEventKind::Changed) };
+            block_on(self.scanner.process_events(vec![event]));
+        }
+
+        fn entry(&self, path: &str) -> Option<Entry> {
+            self.scanner.state.lock().snapshot.entry_for_path(&rel(path)).cloned()
+        }
+
+        fn repository_count(&self) -> usize {
+            self.scanner.state.lock().snapshot.git_repositories.values().count()
+        }
+    }
+
+    /// A repository whose `.gitignore` hides `target`.
+    fn scanned_repository(name: &str) -> TestScanner {
+        let root = temp_root(name);
+        write_file(&root, ".git/HEAD", "ref: refs/heads/main\n");
+        write_file(&root, ".gitignore", "target\n");
+        write_file(&root, "src/main.rs", "fn main() {}\n");
+        write_file(&root, "target/out.txt", "built\n");
+        let scanner = TestScanner::new(root);
+        scanner.change("");
+        scanner
+    }
+
+    #[test]
+    fn find_ancestor_repos_stops_at_the_repository_containing_the_root() {
+        let fs = test_fs();
+        let root = temp_root("ancestor_repos");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("a/.git")).unwrap();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        let nested = root.join("a");
+        let path = root.join("a/b");
+
+        // The nested repository is the nearest root, but the walk goes on to the one holding the worktree.
+        let repos = block_on(find_ancestor_repos(&path, &root, &fs));
+        assert_eq!(repos.repo_root.as_deref(), Some(nested.as_path()));
+        assert_eq!(repos.ancestor_count, 3);
+
+        let repos = block_on(find_ancestor_repos(&path, &nested, &fs));
+        assert_eq!(repos.repo_root.as_deref(), Some(nested.as_path()));
+        assert_eq!(repos.ancestor_count, 2);
+
+        std::fs::remove_dir_all(root.join(".git")).unwrap();
+        std::fs::remove_dir_all(root.join("a/.git")).unwrap();
+        let repos = block_on(find_ancestor_repos(&path, &root, &fs));
+        assert_eq!(repos.repo_root, None);
+        assert_eq!(repos.ancestor_count, path.ancestors().count());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn ignore_stack_for_abs_path_uses_the_ancestors_that_were_read() {
+        let fs = test_fs();
+        let root = temp_root("ignore_stack");
+        write_file(&root, ".gitignore", "*.log\n");
+        let ignore = block_on(build_gitignore(&root.join(".gitignore"), &fs)).unwrap();
+        let mut state = test_state(&root);
+        state.snapshot.ignores_by_parent_abs_path.insert(root.as_path().into(), (Arc::new(ignore), false));
+        let file = root.join("a.log");
+
+        let repos = AncestorRepos { repo_root: Some(root.as_path().into()), ancestor_count: 2 };
+        let stack = state.snapshot.ignore_stack_for_abs_path(&file, false, &repos);
+        assert!(stack.is_abs_path_ignored(&file, false));
+
+        let repos = AncestorRepos { repo_root: Some(root.as_path().into()), ancestor_count: 2 };
+        let stack = state.snapshot.ignore_stack_for_abs_path(&root.join("a.txt"), false, &repos);
+        assert_eq!(stack.repo_root.as_deref(), Some(root.as_path()));
+        assert!(!stack.is_abs_path_ignored(&root.join("a.txt"), false));
+
+        // The parent was not read, so its gitignore is not part of the stack.
+        let repos = AncestorRepos { repo_root: None, ancestor_count: 1 };
+        let stack = state.snapshot.ignore_stack_for_abs_path(&file, false, &repos);
+        assert_eq!(stack.repo_root, None);
+        assert!(!stack.is_abs_path_ignored(&file, false));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn load_entry_gitignore_reads_only_gitignore_files() {
+        let fs = test_fs();
+        let root = temp_root("entry_gitignore");
+        write_file(&root, ".gitignore", "*.log\n");
+        write_file(&root, "notes", "*.log\n");
+        let gitignore = root.join(".gitignore");
+
+        let ignore = block_on(load_entry_gitignore(&rel(".gitignore"), true, &gitignore, &fs)).unwrap();
+        assert!(ignore.matched("a.log", false).is_ignore());
+        assert!(block_on(load_entry_gitignore(&rel(".gitignore"), false, &gitignore, &fs)).is_none());
+        assert!(block_on(load_entry_gitignore(&rel("notes"), true, &root.join("notes"), &fs)).is_none());
+        assert!(
+            block_on(load_entry_gitignore(&rel("sub/.gitignore"), true, &root.join("sub/.gitignore"), &fs)).is_none()
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn insert_entry_records_the_gitignore_it_is_given() {
+        let fs = test_fs();
+        let root = temp_root("insert_entry");
+        write_file(&root, "sub/.gitignore", "*.log\n");
+        let ignore = block_on(build_gitignore(&root.join("sub/.gitignore"), &fs)).unwrap();
+        let mut state = test_state(&root);
+
+        state.snapshot.insert_entry(test_entry("a", EntryKind::File, 1, 1), None);
+        assert!(state.snapshot.ignores_by_parent_abs_path.is_empty());
+
+        state.snapshot.insert_entry(test_entry("sub/.gitignore", EntryKind::File, 2, 2), Some(ignore));
+        let (_, needs_update) = &state.snapshot.ignores_by_parent_abs_path[root.join("sub").as_path()];
+        assert!(needs_update);
+        assert_eq!(state.snapshot.entry_for_path(&rel("sub/.gitignore")).unwrap().id, ProjectEntryId::from_usize(2));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn work_directory_for_dot_git_skips_the_root_and_nested_git_dirs() {
+        assert_eq!(work_directory_for_dot_git(&rel(".git")), Some(RelPath::empty_arc()));
+        assert_eq!(work_directory_for_dot_git(&rel("a/b/.git")), Some(rel("a/b")));
+        assert_eq!(work_directory_for_dot_git(RelPath::empty()), None);
+        assert_eq!(work_directory_for_dot_git(&rel(".git/modules/a/.git")), None);
+    }
+
+    #[test]
+    fn insert_git_repository_needs_an_indexed_work_directory() {
+        let fs = test_fs();
+        let root = temp_root("insert_repository");
+        std::fs::create_dir_all(root.join("a/.git")).unwrap();
+        let dot_git: Arc<Path> = root.join("a/.git").into();
+        let discover = || {
+            let work_directory = WorkDirectory::InProject { relative_path: rel("a") };
+            block_on(discover_repository(work_directory, Arc::clone(&dot_git), &fs, &NullWatcher))
+        };
+        let repository = discover();
+        assert_eq!(repository.repository_dir_abs_path, dot_git);
+        assert_eq!(repository.common_dir_abs_path, dot_git);
+
+        let mut state = test_state(&root);
+        state.insert_git_repository(repository).unwrap_err();
+        assert_eq!(state.snapshot.git_repositories.values().count(), 0);
+
+        let work_directory_id = ProjectEntryId::from_usize(3);
+        state.snapshot.insert_entry(test_entry("a", EntryKind::Dir, 3, 3), None);
+        state.insert_git_repository(discover()).unwrap();
+        let repository = state.snapshot.git_repositories.get(&work_directory_id).unwrap();
+        assert_eq!(repository.work_directory_abs_path.as_ref(), root.join("a"));
+        assert_eq!(repository.git_dir_scan_id, 0);
+
+        // Inserting again keeps the scan id that marks the last git change.
+        state.snapshot.git_repositories.update(&work_directory_id, |repository| repository.git_dir_scan_id = 5);
+        state.insert_git_repository(discover()).unwrap();
+        assert_eq!(state.snapshot.git_repositories.get(&work_directory_id).unwrap().git_dir_scan_id, 5);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn enqueue_scan_dir_skips_a_dir_that_is_its_own_ancestor() {
+        let mut state = test_state(Path::new("/root"));
+        state.snapshot.insert_entry(test_entry("a", EntryKind::Dir, 1, 10), None);
+        let (scan_job_tx, scan_job_rx) = async_channel::unbounded();
+
+        let dir = test_entry("a/b", EntryKind::PendingDir, 2, 11);
+        state.enqueue_scan_dir(Path::new("/root/a/b").into(), &dir, IgnoreStack::all(), &scan_job_tx);
+        let job = scan_job_rx.try_recv().unwrap();
+        assert_eq!(job.path, rel("a/b"));
+        assert!(job.ignore_stack.is_abs_path_ignored(Path::new("/root/a/b/c"), false));
+        assert!(job.ancestor_inodes.contains(&10) && job.ancestor_inodes.contains(&11));
+
+        // A symlink back to an ancestor has that ancestor's inode.
+        let cycle = test_entry("a/loop", EntryKind::PendingDir, 3, 10);
+        state.enqueue_scan_dir(Path::new("/root/a/loop").into(), &cycle, IgnoreStack::none(), &scan_job_tx);
+        scan_job_rx.try_recv().unwrap_err();
+    }
+
+    #[test]
+    fn process_events_scans_the_tree_and_applies_gitignore() {
+        let scanner = scanned_repository("scan_tree");
+
+        assert!(!scanner.entry("src/main.rs").unwrap().is_ignored);
+        assert!(scanner.entry(".gitignore").is_some());
+        let target = scanner.entry("target").unwrap();
+        assert!(target.is_ignored);
+        assert_eq!(target.kind, EntryKind::UnloadedDir);
+        assert!(scanner.entry("target/out.txt").is_none());
+        // `.git` is excluded from the tree but still registers its repository.
+        assert!(scanner.entry(".git").is_none());
+        {
+            let state = scanner.scanner.state.lock();
+            let repository = state.snapshot.git_repositories.values().next().unwrap();
+            assert_eq!(repository.work_directory_abs_path.as_ref(), scanner.root);
+            assert_eq!(repository.dot_git_abs_path.as_ref(), scanner.root.join(".git"));
+        }
+        assert_eq!(scanner.repository_count(), 1);
+
+        // A new file shows up through its own event, without rescanning the root.
+        write_file(&scanner.root, "src/lib.rs", "");
+        scanner.change("src/lib.rs");
+        assert!(scanner.entry("src/lib.rs").is_some());
+        std::fs::remove_file(scanner.root.join("src/lib.rs")).unwrap();
+        scanner.change("src/lib.rs");
+        assert!(scanner.entry("src/lib.rs").is_none());
+        std::fs::remove_dir_all(&scanner.root).unwrap();
+    }
+
+    fn scan_request(paths: &[&str], rescan: bool) -> (ScanRequest, oneshot::Receiver<()>) {
+        let (done_tx, done_rx) = oneshot::channel();
+        let relative_paths = paths.iter().map(|path| rel(path)).collect();
+        (ScanRequest { relative_paths, rescan, done: smallvec![done_tx] }, done_rx)
+    }
+
+    #[test]
+    fn scan_request_merge_keeps_paths_rescan_and_barriers() {
+        let (mut request, _first_done) = scan_request(&["a"], false);
+        let (other, _second_done) = scan_request(&["b"], true);
+        request.merge(other);
+        assert_eq!(request.relative_paths, vec![rel("a"), rel("b")]);
+        assert!(request.rescan);
+        assert_eq!(request.done.len(), 2);
+    }
+
+    #[test]
+    fn serve_scan_requests_during_refreshes_paths_and_defers_a_rescan() {
+        let scanner = scanned_repository("serve_requests");
+        write_file(&scanner.root, "src/lib.rs", "");
+        let (refresh, _refresh_done) = scan_request(&["src/lib.rs"], false);
+        let (rescan, mut rescan_done) = scan_request(&[], true);
+
+        block_on(scanner.scanner.serve_scan_requests_during(async {
+            scanner.scan_requests_tx.send(refresh).await.unwrap();
+            // The refresh is served while the workers are still running.
+            while scanner.entry("src/lib.rs").is_none() {
+                scanner.scanner.executor.timer(Duration::from_millis(1)).await;
+            }
+            scanner.scan_requests_tx.send(rescan).await.unwrap();
+        }));
+
+        assert!(scanner.entry("src/lib.rs").is_some());
+        // The rescan was acknowledged by nobody: its barrier is still held for the main loop.
+        assert_eq!(rescan_done.try_recv(), Ok(None));
+        let request = block_on(scanner.scanner.next_scan_request()).unwrap();
+        assert!(request.rescan);
+        assert!(scanner.scanner.deferred_rescan.lock().is_none());
+        std::fs::remove_dir_all(&scanner.root).unwrap();
+    }
+
+    #[test]
+    fn defer_rescan_merges_into_the_pending_one() {
+        let scanner = TestScanner::new(temp_root("defer_rescan"));
+        let (first, _first_done) = scan_request(&["a"], true);
+        let (second, _second_done) = scan_request(&["b"], true);
+        scanner.scanner.defer_rescan(first);
+        scanner.scanner.defer_rescan(second);
+        let deferred = scanner.scanner.deferred_rescan.lock().take().unwrap();
+        assert_eq!(deferred.relative_paths, vec![rel("a"), rel("b")]);
+        assert_eq!(deferred.done.len(), 2);
+        std::fs::remove_dir_all(&scanner.root).unwrap();
+    }
+
+    #[test]
+    fn next_scan_request_merges_everything_queued() {
+        let scanner = TestScanner::new(temp_root("next_scan_request"));
+        let (first, _first_done) = scan_request(&["a"], false);
+        let (second, _second_done) = scan_request(&["b"], true);
+        scanner.scan_requests_tx.try_send(first).unwrap();
+        scanner.scan_requests_tx.try_send(second).unwrap();
+        let request = block_on(scanner.scanner.next_scan_request()).unwrap();
+        assert_eq!(request.relative_paths, vec![rel("a"), rel("b")]);
+        assert!(request.rescan);
+        std::fs::remove_dir_all(&scanner.root).unwrap();
+    }
+
+    #[test]
+    fn scan_dirs_leaves_a_rescan_request_for_the_main_loop() {
+        let scanner = scanned_repository("scan_dirs_rescan");
+        let (rescan, mut rescan_done) = scan_request(&[], true);
+        scanner.scan_requests_tx.try_send(rescan).unwrap();
+        scanner.change("src/main.rs");
+        assert!(scanner.scanner.deferred_rescan.lock().is_some());
+        assert_eq!(rescan_done.try_recv(), Ok(None));
+        assert!(block_on(scanner.scanner.next_scan_request()).unwrap().rescan);
+        std::fs::remove_dir_all(&scanner.root).unwrap();
+    }
+
+    #[test]
+    fn forcibly_load_paths_scans_the_unloaded_ancestor() {
+        let scanner = scanned_repository("force_load");
+
+        assert!(block_on(scanner.scanner.forcibly_load_paths(&[rel("target/out.txt")])));
+        assert!(scanner.entry("target/out.txt").unwrap().is_ignored);
+        assert_eq!(scanner.entry("target").unwrap().kind, EntryKind::Dir);
+        // Nothing is left to load.
+        assert!(!block_on(scanner.scanner.forcibly_load_paths(&[rel("target/out.txt")])));
+        std::fs::remove_dir_all(&scanner.root).unwrap();
+    }
+
+    #[test]
+    fn gitignore_change_scans_dirs_that_are_no_longer_ignored() {
+        let scanner = scanned_repository("unignore");
+
+        write_file(&scanner.root, ".gitignore", "other\n");
+        scanner.change(".gitignore");
+        assert!(!scanner.entry("target").unwrap().is_ignored);
+        assert!(!scanner.entry("target/out.txt").unwrap().is_ignored);
+
+        write_file(&scanner.root, ".gitignore", "target\n");
+        scanner.change(".gitignore");
+        assert!(scanner.entry("target").unwrap().is_ignored);
+        assert!(scanner.entry("target/out.txt").unwrap().is_ignored);
+        std::fs::remove_dir_all(&scanner.root).unwrap();
+    }
+
+    #[test]
+    fn update_git_repositories_drops_a_repository_once_its_dot_git_is_gone() {
+        let scanner = scanned_repository("drop_repository");
+        let dot_git = scanner.root.join(".git");
+        scanner.scanner.state.lock().snapshot.scan_id += 1;
+
+        let affected = block_on(scanner.scanner.update_git_repositories(vec![dot_git.clone()]));
+        assert!(affected.is_empty());
+        {
+            let state = scanner.scanner.state.lock();
+            let repository = state.snapshot.git_repositories.values().next().unwrap();
+            assert_eq!(repository.git_dir_scan_id, state.snapshot.scan_id);
+        }
+
+        std::fs::remove_dir_all(&dot_git).unwrap();
+        let affected = block_on(scanner.scanner.update_git_repositories(vec![dot_git]));
+        assert_eq!(affected, [Arc::<Path>::from(scanner.root.as_path())]);
+        assert_eq!(scanner.repository_count(), 0);
+
+        // A `.git` that appears later is registered again.
+        write_file(&scanner.root, ".git/HEAD", "ref: refs/heads/main\n");
+        let affected = block_on(scanner.scanner.update_git_repositories(vec![scanner.root.join(".git")]));
+        assert_eq!(affected, [Arc::<Path>::from(scanner.root.as_path())]);
+        assert_eq!(scanner.repository_count(), 1);
+        std::fs::remove_dir_all(&scanner.root).unwrap();
     }
 }

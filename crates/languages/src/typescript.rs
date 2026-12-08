@@ -3,9 +3,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::time::SystemTime;
 
 use anyhow::Context as _;
-use async_lock::RwLock;
 use fs::Fs;
 use futures::future::join_all;
 use gpui::App;
@@ -20,6 +20,7 @@ use language::language_settings::Formatter;
 use language::language_settings::LanguageSettings;
 use language::language_settings::RewrapBehavior;
 use language::language_settings::WordsCompletionMode;
+use parking_lot::RwLock;
 use rustc_hash::FxHashMap;
 use task::SpawnInTerminal;
 
@@ -36,6 +37,21 @@ struct TypeScriptContextProvider {
 
 #[derive(Clone, Debug, Default)]
 struct PackageJsonContents(Arc<RwLock<FxHashMap<PathBuf, PackageJson>>>);
+
+impl PackageJsonContents {
+    /// The cached data for `path`, unless the file changed since it was read.
+    fn get(&self, path: &Path, mtime: SystemTime) -> Option<PackageJsonData> {
+        self.0
+            .read()
+            .get(path)
+            .filter(|package_json| package_json.mtime == mtime)
+            .map(|package_json| package_json.data.clone())
+    }
+
+    fn insert(&self, path: PathBuf, mtime: SystemTime, data: PackageJsonData) {
+        self.0.write().insert(path, PackageJson { mtime, data });
+    }
+}
 
 /// `js-test`: one task per test runner the nearest `package.json` files depend on.
 pub fn js_test_tasks(cx: &RunContext, data: &PackageJsonData, runner: &str) -> Vec<SpawnInTerminal> {
@@ -127,14 +143,7 @@ impl TypeScriptContextProvider {
                 .with_context(|| format!("getting metadata for {package_json_path:?}"))?
                 .with_context(|| format!("missing FS metadata for {package_json_path:?}"))?;
             let mtime = metadata.mtime.timestamp_for_user();
-            let existing_data = {
-                let contents = existing_package_json.0.read().await;
-                contents
-                    .get(&package_json_path)
-                    .filter(|package_json| package_json.mtime == mtime)
-                    .map(|package_json| package_json.data.clone())
-            };
-            if let Some(existing_data) = existing_data {
+            if let Some(existing_data) = existing_package_json.get(&package_json_path, mtime) {
                 Ok(existing_data)
             } else {
                 let package_json_string = fs
@@ -144,10 +153,7 @@ impl TypeScriptContextProvider {
                 let package_json: FxHashMap<String, serde_json::Value> = serde_json::from_str(&package_json_string)
                     .with_context(|| format!("parsing package.json from {package_json_path:?}"))?;
                 let new_data = PackageJsonData::new(&package_json_path, &package_json);
-                {
-                    let mut contents = existing_package_json.0.write().await;
-                    contents.insert(package_json_path, PackageJson { mtime, data: new_data.clone() });
-                }
+                existing_package_json.insert(package_json_path, mtime, new_data.clone());
                 Ok(new_data)
             }
         })
@@ -272,13 +278,35 @@ mod tests {
     use std::path::Path;
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::time::Duration;
+    use std::time::SystemTime;
 
     use language::LanguageConfig;
     use language::RunContext;
 
+    use super::PackageJsonContents;
     use super::replace_test_name_parameters;
     use crate::package_json::PackageJsonData;
     use crate::typescript::js_test_tasks;
+
+    #[test]
+    fn package_json_contents_miss_when_mtime_differs() {
+        let contents = PackageJsonContents::default();
+        let path = Path::new("/w/package.json");
+        let package_json: Arc<Path> = path.into();
+        let data = PackageJsonData { vitest_package_path: Some(package_json), ..PackageJsonData::default() };
+        let mtime = SystemTime::UNIX_EPOCH + Duration::from_secs(1);
+        let later = SystemTime::UNIX_EPOCH + Duration::from_secs(2);
+
+        assert_eq!(contents.get(path, mtime), None);
+        contents.insert(path.to_path_buf(), mtime, data.clone());
+        assert_eq!(contents.get(path, mtime), Some(data));
+        assert_eq!(contents.get(path, later), None);
+        assert_eq!(contents.get(Path::new("/w/other/package.json"), mtime), None);
+
+        contents.insert(path.to_path_buf(), later, PackageJsonData::default());
+        assert_eq!(contents.get(path, later), Some(PackageJsonData::default()));
+    }
 
     #[test]
     fn replace_test_name_parameters_turns_placeholders_into_wildcards() {

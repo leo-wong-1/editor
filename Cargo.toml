@@ -78,8 +78,7 @@ worktree = { path = "crates/worktree" }
 aho-corasick = "1.1"
 anyhow = "1"
 async-channel = { version = "2.5", default-features = false }
-async-lock = { version = "3.4", default-features = false }
-async-task = { git = "https://github.com/smol-rs/async-task.git", rev = "3aea7f5029bf9c2694842398351d770d87032ddf" }
+async-task = "4.8"
 async-trait = "0.1"
 base64 = "0.23"
 bitflags = "2.6.0"

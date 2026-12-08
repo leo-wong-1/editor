@@ -571,7 +571,7 @@ gpui::action!(workspace, OpenTerminal, no_build);
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     toast_layer::init(workspace_actions);
-    persistence::init(fs::Fs::global(cx), cx);
+    persistence::init(cx);
 
     cx.on_app_quit(flush_windows_serialization_on_quit).detach();
 

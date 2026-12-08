@@ -170,8 +170,9 @@ dependencies = [
 
 [[package]]
 name = "async-task"
-version = "4.7.1"
-source = "git+https://github.com/smol-rs/async-task.git?rev=3aea7f5029bf9c2694842398351d770d87032ddf#3aea7f5029bf9c2694842398351d770d87032ddf"
+version = "4.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73fde82d895a41b0f864a3657264424d9804474e343edc5ca2a4a804218736"
 
 [[package]]
 name = "async-trait"
@@ -1732,7 +1733,6 @@ name = "languages"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-lock",
  "async-trait",
  "async_macos",
  "fs",
@@ -1744,6 +1744,7 @@ dependencies = [
  "log",
  "lsp",
  "lsp_types",
+ "parking_lot 0.13.0",
  "path",
  "project",
  "regex",
@@ -4050,7 +4051,6 @@ dependencies = [
  "anyhow",
  "app_paths",
  "async-channel",
- "async-lock",
  "async_macos",
  "file_content",
  "fs",
@@ -4061,6 +4061,7 @@ dependencies = [
  "ignore",
  "language",
  "log",
+ "parking_lot 0.13.0",
  "path",
  "rope",
  "rustc-hash",

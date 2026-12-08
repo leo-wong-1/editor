@@ -21,8 +21,9 @@ migrator, or Vim/Helix mode.
     order), most recent first and
     capped at 100, each flagged `open` while it has a window (the open list
     is the recents, not a separate list). Window bounds are not saved. It is
-    read once at launch; unreadable contents count as empty. Every change
-    rewrites the whole file. The flags are updated when a workspace opens,
+    read once at launch; unreadable contents count as empty. Changes stay in memory; the whole file is
+    written, synchronously, when a window closes and on quit, and only if something
+    changed. A crash or kill loses the changes since the last write. The flags are updated when a workspace opens,
     closes or changes root folders (no polling). A project moves to the front of the recents when
     opened or its window is focused.
     There is no Remote Servers modal.

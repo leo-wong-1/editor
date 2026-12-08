@@ -50,6 +50,7 @@ Trade-offs:
 | arc-swap | 1.9.5 | 2026-11-09 |
 | async-channel | 2.5.0 | 2025-07-06 ⚠ |
 | async-lock | 3.5.0 | 2026-11-02 |
+| async-task | 4.8.0 | 2026-12-03 |
 | async-trait | 0.1.92 | 2026-08-08 |
 | base64 | 0.23.1 | 2026-08-04 |
 | bitflags | 2.13.2 | 2026-09-10 |
@@ -148,7 +149,6 @@ Trade-offs:
 | waker-fn | 1.2.0 | 2024-05-13 ⚠ |
 | which | 8.0.6 | 2026-08-26 |
 | alacritty_terminal (git) | `aa5d942` | 2026-11-06 |
-| async-task (git) | `3aea7f5` (crates.io 4.7.1 is 2024-04-27) | 2026-11-14 |
 | framework_lint (git, own) | branch head | - |
 
 ## Stale (no release > 1 year): verdict

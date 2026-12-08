@@ -1,7 +1,6 @@
 use std::fs as std_fs;
 
 use futures::future;
-use futures::lock;
 use project::git_store;
 pub(crate) mod model;
 pub(crate) mod path_list;
@@ -9,6 +8,8 @@ pub(crate) mod path_list;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use anyhow::Context as _;
 use anyhow::Result;
@@ -141,14 +142,15 @@ impl ProjectsFile {
     }
 }
 
-/// In-memory copy of `projects.json`, rewritten in full on every change.
+/// In-memory copy of `projects.json`. The file is cosmetic state, so it is only written when a
+/// window closes and on quit, synchronously on the main thread: there is nothing to order.
 pub struct ProjectsStore {
-    fs: Arc<Fs>,
     path: PathBuf,
-    state: Arc<Mutex<ProjectsFile>>,
+    state: Mutex<ProjectsFile>,
     /// Projects marked open at launch, before restored windows update the flags.
     last_session: Vec<ProjectLocation>,
-    write_lock: Arc<lock::Mutex<()>>,
+    /// Whether `state` has changed since it was last written.
+    dirty: AtomicBool,
 }
 
 struct GlobalProjectsStore(Arc<ProjectsStore>);
@@ -156,14 +158,13 @@ struct GlobalProjectsStore(Arc<ProjectsStore>);
 impl Global for GlobalProjectsStore {}
 
 impl ProjectsStore {
-    fn load(fs: Arc<Fs>, path: PathBuf) -> ProjectsStore {
+    fn load(path: PathBuf) -> ProjectsStore {
         let file = std_fs::read_to_string(&path).map_or_default(|text| ProjectsFile::parse(&text));
         ProjectsStore {
-            fs,
             path,
             last_session: file.open_projects(),
-            state: Arc::new(Mutex::new(file)),
-            write_lock: Arc::default(),
+            state: Mutex::new(file),
+            dirty: AtomicBool::new(false),
         }
     }
 
@@ -183,47 +184,49 @@ impl ProjectsStore {
         self.last_session.clone()
     }
 
-    pub(crate) fn record_recent(&self, location: ProjectLocation, cx: &App) {
+    pub(crate) fn record_recent(&self, location: ProjectLocation) {
         let now = OffsetDateTime::now_utc().unix_timestamp();
         if self.state.lock().record_recent(location, now) {
-            self.save(cx).detach();
+            self.dirty.store(true, Ordering::Relaxed);
         }
     }
 
-    fn remove_recent(&self, remove: impl FnMut(&ProjectLocation) -> bool, cx: &App) -> Task<()> {
-        if self.state.lock().remove_recent(remove) { self.save(cx) } else { Task::ready(()) }
+    fn remove_recent(&self, remove: impl FnMut(&ProjectLocation) -> bool) {
+        if self.state.lock().remove_recent(remove) {
+            self.dirty.store(true, Ordering::Relaxed);
+        }
     }
 
-    fn set_open(&self, open: &[ProjectLocation], cx: &App) -> Task<()> {
-        if self.state.lock().set_open(open) { self.save(cx) } else { Task::ready(()) }
+    fn set_open(&self, open: &[ProjectLocation]) {
+        if self.state.lock().set_open(open) {
+            self.dirty.store(true, Ordering::Relaxed);
+        }
     }
 
-    fn save(&self, cx: &App) -> Task<()> {
-        let fs = Arc::clone(&self.fs);
-        let path = self.path.clone();
-        let state = Arc::clone(&self.state);
-        let write_lock = Arc::clone(&self.write_lock);
-        cx.background_spawn(async move {
-            // Writes run one at a time, each taking the latest state, so the
-            // file always ends up with the newest contents.
-            let _guard = write_lock.lock().await;
-            let result = async {
-                let json = serde_json::to_string_pretty(&*state.lock())?;
-                if let Some(parent) = path.parent() {
-                    fs.create_dir(parent).await?;
-                }
-                fs.atomic_write(path.clone(), json).await
+    /// Writes the file if anything changed since the last write. Blocks: the file is small.
+    fn save(&self) {
+        if !self.dirty.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let result = (|| {
+            let json = serde_json::to_string_pretty(&*self.state.lock())?;
+            if let Some(parent) = self.path.parent() {
+                std_fs::create_dir_all(parent)?;
             }
-            .await;
-            if let Err(error) = result.with_context(|| format!("writing {path:?}")) {
-                log::error!("{error:#}");
-            }
-        })
+            // Renamed into place so a crash mid-write leaves the old file.
+            let tmp_path = self.path.with_extension("json.tmp");
+            std_fs::write(&tmp_path, json)?;
+            std_fs::rename(&tmp_path, &self.path)?;
+            anyhow::Ok(())
+        })();
+        if let Err(error) = result.with_context(|| format!("writing {:?}", self.path)) {
+            log::error!("{error:#}");
+        }
     }
 }
 
-pub(crate) fn init(fs: Arc<Fs>, cx: &mut App) {
-    let store = ProjectsStore::load(fs, app_paths::data_dir().join(PROJECTS_FILE_NAME));
+pub(crate) fn init(cx: &mut App) {
+    let store = ProjectsStore::load(app_paths::data_dir().join(PROJECTS_FILE_NAME));
     cx.set_global(GlobalProjectsStore(Arc::new(store)));
     track_session(cx);
 }
@@ -232,25 +235,33 @@ pub(crate) fn init(fs: Arc<Fs>, cx: &mut App) {
 /// window clears its project's flag; quitting keeps everything that was open.
 fn track_session(cx: &App) {
     cx.observe_new(|_: &mut Workspace, _, cx| {
-        sync_open_projects(cx);
-        cx.on_release(|_, cx| sync_open_projects(cx)).detach();
+        sync_open_projects(false, cx);
+        cx.on_release(|_, cx| sync_open_projects(true, cx)).detach();
     })
     .detach();
 
-    cx.on_app_quit(|cx| match open_project_locations(cx) {
-        Some(open) => ProjectsStore::global(cx).set_open(&open, cx),
-        None => Task::ready(()),
+    cx.on_app_quit(|cx| {
+        let store = ProjectsStore::global(cx);
+        if let Some(open) = open_project_locations(cx) {
+            store.set_open(&open);
+        }
+        store.save();
+        future::ready(())
     })
     .detach();
 }
 
-/// Updates the open flags on the next tick: callers are mid-update of a
-/// workspace, and the window opening or closing has to settle first.
-pub(crate) fn sync_open_projects(cx: &App) {
+/// Updates the open flags on the next tick, once the window opening or closing has settled
+/// (callers are mid-update of a workspace). `save` then writes the file, for a closed window.
+pub(crate) fn sync_open_projects(save: bool, cx: &App) {
     cx.spawn(async move |cx| {
         cx.update(|cx| {
+            let store = ProjectsStore::global(cx);
             if let Some(open) = open_project_locations(cx) {
-                ProjectsStore::global(cx).set_open(&open, cx).detach();
+                store.set_open(&open);
+            }
+            if save {
+                store.save();
             }
         });
     })
@@ -373,7 +384,7 @@ pub async fn delete_recent_workspace_group(target: &RecentWorkspace, fs: &Fs, cx
             doomed.push(ProjectLocation::new(&workspace.paths));
         }
     }
-    cx.update(|cx| store.remove_recent(|location| doomed.contains(location), cx)).await;
+    store.remove_recent(|location| doomed.contains(location));
 }
 
 async fn recent_project_workspaces_ungrouped(recent: Vec<RecentProject>, fs: &Fs) -> Vec<RecentWorkspace> {
@@ -423,6 +434,7 @@ mod tests {
 
     use super::ProjectLocation;
     use super::ProjectsFile;
+    use super::ProjectsStore;
     use super::RecentProject;
     use super::RecentWorkspace;
     use super::dedupe_recent_workspaces;
@@ -432,6 +444,42 @@ mod tests {
 
     fn local(paths: &[&str]) -> ProjectLocation {
         ProjectLocation { paths: paths.iter().map(PathBuf::from).collect() }
+    }
+
+    fn temp_projects_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("workspace_projects_{name}_{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        dir.join("projects.json")
+    }
+
+    #[test]
+    fn save_writes_only_when_the_store_changed() {
+        let path = temp_projects_path("save");
+        let store = ProjectsStore::load(path.clone());
+        store.save();
+        assert!(!path.exists());
+
+        store.record_recent(local(&["/a"]));
+        store.record_recent(local(&["/b"]));
+        store.set_open(&[local(&["/a"])]);
+        store.remove_recent(|location| location == &local(&["/b"]));
+        assert!(!path.exists());
+        store.save();
+        assert!(!path.with_extension("json.tmp").exists());
+
+        let reloaded = ProjectsStore::load(path.clone());
+        assert_eq!(reloaded.recent(), store.recent());
+        assert_eq!(reloaded.last_session(), [local(&["/a"])]);
+
+        // Unchanged calls leave the file alone.
+        std::fs::remove_file(&path).unwrap();
+        store.set_open(&[local(&["/a"])]);
+        store.remove_recent(|_| false);
+        store.save();
+        assert!(!path.exists());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]

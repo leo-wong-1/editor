@@ -11,7 +11,7 @@
 - Foreground tasks run in spawn order on the main thread and take no priority;
   only background spawns do. A foreground future polled or dropped off its spawning thread panics.
 - A timer is a single task whose first schedule is the delayed dispatch.
-- `block_on` / `block_with_timeout` park the calling thread; on timeout the
+- `gpui::block_on` / `ForegroundExecutor::block_with_timeout` park the calling thread; on timeout the
   unfinished future is handed back.
 - No dedicated-thread executors and no fallible (cancel-as-`None`) tasks.
 - Time is `std::time::Instant`; there is no fake clock.
@@ -56,3 +56,21 @@ No `postage`. Pick by shape:
 `Worktree::refresh_entries_for_paths` / `add_path_prefix_to_scan` return a
 `oneshot::Receiver<()>` that resolves (with `Canceled`) once the scanner has
 processed the request. Callers that don't wait `drop` it explicitly.
+
+## Worktree scanner state
+
+`BackgroundScanner.state` is a sync mutex shared by the scan workers and never
+held across an await. A step reads what it needs from disk first (`.git`
+probes above a path, a `.gitignore`'s contents, a repository's git
+directories) and then takes the lock to apply it. `reload_entries_for_paths`
+applies a whole batch under one lock, so a status update never publishes half
+of a rename. Because the read and the apply are separate steps, the apply
+re-checks the snapshot (e.g. the work directory is still indexed) rather than
+trusting what was true during the read.
+
+Refresh requests have one consumer at a time. The scanner's main loop takes
+them when idle; while directory or ignore workers run, the scanner task itself
+serves them beside the workers (`serve_scan_requests_during`), so a user refresh
+stays ahead of a long scan and two refreshes never overlap. The workers never
+take requests. A full rescan requested mid-scan is deferred, barrier included,
+to the main loop, which runs it before any later request.

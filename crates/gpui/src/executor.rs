@@ -222,13 +222,6 @@ impl ForegroundExecutor {
         Task(TaskState::Spawned(task))
     }
 
-    /// Block the current thread until the given future resolves.
-    /// Consider using `block_with_timeout` instead.
-    pub fn block_on<R>(&self, future: impl Future<Output = R>) -> R {
-        let future = std::pin::pin!(future);
-        block(future, None).expect("block_on future did not complete")
-    }
-
     /// Block the current thread until the given future resolves or the timeout elapses.
     pub fn block_with_timeout<R, Fut: Future<Output = R>>(
         &self,
@@ -404,6 +397,7 @@ mod tests {
     use futures::channel::oneshot;
 
     use super::*;
+    use crate::util::block_on;
 
     #[test]
     fn block_returns_ready_future() {
@@ -431,7 +425,7 @@ mod tests {
 
     #[test]
     fn util_block_on_completes() {
-        assert_eq!(crate::util::block_on(async { 3 }), 3);
+        assert_eq!(block_on(async { 3 }), 3);
     }
 
     /// Runs background work on fresh threads and queues main-thread work until `run_main`.
@@ -481,20 +475,20 @@ mod tests {
 
     #[test]
     fn ready_task_resolves_immediately() {
-        let (_, _, foreground) = executors();
+        let (_, _, _) = executors();
         let task = Task::ready(7);
         assert!(task.is_ready());
-        assert_eq!(foreground.block_on(task), 7);
+        assert_eq!(block_on(task), 7);
         Task::ready(()).detach();
     }
 
     #[test]
     fn background_spawn_runs_off_thread() {
-        let (_, background, foreground) = executors();
+        let (_, background, _) = executors();
         let task = background.spawn(async { thread::current().id() });
-        assert_ne!(foreground.block_on(task), thread::current().id());
+        assert_ne!(block_on(task), thread::current().id());
         let task = background.spawn_with_priority(Priority::Low, async { 1 + 1 });
-        assert_eq!(foreground.block_on(task), 2);
+        assert_eq!(block_on(task), 2);
         assert!(background.is_main_thread());
     }
 
@@ -537,13 +531,13 @@ mod tests {
 
     #[test]
     fn timer_fires_after_duration() {
-        let (_, background, foreground) = executors();
+        let (_, background, _) = executors();
         assert!(background.timer(Duration::ZERO).is_ready());
 
         let start = background.now();
         let timer = background.timer(Duration::from_millis(20));
         assert!(!timer.is_ready());
-        foreground.block_on(timer);
+        block_on(timer);
         assert!(start.elapsed() >= Duration::from_millis(20));
 
         // A dropped timer is cancelled; its delayed runnable is a no-op.
@@ -559,14 +553,14 @@ mod tests {
         let Err(slow) = foreground.block_with_timeout(Duration::from_millis(1), slow) else {
             panic!("timer finished before the timeout");
         };
-        foreground.block_on(slow);
+        block_on(slow);
     }
 
     #[test]
     fn scoped_tasks_borrow_from_their_environment() {
-        let (_, background, foreground) = executors();
+        let (_, background, _) = executors();
         let total = AtomicUsize::new(0);
-        foreground.block_on(background.scoped(|scope| {
+        block_on(background.scoped(|scope| {
             for i in 1..=4 {
                 let total = &total;
                 scope.spawn(async move {
@@ -574,7 +568,7 @@ mod tests {
                 });
             }
         }));
-        foreground.block_on(background.scoped_priority(Priority::Low, |scope| {
+        block_on(background.scoped_priority(Priority::Low, |scope| {
             scope.spawn(async {
                 total.fetch_add(10, Ordering::SeqCst);
             });
