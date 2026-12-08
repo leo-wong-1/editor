@@ -164,10 +164,11 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   are foreground-only, so there is no contention to remove. The font id and
   metrics caches were not taken. Not taken: #67754 (on-type formatting that strips
   the cursor line's indent): a Roslyn workaround, and the fork has no C#.
-  #67920 (Merman themes): the fork has its own `mermaid` compiler. Latent in
-  the fork, fix if a caller appears: #67866 (`AnchoredPositionMode::Local`
-  with anchor switching loses the parent origin) and #60933 (centered editor
-  lines wider than the viewport get a negative offset). Open candidate:
-  #67801 (preselected LSP completions).
+  #67920 (Merman themes): the fork has its own `mermaid` compiler. Ported
+  though no fork caller reaches them: #67866 (`AnchoredPositionMode::Local`
+  returns its position in window coordinates, so anchor switching keeps the
+  parent origin) and #60933 (an editor line wider than the content starts at
+  the content origin; the fork clamps right alignment too, upstream only
+  centered). Open candidate: #67801 (preselected LSP completions).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
