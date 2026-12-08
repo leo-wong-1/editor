@@ -85,8 +85,8 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed upstream commit: `ce8287d2db` (2026-12-06). The next pass
-  starts at `git log --reverse ce8287d2db..upstream/main`.
+- Last reviewed upstream commit: `278361180c` (2026-12-07). The next pass
+  starts at `git log --reverse 278361180c..upstream/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -156,5 +156,16 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   fork builds runnable tasks only on click and takes Rust runnables from
   rust-analyzer. Open candidate: #67744 (open terminal output or selection
   in an editor buffer).
+- From the `278361180c` pass: #67907, #67908, #61894 and #67975 are ported.
+  Not taken: #67917 (per-window glyph and font caches). It removes lock
+  contention the fork doesn't have (glyph bounds and atlas lookups are
+  foreground-only): measured on the fork's lookup path it saves about 6 ns a
+  glyph, 40 µs on a 6,000-glyph frame. #67754 (on-type formatting that strips
+  the cursor line's indent): a Roslyn workaround, and the fork has no C#.
+  #67920 (Merman themes): the fork has its own `mermaid` compiler. Latent in
+  the fork, fix if a caller appears: #67866 (`AnchoredPositionMode::Local`
+  with anchor switching loses the parent origin) and #60933 (centered editor
+  lines wider than the viewport get a negative offset). Open candidate:
+  #67801 (preselected LSP completions).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
