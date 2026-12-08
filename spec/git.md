@@ -83,9 +83,10 @@
   (`git::UnstageFile` can).
 - Removing untracked files says "Delete" everywhere, never "Trash".
 - File menu: Show in Project Diff, Open File Diff, Open File, Open File
-  History | Stage | Copy Path, Copy Repository-Relative Path | Add to
-  .gitignore / .git/info/exclude | Discard Changes, Restore File or Delete
-  File. Ignore shows only for folders or when every selected file is
+  History | Stage | Copy Path, Copy Repository-Relative Path | Reveal In
+  Project Panel | Add to .gitignore / .git/info/exclude | Discard Changes,
+  Restore File or Delete File. Reveal (`workspace::RevealInProjectPanel`,
+  cmd-shift-e) shows for one file or folder that exists on disk. Ignore shows only for folders or when every selected file is
   untracked (`is_untracked`, not `is_created`, which includes staged adds).
 - Changes menu, also the Stage All split-button dropdown: Stage All, Unstage
   All | Stash All, Stash Tracked, Stash Pop, View Stash | Discard Changes to

@@ -489,6 +489,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-shift-y", git::UnstageFile);
     k.bind("cmd-alt-c", workspace::CopyPath);
     k.bind("alt-cmd-shift-c", workspace::CopyRelativePath);
+    k.bind("cmd-shift-e", workspace::pane::RevealInProjectPanel::default());
     k.bind("alt-down", git_ui::git_panel::FocusEditor);
     k.bind("tab", git_ui::git_panel::FocusEditor);
     k.bind("shift-tab", git_ui::git_panel::FocusEditor);

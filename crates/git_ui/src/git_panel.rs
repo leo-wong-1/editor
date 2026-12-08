@@ -73,6 +73,7 @@ use ui::v_flex;
 use workspace::CopyPath;
 use workspace::CopyRelativePath;
 use workspace::Item as _;
+use workspace::RevealInProjectPanel;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::dock::DockPosition;
@@ -80,6 +81,7 @@ use workspace::dock::Panel;
 use workspace::dock::PanelEvent;
 use workspace::dock::SIDEBAR_MIN_WIDTH;
 use workspace::notifications::NotifyTaskExt as _;
+use worktree::ProjectEntryId;
 
 use crate::file_list::CollapseSelectedEntry;
 use crate::file_list::ExpandSelectedEntry;
@@ -825,6 +827,25 @@ impl GitPanel {
         cx.write_to_clipboard(ClipboardItem::new_string(
             paths.into_iter().map(|path| path.display().to_owned()).join("\n"),
         ));
+    }
+
+    /// The project entry of the single selected file or folder; none for a
+    /// multi-selection or a path gone from disk.
+    fn reveal_target(&self, cx: &App) -> Option<ProjectEntryId> {
+        let paths = self.effective_repo_paths();
+        let [path] = paths.as_slice() else {
+            return None;
+        };
+        let project_path = self.active_repository.as_ref()?.read(cx).repo_path_to_project_path(path, cx)?;
+        Some(self.project.read(cx).entry_for_path(&project_path, cx)?.id)
+    }
+
+    fn reveal_in_project_panel(&mut self, _: &RevealInProjectPanel, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry_id) = self.reveal_target(cx) else {
+            cx.propagate();
+            return;
+        };
+        self.project.update(cx, |_, cx| cx.emit(project::Event::RevealInProjectPanel(entry_id)));
     }
 
     fn open_selected_entry_on_click(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<Self>) {

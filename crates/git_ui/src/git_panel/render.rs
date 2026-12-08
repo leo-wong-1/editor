@@ -101,6 +101,7 @@ use ui::v_flex;
 use workspace::CARD_RADIUS;
 use workspace::CopyPath;
 use workspace::CopyRelativePath;
+use workspace::RevealInProjectPanel;
 use workspace::dock::Panel as _;
 
 use super::GitListEntry;
@@ -230,6 +231,7 @@ static GIT_PANEL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitPanel>> = std
     t.add(GitPanel::view_file_history);
     t.add(GitPanel::copy_path);
     t.add(GitPanel::copy_relative_path);
+    t.add(GitPanel::reveal_in_project_panel);
     t.add(GitPanel::focus_changes_list);
     t.add(GitPanel::focus_editor);
     t.add(GitPanel::toggle_commit_editor);
@@ -1205,6 +1207,7 @@ impl GitPanel {
         let open_file_diff_title = if plural { "Open File Diffs" } else { "Open File Diff" };
         let open_file_title = if plural { "Open Files" } else { "Open File" };
         let open_file_history_title = if plural { "Open File Histories" } else { "Open File History" };
+        let can_reveal = self.reveal_target(cx).is_some();
         ContextMenu::build(window, cx, |context_menu, _, _| {
             context_menu
                 .context(self.focus_handle.clone())
@@ -1222,6 +1225,11 @@ impl GitPanel {
                 .separator()
                 .action(copy_path_title, CopyPath.boxed_clone())
                 .action(copy_relative_path_title, CopyRelativePath.boxed_clone())
+                .when(can_reveal, |context_menu| {
+                    context_menu
+                        .separator()
+                        .action("Reveal In Project Panel", RevealInProjectPanel::default().boxed_clone())
+                })
                 .when(can_ignore, |context_menu| {
                     context_menu
                         .separator()
