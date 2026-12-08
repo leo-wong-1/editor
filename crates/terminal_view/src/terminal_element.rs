@@ -851,6 +851,68 @@ impl TerminalElement {
         result
     }
 
+    /// Returns the grid bounds, snapped to device pixels, and the line height in pixels.
+    fn layout_dimensions(
+        terminal: &Entity<Terminal>,
+        text_style: &TextStyle,
+        line_height: f32,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+        cx: &App,
+    ) -> (TerminalBounds, f32) {
+        let rem_size = window.rem_size();
+        let font_pixels = text_style.font_size.to_pixels(rem_size);
+        let mut line_height = f32::from(font_pixels) * line_height;
+        let font_id = cx.text_system().resolve_font(&text_style.font());
+
+        let cell_width =
+            cx.text_system().advance(font_id, font_pixels, 'm').expect("font has an advance for 'm'").width;
+        let gutter = cell_width;
+
+        let mut size = bounds.size;
+        size.width -= gutter;
+        let available_height = size.height;
+
+        // A one-column terminal makes alacritty misbehave rendering 🦀 (zed#2750).
+        if size.width < cell_width * 2.0 {
+            size.width = cell_width * 2.0;
+        }
+
+        let mut origin = bounds.origin;
+        origin.x += gutter;
+
+        let should_anchor_to_bottom = {
+            let content = terminal.read(cx).last_content();
+            content.mode.contains(Modes::ALT_SCREEN) || (content.scrolled_to_bottom && content.bottom_row_occupied)
+        };
+        let scale_factor = window.scale_factor();
+        let line_height_device_px = line_height_device_px(line_height, scale_factor);
+        // Rows are counted in whole device pixels, so the grid must use the same line height.
+        line_height = line_height_device_px as f32 / scale_factor.max(1.0);
+        let available_height_device_px = (f32::from(available_height) * scale_factor).floor().max(0.0) as i32;
+
+        let rows = ((available_height_device_px / line_height_device_px) as usize).max(1);
+        let snapped_height_device_px = (rows as u32).cast_signed() * line_height_device_px;
+        let padding_device_px = (available_height_device_px - snapped_height_device_px).max(0);
+
+        let snapped_height = px(snapped_height_device_px as f32 / scale_factor.max(1.0));
+        let padding = px(padding_device_px as f32 / scale_factor.max(1.0));
+
+        size.height = snapped_height;
+        if should_anchor_to_bottom {
+            origin.y += padding;
+        }
+
+        // Snap to device pixels: fractional origins shift glyph rasterization between
+        // frames, which flickers while resizing.
+        let scale_factor = window.scale_factor();
+        let snap_px = |value: Pixels| Pixels::from((f32::from(value) * scale_factor).floor() / scale_factor);
+        origin.x = snap_px(origin.x);
+        origin.y = snap_px(origin.y);
+
+        (TerminalBounds::new(px(line_height), cell_width, Bounds { origin, size }), line_height)
+    }
+
     fn register_mouse_listeners(&mut self, hitbox: &Hitbox, window: &mut Window) {
         let focus = self.focus.clone();
         let terminal = self.terminal.clone();
@@ -1023,65 +1085,11 @@ impl Element for TerminalElement {
                 ..Default::default()
             };
 
-            let text_system = cx.text_system();
             let cursor_colors = theme.cursor_colors();
             let match_border_color = theme.colors().search_match_border;
             let active_match_color = theme.colors().search_active_match_background;
-            let gutter;
-            let (dimensions, line_height_px) = {
-                let rem_size = window.rem_size();
-                let font_pixels = text_style.font_size.to_pixels(rem_size);
-                let mut line_height = f32::from(font_pixels) * line_height;
-                let font_id = cx.text_system().resolve_font(&text_style.font());
-
-                let cell_width =
-                    text_system.advance(font_id, font_pixels, 'm').expect("font has an advance for 'm'").width;
-                gutter = cell_width;
-
-                let mut size = bounds.size;
-                size.width -= gutter;
-                let available_height = size.height;
-
-                // A one-column terminal makes alacritty misbehave rendering 🦀 (zed#2750).
-                if size.width < cell_width * 2.0 {
-                    size.width = cell_width * 2.0;
-                }
-
-                let mut origin = bounds.origin;
-                origin.x += gutter;
-
-                let should_anchor_to_bottom = {
-                    let content = self.terminal.read(cx).last_content();
-                    content.mode.contains(Modes::ALT_SCREEN)
-                        || (content.scrolled_to_bottom && content.bottom_row_occupied)
-                };
-                let scale_factor = window.scale_factor();
-                let line_height_device_px = line_height_device_px(line_height, scale_factor);
-                // Rows are counted in whole device pixels, so the grid must use the same line height.
-                line_height = line_height_device_px as f32 / scale_factor.max(1.0);
-                let available_height_device_px = (f32::from(available_height) * scale_factor).floor().max(0.0) as i32;
-
-                let rows = ((available_height_device_px / line_height_device_px) as usize).max(1);
-                let snapped_height_device_px = (rows as u32).cast_signed() * line_height_device_px;
-                let padding_device_px = (available_height_device_px - snapped_height_device_px).max(0);
-
-                let snapped_height = px(snapped_height_device_px as f32 / scale_factor.max(1.0));
-                let padding = px(padding_device_px as f32 / scale_factor.max(1.0));
-
-                size.height = snapped_height;
-                if should_anchor_to_bottom {
-                    origin.y += padding;
-                }
-
-                // Snap to device pixels: fractional origins shift glyph rasterization between
-                // frames, which flickers while resizing.
-                let scale_factor = window.scale_factor();
-                let snap_px = |value: Pixels| Pixels::from((f32::from(value) * scale_factor).floor() / scale_factor);
-                origin.x = snap_px(origin.x);
-                origin.y = snap_px(origin.y);
-
-                (TerminalBounds::new(px(line_height), cell_width, Bounds { origin, size }), line_height)
-            };
+            let (dimensions, line_height_px) =
+                Self::layout_dimensions(&self.terminal, &text_style, line_height, bounds, window, cx);
 
             let search_matches = self.terminal.read(cx).matches.clone();
 

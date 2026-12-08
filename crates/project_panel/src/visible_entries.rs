@@ -23,6 +23,9 @@ use path::rel_path::RelPath;
 use project::GitEntry;
 use project::GitEntryRef;
 use project::GitTraversal;
+use project::git_store::RepositoryId;
+use project::git_store::RepositorySnapshot;
+use rustc_hash::FxHashMap;
 use ui::IconDecorationKind;
 use workspace::SelectedEntry;
 use worktree::Entry;
@@ -38,6 +41,7 @@ use super::NEW_ENTRY_ID;
 use super::ProjectPanel;
 use super::State;
 use super::StickyDetails;
+use super::TemporaryUnfoldedPendingState;
 use super::UpdateVisibleEntriesTask;
 use super::VisibleEntriesForWorktree;
 use super::entry_file_name;
@@ -97,8 +101,6 @@ impl ProjectPanel {
             .next_back()
             .and_then(|worktree| worktree.read(cx).root_entry())
             .map(|entry| entry.id);
-        let mut max_width_item = None;
-
         // External libraries follow the project roots, each under its own root row.
         let worktrees = project
             .visible_worktrees(cx)
@@ -110,210 +112,16 @@ impl ProjectPanel {
         let visible_entries_task = cx.spawn_in(window, async move |this, cx| {
             let new_state = cx
                 .background_spawn(async move {
-                    let mut libraries_header_pushed = false;
-                    for (worktree_snapshot, is_library) in worktrees {
-                        if is_library && !libraries_header_pushed {
-                            libraries_header_pushed = true;
-                            new_state.visible_entries.push(VisibleEntriesForWorktree {
-                                worktree_id: LIBRARIES_WORKTREE_ID,
-                                depth_offset: 0,
-                                entries: vec![libraries_header_entry()],
-                                index: OnceCell::new(),
-                            });
-                        }
-                        if is_library && !libraries_expanded {
-                            continue;
-                        }
-                        let worktree_id = worktree_snapshot.id();
-
-                        let (new_entry_parent_id, new_entry_kind) = if let Some(edit_state) = &new_state.edit_state
-                            && edit_state.worktree_id == worktree_id
-                            && edit_state.is_new_entry()
-                        {
-                            (
-                                Some(edit_state.entry_id),
-                                if edit_state.is_dir { EntryKind::Dir } else { EntryKind::File },
-                            )
-                        } else {
-                            (None, EntryKind::Dir)
-                        };
-
-                        let mut visible_worktree_entries = Vec::new();
-                        let mut entry_iter = GitTraversal::new(&repo_snapshots, worktree_snapshot.entries(true, 0));
-                        let mut auto_folded_ancestors = vec![];
-                        let worktree_abs_path = worktree_snapshot.abs_path();
-                        while let Some(entry) = entry_iter.entry() {
-                            if entry.kind.is_dir() {
-                                auto_folded_ancestors.push(entry.id);
-                                if !new_state.is_unfolded(entry.id)
-                                    && let Some(root_path) = worktree_snapshot.root_entry()
-                                    && entry.path != root_path.path
-                                    && has_single_dir_child(&worktree_snapshot, &entry.path)
-                                {
-                                    entry_iter.advance();
-
-                                    continue;
-                                }
-                                let depth = temporary_unfolded_pending_state
-                                    .as_ref()
-                                    .and_then(|state| {
-                                        if state.previously_focused_leaf_entry.worktree_id == worktree_id
-                                            && state.previously_focused_leaf_entry.entry_id == entry.id
-                                        {
-                                            auto_folded_ancestors
-                                                .iter()
-                                                .rev()
-                                                .position(|id| *id == state.temporarily_unfolded_active_entry_id)
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .unwrap_or_else(|| {
-                                        old_ancestors
-                                            .get(&entry.id)
-                                            .map_or_default(|ancestor| ancestor.current_ancestor_depth)
-                                    })
-                                    .min(auto_folded_ancestors.len());
-                                if let Some(edit_state) = &mut new_state.edit_state
-                                    && edit_state.entry_id == entry.id
-                                {
-                                    edit_state.depth = depth;
-                                }
-                                let mut ancestors = mem::take(&mut auto_folded_ancestors);
-                                if ancestors.len() > 1 {
-                                    ancestors.reverse();
-                                    new_state
-                                        .ancestors
-                                        .insert(entry.id, FoldedAncestors { current_ancestor_depth: depth, ancestors });
-                                }
-                            }
-                            auto_folded_ancestors.clear();
-                            if (!hide_gitignore || !entry.is_ignored) && (!hide_hidden || !entry.is_hidden) {
-                                visible_worktree_entries.push(entry.to_owned());
-                            }
-                            let precedes_new_entry = if let Some(new_entry_id) = new_entry_parent_id {
-                                entry.id == new_entry_id || {
-                                    new_state
-                                        .ancestors
-                                        .get(&entry.id)
-                                        .is_some_and(|entries| entries.ancestors.contains(&new_entry_id))
-                                }
-                            } else {
-                                false
-                            };
-                            if precedes_new_entry
-                                && (!hide_gitignore || !entry.is_ignored)
-                                && (!hide_hidden || !entry.is_hidden)
-                            {
-                                visible_worktree_entries.push(Self::create_new_git_entry(
-                                    entry.entry,
-                                    entry.git_summary,
-                                    new_entry_kind,
-                                ));
-                            }
-
-                            let (depth, chars) = if Some(entry.entry) == worktree_snapshot.root_entry() {
-                                let Some(path_name) = worktree_abs_path.file_name() else {
-                                    entry_iter.advance();
-                                    continue;
-                                };
-                                let depth = 0;
-                                (depth, path_name.to_string_lossy().chars().count())
-                            } else if entry.is_file() {
-                                let path_name = match entry
-                                    .path
-                                    .file_name()
-                                    .with_context(|| format!("Non-root entry has no file name: {entry:?}"))
-                                {
-                                    Ok(path_name) => path_name,
-                                    Err(error) => {
-                                        log::error!("{error:#}");
-                                        continue;
-                                    }
-                                };
-                                let depth = entry.path.ancestors().count() - 1;
-                                (depth, path_name.chars().count())
-                            } else {
-                                let path = new_state
-                                    .ancestors
-                                    .get(&entry.id)
-                                    .and_then(|ancestors| {
-                                        let outermost_ancestor = ancestors.ancestors.last()?;
-                                        let root_folded_entry =
-                                            worktree_snapshot.entry_for_id(*outermost_ancestor)?.path.as_ref();
-                                        let suffix = entry.path.strip_prefix(root_folded_entry).ok()?;
-                                        Some(
-                                            RelPath::from_unix_str(root_folded_entry.file_name()?)
-                                                .expect("file name is a valid relative path")
-                                                .join(suffix),
-                                        )
-                                    })
-                                    .or_else(|| {
-                                        entry.path.file_name().map(|file_name| {
-                                            RelPath::from_unix_str(file_name)
-                                                .expect("file name is a valid relative path")
-                                                .to_owned()
-                                        })
-                                    })
-                                    .unwrap_or_else(|| entry.path.to_rel_path_buf());
-                                let depth = path.components().count();
-                                (depth, path.as_unix_str().chars().count())
-                            };
-                            let width_estimate = item_width_estimate(depth, chars, entry.canonical_path.is_some());
-
-                            match max_width_item.as_mut() {
-                                Some((id, worktree_id, width)) => {
-                                    if *width < width_estimate {
-                                        *id = entry.id;
-                                        *worktree_id = worktree_snapshot.id();
-                                        *width = width_estimate;
-                                    }
-                                }
-                                None => max_width_item = Some((entry.id, worktree_snapshot.id(), width_estimate)),
-                            }
-
-                            let expanded_dir_ids = match new_state.expanded_dir_ids.entry(worktree_id) {
-                                hash_map::Entry::Occupied(e) => e.into_mut(),
-                                hash_map::Entry::Vacant(e) => {
-                                    // The first time a worktree's root entry becomes available,
-                                    // mark that root entry as expanded.
-                                    if let Some(entry) = worktree_snapshot.root_entry() {
-                                        e.insert(vec![entry.id]).as_slice()
-                                    } else {
-                                        &[]
-                                    }
-                                }
-                            };
-
-                            if expanded_dir_ids.binary_search(&entry.id).is_err() && entry_iter.advance_to_sibling() {
-                                continue;
-                            }
-                            entry_iter.advance();
-                        }
-
-                        sort_worktree_entries(&mut visible_worktree_entries);
-                        new_state.visible_entries.push(VisibleEntriesForWorktree {
-                            worktree_id,
-                            depth_offset: usize::from(is_library),
-                            entries: visible_worktree_entries,
-                            index: OnceCell::new(),
-                        });
-                    }
-                    if let Some((project_entry_id, worktree_id, _)) = max_width_item {
-                        let mut visited_worktrees_length = 0;
-                        let index = new_state.visible_entries.iter().find_map(|visible_entries| {
-                            if worktree_id == visible_entries.worktree_id {
-                                visible_entries.entries.iter().position(|entry| entry.id == project_entry_id)
-                            } else {
-                                visited_worktrees_length += visible_entries.entries.len();
-                                None
-                            }
-                        });
-                        if let Some(index) = index {
-                            new_state.max_width_item_index = Some(visited_worktrees_length + index);
-                        }
-                    }
-                    new_state
+                    Self::build_visible_entries(
+                        new_state,
+                        worktrees,
+                        &repo_snapshots,
+                        &old_ancestors,
+                        temporary_unfolded_pending_state.as_ref(),
+                        libraries_expanded,
+                        hide_gitignore,
+                        hide_hidden,
+                    )
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -343,6 +151,213 @@ impl ProjectPanel {
             autoscroll: autoscroll || self.update_visible_entries_task.autoscroll,
             selected_entry: new_selected_entry.or(self.update_visible_entries_task.selected_entry),
         };
+    }
+
+    fn build_visible_entries(
+        mut new_state: State,
+        worktrees: Vec<(Snapshot, bool)>,
+        repo_snapshots: &FxHashMap<RepositoryId, RepositorySnapshot>,
+        old_ancestors: &FxHashMap<ProjectEntryId, FoldedAncestors>,
+        temporary_unfolded_pending_state: Option<&TemporaryUnfoldedPendingState>,
+        libraries_expanded: bool,
+        hide_gitignore: bool,
+        hide_hidden: bool,
+    ) -> State {
+        let mut max_width_item = None;
+        let mut libraries_header_pushed = false;
+        for (worktree_snapshot, is_library) in worktrees {
+            if is_library && !libraries_header_pushed {
+                libraries_header_pushed = true;
+                new_state.visible_entries.push(VisibleEntriesForWorktree {
+                    worktree_id: LIBRARIES_WORKTREE_ID,
+                    depth_offset: 0,
+                    entries: vec![libraries_header_entry()],
+                    index: OnceCell::new(),
+                });
+            }
+            if is_library && !libraries_expanded {
+                continue;
+            }
+            let worktree_id = worktree_snapshot.id();
+
+            let (new_entry_parent_id, new_entry_kind) = if let Some(edit_state) = &new_state.edit_state
+                && edit_state.worktree_id == worktree_id
+                && edit_state.is_new_entry()
+            {
+                (Some(edit_state.entry_id), if edit_state.is_dir { EntryKind::Dir } else { EntryKind::File })
+            } else {
+                (None, EntryKind::Dir)
+            };
+
+            let mut visible_worktree_entries = Vec::new();
+            let mut entry_iter = GitTraversal::new(repo_snapshots, worktree_snapshot.entries(true, 0));
+            let mut auto_folded_ancestors = vec![];
+            let worktree_abs_path = worktree_snapshot.abs_path();
+            while let Some(entry) = entry_iter.entry() {
+                if entry.kind.is_dir() {
+                    auto_folded_ancestors.push(entry.id);
+                    if !new_state.is_unfolded(entry.id)
+                        && let Some(root_path) = worktree_snapshot.root_entry()
+                        && entry.path != root_path.path
+                        && has_single_dir_child(&worktree_snapshot, &entry.path)
+                    {
+                        entry_iter.advance();
+
+                        continue;
+                    }
+                    let depth = temporary_unfolded_pending_state
+                        .and_then(|state| {
+                            if state.previously_focused_leaf_entry.worktree_id == worktree_id
+                                && state.previously_focused_leaf_entry.entry_id == entry.id
+                            {
+                                auto_folded_ancestors
+                                    .iter()
+                                    .rev()
+                                    .position(|id| *id == state.temporarily_unfolded_active_entry_id)
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or_else(|| {
+                            old_ancestors.get(&entry.id).map_or_default(|ancestor| ancestor.current_ancestor_depth)
+                        })
+                        .min(auto_folded_ancestors.len());
+                    if let Some(edit_state) = &mut new_state.edit_state
+                        && edit_state.entry_id == entry.id
+                    {
+                        edit_state.depth = depth;
+                    }
+                    let mut ancestors = mem::take(&mut auto_folded_ancestors);
+                    if ancestors.len() > 1 {
+                        ancestors.reverse();
+                        new_state
+                            .ancestors
+                            .insert(entry.id, FoldedAncestors { current_ancestor_depth: depth, ancestors });
+                    }
+                }
+                auto_folded_ancestors.clear();
+                if (!hide_gitignore || !entry.is_ignored) && (!hide_hidden || !entry.is_hidden) {
+                    visible_worktree_entries.push(entry.to_owned());
+                }
+                let precedes_new_entry = if let Some(new_entry_id) = new_entry_parent_id {
+                    entry.id == new_entry_id || {
+                        new_state
+                            .ancestors
+                            .get(&entry.id)
+                            .is_some_and(|entries| entries.ancestors.contains(&new_entry_id))
+                    }
+                } else {
+                    false
+                };
+                if precedes_new_entry && (!hide_gitignore || !entry.is_ignored) && (!hide_hidden || !entry.is_hidden) {
+                    visible_worktree_entries.push(Self::create_new_git_entry(
+                        entry.entry,
+                        entry.git_summary,
+                        new_entry_kind,
+                    ));
+                }
+
+                let (depth, chars) = if Some(entry.entry) == worktree_snapshot.root_entry() {
+                    let Some(path_name) = worktree_abs_path.file_name() else {
+                        entry_iter.advance();
+                        continue;
+                    };
+                    let depth = 0;
+                    (depth, path_name.to_string_lossy().chars().count())
+                } else if entry.is_file() {
+                    let path_name = match entry
+                        .path
+                        .file_name()
+                        .with_context(|| format!("Non-root entry has no file name: {entry:?}"))
+                    {
+                        Ok(path_name) => path_name,
+                        Err(error) => {
+                            log::error!("{error:#}");
+                            continue;
+                        }
+                    };
+                    let depth = entry.path.ancestors().count() - 1;
+                    (depth, path_name.chars().count())
+                } else {
+                    let path = new_state
+                        .ancestors
+                        .get(&entry.id)
+                        .and_then(|ancestors| {
+                            let outermost_ancestor = ancestors.ancestors.last()?;
+                            let root_folded_entry = worktree_snapshot.entry_for_id(*outermost_ancestor)?.path.as_ref();
+                            let suffix = entry.path.strip_prefix(root_folded_entry).ok()?;
+                            Some(
+                                RelPath::from_unix_str(root_folded_entry.file_name()?)
+                                    .expect("file name is a valid relative path")
+                                    .join(suffix),
+                            )
+                        })
+                        .or_else(|| {
+                            entry.path.file_name().map(|file_name| {
+                                RelPath::from_unix_str(file_name)
+                                    .expect("file name is a valid relative path")
+                                    .to_owned()
+                            })
+                        })
+                        .unwrap_or_else(|| entry.path.to_rel_path_buf());
+                    let depth = path.components().count();
+                    (depth, path.as_unix_str().chars().count())
+                };
+                let width_estimate = item_width_estimate(depth, chars, entry.canonical_path.is_some());
+
+                match max_width_item.as_mut() {
+                    Some((id, worktree_id, width)) => {
+                        if *width < width_estimate {
+                            *id = entry.id;
+                            *worktree_id = worktree_snapshot.id();
+                            *width = width_estimate;
+                        }
+                    }
+                    None => max_width_item = Some((entry.id, worktree_snapshot.id(), width_estimate)),
+                }
+
+                let expanded_dir_ids = match new_state.expanded_dir_ids.entry(worktree_id) {
+                    hash_map::Entry::Occupied(e) => e.into_mut(),
+                    hash_map::Entry::Vacant(e) => {
+                        // The first time a worktree's root entry becomes available,
+                        // mark that root entry as expanded.
+                        if let Some(entry) = worktree_snapshot.root_entry() {
+                            e.insert(vec![entry.id]).as_slice()
+                        } else {
+                            &[]
+                        }
+                    }
+                };
+
+                if expanded_dir_ids.binary_search(&entry.id).is_err() && entry_iter.advance_to_sibling() {
+                    continue;
+                }
+                entry_iter.advance();
+            }
+
+            sort_worktree_entries(&mut visible_worktree_entries);
+            new_state.visible_entries.push(VisibleEntriesForWorktree {
+                worktree_id,
+                depth_offset: usize::from(is_library),
+                entries: visible_worktree_entries,
+                index: OnceCell::new(),
+            });
+        }
+        if let Some((project_entry_id, worktree_id, _)) = max_width_item {
+            let mut visited_worktrees_length = 0;
+            let index = new_state.visible_entries.iter().find_map(|visible_entries| {
+                if worktree_id == visible_entries.worktree_id {
+                    visible_entries.entries.iter().position(|entry| entry.id == project_entry_id)
+                } else {
+                    visited_worktrees_length += visible_entries.entries.len();
+                    None
+                }
+            });
+            if let Some(index) = index {
+                new_state.max_width_item_index = Some(visited_worktrees_length + index);
+            }
+        }
+        new_state
     }
 
     pub(super) fn calculate_depth_and_difference(

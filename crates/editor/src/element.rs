@@ -1216,6 +1216,964 @@ impl EditorElement {
             Some(self.editor.clone())
         }
     }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one linear layout pass; splitting would mostly thread state through helpers"
+    )]
+    fn prepaint_content(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut EditorRequestLayoutState,
+        is_minimap: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> EditorLayout {
+        let (mut snapshot, is_read_only) =
+            self.editor.update(cx, |editor, cx| (editor.snapshot(cx), editor.read_only(cx)));
+        let style = &self.style;
+
+        let rem_size = window.rem_size();
+        let font_id = window.text_system().resolve_font(&style.text.font());
+        let font_size = style.text.font_size.to_pixels(rem_size);
+        let line_height = style.text.line_height_in_pixels(rem_size);
+        let ascent = window.text_system().ascent(font_id, font_size);
+        let descent = window.text_system().descent(font_id, font_size).abs();
+        let point_diagnostic_underline_offset = underline_y_offset(line_height, ascent, descent);
+        let em_width = window.text_system().em_width(font_id, font_size);
+        let em_advance = window.text_system().em_advance(font_id, font_size);
+        let em_layout_width = window.text_system().em_layout_width(font_id, font_size);
+        let glyph_grid_cell = size(em_advance, line_height);
+
+        let gutter_dimensions = snapshot.gutter_dimensions(font_id, font_size, window, cx);
+        let text_width = bounds.size.width - gutter_dimensions.width;
+
+        let minimap_width = self.get_minimap_width(text_width, em_width, font_size, rem_size, cx).unwrap_or_default();
+
+        let right_margin = minimap_width;
+
+        let extended_right = 2 * em_width + right_margin;
+        let editor_width = text_width - gutter_dimensions.margin - extended_right;
+        let editor_margins = EditorMargins { gutter: gutter_dimensions, right: right_margin, extended_right };
+
+        snapshot = self.editor.update(cx, |editor, cx| {
+            editor.last_bounds = Some(bounds);
+            editor.minimap_width = minimap_width;
+            editor.gutter_dimensions = gutter_dimensions;
+            editor.set_visible_line_count((bounds.size.height / line_height) as f64, window, cx);
+            editor.set_visible_column_count(f64::from(editor_width / em_advance));
+
+            if matches!(editor.mode, EditorMode::AutoHeight { .. } | EditorMode::Minimap { .. }) {
+                snapshot
+            } else {
+                let wrap_width = Some(calculate_wrap_width(editor.soft_wrap_mode(cx), editor_width, em_layout_width));
+
+                if editor.set_wrap_width(wrap_width, cx) { editor.snapshot(cx) } else { snapshot }
+            }
+        });
+
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        let gutter_hitbox = window.insert_hitbox(gutter_bounds(bounds, gutter_dimensions), HitboxBehavior::Normal);
+        let text_hitbox = window.insert_hitbox(
+            Bounds { origin: gutter_hitbox.top_right(), size: size(text_width, bounds.size.height) },
+            HitboxBehavior::Normal,
+        );
+
+        // Offset the content_bounds from the text_bounds by the gutter margin (which
+        // is roughly half a character wide) to make hit testing work more like how we want.
+        let content_offset = point(editor_margins.gutter.margin, Pixels::ZERO);
+        let content_origin = text_hitbox.origin + content_offset;
+
+        let height_in_lines = f64::from(bounds.size.height / line_height);
+        let max_row = snapshot.max_point().row().as_f64();
+
+        // Only render lines not clipped by parents; critical for large content-sized editors in Lists.
+        let visible_bounds = window.content_mask().bounds;
+        let visible_top = bounds.top().max(visible_bounds.top());
+        let visible_bottom = bounds.bottom().min(visible_bounds.bottom());
+        let clipped_top = (visible_top - bounds.top()).max(px(0.));
+        let visible_height = (visible_bottom - visible_top).max(px(0.));
+        let clipped_top_in_lines = f64::from(clipped_top / line_height);
+        let visible_height_in_lines = f64::from(visible_height / line_height);
+
+        // The max scroll position for the top of the window
+        let scroll_beyond_last_line = self.editor.read(cx).scroll_beyond_last_line();
+        let max_scroll_top = if scroll_beyond_last_line { max_row } else { (max_row - height_in_lines + 1.).max(0.) };
+
+        let (autoscroll_request, autoscroll_containing_element, needs_horizontal_autoscroll) =
+            self.editor.update(cx, |editor, cx| {
+                let autoscroll_request = editor.scroll_manager.take_autoscroll_request();
+
+                let autoscroll_containing_element = autoscroll_request.is_some() || editor.has_pending_selection();
+
+                let (needs_horizontal_autoscroll, was_scrolled) =
+                    editor.autoscroll_vertically(bounds, line_height, max_scroll_top, autoscroll_request, window, cx);
+                if was_scrolled.0 {
+                    snapshot = editor.snapshot(cx);
+                }
+                (autoscroll_request, autoscroll_containing_element, needs_horizontal_autoscroll)
+            });
+
+        let mut scroll_position = snapshot.scroll_position();
+        let smooth_scroll_offset = self.editor.read(cx).scroll_manager.smooth_scroll_offset(cx);
+        if smooth_scroll_offset != 0. {
+            scroll_position.y = (scroll_position.y - smooth_scroll_offset).clamp(0., max_scroll_top);
+            window.request_animation_frame();
+        }
+        if !line_height.is_zero() {
+            scroll_position.y =
+                window.pixel_snap_f64(scroll_position.y * f64::from(line_height)) / f64::from(line_height);
+        }
+        // Skip rows clipped by parents but keep scroll_position, since the parent handles positioning.
+        let max_row = snapshot.max_point().row();
+        let start_row = cmp::min(DisplayRow((scroll_position.y + clipped_top_in_lines).floor() as u32), max_row);
+        let end_row = cmp::min(
+            (scroll_position.y + clipped_top_in_lines + visible_height_in_lines).ceil() as u32,
+            max_row.next_row().0,
+        );
+        let end_row = DisplayRow(end_row);
+
+        let row_infos = snapshot // note we only get the visual range
+            .row_infos(start_row)
+            .take((start_row..end_row).len())
+            .collect::<Vec<RowInfo>>();
+        let is_row_soft_wrapped = |row: usize| row_infos.get(row).is_none_or(|info| info.buffer_row.is_none());
+
+        let start_anchor = if start_row == DisplayRow::default() {
+            Anchor::Min
+        } else {
+            snapshot.buffer_snapshot().anchor_before(DisplayPoint::new(start_row, 0).to_offset(&snapshot, Bias::Left))
+        };
+        let end_anchor = if end_row > max_row {
+            Anchor::Max
+        } else {
+            snapshot.buffer_snapshot().anchor_before(DisplayPoint::new(end_row, 0).to_offset(&snapshot, Bias::Right))
+        };
+
+        let mut highlighted_rows = self.editor.read(cx).highlighted_display_rows_in_range(
+            start_anchor..end_anchor,
+            start_row..end_row,
+            &snapshot.display_snapshot,
+            cx,
+        );
+
+        // A minimap shares its parent's display map, so its snapshot and anchors apply to both.
+        let mut highlighted_ranges = self.editor_with_selections(cx).map_or_default(|editor| {
+            editor.read(cx).background_highlights_in_range(
+                start_anchor..end_anchor,
+                &snapshot.display_snapshot,
+                theme::theme(),
+            )
+        });
+
+        let colors = theme::theme().colors();
+        let added_diff_hunk_colors = DiffHunkHighlightColors {
+            filled_background: colors.editor_diff_hunk_added_background,
+            hollow_background: colors.editor_diff_hunk_added_hollow_background,
+            hollow_border: colors.editor_diff_hunk_added_hollow_border,
+        };
+        let deleted_diff_hunk_colors = DiffHunkHighlightColors {
+            filled_background: colors.editor_diff_hunk_deleted_background,
+            hollow_background: colors.editor_diff_hunk_deleted_hollow_background,
+            hollow_border: colors.editor_diff_hunk_deleted_hollow_border,
+        };
+
+        for (ix, row_info) in row_infos.iter().enumerate() {
+            let Some(diff_status) = row_info.diff_status else {
+                continue;
+            };
+
+            let diff_hunk_colors = match diff_status.kind {
+                DiffHunkStatusKind::Added => &added_diff_hunk_colors,
+                DiffHunkStatusKind::Deleted => &deleted_diff_hunk_colors,
+                DiffHunkStatusKind::Modified => {
+                    log::error!("modified diff status for row info");
+                    continue;
+                }
+            };
+
+            let hollow_highlight = LineHighlight {
+                background: diff_hunk_colors.hollow_background.into(),
+                border: Some(diff_hunk_colors.hollow_border),
+                include_gutter: true,
+                type_id: None,
+            };
+
+            let filled_highlight = LineHighlight {
+                background: solid_background(diff_hunk_colors.filled_background),
+                border: None,
+                include_gutter: true,
+                type_id: None,
+            };
+
+            let background = if self.diff_hunk_hollow(diff_status, cx) { hollow_highlight } else { filled_highlight };
+
+            let base_display_point = DisplayPoint::new(start_row + DisplayRow(ix as u32), 0);
+
+            highlighted_rows.entry(base_display_point.row()).or_insert(background);
+        }
+
+        let highlighted_gutter_ranges =
+            self.editor.read(cx).gutter_highlights_in_range(start_anchor..end_anchor, &snapshot.display_snapshot, cx);
+
+        let (local_selections, selected_buffer_ids, latest_selection_anchors): (
+            Vec<Selection<Point>>,
+            Vec<BufferId>,
+            FxHashMap<BufferId, Anchor>,
+        ) = self.editor_with_selections(cx).map_or_else(
+            || (Vec::new(), Vec::new(), FxHashMap::default()),
+            |editor| {
+                editor.update(cx, |editor, cx| {
+                    let is_singleton = editor.buffer_kind(cx) == ItemBufferKind::Singleton;
+                    // Both are only read by buffer headers.
+                    let show_headers = snapshot.buffer_snapshot().show_headers();
+
+                    // Singleton buffers only need the newest selection anchor here.
+                    let selected_buffer_ids = if is_singleton || !show_headers {
+                        Vec::new()
+                    } else {
+                        let all_selections = editor.selections.all::<Point>(&snapshot.display_snapshot);
+                        let mut selected_buffer_ids = Vec::with_capacity(all_selections.len());
+
+                        for selection in all_selections {
+                            for buffer_id in snapshot.buffer_snapshot().buffer_ids_for_range(selection.range()) {
+                                if selected_buffer_ids.last() != Some(&buffer_id) {
+                                    selected_buffer_ids.push(buffer_id);
+                                }
+                            }
+                        }
+
+                        selected_buffer_ids
+                    };
+
+                    let mut selections =
+                        editor.selections.disjoint_in_row_range(start_anchor..end_anchor, &snapshot.display_snapshot);
+                    selections.extend(editor.selections.pending(&snapshot.display_snapshot));
+
+                    let latest_selection_anchors: FxHashMap<BufferId, Anchor> = if !show_headers {
+                        FxHashMap::default()
+                    } else if is_singleton {
+                        let head = editor.selections.newest_anchor().head();
+                        snapshot
+                            .buffer_snapshot()
+                            .anchor_to_buffer_anchor(head)
+                            .map(|(text_anchor, _)| (text_anchor.buffer_id, head))
+                            .into_iter()
+                            .collect()
+                    } else {
+                        let all_anchor_selections = editor.selections.all_anchors(&snapshot.display_snapshot);
+                        let mut anchors_by_buffer: FxHashMap<BufferId, (usize, Anchor)> = FxHashMap::default();
+                        for selection in all_anchor_selections.iter() {
+                            let head = selection.head();
+                            if let Some((text_anchor, _)) = snapshot.buffer_snapshot().anchor_to_buffer_anchor(head) {
+                                anchors_by_buffer
+                                    .entry(text_anchor.buffer_id)
+                                    .and_modify(|(latest_id, latest_anchor)| {
+                                        if selection.id > *latest_id {
+                                            *latest_id = selection.id;
+                                            *latest_anchor = head;
+                                        }
+                                    })
+                                    .or_insert((selection.id, head));
+                            }
+                        }
+                        anchors_by_buffer.into_iter().map(|(buffer_id, (_, anchor))| (buffer_id, anchor)).collect()
+                    };
+
+                    (selections, selected_buffer_ids, latest_selection_anchors)
+                })
+            },
+        );
+
+        let (selections, active_rows, newest_selection_head) =
+            self.layout_selections(&local_selections, &snapshot, start_row, end_row, window, cx);
+
+        let run_indicator_rows = self.editor.read(cx).active_run_indicators(start_row..end_row, &snapshot, cx);
+
+        let gutter = Gutter {
+            line_height,
+            range: start_row..end_row,
+            scroll_position,
+            dimensions: &gutter_dimensions,
+            hitbox: &gutter_hitbox,
+            snapshot: &snapshot,
+            row_infos: &row_infos,
+        };
+
+        let line_numbers = self.layout_line_numbers(&gutter, &active_rows, window);
+
+        let mut expand_toggles = window.with_element_namespace("expand_toggles", |window| {
+            self.layout_expand_toggles(
+                &gutter_hitbox,
+                gutter_dimensions,
+                em_width,
+                line_height,
+                scroll_position,
+                start_row,
+                &row_infos,
+                &snapshot,
+                window,
+                cx,
+            )
+        });
+
+        let mut crease_toggles = window.with_element_namespace("crease_toggles", |window| {
+            self.layout_crease_toggles(start_row..end_row, &row_infos, &active_rows, &snapshot, window, cx)
+        });
+        // A minimap has no gutter and no room for trailers or word diffs.
+        let crease_trailers = if is_minimap {
+            Vec::new()
+        } else {
+            window.with_element_namespace("crease_trailers", |window| {
+                self.layout_crease_trailers(row_infos.iter().copied(), &snapshot, window, cx)
+            })
+        };
+
+        let display_hunks = if is_minimap {
+            Vec::new()
+        } else {
+            self.layout_gutter_diff_hunks(
+                line_height,
+                &gutter_hitbox,
+                start_row..end_row,
+                &snapshot,
+                scroll_position,
+                window,
+                cx,
+            )
+        };
+
+        let snippet_tabstops = if is_minimap {
+            Vec::new()
+        } else {
+            let color = theme::theme().cursor_colors().cursor;
+            let boxes = self.editor.read(cx).snippet_tabstop_boxes(&snapshot.display_snapshot);
+            boxes
+                .into_iter()
+                .map(|(range, active)| (range, color.opacity(if active { ACTIVE_TABSTOP_OPACITY } else { 0.4 })))
+                .collect()
+        };
+
+        // A search spotlights its matches: word diffs would read as matches too.
+        let spotlight = self.editor.read(cx).spotlights_search_matches();
+        if !spotlight {
+            Self::layout_word_diff_highlights(
+                &display_hunks,
+                &row_infos,
+                start_row,
+                &snapshot,
+                &mut highlighted_ranges,
+            );
+        }
+
+        let bg_segments_per_row = Self::bg_segments_per_row(
+            start_row..end_row,
+            &selections,
+            highlighted_ranges.iter().cloned(),
+            self.style.background,
+        );
+
+        // Selection contrast tweaks depend on the visible range, not the row, and the
+        // minimap's blocks don't need them.
+        let mut line_layouts = self.layout_lines_cached(
+            start_row..end_row,
+            &snapshot,
+            is_row_soft_wrapped,
+            if is_minimap { &[] } else { &bg_segments_per_row },
+            (spotlight && !is_minimap).then_some(self.style.text.color),
+            window,
+            cx,
+        );
+        let new_renderer_widths = (!is_minimap).then(|| {
+            line_layouts.iter().flat_map(|layout| &layout.fragments).filter_map(|fragment| {
+                if let LineFragment::Element { id, size, .. } = fragment { Some((*id, size.width)) } else { None }
+            })
+        });
+        let renderer_widths_changed = request_layout.has_remaining_prepaint_depth()
+            && new_renderer_widths.is_some_and(|new_renderer_widths| {
+                self.editor.update(cx, |editor, cx| editor.update_renderer_widths(new_renderer_widths, cx))
+            });
+        if renderer_widths_changed {
+            return self.prepaint(None, bounds, request_layout, window, cx);
+        }
+
+        // A minimap never scrolls sideways, so it has no use for the width.
+        let longest_row = snapshot.longest_row();
+        let longest_line_width = if is_minimap {
+            Pixels::ZERO
+        } else if let Some(line) = visible_line(&line_layouts, start_row, longest_row) {
+            line.width
+        } else {
+            layout_line(longest_row, &snapshot, style, is_row_soft_wrapped, window, cx).width
+        };
+
+        let scrollbar_layout_information = ScrollbarLayoutInformation::new(
+            text_hitbox.bounds,
+            glyph_grid_cell,
+            size(longest_line_width, Pixels::from(max_row.as_f64() * f64::from(line_height))),
+            scroll_beyond_last_line,
+        );
+
+        let mut scroll_width = scrollbar_layout_information.scroll_range.width;
+
+        let sticky_header_excerpt = if snapshot.buffer_snapshot().show_headers() {
+            snapshot.sticky_header_excerpt(scroll_position.y)
+        } else {
+            None
+        };
+        let sticky_header_excerpt_id = sticky_header_excerpt.as_ref().map(|top| top.excerpt.buffer_id());
+
+        let buffer = snapshot.buffer_snapshot();
+        let start_buffer_row = MultiBufferRow(start_anchor.to_point(buffer).row);
+        let end_buffer_row = MultiBufferRow(end_anchor.to_point(buffer).row);
+
+        let preliminary_scroll_pixel_position =
+            point(scroll_position.x * f64::from(em_layout_width), scroll_position.y * f64::from(line_height));
+        let indent_guides = self.layout_indent_guides(
+            content_origin,
+            text_hitbox.origin,
+            start_buffer_row..end_buffer_row,
+            preliminary_scroll_pixel_position,
+            line_height,
+            &snapshot,
+            window,
+            cx,
+        );
+
+        let blocks = if is_minimap {
+            RenderBlocksOutput::default()
+        } else {
+            {
+                window.with_element_namespace("blocks", |window| {
+                    self.render_blocks(
+                        start_row..end_row,
+                        &snapshot,
+                        &hitbox,
+                        editor_width,
+                        &mut scroll_width,
+                        &editor_margins,
+                        em_width,
+                        gutter_dimensions.full_width(),
+                        line_height,
+                        &line_layouts,
+                        &selected_buffer_ids,
+                        &latest_selection_anchors,
+                        is_row_soft_wrapped,
+                        sticky_header_excerpt_id,
+                        indent_guides.as_deref(),
+                        window,
+                        cx,
+                    )
+                })
+            }
+        };
+        let RenderBlocksOutput { non_spacer_blocks: mut blocks, mut spacer_blocks, row_block_types, resized_blocks } =
+            blocks;
+        if let Some(resized_blocks) = resized_blocks {
+            if request_layout.has_remaining_prepaint_depth() {
+                self.editor.update(cx, |editor, cx| {
+                    editor.resize_blocks(resized_blocks, autoscroll_request.map(|(autoscroll, _)| autoscroll), cx);
+                });
+                return self.prepaint(None, bounds, request_layout, window, cx);
+            }
+            log::error!(
+                "dropping block resize because prepaint depth \
+                 limit was reached"
+            );
+        }
+
+        let sticky_buffer_header = if self.should_show_buffer_headers() {
+            sticky_header_excerpt.map(|sticky_header_excerpt| {
+                window.with_element_namespace("blocks", |window| {
+                    self.layout_sticky_buffer_header(
+                        sticky_header_excerpt,
+                        scroll_position,
+                        line_height,
+                        right_margin,
+                        &snapshot,
+                        &hitbox,
+                        &selected_buffer_ids,
+                        &blocks,
+                        &latest_selection_anchors,
+                        window,
+                        cx,
+                    )
+                })
+            })
+        } else {
+            None
+        };
+
+        let scroll_max: gpui::Point<ScrollPixelOffset> =
+            point(ScrollPixelOffset::from(((scroll_width - editor_width) / em_layout_width).max(0.0)), max_scroll_top);
+
+        self.editor.update(cx, |editor, cx| {
+            if editor.scroll_manager.clamp_scroll_left(scroll_max.x, cx) {
+                scroll_position.x = scroll_max.x.min(scroll_position.x);
+            }
+
+            if needs_horizontal_autoscroll.0
+                && let Some(new_scroll_position) = editor.autoscroll_horizontally(
+                    start_row,
+                    editor_width,
+                    scroll_width,
+                    em_advance,
+                    &line_layouts,
+                    autoscroll_request,
+                    window,
+                    cx,
+                )
+            {
+                scroll_position.x = new_scroll_position.x;
+            }
+        });
+
+        if !em_layout_width.is_zero() {
+            scroll_position.x =
+                window.pixel_snap_f64(scroll_position.x * f64::from(em_layout_width)) / f64::from(em_layout_width);
+        }
+
+        let scroll_pixel_position =
+            point(scroll_position.x * f64::from(em_layout_width), scroll_position.y * f64::from(line_height));
+        let indent_guides = if scroll_pixel_position == preliminary_scroll_pixel_position {
+            indent_guides
+        } else {
+            self.layout_indent_guides(
+                content_origin,
+                text_hitbox.origin,
+                start_buffer_row..end_buffer_row,
+                scroll_pixel_position,
+                line_height,
+                &snapshot,
+                window,
+                cx,
+            )
+        };
+
+        let crease_trailers = window.with_element_namespace("crease_trailers", |window| {
+            self.prepaint_crease_trailers(
+                crease_trailers,
+                &line_layouts,
+                line_height,
+                content_origin,
+                scroll_pixel_position,
+                scroll_position,
+                start_row,
+                em_width,
+                window,
+                cx,
+            )
+        });
+
+        let inline_diagnostics = self.layout_inline_diagnostics(
+            &line_layouts,
+            &crease_trailers,
+            &row_block_types,
+            content_origin,
+            scroll_position,
+            scroll_pixel_position,
+            start_row,
+            end_row,
+            line_height,
+            em_width,
+            style,
+            window,
+            cx,
+        );
+
+        let mut inline_code_actions = None;
+        if let Some(newest_selection_head) = newest_selection_head {
+            let display_row = newest_selection_head.row();
+            if (start_row..end_row).contains(&display_row) && !row_block_types.contains_key(&display_row) {
+                inline_code_actions = self.layout_inline_code_actions(
+                    newest_selection_head,
+                    content_origin,
+                    scroll_position,
+                    scroll_pixel_position,
+                    line_height,
+                    &snapshot,
+                    window,
+                    cx,
+                );
+            }
+        }
+
+        let blamed_display_rows = self.layout_blame_entries(
+            &row_infos,
+            em_width,
+            scroll_position,
+            start_row,
+            line_height,
+            &gutter_hitbox,
+            gutter_dimensions.git_blame_entries_width,
+            window,
+            cx,
+        );
+
+        let line_elements = self.prepaint_lines(
+            start_row,
+            &mut line_layouts,
+            line_height,
+            scroll_position,
+            scroll_pixel_position,
+            content_origin,
+            text_hitbox.size.width,
+            window,
+            cx,
+        );
+
+        window.with_element_namespace("blocks", |window| {
+            self.layout_blocks(
+                &mut blocks,
+                &hitbox,
+                &gutter_hitbox,
+                line_height,
+                scroll_position,
+                scroll_pixel_position,
+                &editor_margins,
+                window,
+                cx,
+            );
+            self.layout_blocks(
+                &mut spacer_blocks,
+                &hitbox,
+                &gutter_hitbox,
+                line_height,
+                scroll_position,
+                scroll_pixel_position,
+                &editor_margins,
+                window,
+                cx,
+            );
+        });
+
+        let visible_row_range = start_row..end_row;
+        let (cursors, non_visible_cursors) = self.collect_cursors(&snapshot, &visible_row_range, cx);
+
+        let visible_cursors = self.layout_visible_cursors(
+            &snapshot,
+            &selections,
+            &row_block_types,
+            start_row..end_row,
+            &line_layouts,
+            &text_hitbox,
+            content_origin,
+            scroll_position,
+            scroll_pixel_position,
+            line_height,
+            em_width,
+            em_advance,
+            autoscroll_containing_element,
+            window,
+            cx,
+        );
+        let navigation_overlay_paint_commands = self.layout_navigation_overlays(
+            &snapshot,
+            start_row..end_row,
+            &line_layouts,
+            &text_hitbox,
+            content_origin,
+            scroll_position,
+            scroll_pixel_position,
+            line_height,
+            window,
+            cx,
+        );
+
+        let frozen_scroll_state = if self.editor.read(cx).search_results_hold.is_some() {
+            let is_rewrapping = self.editor.read(cx).display_map.read(cx).is_rewrapping(cx);
+            self.editor.update(cx, |editor, _| {
+                editor.frozen_scroll_range(
+                    is_rewrapping,
+                    scrollbar_layout_information.scroll_range,
+                    editor_width,
+                    scrollbar_layout_information.editor_bounds.size,
+                )
+            })
+        } else {
+            None
+        };
+        let effective_scrollbar_layout_information =
+            frozen_scroll_state.map_or(scrollbar_layout_information, |settled| ScrollbarLayoutInformation {
+                scroll_range: settled.range,
+                ..scrollbar_layout_information
+            });
+        let effective_editor_width = frozen_scroll_state.map_or(editor_width, |settled| settled.editor_width);
+
+        let scrollbars_layout = self.layout_scrollbars(
+            &snapshot,
+            &effective_scrollbar_layout_information,
+            content_offset,
+            scroll_position,
+            non_visible_cursors,
+            right_margin,
+            effective_editor_width,
+            window,
+            cx,
+        );
+
+        let context_menu_layout = if let Some(newest_selection_head) = newest_selection_head {
+            let newest_selection_point = newest_selection_head.to_point(&snapshot.display_snapshot);
+            if (start_row..end_row).contains(&newest_selection_head.row()) {
+                self.layout_cursor_popovers(
+                    line_height,
+                    &text_hitbox,
+                    content_origin,
+                    right_margin,
+                    start_row,
+                    scroll_pixel_position,
+                    &line_layouts,
+                    newest_selection_head,
+                    newest_selection_point,
+                    style,
+                    window,
+                    cx,
+                )
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        self.layout_gutter_menu(
+            line_height,
+            &text_hitbox,
+            content_origin,
+            right_margin,
+            scroll_pixel_position,
+            gutter_dimensions.width - gutter_dimensions.left_padding,
+            window,
+            cx,
+        );
+
+        let test_indicators = self.layout_run_indicators(&gutter, &run_indicator_rows, window, cx);
+
+        let editor = self.editor.read(cx);
+        let copied_row = editor.gutter_copied_row.0;
+        let hovered_row =
+            editor.gutter_hover_button.0.filter(|button| button.is_active).map(|button| button.display_row);
+        // Keep the "copied" check visible after the mouse leaves its row.
+        let gutter_hover_buttons = copied_row
+            .into_iter()
+            .chain(hovered_row.filter(|row| Some(*row) != copied_row))
+            .filter(|row| !run_indicator_rows.contains(row))
+            .filter_map(|row| self.layout_gutter_hover_button(&gutter, row, window, cx))
+            .collect::<Vec<_>>();
+
+        if !cx.has_active_drag() {
+            self.layout_hover_popovers(
+                &snapshot,
+                &hitbox,
+                start_row..end_row,
+                content_origin,
+                scroll_pixel_position,
+                &line_layouts,
+                line_height,
+                em_width,
+                context_menu_layout,
+                window,
+                cx,
+            );
+        }
+
+        let mouse_context_menu =
+            self.layout_mouse_context_menu(&snapshot, start_row..end_row, content_origin, window, cx);
+
+        window.with_element_namespace("crease_toggles", |window| {
+            self.prepaint_crease_toggles(
+                &mut crease_toggles,
+                line_height,
+                &gutter_dimensions,
+                scroll_position,
+                start_row,
+                &gutter_hitbox,
+                window,
+                cx,
+            );
+        });
+
+        window.with_element_namespace("expand_toggles", |window| {
+            self.prepaint_expand_toggles(&mut expand_toggles, window, cx);
+        });
+
+        let wrap_guides = self.layout_wrap_guides(
+            font_id,
+            font_size,
+            em_advance,
+            scroll_position,
+            content_origin,
+            &hitbox,
+            window,
+            cx,
+        );
+
+        let minimap = window.with_element_namespace("minimap", |window| {
+            self.layout_minimap(
+                &snapshot,
+                minimap_width,
+                scroll_position,
+                &effective_scrollbar_layout_information,
+                window,
+                cx,
+            )
+        });
+
+        let invisible_symbol_font_size = font_size / 2.;
+        let tab_char = SharedString::new_static(WHITESPACE_TAB);
+        let tab_len = tab_char.len();
+        let tab_invisible = window.text_system().shape_line(
+            tab_char,
+            invisible_symbol_font_size,
+            &[TextRun {
+                len: tab_len,
+                font: self.style.text.font(),
+                color: theme::theme().colors().editor_invisible,
+                ..Default::default()
+            }],
+            None,
+        );
+
+        let space_char = SharedString::new_static(WHITESPACE_SPACE);
+        let space_len = space_char.len();
+        let space_invisible = window.text_system().shape_line(
+            space_char,
+            invisible_symbol_font_size,
+            &[TextRun {
+                len: space_len,
+                font: self.style.text.font(),
+                color: theme::theme().colors().editor_invisible,
+                ..Default::default()
+            }],
+            None,
+        );
+
+        let mode = snapshot.mode.clone();
+
+        let has_sticky_buffer_header = sticky_buffer_header.is_some() || sticky_header_excerpt_id.is_some();
+        let sticky_header_height = if has_sticky_buffer_header {
+            let (own_line, next_header_row) = sticky_header_neighbours(
+                blocks.iter().filter_map(|block| Some((block.row?.0, block.header_line?.0))),
+                scroll_position.y,
+            );
+            (sticky_header_top(scroll_position.y, line_height, own_line, next_header_row) + line_height)
+                .max(Pixels::ZERO)
+        } else {
+            Pixels::ZERO
+        };
+
+        let (diff_hunk_controls, diff_hunk_control_bounds) =
+            if display_hunks.is_empty() || (is_read_only && self.editor.read(cx).diff_hunk_renderer.is_none()) {
+                (vec![], vec![])
+            } else {
+                // Already laid out when the newest selection is on screen.
+                let current_selection_head = newest_selection_head.map(DisplayPoint::row).or_else(|| {
+                    let editor = self.editor.read(cx);
+                    (editor.selections.count() != 0).then(|| {
+                        SelectionLayout::new(
+                            &editor.selections.newest::<Point>(&snapshot),
+                            editor.selections.line_mode(),
+                            editor.cursor_offset_on_selection,
+                            editor.cursor_shape,
+                            &snapshot,
+                            true,
+                        )
+                        .head
+                        .row()
+                    })
+                });
+                self.layout_diff_hunk_controls(
+                    start_row..end_row,
+                    &row_infos,
+                    &text_hitbox,
+                    current_selection_head,
+                    line_height,
+                    right_margin,
+                    scroll_pixel_position,
+                    sticky_header_height,
+                    &display_hunks,
+                    &highlighted_rows,
+                    self.editor.clone(),
+                    window,
+                    cx,
+                )
+            };
+
+        self.populate_point_diagnostics(&snapshot, start_row..end_row, &mut line_layouts);
+
+        let position_map = Rc::new(PositionMap {
+            size: bounds.size,
+            visible_row_range,
+            scroll_position,
+            scroll_pixel_position,
+            scroll_max,
+            line_layouts,
+            line_height,
+            em_advance,
+            em_layout_width,
+            snapshot,
+            text_align: self.style.text.text_align,
+            content_width: text_hitbox.size.width,
+            content_origin,
+            gutter_hitbox: gutter_hitbox.clone(),
+            text_hitbox: text_hitbox.clone(),
+            display_hunks: display_hunks.clone(),
+            diff_hunk_control_bounds,
+        });
+
+        let visible_horizontal_scrollbar = scrollbars_layout
+            .as_ref()
+            .is_some_and(|scrollbars_layout| scrollbars_layout.visible && scrollbars_layout.horizontal.is_some());
+
+        self.editor.update(cx, |editor, _| {
+            editor.last_position_map = Some(Rc::clone(&position_map));
+            editor.last_right_margin = right_margin;
+            editor.last_horizontal_scrollbar_visible = visible_horizontal_scrollbar;
+        });
+
+        EditorLayout {
+            mode,
+            position_map,
+            visible_display_row_range: start_row..end_row,
+            wrap_guides,
+            indent_guides,
+            hitbox,
+            gutter_hitbox,
+            display_hunks,
+            content_origin,
+            scrollbars_layout,
+            minimap,
+            active_rows,
+            highlighted_rows,
+            highlighted_ranges,
+            snippet_tabstops,
+            highlighted_gutter_ranges,
+            line_elements,
+            line_numbers,
+            blamed_display_rows,
+            inline_diagnostics,
+            point_diagnostic_underline_offset,
+            inline_code_actions,
+            blocks,
+            spacer_blocks,
+            cursors,
+            visible_cursors,
+            navigation_overlay_paint_commands,
+            selections,
+            diff_hunk_controls,
+            mouse_context_menu,
+            test_indicators,
+            gutter_hover_buttons,
+            crease_toggles,
+            crease_trailers,
+            tab_invisible,
+            space_invisible,
+            sticky_buffer_header,
+            expand_toggles,
+            text_align: self.style.text.text_align,
+            content_width: text_hitbox.size.width,
+        }
+    }
 }
 
 /// Height of a minimap text block, as a share of the minimap line height.
@@ -1351,10 +2309,6 @@ impl Element for EditorElement {
         })
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one linear layout pass; splitting would mostly thread state through helpers"
-    )]
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
@@ -1382,1004 +2336,7 @@ impl Element for EditorElement {
         window.with_rem_size(rem_size, |window| {
             window.with_text_style(Some(text_style), |window| {
                 window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                    let (mut snapshot, is_read_only) =
-                        self.editor.update(cx, |editor, cx| (editor.snapshot(cx), editor.read_only(cx)));
-                    let style = &self.style;
-
-                    let rem_size = window.rem_size();
-                    let font_id = window.text_system().resolve_font(&style.text.font());
-                    let font_size = style.text.font_size.to_pixels(rem_size);
-                    let line_height = style.text.line_height_in_pixels(rem_size);
-                    let ascent = window.text_system().ascent(font_id, font_size);
-                    let descent = window.text_system().descent(font_id, font_size).abs();
-                    let point_diagnostic_underline_offset = underline_y_offset(line_height, ascent, descent);
-                    let em_width = window.text_system().em_width(font_id, font_size);
-                    let em_advance = window.text_system().em_advance(font_id, font_size);
-                    let em_layout_width = window.text_system().em_layout_width(font_id, font_size);
-                    let glyph_grid_cell = size(em_advance, line_height);
-
-                    let gutter_dimensions = snapshot.gutter_dimensions(font_id, font_size, window, cx);
-                    let text_width = bounds.size.width - gutter_dimensions.width;
-
-                    let minimap_width =
-                        self.get_minimap_width(text_width, em_width, font_size, rem_size, cx).unwrap_or_default();
-
-                    let right_margin = minimap_width;
-
-                    let extended_right = 2 * em_width + right_margin;
-                    let editor_width = text_width - gutter_dimensions.margin - extended_right;
-                    let editor_margins =
-                        EditorMargins { gutter: gutter_dimensions, right: right_margin, extended_right };
-
-                    snapshot = self.editor.update(cx, |editor, cx| {
-                        editor.last_bounds = Some(bounds);
-                        editor.minimap_width = minimap_width;
-                        editor.gutter_dimensions = gutter_dimensions;
-                        editor.set_visible_line_count((bounds.size.height / line_height) as f64, window, cx);
-                        editor.set_visible_column_count(f64::from(editor_width / em_advance));
-
-                        if matches!(editor.mode, EditorMode::AutoHeight { .. } | EditorMode::Minimap { .. }) {
-                            snapshot
-                        } else {
-                            let wrap_width =
-                                Some(calculate_wrap_width(editor.soft_wrap_mode(cx), editor_width, em_layout_width));
-
-                            if editor.set_wrap_width(wrap_width, cx) { editor.snapshot(cx) } else { snapshot }
-                        }
-                    });
-
-                    let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-                    let gutter_hitbox =
-                        window.insert_hitbox(gutter_bounds(bounds, gutter_dimensions), HitboxBehavior::Normal);
-                    let text_hitbox = window.insert_hitbox(
-                        Bounds { origin: gutter_hitbox.top_right(), size: size(text_width, bounds.size.height) },
-                        HitboxBehavior::Normal,
-                    );
-
-                    // Offset the content_bounds from the text_bounds by the gutter margin (which
-                    // is roughly half a character wide) to make hit testing work more like how we want.
-                    let content_offset = point(editor_margins.gutter.margin, Pixels::ZERO);
-                    let content_origin = text_hitbox.origin + content_offset;
-
-                    let height_in_lines = f64::from(bounds.size.height / line_height);
-                    let max_row = snapshot.max_point().row().as_f64();
-
-                    // Only render lines not clipped by parents; critical for large content-sized editors in Lists.
-                    let visible_bounds = window.content_mask().bounds;
-                    let visible_top = bounds.top().max(visible_bounds.top());
-                    let visible_bottom = bounds.bottom().min(visible_bounds.bottom());
-                    let clipped_top = (visible_top - bounds.top()).max(px(0.));
-                    let visible_height = (visible_bottom - visible_top).max(px(0.));
-                    let clipped_top_in_lines = f64::from(clipped_top / line_height);
-                    let visible_height_in_lines = f64::from(visible_height / line_height);
-
-                    // The max scroll position for the top of the window
-                    let scroll_beyond_last_line = self.editor.read(cx).scroll_beyond_last_line();
-                    let max_scroll_top =
-                        if scroll_beyond_last_line { max_row } else { (max_row - height_in_lines + 1.).max(0.) };
-
-                    let (autoscroll_request, autoscroll_containing_element, needs_horizontal_autoscroll) =
-                        self.editor.update(cx, |editor, cx| {
-                            let autoscroll_request = editor.scroll_manager.take_autoscroll_request();
-
-                            let autoscroll_containing_element =
-                                autoscroll_request.is_some() || editor.has_pending_selection();
-
-                            let (needs_horizontal_autoscroll, was_scrolled) = editor.autoscroll_vertically(
-                                bounds,
-                                line_height,
-                                max_scroll_top,
-                                autoscroll_request,
-                                window,
-                                cx,
-                            );
-                            if was_scrolled.0 {
-                                snapshot = editor.snapshot(cx);
-                            }
-                            (autoscroll_request, autoscroll_containing_element, needs_horizontal_autoscroll)
-                        });
-
-                    let mut scroll_position = snapshot.scroll_position();
-                    let smooth_scroll_offset = self.editor.read(cx).scroll_manager.smooth_scroll_offset(cx);
-                    if smooth_scroll_offset != 0. {
-                        scroll_position.y = (scroll_position.y - smooth_scroll_offset).clamp(0., max_scroll_top);
-                        window.request_animation_frame();
-                    }
-                    if !line_height.is_zero() {
-                        scroll_position.y =
-                            window.pixel_snap_f64(scroll_position.y * f64::from(line_height)) / f64::from(line_height);
-                    }
-                    // Skip rows clipped by parents but keep scroll_position, since the parent handles positioning.
-                    let max_row = snapshot.max_point().row();
-                    let start_row =
-                        cmp::min(DisplayRow((scroll_position.y + clipped_top_in_lines).floor() as u32), max_row);
-                    let end_row = cmp::min(
-                        (scroll_position.y + clipped_top_in_lines + visible_height_in_lines).ceil() as u32,
-                        max_row.next_row().0,
-                    );
-                    let end_row = DisplayRow(end_row);
-
-                    let row_infos = snapshot // note we only get the visual range
-                        .row_infos(start_row)
-                        .take((start_row..end_row).len())
-                        .collect::<Vec<RowInfo>>();
-                    let is_row_soft_wrapped =
-                        |row: usize| row_infos.get(row).is_none_or(|info| info.buffer_row.is_none());
-
-                    let start_anchor = if start_row == DisplayRow::default() {
-                        Anchor::Min
-                    } else {
-                        snapshot
-                            .buffer_snapshot()
-                            .anchor_before(DisplayPoint::new(start_row, 0).to_offset(&snapshot, Bias::Left))
-                    };
-                    let end_anchor = if end_row > max_row {
-                        Anchor::Max
-                    } else {
-                        snapshot
-                            .buffer_snapshot()
-                            .anchor_before(DisplayPoint::new(end_row, 0).to_offset(&snapshot, Bias::Right))
-                    };
-
-                    let mut highlighted_rows = self.editor.read(cx).highlighted_display_rows_in_range(
-                        start_anchor..end_anchor,
-                        start_row..end_row,
-                        &snapshot.display_snapshot,
-                        cx,
-                    );
-
-                    // A minimap shares its parent's display map, so its snapshot and anchors apply to both.
-                    let mut highlighted_ranges = self.editor_with_selections(cx).map_or_default(|editor| {
-                        editor.read(cx).background_highlights_in_range(
-                            start_anchor..end_anchor,
-                            &snapshot.display_snapshot,
-                            theme::theme(),
-                        )
-                    });
-
-                    let colors = theme::theme().colors();
-                    let added_diff_hunk_colors = DiffHunkHighlightColors {
-                        filled_background: colors.editor_diff_hunk_added_background,
-                        hollow_background: colors.editor_diff_hunk_added_hollow_background,
-                        hollow_border: colors.editor_diff_hunk_added_hollow_border,
-                    };
-                    let deleted_diff_hunk_colors = DiffHunkHighlightColors {
-                        filled_background: colors.editor_diff_hunk_deleted_background,
-                        hollow_background: colors.editor_diff_hunk_deleted_hollow_background,
-                        hollow_border: colors.editor_diff_hunk_deleted_hollow_border,
-                    };
-
-                    for (ix, row_info) in row_infos.iter().enumerate() {
-                        let Some(diff_status) = row_info.diff_status else {
-                            continue;
-                        };
-
-                        let diff_hunk_colors = match diff_status.kind {
-                            DiffHunkStatusKind::Added => &added_diff_hunk_colors,
-                            DiffHunkStatusKind::Deleted => &deleted_diff_hunk_colors,
-                            DiffHunkStatusKind::Modified => {
-                                log::error!("modified diff status for row info");
-                                continue;
-                            }
-                        };
-
-                        let hollow_highlight = LineHighlight {
-                            background: diff_hunk_colors.hollow_background.into(),
-                            border: Some(diff_hunk_colors.hollow_border),
-                            include_gutter: true,
-                            type_id: None,
-                        };
-
-                        let filled_highlight = LineHighlight {
-                            background: solid_background(diff_hunk_colors.filled_background),
-                            border: None,
-                            include_gutter: true,
-                            type_id: None,
-                        };
-
-                        let background =
-                            if self.diff_hunk_hollow(diff_status, cx) { hollow_highlight } else { filled_highlight };
-
-                        let base_display_point = DisplayPoint::new(start_row + DisplayRow(ix as u32), 0);
-
-                        highlighted_rows.entry(base_display_point.row()).or_insert(background);
-                    }
-
-                    let highlighted_gutter_ranges = self.editor.read(cx).gutter_highlights_in_range(
-                        start_anchor..end_anchor,
-                        &snapshot.display_snapshot,
-                        cx,
-                    );
-
-                    let (local_selections, selected_buffer_ids, latest_selection_anchors): (
-                        Vec<Selection<Point>>,
-                        Vec<BufferId>,
-                        FxHashMap<BufferId, Anchor>,
-                    ) = self.editor_with_selections(cx).map_or_else(
-                        || (Vec::new(), Vec::new(), FxHashMap::default()),
-                        |editor| {
-                            editor.update(cx, |editor, cx| {
-                                let is_singleton = editor.buffer_kind(cx) == ItemBufferKind::Singleton;
-                                // Both are only read by buffer headers.
-                                let show_headers = snapshot.buffer_snapshot().show_headers();
-
-                                // Singleton buffers only need the newest selection anchor here.
-                                let selected_buffer_ids = if is_singleton || !show_headers {
-                                    Vec::new()
-                                } else {
-                                    let all_selections = editor.selections.all::<Point>(&snapshot.display_snapshot);
-                                    let mut selected_buffer_ids = Vec::with_capacity(all_selections.len());
-
-                                    for selection in all_selections {
-                                        for buffer_id in
-                                            snapshot.buffer_snapshot().buffer_ids_for_range(selection.range())
-                                        {
-                                            if selected_buffer_ids.last() != Some(&buffer_id) {
-                                                selected_buffer_ids.push(buffer_id);
-                                            }
-                                        }
-                                    }
-
-                                    selected_buffer_ids
-                                };
-
-                                let mut selections = editor
-                                    .selections
-                                    .disjoint_in_row_range(start_anchor..end_anchor, &snapshot.display_snapshot);
-                                selections.extend(editor.selections.pending(&snapshot.display_snapshot));
-
-                                let latest_selection_anchors: FxHashMap<BufferId, Anchor> = if !show_headers {
-                                    FxHashMap::default()
-                                } else if is_singleton {
-                                    let head = editor.selections.newest_anchor().head();
-                                    snapshot
-                                        .buffer_snapshot()
-                                        .anchor_to_buffer_anchor(head)
-                                        .map(|(text_anchor, _)| (text_anchor.buffer_id, head))
-                                        .into_iter()
-                                        .collect()
-                                } else {
-                                    let all_anchor_selections =
-                                        editor.selections.all_anchors(&snapshot.display_snapshot);
-                                    let mut anchors_by_buffer: FxHashMap<BufferId, (usize, Anchor)> =
-                                        FxHashMap::default();
-                                    for selection in all_anchor_selections.iter() {
-                                        let head = selection.head();
-                                        if let Some((text_anchor, _)) =
-                                            snapshot.buffer_snapshot().anchor_to_buffer_anchor(head)
-                                        {
-                                            anchors_by_buffer
-                                                .entry(text_anchor.buffer_id)
-                                                .and_modify(|(latest_id, latest_anchor)| {
-                                                    if selection.id > *latest_id {
-                                                        *latest_id = selection.id;
-                                                        *latest_anchor = head;
-                                                    }
-                                                })
-                                                .or_insert((selection.id, head));
-                                        }
-                                    }
-                                    anchors_by_buffer
-                                        .into_iter()
-                                        .map(|(buffer_id, (_, anchor))| (buffer_id, anchor))
-                                        .collect()
-                                };
-
-                                (selections, selected_buffer_ids, latest_selection_anchors)
-                            })
-                        },
-                    );
-
-                    let (selections, active_rows, newest_selection_head) =
-                        self.layout_selections(&local_selections, &snapshot, start_row, end_row, window, cx);
-
-                    let run_indicator_rows =
-                        self.editor.read(cx).active_run_indicators(start_row..end_row, &snapshot, cx);
-
-                    let gutter = Gutter {
-                        line_height,
-                        range: start_row..end_row,
-                        scroll_position,
-                        dimensions: &gutter_dimensions,
-                        hitbox: &gutter_hitbox,
-                        snapshot: &snapshot,
-                        row_infos: &row_infos,
-                    };
-
-                    let line_numbers = self.layout_line_numbers(&gutter, &active_rows, window);
-
-                    let mut expand_toggles = window.with_element_namespace("expand_toggles", |window| {
-                        self.layout_expand_toggles(
-                            &gutter_hitbox,
-                            gutter_dimensions,
-                            em_width,
-                            line_height,
-                            scroll_position,
-                            start_row,
-                            &row_infos,
-                            &snapshot,
-                            window,
-                            cx,
-                        )
-                    });
-
-                    let mut crease_toggles = window.with_element_namespace("crease_toggles", |window| {
-                        self.layout_crease_toggles(start_row..end_row, &row_infos, &active_rows, &snapshot, window, cx)
-                    });
-                    // A minimap has no gutter and no room for trailers or word diffs.
-                    let crease_trailers = if is_minimap {
-                        Vec::new()
-                    } else {
-                        window.with_element_namespace("crease_trailers", |window| {
-                            self.layout_crease_trailers(row_infos.iter().copied(), &snapshot, window, cx)
-                        })
-                    };
-
-                    let display_hunks = if is_minimap {
-                        Vec::new()
-                    } else {
-                        self.layout_gutter_diff_hunks(
-                            line_height,
-                            &gutter_hitbox,
-                            start_row..end_row,
-                            &snapshot,
-                            scroll_position,
-                            window,
-                            cx,
-                        )
-                    };
-
-                    let snippet_tabstops = if is_minimap {
-                        Vec::new()
-                    } else {
-                        let color = theme::theme().cursor_colors().cursor;
-                        let boxes = self.editor.read(cx).snippet_tabstop_boxes(&snapshot.display_snapshot);
-                        boxes
-                            .into_iter()
-                            .map(|(range, active)| {
-                                (range, color.opacity(if active { ACTIVE_TABSTOP_OPACITY } else { 0.4 }))
-                            })
-                            .collect()
-                    };
-
-                    // A search spotlights its matches: word diffs would read as matches too.
-                    let spotlight = self.editor.read(cx).spotlights_search_matches();
-                    if !spotlight {
-                        Self::layout_word_diff_highlights(
-                            &display_hunks,
-                            &row_infos,
-                            start_row,
-                            &snapshot,
-                            &mut highlighted_ranges,
-                        );
-                    }
-
-                    let bg_segments_per_row = Self::bg_segments_per_row(
-                        start_row..end_row,
-                        &selections,
-                        highlighted_ranges.iter().cloned(),
-                        self.style.background,
-                    );
-
-                    // Selection contrast tweaks depend on the visible range, not the row, and the
-                    // minimap's blocks don't need them.
-                    let mut line_layouts = self.layout_lines_cached(
-                        start_row..end_row,
-                        &snapshot,
-                        is_row_soft_wrapped,
-                        if is_minimap { &[] } else { &bg_segments_per_row },
-                        (spotlight && !is_minimap).then_some(self.style.text.color),
-                        window,
-                        cx,
-                    );
-                    let new_renderer_widths = (!is_minimap).then(|| {
-                        line_layouts.iter().flat_map(|layout| &layout.fragments).filter_map(|fragment| {
-                            if let LineFragment::Element { id, size, .. } = fragment {
-                                Some((*id, size.width))
-                            } else {
-                                None
-                            }
-                        })
-                    });
-                    let renderer_widths_changed = request_layout.has_remaining_prepaint_depth()
-                        && new_renderer_widths.is_some_and(|new_renderer_widths| {
-                            self.editor.update(cx, |editor, cx| editor.update_renderer_widths(new_renderer_widths, cx))
-                        });
-                    if renderer_widths_changed {
-                        return self.prepaint(None, bounds, request_layout, window, cx);
-                    }
-
-                    // A minimap never scrolls sideways, so it has no use for the width.
-                    let longest_row = snapshot.longest_row();
-                    let longest_line_width = if is_minimap {
-                        Pixels::ZERO
-                    } else if let Some(line) = visible_line(&line_layouts, start_row, longest_row) {
-                        line.width
-                    } else {
-                        layout_line(longest_row, &snapshot, style, is_row_soft_wrapped, window, cx).width
-                    };
-
-                    let scrollbar_layout_information = ScrollbarLayoutInformation::new(
-                        text_hitbox.bounds,
-                        glyph_grid_cell,
-                        size(longest_line_width, Pixels::from(max_row.as_f64() * f64::from(line_height))),
-                        scroll_beyond_last_line,
-                    );
-
-                    let mut scroll_width = scrollbar_layout_information.scroll_range.width;
-
-                    let sticky_header_excerpt = if snapshot.buffer_snapshot().show_headers() {
-                        snapshot.sticky_header_excerpt(scroll_position.y)
-                    } else {
-                        None
-                    };
-                    let sticky_header_excerpt_id = sticky_header_excerpt.as_ref().map(|top| top.excerpt.buffer_id());
-
-                    let buffer = snapshot.buffer_snapshot();
-                    let start_buffer_row = MultiBufferRow(start_anchor.to_point(buffer).row);
-                    let end_buffer_row = MultiBufferRow(end_anchor.to_point(buffer).row);
-
-                    let preliminary_scroll_pixel_position = point(
-                        scroll_position.x * f64::from(em_layout_width),
-                        scroll_position.y * f64::from(line_height),
-                    );
-                    let indent_guides = self.layout_indent_guides(
-                        content_origin,
-                        text_hitbox.origin,
-                        start_buffer_row..end_buffer_row,
-                        preliminary_scroll_pixel_position,
-                        line_height,
-                        &snapshot,
-                        window,
-                        cx,
-                    );
-
-                    let blocks = if is_minimap {
-                        RenderBlocksOutput::default()
-                    } else {
-                        {
-                            window.with_element_namespace("blocks", |window| {
-                                self.render_blocks(
-                                    start_row..end_row,
-                                    &snapshot,
-                                    &hitbox,
-                                    editor_width,
-                                    &mut scroll_width,
-                                    &editor_margins,
-                                    em_width,
-                                    gutter_dimensions.full_width(),
-                                    line_height,
-                                    &line_layouts,
-                                    &selected_buffer_ids,
-                                    &latest_selection_anchors,
-                                    is_row_soft_wrapped,
-                                    sticky_header_excerpt_id,
-                                    indent_guides.as_deref(),
-                                    window,
-                                    cx,
-                                )
-                            })
-                        }
-                    };
-                    let RenderBlocksOutput {
-                        non_spacer_blocks: mut blocks,
-                        mut spacer_blocks,
-                        row_block_types,
-                        resized_blocks,
-                    } = blocks;
-                    if let Some(resized_blocks) = resized_blocks {
-                        if request_layout.has_remaining_prepaint_depth() {
-                            self.editor.update(cx, |editor, cx| {
-                                editor.resize_blocks(
-                                    resized_blocks,
-                                    autoscroll_request.map(|(autoscroll, _)| autoscroll),
-                                    cx,
-                                );
-                            });
-                            return self.prepaint(None, bounds, request_layout, window, cx);
-                        }
-                        log::error!(
-                            "dropping block resize because prepaint depth \
-                             limit was reached"
-                        );
-                    }
-
-                    let sticky_buffer_header = if self.should_show_buffer_headers() {
-                        sticky_header_excerpt.map(|sticky_header_excerpt| {
-                            window.with_element_namespace("blocks", |window| {
-                                self.layout_sticky_buffer_header(
-                                    sticky_header_excerpt,
-                                    scroll_position,
-                                    line_height,
-                                    right_margin,
-                                    &snapshot,
-                                    &hitbox,
-                                    &selected_buffer_ids,
-                                    &blocks,
-                                    &latest_selection_anchors,
-                                    window,
-                                    cx,
-                                )
-                            })
-                        })
-                    } else {
-                        None
-                    };
-
-                    let scroll_max: gpui::Point<ScrollPixelOffset> = point(
-                        ScrollPixelOffset::from(((scroll_width - editor_width) / em_layout_width).max(0.0)),
-                        max_scroll_top,
-                    );
-
-                    self.editor.update(cx, |editor, cx| {
-                        if editor.scroll_manager.clamp_scroll_left(scroll_max.x, cx) {
-                            scroll_position.x = scroll_max.x.min(scroll_position.x);
-                        }
-
-                        if needs_horizontal_autoscroll.0
-                            && let Some(new_scroll_position) = editor.autoscroll_horizontally(
-                                start_row,
-                                editor_width,
-                                scroll_width,
-                                em_advance,
-                                &line_layouts,
-                                autoscroll_request,
-                                window,
-                                cx,
-                            )
-                        {
-                            scroll_position.x = new_scroll_position.x;
-                        }
-                    });
-
-                    if !em_layout_width.is_zero() {
-                        scroll_position.x = window.pixel_snap_f64(scroll_position.x * f64::from(em_layout_width))
-                            / f64::from(em_layout_width);
-                    }
-
-                    let scroll_pixel_position = point(
-                        scroll_position.x * f64::from(em_layout_width),
-                        scroll_position.y * f64::from(line_height),
-                    );
-                    let indent_guides = if scroll_pixel_position == preliminary_scroll_pixel_position {
-                        indent_guides
-                    } else {
-                        self.layout_indent_guides(
-                            content_origin,
-                            text_hitbox.origin,
-                            start_buffer_row..end_buffer_row,
-                            scroll_pixel_position,
-                            line_height,
-                            &snapshot,
-                            window,
-                            cx,
-                        )
-                    };
-
-                    let crease_trailers = window.with_element_namespace("crease_trailers", |window| {
-                        self.prepaint_crease_trailers(
-                            crease_trailers,
-                            &line_layouts,
-                            line_height,
-                            content_origin,
-                            scroll_pixel_position,
-                            scroll_position,
-                            start_row,
-                            em_width,
-                            window,
-                            cx,
-                        )
-                    });
-
-                    let inline_diagnostics = self.layout_inline_diagnostics(
-                        &line_layouts,
-                        &crease_trailers,
-                        &row_block_types,
-                        content_origin,
-                        scroll_position,
-                        scroll_pixel_position,
-                        start_row,
-                        end_row,
-                        line_height,
-                        em_width,
-                        style,
-                        window,
-                        cx,
-                    );
-
-                    let mut inline_code_actions = None;
-                    if let Some(newest_selection_head) = newest_selection_head {
-                        let display_row = newest_selection_head.row();
-                        if (start_row..end_row).contains(&display_row) && !row_block_types.contains_key(&display_row) {
-                            inline_code_actions = self.layout_inline_code_actions(
-                                newest_selection_head,
-                                content_origin,
-                                scroll_position,
-                                scroll_pixel_position,
-                                line_height,
-                                &snapshot,
-                                window,
-                                cx,
-                            );
-                        }
-                    }
-
-                    let blamed_display_rows = self.layout_blame_entries(
-                        &row_infos,
-                        em_width,
-                        scroll_position,
-                        start_row,
-                        line_height,
-                        &gutter_hitbox,
-                        gutter_dimensions.git_blame_entries_width,
-                        window,
-                        cx,
-                    );
-
-                    let line_elements = self.prepaint_lines(
-                        start_row,
-                        &mut line_layouts,
-                        line_height,
-                        scroll_position,
-                        scroll_pixel_position,
-                        content_origin,
-                        text_hitbox.size.width,
-                        window,
-                        cx,
-                    );
-
-                    window.with_element_namespace("blocks", |window| {
-                        self.layout_blocks(
-                            &mut blocks,
-                            &hitbox,
-                            &gutter_hitbox,
-                            line_height,
-                            scroll_position,
-                            scroll_pixel_position,
-                            &editor_margins,
-                            window,
-                            cx,
-                        );
-                        self.layout_blocks(
-                            &mut spacer_blocks,
-                            &hitbox,
-                            &gutter_hitbox,
-                            line_height,
-                            scroll_position,
-                            scroll_pixel_position,
-                            &editor_margins,
-                            window,
-                            cx,
-                        );
-                    });
-
-                    let visible_row_range = start_row..end_row;
-                    let (cursors, non_visible_cursors) = self.collect_cursors(&snapshot, &visible_row_range, cx);
-
-                    let visible_cursors = self.layout_visible_cursors(
-                        &snapshot,
-                        &selections,
-                        &row_block_types,
-                        start_row..end_row,
-                        &line_layouts,
-                        &text_hitbox,
-                        content_origin,
-                        scroll_position,
-                        scroll_pixel_position,
-                        line_height,
-                        em_width,
-                        em_advance,
-                        autoscroll_containing_element,
-                        window,
-                        cx,
-                    );
-                    let navigation_overlay_paint_commands = self.layout_navigation_overlays(
-                        &snapshot,
-                        start_row..end_row,
-                        &line_layouts,
-                        &text_hitbox,
-                        content_origin,
-                        scroll_position,
-                        scroll_pixel_position,
-                        line_height,
-                        window,
-                        cx,
-                    );
-
-                    let frozen_scroll_state = if self.editor.read(cx).search_results_hold.is_some() {
-                        let is_rewrapping = self.editor.read(cx).display_map.read(cx).is_rewrapping(cx);
-                        self.editor.update(cx, |editor, _| {
-                            editor.frozen_scroll_range(
-                                is_rewrapping,
-                                scrollbar_layout_information.scroll_range,
-                                editor_width,
-                                scrollbar_layout_information.editor_bounds.size,
-                            )
-                        })
-                    } else {
-                        None
-                    };
-                    let effective_scrollbar_layout_information =
-                        frozen_scroll_state.map_or(scrollbar_layout_information, |settled| {
-                            ScrollbarLayoutInformation { scroll_range: settled.range, ..scrollbar_layout_information }
-                        });
-                    let effective_editor_width =
-                        frozen_scroll_state.map_or(editor_width, |settled| settled.editor_width);
-
-                    let scrollbars_layout = self.layout_scrollbars(
-                        &snapshot,
-                        &effective_scrollbar_layout_information,
-                        content_offset,
-                        scroll_position,
-                        non_visible_cursors,
-                        right_margin,
-                        effective_editor_width,
-                        window,
-                        cx,
-                    );
-
-                    let context_menu_layout = if let Some(newest_selection_head) = newest_selection_head {
-                        let newest_selection_point = newest_selection_head.to_point(&snapshot.display_snapshot);
-                        if (start_row..end_row).contains(&newest_selection_head.row()) {
-                            self.layout_cursor_popovers(
-                                line_height,
-                                &text_hitbox,
-                                content_origin,
-                                right_margin,
-                                start_row,
-                                scroll_pixel_position,
-                                &line_layouts,
-                                newest_selection_head,
-                                newest_selection_point,
-                                style,
-                                window,
-                                cx,
-                            )
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    };
-
-                    self.layout_gutter_menu(
-                        line_height,
-                        &text_hitbox,
-                        content_origin,
-                        right_margin,
-                        scroll_pixel_position,
-                        gutter_dimensions.width - gutter_dimensions.left_padding,
-                        window,
-                        cx,
-                    );
-
-                    let test_indicators = self.layout_run_indicators(&gutter, &run_indicator_rows, window, cx);
-
-                    let editor = self.editor.read(cx);
-                    let copied_row = editor.gutter_copied_row.0;
-                    let hovered_row =
-                        editor.gutter_hover_button.0.filter(|button| button.is_active).map(|button| button.display_row);
-                    // Keep the "copied" check visible after the mouse leaves its row.
-                    let gutter_hover_buttons = copied_row
-                        .into_iter()
-                        .chain(hovered_row.filter(|row| Some(*row) != copied_row))
-                        .filter(|row| !run_indicator_rows.contains(row))
-                        .filter_map(|row| self.layout_gutter_hover_button(&gutter, row, window, cx))
-                        .collect::<Vec<_>>();
-
-                    if !cx.has_active_drag() {
-                        self.layout_hover_popovers(
-                            &snapshot,
-                            &hitbox,
-                            start_row..end_row,
-                            content_origin,
-                            scroll_pixel_position,
-                            &line_layouts,
-                            line_height,
-                            em_width,
-                            context_menu_layout,
-                            window,
-                            cx,
-                        );
-                    }
-
-                    let mouse_context_menu =
-                        self.layout_mouse_context_menu(&snapshot, start_row..end_row, content_origin, window, cx);
-
-                    window.with_element_namespace("crease_toggles", |window| {
-                        self.prepaint_crease_toggles(
-                            &mut crease_toggles,
-                            line_height,
-                            &gutter_dimensions,
-                            scroll_position,
-                            start_row,
-                            &gutter_hitbox,
-                            window,
-                            cx,
-                        );
-                    });
-
-                    window.with_element_namespace("expand_toggles", |window| {
-                        self.prepaint_expand_toggles(&mut expand_toggles, window, cx);
-                    });
-
-                    let wrap_guides = self.layout_wrap_guides(
-                        font_id,
-                        font_size,
-                        em_advance,
-                        scroll_position,
-                        content_origin,
-                        &hitbox,
-                        window,
-                        cx,
-                    );
-
-                    let minimap = window.with_element_namespace("minimap", |window| {
-                        self.layout_minimap(
-                            &snapshot,
-                            minimap_width,
-                            scroll_position,
-                            &effective_scrollbar_layout_information,
-                            window,
-                            cx,
-                        )
-                    });
-
-                    let invisible_symbol_font_size = font_size / 2.;
-                    let tab_char = SharedString::new_static(WHITESPACE_TAB);
-                    let tab_len = tab_char.len();
-                    let tab_invisible = window.text_system().shape_line(
-                        tab_char,
-                        invisible_symbol_font_size,
-                        &[TextRun {
-                            len: tab_len,
-                            font: self.style.text.font(),
-                            color: theme::theme().colors().editor_invisible,
-                            ..Default::default()
-                        }],
-                        None,
-                    );
-
-                    let space_char = SharedString::new_static(WHITESPACE_SPACE);
-                    let space_len = space_char.len();
-                    let space_invisible = window.text_system().shape_line(
-                        space_char,
-                        invisible_symbol_font_size,
-                        &[TextRun {
-                            len: space_len,
-                            font: self.style.text.font(),
-                            color: theme::theme().colors().editor_invisible,
-                            ..Default::default()
-                        }],
-                        None,
-                    );
-
-                    let mode = snapshot.mode.clone();
-
-                    let has_sticky_buffer_header = sticky_buffer_header.is_some() || sticky_header_excerpt_id.is_some();
-                    let sticky_header_height = if has_sticky_buffer_header {
-                        let (own_line, next_header_row) = sticky_header_neighbours(
-                            blocks.iter().filter_map(|block| Some((block.row?.0, block.header_line?.0))),
-                            scroll_position.y,
-                        );
-                        (sticky_header_top(scroll_position.y, line_height, own_line, next_header_row) + line_height)
-                            .max(Pixels::ZERO)
-                    } else {
-                        Pixels::ZERO
-                    };
-
-                    let (diff_hunk_controls, diff_hunk_control_bounds) = if display_hunks.is_empty()
-                        || (is_read_only && self.editor.read(cx).diff_hunk_renderer.is_none())
-                    {
-                        (vec![], vec![])
-                    } else {
-                        // Already laid out when the newest selection is on screen.
-                        let current_selection_head = newest_selection_head.map(DisplayPoint::row).or_else(|| {
-                            let editor = self.editor.read(cx);
-                            (editor.selections.count() != 0).then(|| {
-                                SelectionLayout::new(
-                                    &editor.selections.newest::<Point>(&snapshot),
-                                    editor.selections.line_mode(),
-                                    editor.cursor_offset_on_selection,
-                                    editor.cursor_shape,
-                                    &snapshot,
-                                    true,
-                                )
-                                .head
-                                .row()
-                            })
-                        });
-                        self.layout_diff_hunk_controls(
-                            start_row..end_row,
-                            &row_infos,
-                            &text_hitbox,
-                            current_selection_head,
-                            line_height,
-                            right_margin,
-                            scroll_pixel_position,
-                            sticky_header_height,
-                            &display_hunks,
-                            &highlighted_rows,
-                            self.editor.clone(),
-                            window,
-                            cx,
-                        )
-                    };
-
-                    self.populate_point_diagnostics(&snapshot, start_row..end_row, &mut line_layouts);
-
-                    let position_map = Rc::new(PositionMap {
-                        size: bounds.size,
-                        visible_row_range,
-                        scroll_position,
-                        scroll_pixel_position,
-                        scroll_max,
-                        line_layouts,
-                        line_height,
-                        em_advance,
-                        em_layout_width,
-                        snapshot,
-                        text_align: self.style.text.text_align,
-                        content_width: text_hitbox.size.width,
-                        content_origin,
-                        gutter_hitbox: gutter_hitbox.clone(),
-                        text_hitbox: text_hitbox.clone(),
-                        display_hunks: display_hunks.clone(),
-                        diff_hunk_control_bounds,
-                    });
-
-                    let visible_horizontal_scrollbar = scrollbars_layout.as_ref().is_some_and(|scrollbars_layout| {
-                        scrollbars_layout.visible && scrollbars_layout.horizontal.is_some()
-                    });
-
-                    self.editor.update(cx, |editor, _| {
-                        editor.last_position_map = Some(Rc::clone(&position_map));
-                        editor.last_right_margin = right_margin;
-                        editor.last_horizontal_scrollbar_visible = visible_horizontal_scrollbar;
-                    });
-
-                    EditorLayout {
-                        mode,
-                        position_map,
-                        visible_display_row_range: start_row..end_row,
-                        wrap_guides,
-                        indent_guides,
-                        hitbox,
-                        gutter_hitbox,
-                        display_hunks,
-                        content_origin,
-                        scrollbars_layout,
-                        minimap,
-                        active_rows,
-                        highlighted_rows,
-                        highlighted_ranges,
-                        snippet_tabstops,
-                        highlighted_gutter_ranges,
-                        line_elements,
-                        line_numbers,
-                        blamed_display_rows,
-                        inline_diagnostics,
-                        point_diagnostic_underline_offset,
-                        inline_code_actions,
-                        blocks,
-                        spacer_blocks,
-                        cursors,
-                        visible_cursors,
-                        navigation_overlay_paint_commands,
-                        selections,
-                        diff_hunk_controls,
-                        mouse_context_menu,
-                        test_indicators,
-                        gutter_hover_buttons,
-                        crease_toggles,
-                        crease_trailers,
-                        tab_invisible,
-                        space_invisible,
-                        sticky_buffer_header,
-                        expand_toggles,
-                        text_align: self.style.text.text_align,
-                        content_width: text_hitbox.size.width,
-                    }
+                    self.prepaint_content(bounds, request_layout, is_minimap, window, cx)
                 })
             })
         })

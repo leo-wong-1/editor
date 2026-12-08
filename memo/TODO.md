@@ -13,6 +13,7 @@
 # language
 - support text objects and select? (seems not useful in agent era)
 - merge lsp and lsp_types?
+- add postgres lsp? useful?
 
 # framework
 - replace anyhow and thiserror with exception (create foundation crate?)

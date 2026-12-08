@@ -9,6 +9,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         api_tests: vec!["test"],
         e2e_tests: vec!["test"],
         max_nesting: 4,
+        max_closure_lines: 200,
         ..Default::default()
     })
 }

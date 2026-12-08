@@ -1132,251 +1132,256 @@ impl<T: ScrollableHandle> Element for ScrollbarElement<T> {
 
         let bounds = Bounds::new(self.origin + origin, size);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            let colors = theme::theme().colors();
-
-            let capture_phase;
-
-            if self.state.read(cx).visible() {
-                let state = self.state.read(cx);
-                let thumb_state = &state.thumb_state;
-                let style = state.style;
-                let track_corner_radii = state.track_corner_radii;
-
-                if thumb_state.is_dragging() {
-                    capture_phase = DispatchPhase::Capture;
-                } else {
-                    capture_phase = DispatchPhase::Bubble;
-                }
-
-                for ScrollbarLayout { thumb_bounds, cursor_hitbox, axis, reserved_space, track_config, .. } in
-                    &prepaint_state.thumbs
-                {
-                    const MAXIMUM_OPACITY: f32 = 0.7;
-                    let (thumb_base_color, hovered) = match thumb_state {
-                        ThumbState::Dragging(dragged_axis, _) if dragged_axis == axis => {
-                            (colors.scrollbar_thumb_active_background, false)
-                        }
-                        ThumbState::Hover(hovered_axis) if hovered_axis == axis => {
-                            (colors.scrollbar_thumb_hover_background, true)
-                        }
-                        ThumbState::Inactive | ThumbState::Hover(..) | ThumbState::Dragging(..) => {
-                            (colors.scrollbar_thumb_background, false)
-                        }
-                    };
-
-                    let blend_color =
-                        track_config.as_ref().map_or(colors.surface_background, |(_, colors)| colors.background);
-
-                    let blending_color = if hovered || reserved_space.needs_scroll_track() {
-                        blend_color
-                    } else {
-                        blend_color.min(blend_color.alpha(MAXIMUM_OPACITY))
-                    };
-
-                    let mut thumb_color = blending_color.blend(thumb_base_color);
-
-                    if !hovered && let Some(fade) = autohide_fade {
-                        thumb_color.fade_out(fade);
-                    }
-
-                    if let Some((track_bounds, colors)) = track_config {
-                        let has_border = colors.has_border;
-
-                        let mut track_color = colors.background;
-                        if let Some(fade) = autohide_fade
-                            && !has_border
-                        {
-                            track_color.fade_out(fade);
-                        }
-
-                        let track_corners = match axis {
-                            ScrollbarAxis::Horizontal => Corners {
-                                bottom_left: track_corner_radii.bottom_left,
-                                bottom_right: track_corner_radii.bottom_right,
-                                ..Default::default()
-                            },
-                            ScrollbarAxis::Vertical => Corners {
-                                top_right: track_corner_radii.top_right,
-                                bottom_right: track_corner_radii.bottom_right,
-                                ..Default::default()
-                            },
-                        };
-
-                        // Quad radii are clamped to half the quad's size, so paint a quad thick
-                        // enough for the full radii and crop it back to the thin track.
-                        let largest_radius = track_corners
-                            .top_left
-                            .max(track_corners.top_right)
-                            .max(track_corners.bottom_right)
-                            .max(track_corners.bottom_left);
-                        let extension =
-                            (largest_radius * 2. - track_bounds.size.along(axis.invert())).max(Pixels::ZERO);
-                        let painted_bounds = track_bounds.extend(match axis {
-                            ScrollbarAxis::Horizontal => Edges { top: extension, ..Default::default() },
-                            ScrollbarAxis::Vertical => Edges { left: extension, ..Default::default() },
-                        });
-
-                        window.with_content_mask(Some(ContentMask { bounds: *track_bounds }), |window| {
-                            window.paint_quad(
-                                fill(painted_bounds, track_color)
-                                    .corner_radii(track_corners.clamp_radii_for_quad_size(painted_bounds.size)),
-                            );
-                        });
-
-                        // Painted separately because the crop would remove a border on the extended quad.
-                        let border_widths = match axis {
-                            ScrollbarAxis::Horizontal => Edges { top: BORDER_WIDTH, ..Default::default() },
-                            ScrollbarAxis::Vertical => Edges { left: BORDER_WIDTH, ..Default::default() },
-                        };
-                        if has_border {
-                            window.paint_quad(quad(
-                                *track_bounds,
-                                Corners::default(),
-                                Hsla::transparent_black(),
-                                border_widths,
-                                theme::theme().colors().border_variant.opacity(0.6),
-                                BorderStyle::Solid,
-                            ));
-                        }
-                    }
-
-                    window.paint_quad(quad(
-                        *thumb_bounds,
-                        match style {
-                            ScrollbarStyle::Regular => {
-                                Corners::all(Pixels::MAX).clamp_radii_for_quad_size(thumb_bounds.size)
-                            }
-                            ScrollbarStyle::Editor => Corners::default(),
-                        },
-                        thumb_color,
-                        Edges::default(),
-                        Hsla::transparent_black(),
-                        BorderStyle::default(),
-                    ));
-
-                    if thumb_state.is_dragging() {
-                        window.set_window_cursor_style(CursorStyle::Arrow);
-                    } else {
-                        window.set_cursor_style(CursorStyle::Arrow, cursor_hitbox);
-                    }
-                }
+            let capture_phase = if self.state.read(cx).visible() {
+                self.paint_thumbs(&prepaint_state, autohide_fade, window, cx)
             } else {
-                capture_phase = DispatchPhase::Bubble;
-            }
+                DispatchPhase::Bubble
+            };
 
             self.state.update(cx, |state, _| state.last_prepaint_state = Some(prepaint_state));
+            self.register_mouse_handlers(capture_phase, window);
+        });
+    }
+}
 
-            window.on_mouse_event({
-                let state = self.state.clone();
+impl<T: ScrollableHandle> ScrollbarElement<T> {
+    /// Returns the phase the mouse handlers act in: capture while a thumb is dragged.
+    fn paint_thumbs(
+        &self,
+        prepaint_state: &ScrollbarPrepaintState,
+        autohide_fade: Option<f32>,
+        window: &mut Window,
+        cx: &App,
+    ) -> DispatchPhase {
+        let colors = theme::theme().colors();
+        let state = self.state.read(cx);
+        let thumb_state = &state.thumb_state;
+        let style = state.style;
+        let track_corner_radii = state.track_corner_radii;
 
-                move |event: &MouseDownEvent, phase, window, cx| {
-                    state.update(cx, |state, cx| {
-                        let Some(scrollbar_layout) = (phase == capture_phase && event.button == MouseButton::Left)
-                            .then(|| state.hit_for_position(event.position))
-                            .flatten()
-                        else {
-                            return;
-                        };
+        for ScrollbarLayout { thumb_bounds, cursor_hitbox, axis, reserved_space, track_config, .. } in
+            &prepaint_state.thumbs
+        {
+            const MAXIMUM_OPACITY: f32 = 0.7;
+            let (thumb_base_color, hovered) = match thumb_state {
+                ThumbState::Dragging(dragged_axis, _) if dragged_axis == axis => {
+                    (colors.scrollbar_thumb_active_background, false)
+                }
+                ThumbState::Hover(hovered_axis) if hovered_axis == axis => {
+                    (colors.scrollbar_thumb_hover_background, true)
+                }
+                ThumbState::Inactive | ThumbState::Hover(..) | ThumbState::Dragging(..) => {
+                    (colors.scrollbar_thumb_background, false)
+                }
+            };
 
-                        let ScrollbarLayout { thumb_bounds, axis, .. } = scrollbar_layout;
+            let blend_color = track_config.as_ref().map_or(colors.surface_background, |(_, colors)| colors.background);
 
-                        if thumb_bounds.contains(&event.position) {
-                            let offset = event.position.along(*axis) - thumb_bounds.origin.along(*axis);
-                            state.set_dragging(*axis, offset, window, cx);
-                        } else {
-                            let scroll_handle = state.scroll_handle();
-                            let click_offset = scrollbar_layout.compute_click_offset(
+            let blending_color = if hovered || reserved_space.needs_scroll_track() {
+                blend_color
+            } else {
+                blend_color.min(blend_color.alpha(MAXIMUM_OPACITY))
+            };
+
+            let mut thumb_color = blending_color.blend(thumb_base_color);
+
+            if !hovered && let Some(fade) = autohide_fade {
+                thumb_color.fade_out(fade);
+            }
+
+            if let Some((track_bounds, colors)) = track_config {
+                let has_border = colors.has_border;
+
+                let mut track_color = colors.background;
+                if let Some(fade) = autohide_fade
+                    && !has_border
+                {
+                    track_color.fade_out(fade);
+                }
+
+                let track_corners = match axis {
+                    ScrollbarAxis::Horizontal => Corners {
+                        bottom_left: track_corner_radii.bottom_left,
+                        bottom_right: track_corner_radii.bottom_right,
+                        ..Default::default()
+                    },
+                    ScrollbarAxis::Vertical => Corners {
+                        top_right: track_corner_radii.top_right,
+                        bottom_right: track_corner_radii.bottom_right,
+                        ..Default::default()
+                    },
+                };
+
+                // Quad radii are clamped to half the quad's size, so paint a quad thick
+                // enough for the full radii and crop it back to the thin track.
+                let largest_radius = track_corners
+                    .top_left
+                    .max(track_corners.top_right)
+                    .max(track_corners.bottom_right)
+                    .max(track_corners.bottom_left);
+                let extension = (largest_radius * 2. - track_bounds.size.along(axis.invert())).max(Pixels::ZERO);
+                let painted_bounds = track_bounds.extend(match axis {
+                    ScrollbarAxis::Horizontal => Edges { top: extension, ..Default::default() },
+                    ScrollbarAxis::Vertical => Edges { left: extension, ..Default::default() },
+                });
+
+                window.with_content_mask(Some(ContentMask { bounds: *track_bounds }), |window| {
+                    window.paint_quad(
+                        fill(painted_bounds, track_color)
+                            .corner_radii(track_corners.clamp_radii_for_quad_size(painted_bounds.size)),
+                    );
+                });
+
+                // Painted separately because the crop would remove a border on the extended quad.
+                let border_widths = match axis {
+                    ScrollbarAxis::Horizontal => Edges { top: BORDER_WIDTH, ..Default::default() },
+                    ScrollbarAxis::Vertical => Edges { left: BORDER_WIDTH, ..Default::default() },
+                };
+                if has_border {
+                    window.paint_quad(quad(
+                        *track_bounds,
+                        Corners::default(),
+                        Hsla::transparent_black(),
+                        border_widths,
+                        theme::theme().colors().border_variant.opacity(0.6),
+                        BorderStyle::Solid,
+                    ));
+                }
+            }
+
+            window.paint_quad(quad(
+                *thumb_bounds,
+                match style {
+                    ScrollbarStyle::Regular => Corners::all(Pixels::MAX).clamp_radii_for_quad_size(thumb_bounds.size),
+                    ScrollbarStyle::Editor => Corners::default(),
+                },
+                thumb_color,
+                Edges::default(),
+                Hsla::transparent_black(),
+                BorderStyle::default(),
+            ));
+
+            if thumb_state.is_dragging() {
+                window.set_window_cursor_style(CursorStyle::Arrow);
+            } else {
+                window.set_cursor_style(CursorStyle::Arrow, cursor_hitbox);
+            }
+        }
+
+        if thumb_state.is_dragging() { DispatchPhase::Capture } else { DispatchPhase::Bubble }
+    }
+
+    fn register_mouse_handlers(&self, capture_phase: DispatchPhase, window: &mut Window) {
+        window.on_mouse_event({
+            let state = self.state.clone();
+
+            move |event: &MouseDownEvent, phase, window, cx| {
+                state.update(cx, |state, cx| {
+                    let Some(scrollbar_layout) = (phase == capture_phase && event.button == MouseButton::Left)
+                        .then(|| state.hit_for_position(event.position))
+                        .flatten()
+                    else {
+                        return;
+                    };
+
+                    let ScrollbarLayout { thumb_bounds, axis, .. } = scrollbar_layout;
+
+                    if thumb_bounds.contains(&event.position) {
+                        let offset = event.position.along(*axis) - thumb_bounds.origin.along(*axis);
+                        state.set_dragging(*axis, offset, window, cx);
+                    } else {
+                        let scroll_handle = state.scroll_handle();
+                        let click_offset = scrollbar_layout.compute_click_offset(
+                            event.position,
+                            scroll_handle.max_offset(),
+                            ScrollbarMouseEvent::TrackClick,
+                        );
+                        state.set_offset(scroll_handle.offset().apply_along(*axis, |_| click_offset), cx);
+                    }
+
+                    cx.stop_propagation();
+                });
+            }
+        });
+
+        window.on_mouse_event({
+            let state = self.state.clone();
+
+            move |event: &ScrollWheelEvent, phase, window, cx| {
+                state.update(cx, |state, cx| {
+                    if phase.capture() && state.parent_hovered(window) {
+                        state.update_hovered_thumb(event.position, window, cx);
+                    }
+                });
+            }
+        });
+
+        window.on_mouse_event({
+            let state = self.state.clone();
+
+            move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase != capture_phase {
+                    return;
+                }
+
+                match state.read(cx).thumb_state {
+                    ThumbState::Dragging(axis, drag_state) if event.dragging() => {
+                        if let Some(scrollbar_layout) = state.read(cx).thumb_for_axis(axis) {
+                            let scroll_handle = state.read(cx).scroll_handle();
+                            let drag_offset = scrollbar_layout.compute_click_offset(
                                 event.position,
                                 scroll_handle.max_offset(),
-                                ScrollbarMouseEvent::TrackClick,
+                                ScrollbarMouseEvent::ThumbDrag(drag_state),
                             );
-                            state.set_offset(scroll_handle.offset().apply_along(*axis, |_| click_offset), cx);
+                            let new_offset = scroll_handle.offset().apply_along(axis, |_| drag_offset);
+
+                            state.update(cx, |state, cx| state.set_offset(new_offset, cx));
+                            cx.stop_propagation();
                         }
-
-                        cx.stop_propagation();
-                    });
-                }
-            });
-
-            window.on_mouse_event({
-                let state = self.state.clone();
-
-                move |event: &ScrollWheelEvent, phase, window, cx| {
-                    state.update(cx, |state, cx| {
-                        if phase.capture() && state.parent_hovered(window) {
-                            state.update_hovered_thumb(event.position, window, cx);
-                        }
-                    });
-                }
-            });
-
-            window.on_mouse_event({
-                let state = self.state.clone();
-
-                move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase != capture_phase {
-                        return;
                     }
-
-                    match state.read(cx).thumb_state {
-                        ThumbState::Dragging(axis, drag_state) if event.dragging() => {
-                            if let Some(scrollbar_layout) = state.read(cx).thumb_for_axis(axis) {
-                                let scroll_handle = state.read(cx).scroll_handle();
-                                let drag_offset = scrollbar_layout.compute_click_offset(
-                                    event.position,
-                                    scroll_handle.max_offset(),
-                                    ScrollbarMouseEvent::ThumbDrag(drag_state),
-                                );
-                                let new_offset = scroll_handle.offset().apply_along(axis, |_| drag_offset);
-
-                                state.update(cx, |state, cx| state.set_offset(new_offset, cx));
-                                cx.stop_propagation();
+                    ThumbState::Inactive | ThumbState::Hover(..) | ThumbState::Dragging(..) => {
+                        state.update(cx, |state, cx| match state.update_parent_hovered(window) {
+                            hover @ (ParentHoverEvent::Entered | ParentHoverEvent::Within)
+                                if event.pressed_button.is_none() =>
+                            {
+                                if matches!(hover, ParentHoverEvent::Entered) {
+                                    state.show_scrollbars(window, cx);
+                                }
+                                state.update_hovered_thumb(event.position, window, cx);
+                                if state.thumb_state != ThumbState::Inactive {
+                                    cx.stop_propagation();
+                                }
                             }
-                        }
-                        ThumbState::Inactive | ThumbState::Hover(..) | ThumbState::Dragging(..) => {
-                            state.update(cx, |state, cx| match state.update_parent_hovered(window) {
-                                hover @ (ParentHoverEvent::Entered | ParentHoverEvent::Within)
-                                    if event.pressed_button.is_none() =>
-                                {
-                                    if matches!(hover, ParentHoverEvent::Entered) {
-                                        state.show_scrollbars(window, cx);
-                                    }
-                                    state.update_hovered_thumb(event.position, window, cx);
-                                    if state.thumb_state != ThumbState::Inactive {
-                                        cx.stop_propagation();
-                                    }
-                                }
-                                ParentHoverEvent::Exited => {
-                                    state.set_thumb_state(ThumbState::Inactive, window, cx);
-                                }
-                                ParentHoverEvent::Within | ParentHoverEvent::Entered | ParentHoverEvent::Outside => {}
-                            });
-                        }
+                            ParentHoverEvent::Exited => {
+                                state.set_thumb_state(ThumbState::Inactive, window, cx);
+                            }
+                            ParentHoverEvent::Within | ParentHoverEvent::Entered | ParentHoverEvent::Outside => {}
+                        });
                     }
                 }
-            });
+            }
+        });
 
-            window.on_mouse_event({
-                let state = self.state.clone();
-                move |event: &MouseUpEvent, phase, window, cx| {
-                    if phase != capture_phase {
+        window.on_mouse_event({
+            let state = self.state.clone();
+            move |event: &MouseUpEvent, phase, window, cx| {
+                if phase != capture_phase {
+                    return;
+                }
+
+                state.update(cx, |state, cx| {
+                    if state.is_dragging() {
+                        state.scroll_handle().drag_ended();
+                    }
+
+                    if !state.parent_hovered(window) {
+                        state.schedule_auto_hide(window, cx);
                         return;
                     }
 
-                    state.update(cx, |state, cx| {
-                        if state.is_dragging() {
-                            state.scroll_handle().drag_ended();
-                        }
-
-                        if !state.parent_hovered(window) {
-                            state.schedule_auto_hide(window, cx);
-                            return;
-                        }
-
-                        state.update_hovered_thumb(event.position, window, cx);
-                    });
-                }
-            });
+                    state.update_hovered_thumb(event.position, window, cx);
+                });
+            }
         });
     }
 }

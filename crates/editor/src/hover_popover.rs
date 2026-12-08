@@ -34,6 +34,7 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::TextStyleRefinement;
 use gpui::VisualContext as _;
+use gpui::WeakEntity;
 use gpui::Window;
 use gpui::canvas;
 use gpui::div;
@@ -304,16 +305,8 @@ fn show_hover(
                         .context("no rendered diagnostic")
                 })??;
 
-                let (background_color, border_color) = cx.update(|_, _| {
-                    let status_colors = theme::theme().status();
-                    match local_diagnostic.diagnostic.severity {
-                        DiagnosticSeverity::ERROR => (status_colors.error_background, status_colors.error_border),
-                        DiagnosticSeverity::WARNING => (status_colors.warning_background, status_colors.warning_border),
-                        DiagnosticSeverity::INFORMATION => (status_colors.info_background, status_colors.info_border),
-                        DiagnosticSeverity::HINT => (status_colors.hint_background, status_colors.hint_border),
-                        _ => (status_colors.ignored_background, status_colors.ignored_border),
-                    }
-                })?;
+                let severity = local_diagnostic.diagnostic.severity;
+                let (background_color, border_color) = cx.update(|_, _| diagnostic_popover_colors(severity))?;
 
                 let subscription = this.update(cx, |_, cx| cx.observe(&markdown, |_, _, cx| cx.notify()))?;
 
@@ -344,24 +337,7 @@ fn show_hover(
                 this.hover_state.diagnostic_popover = diagnostic_popover;
             })?;
 
-            let invisible_char = if let Some(invisible) =
-                snapshot.buffer_snapshot().chars_at(anchor).next().filter(|&c| is_invisible(c))
-            {
-                let after = snapshot
-                    .buffer_snapshot()
-                    .anchor_after(anchor.to_offset(snapshot.buffer_snapshot()) + invisible.len_utf8());
-                Some((invisible, anchor..after))
-            } else if let Some(invisible) =
-                snapshot.buffer_snapshot().reversed_chars_at(anchor).next().filter(|&c| is_invisible(c))
-            {
-                let before = snapshot
-                    .buffer_snapshot()
-                    .anchor_before(anchor.to_offset(snapshot.buffer_snapshot()) - invisible.len_utf8());
-
-                Some((invisible, before..anchor))
-            } else {
-                None
-            };
+            let invisible_char = invisible_char_at(snapshot.buffer_snapshot(), anchor);
 
             let hovers_response = if let Some(hover_request) = hover_request {
                 hover_request.await.unwrap_or_default()
@@ -379,24 +355,16 @@ fn show_hover(
                     kind: HoverBlockKind::PlainText,
                 }];
                 let parsed_content = parse_blocks(&blocks, language_registry.as_ref(), None, cx);
-                let scroll_handle = ScrollHandle::new();
-                let subscription = this
-                    .update(cx, |_, cx| {
-                        parsed_content.as_ref().map(|parsed_content| cx.observe(parsed_content, |_, _, cx| cx.notify()))
-                    })
-                    .ok()
-                    .flatten();
-                info_popovers.push(InfoPopover {
-                    symbol_range: RangeInEditor::Text(range),
-                    fallback_state: None,
-                    code_lenses: Vec::new(),
+                info_popovers.push(text_info_popover(
+                    &this,
+                    range,
+                    None,
+                    Vec::new(),
                     parsed_content,
-                    scroll_handle,
-                    keyboard_grace: Rc::new(RefCell::new(ignore_timeout)),
-                    anchor: Some(anchor),
-                    last_bounds: Rc::new(Cell::new(None)),
-                    _subscription: subscription,
-                });
+                    anchor,
+                    ignore_timeout,
+                    cx,
+                ));
             }
 
             let doc_link_task = this
@@ -441,48 +409,32 @@ fn show_hover(
                 let blocks = hover_result.contents;
                 let language = hover_result.language;
                 let parsed_content = parse_blocks(&blocks, language_registry.as_ref(), language, cx);
-                let scroll_handle = ScrollHandle::new();
                 hover_highlights.push(range.clone());
-                let subscription = this
-                    .update(cx, |_, cx| {
-                        parsed_content.as_ref().map(|parsed_content| cx.observe(parsed_content, |_, _, cx| cx.notify()))
-                    })
-                    .ok()
-                    .flatten();
-                info_popovers.push(InfoPopover {
-                    symbol_range: RangeInEditor::Text(range),
+                info_popovers.push(text_info_popover(
+                    &this,
+                    range,
                     fallback_state,
-                    code_lenses: mem::take(&mut code_lenses),
+                    mem::take(&mut code_lenses),
                     parsed_content,
-                    scroll_handle,
-                    keyboard_grace: Rc::new(RefCell::new(ignore_timeout)),
-                    anchor: Some(anchor),
-                    last_bounds: Rc::new(Cell::new(None)),
-                    _subscription: subscription,
-                });
+                    anchor,
+                    ignore_timeout,
+                    cx,
+                ));
             }
 
             for (multi_buffer_range, tooltip) in doc_link_tooltips {
                 let blocks = vec![HoverBlock { text: tooltip.to_string(), kind: HoverBlockKind::Markdown }];
                 let parsed_content = parse_blocks(&blocks, language_registry.as_ref(), None, cx);
-                let scroll_handle = ScrollHandle::new();
-                let subscription = this
-                    .update(cx, |_, cx| {
-                        parsed_content.as_ref().map(|parsed_content| cx.observe(parsed_content, |_, _, cx| cx.notify()))
-                    })
-                    .ok()
-                    .flatten();
-                info_popovers.push(InfoPopover {
-                    symbol_range: RangeInEditor::Text(multi_buffer_range),
-                    fallback_state: None,
-                    code_lenses: Vec::new(),
+                info_popovers.push(text_info_popover(
+                    &this,
+                    multi_buffer_range,
+                    None,
+                    Vec::new(),
                     parsed_content,
-                    scroll_handle,
-                    keyboard_grace: Rc::new(RefCell::new(ignore_timeout)),
-                    anchor: Some(anchor),
-                    last_bounds: Rc::new(Cell::new(None)),
-                    _subscription: subscription,
-                });
+                    anchor,
+                    ignore_timeout,
+                    cx,
+                ));
             }
 
             this.update_in(cx, |editor, window, cx| {
@@ -517,6 +469,58 @@ fn show_hover(
 
     editor.hover_state.info_task = Some(task);
     None
+}
+
+/// The invisible character at or just before `anchor`, with the range it covers.
+fn invisible_char_at(buffer_snapshot: &MultiBufferSnapshot, anchor: Anchor) -> Option<(char, Range<Anchor>)> {
+    let offset = anchor.to_offset(buffer_snapshot);
+    if let Some(invisible) = buffer_snapshot.chars_at(anchor).next().filter(|&c| is_invisible(c)) {
+        return Some((invisible, anchor..buffer_snapshot.anchor_after(offset + invisible.len_utf8())));
+    }
+    let invisible = buffer_snapshot.reversed_chars_at(anchor).next().filter(|&c| is_invisible(c))?;
+    Some((invisible, buffer_snapshot.anchor_before(offset - invisible.len_utf8())..anchor))
+}
+
+/// Background and border colors of a diagnostic popover.
+fn diagnostic_popover_colors(severity: DiagnosticSeverity) -> (Hsla, Hsla) {
+    let status_colors = theme::theme().status();
+    match severity {
+        DiagnosticSeverity::ERROR => (status_colors.error_background, status_colors.error_border),
+        DiagnosticSeverity::WARNING => (status_colors.warning_background, status_colors.warning_border),
+        DiagnosticSeverity::INFORMATION => (status_colors.info_background, status_colors.info_border),
+        DiagnosticSeverity::HINT => (status_colors.hint_background, status_colors.hint_border),
+        _ => (status_colors.ignored_background, status_colors.ignored_border),
+    }
+}
+
+/// Builds a text popover that redraws the editor when its markdown changes.
+fn text_info_popover(
+    editor: &WeakEntity<Editor>,
+    range: Range<Anchor>,
+    fallback_state: Option<FallbackHoverState>,
+    code_lenses: Vec<HoverCodeLens>,
+    parsed_content: Option<Entity<Markdown>>,
+    anchor: Anchor,
+    keyboard_grace: bool,
+    cx: &mut AsyncWindowContext,
+) -> InfoPopover {
+    let subscription = editor
+        .update(cx, |_, cx| {
+            parsed_content.as_ref().map(|parsed_content| cx.observe(parsed_content, |_, _, cx| cx.notify()))
+        })
+        .ok()
+        .flatten();
+    InfoPopover {
+        symbol_range: RangeInEditor::Text(range),
+        fallback_state,
+        code_lenses,
+        parsed_content,
+        scroll_handle: ScrollHandle::new(),
+        keyboard_grace: Rc::new(RefCell::new(keyboard_grace)),
+        anchor: Some(anchor),
+        last_bounds: Rc::new(Cell::new(None)),
+        _subscription: subscription,
+    }
 }
 
 /// The range to use for a hover result whose language server reported no usable range.

@@ -1464,25 +1464,7 @@ impl Editor {
                     })
                     .into_group_map()
             })?;
-            let mut num_locations = 0;
-            for ranges in locations.values_mut() {
-                ranges.sort_unstable_by_key(|range| (range.start, Reverse(range.end)));
-                ranges.dedup();
-                // Sorted by (start, Reverse(end)), so overlapping ranges merge in one pass.
-                let mut i = 0;
-                while i + 1 < ranges.len() {
-                    if ranges[i + 1].start <= ranges[i].end {
-                        let merged_end = ranges[i].end.max(ranges[i + 1].end);
-                        ranges[i].end = merged_end;
-                        ranges.remove(i + 1);
-                    } else {
-                        i += 1;
-                    }
-                }
-                let fits_in_one_excerpt =
-                    ranges.iter().tuple_windows().all(|(a, b)| b.start.row - a.end.row <= 2 * EXCERPT_CONTEXT_LINES);
-                num_locations += if fits_in_one_excerpt { 1 } else { ranges.len() };
-            }
+            let num_locations = locations.values_mut().map(merge_location_ranges).sum::<usize>();
 
             if num_locations > 1 {
                 let tab_kind = match kind {
@@ -1571,112 +1553,117 @@ impl Editor {
                 };
 
                 editor.update_in(cx, |editor, window, cx| {
-                    let target_ranges = target_ranges
-                        .into_iter()
-                        .map(|r| editor.range_for_match(&r))
-                        .map(collapse_multiline_range)
-                        .collect::<Vec<_>>();
-                    if !split && Some(&target_buffer) == editor.buffer.read(cx).as_singleton().as_ref() {
-                        let multibuffer = editor.buffer.read(cx);
-                        let target_ranges = target_ranges
-                            .into_iter()
-                            .filter_map(|r| {
-                                let start = multibuffer.buffer_point_to_anchor(&target_buffer, r.start, cx)?;
-                                let end = multibuffer.buffer_point_to_anchor(&target_buffer, r.end, cx)?;
-                                Some(start..end)
-                            })
-                            .collect::<Vec<_>>();
-                        if target_ranges.is_empty() {
-                            return Navigated::No;
-                        }
-
-                        editor.change_selections(
-                            SelectionEffects::scroll(Autoscroll::center()).nav_history(true).unfold(),
-                            window,
-                            cx,
-                            |s| s.select_anchor_ranges(target_ranges),
-                        );
-
-                        let target = editor.navigation_entry(editor.selections.newest_anchor().head(), cx);
-                        if let Some(mut nav_history) = editor.nav_history.clone() {
-                            nav_history.push_tag(origin, target);
-                        }
-                    } else {
-                        let Some(workspace) = workspace else {
-                            return Navigated::No;
-                        };
-                        let pane = workspace.read(cx).active_pane().clone();
-
-                        window.defer(cx, move |window, cx| {
-                            let (target_editor, target_pane): (Entity<Self>, Entity<Pane>) =
-                                workspace.update(cx, |workspace, cx| {
-                                    let requested_pane = if split {
-                                        workspace.adjacent_pane(window, cx)
-                                    } else {
-                                        workspace.active_pane().clone()
-                                    };
-
-                                    let editor = workspace.open_project_item(
-                                        split.then_some(requested_pane.clone()),
-                                        target_buffer.clone(),
-                                        true,
-                                        true,
-                                        false,
-                                        true,
-                                        window,
-                                        cx,
-                                    );
-                                    let target_pane =
-                                        workspace.pane_for_item_id(editor.entity_id()).unwrap_or(requested_pane);
-                                    (editor, target_pane)
-                                });
-                            // `target_editor.nav_history` seems to be populated asynchronously when added to a pane.
-                            let mut nav_history =
-                                target_pane.update(cx, |pane, _| pane.nav_history_for_item(&target_editor));
-                            target_editor.update(cx, |target_editor, cx| {
-                                // When selecting a definition in a different buffer, disable the nav history
-                                // to avoid creating a history entry at the previous cursor location.
-                                pane.update(cx, |pane, _| pane.disable_history());
-
-                                let multibuffer = target_editor.buffer.read(cx);
-                                let Some(target_buffer) = multibuffer.as_singleton() else {
-                                    return Navigated::No;
-                                };
-                                let target_ranges = target_ranges
-                                    .into_iter()
-                                    .filter_map(|r| {
-                                        let start = multibuffer.buffer_point_to_anchor(&target_buffer, r.start, cx)?;
-                                        let end = multibuffer.buffer_point_to_anchor(&target_buffer, r.end, cx)?;
-                                        Some(start..end)
-                                    })
-                                    .collect::<Vec<_>>();
-                                if target_ranges.is_empty() {
-                                    return Navigated::No;
-                                }
-
-                                target_editor.change_selections(
-                                    SelectionEffects::scroll(Autoscroll::center()).nav_history(true).unfold(),
-                                    window,
-                                    cx,
-                                    |s| s.select_anchor_ranges(target_ranges),
-                                );
-
-                                let nav_data =
-                                    target_editor.navigation_data(target_editor.selections.newest_anchor().head(), cx);
-                                let target = Some(
-                                    nav_history
-                                        .navigation_entry(Some(Arc::new(nav_data) as Arc<dyn Any + Send + Sync>)),
-                                );
-                                nav_history.push_tag(origin, target);
-                                pane.update(cx, |pane, _| pane.enable_history());
-                                Navigated::Yes
-                            });
-                        });
-                    }
-                    Navigated::Yes
+                    editor.navigate_to_location(target_buffer, target_ranges, origin, split, workspace, window, cx)
                 })
             }
         })
+    }
+
+    fn navigate_to_location(
+        &mut self,
+        target_buffer: Entity<Buffer>,
+        target_ranges: Vec<Range<Point>>,
+        origin: Option<NavigationEntry>,
+        split: bool,
+        workspace: Option<Entity<Workspace>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Navigated {
+        let target_ranges = target_ranges
+            .into_iter()
+            .map(|r| self.range_for_match(&r))
+            .map(collapse_multiline_range)
+            .collect::<Vec<_>>();
+        if !split && Some(&target_buffer) == self.buffer.read(cx).as_singleton().as_ref() {
+            let multibuffer = self.buffer.read(cx);
+            let target_ranges = target_ranges
+                .into_iter()
+                .filter_map(|r| {
+                    let start = multibuffer.buffer_point_to_anchor(&target_buffer, r.start, cx)?;
+                    let end = multibuffer.buffer_point_to_anchor(&target_buffer, r.end, cx)?;
+                    Some(start..end)
+                })
+                .collect::<Vec<_>>();
+            if target_ranges.is_empty() {
+                return Navigated::No;
+            }
+
+            self.change_selections(
+                SelectionEffects::scroll(Autoscroll::center()).nav_history(true).unfold(),
+                window,
+                cx,
+                |s| s.select_anchor_ranges(target_ranges),
+            );
+
+            let target = self.navigation_entry(self.selections.newest_anchor().head(), cx);
+            if let Some(mut nav_history) = self.nav_history.clone() {
+                nav_history.push_tag(origin, target);
+            }
+        } else {
+            let Some(workspace) = workspace else {
+                return Navigated::No;
+            };
+            let pane = workspace.read(cx).active_pane().clone();
+
+            window.defer(cx, move |window, cx| {
+                let (target_editor, target_pane): (Entity<Self>, Entity<Pane>) =
+                    workspace.update(cx, |workspace, cx| {
+                        let requested_pane =
+                            if split { workspace.adjacent_pane(window, cx) } else { workspace.active_pane().clone() };
+
+                        let editor = workspace.open_project_item(
+                            split.then_some(requested_pane.clone()),
+                            target_buffer.clone(),
+                            true,
+                            true,
+                            false,
+                            true,
+                            window,
+                            cx,
+                        );
+                        let target_pane = workspace.pane_for_item_id(editor.entity_id()).unwrap_or(requested_pane);
+                        (editor, target_pane)
+                    });
+                // `target_editor.nav_history` seems to be populated asynchronously when added to a pane.
+                let mut nav_history = target_pane.update(cx, |pane, _| pane.nav_history_for_item(&target_editor));
+                target_editor.update(cx, |target_editor, cx| {
+                    // When selecting a definition in a different buffer, disable the nav history
+                    // to avoid creating a history entry at the previous cursor location.
+                    pane.update(cx, |pane, _| pane.disable_history());
+
+                    let multibuffer = target_editor.buffer.read(cx);
+                    let Some(target_buffer) = multibuffer.as_singleton() else {
+                        return Navigated::No;
+                    };
+                    let target_ranges = target_ranges
+                        .into_iter()
+                        .filter_map(|r| {
+                            let start = multibuffer.buffer_point_to_anchor(&target_buffer, r.start, cx)?;
+                            let end = multibuffer.buffer_point_to_anchor(&target_buffer, r.end, cx)?;
+                            Some(start..end)
+                        })
+                        .collect::<Vec<_>>();
+                    if target_ranges.is_empty() {
+                        return Navigated::No;
+                    }
+
+                    target_editor.change_selections(
+                        SelectionEffects::scroll(Autoscroll::center()).nav_history(true).unfold(),
+                        window,
+                        cx,
+                        |s| s.select_anchor_ranges(target_ranges),
+                    );
+
+                    let nav_data = target_editor.navigation_data(target_editor.selections.newest_anchor().head(), cx);
+                    let target =
+                        Some(nav_history.navigation_entry(Some(Arc::new(nav_data) as Arc<dyn Any + Send + Sync>)));
+                    nav_history.push_tag(origin, target);
+                    pane.update(cx, |pane, _| pane.enable_history());
+                    Navigated::Yes
+                });
+            });
+        }
+        Navigated::Yes
     }
 
     pub(super) fn go_to_next_reference(&mut self, _: &GoToNextReference, window: &mut Window, cx: &mut Context<Self>) {
@@ -2139,12 +2126,34 @@ fn selection_query_offset(
     }
 }
 
+/// Sorts and merges overlapping ranges, returning how many excerpts they need.
+fn merge_location_ranges(ranges: &mut Vec<Range<Point>>) -> usize {
+    ranges.sort_unstable_by_key(|range| (range.start, Reverse(range.end)));
+    ranges.dedup();
+    // Sorted by (start, Reverse(end)), so overlapping ranges merge in one pass.
+    let mut i = 0;
+    while i + 1 < ranges.len() {
+        if ranges[i + 1].start <= ranges[i].end {
+            let merged_end = ranges[i].end.max(ranges[i + 1].end);
+            ranges[i].end = merged_end;
+            ranges.remove(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    let fits_in_one_excerpt =
+        ranges.iter().tuple_windows().all(|(a, b)| b.start.row - a.end.row <= 2 * EXCERPT_CONTEXT_LINES);
+    if fits_in_one_excerpt { 1 } else { ranges.len() }
+}
+
 #[cfg(test)]
 mod tests {
     use multi_buffer::MultiBufferOffset;
     use text::Selection;
     use text::SelectionGoal;
 
+    use super::Point;
+    use super::merge_location_ranges;
     use super::selection_query_offset;
 
     fn selection(start: usize, end: usize, reversed: bool) -> Selection<MultiBufferOffset> {
@@ -2163,5 +2172,20 @@ mod tests {
         assert_eq!(selection_query_offset(&selection(3, 8, true), || Some('x')), MultiBufferOffset(3));
         assert_eq!(selection_query_offset(&selection(3, 8, false), || Some('x')), MultiBufferOffset(7));
         assert_eq!(selection_query_offset(&selection(3, 8, false), || Some('é')), MultiBufferOffset(6));
+    }
+
+    #[test]
+    fn merge_location_ranges_merges_overlaps_and_counts_excerpts() {
+        let range = |start: u32, end: u32| Point::new(start, 0)..Point::new(end, 0);
+
+        let mut ranges = vec![range(5, 8), range(1, 3), range(2, 4), range(1, 3)];
+        assert_eq!(merge_location_ranges(&mut ranges), 1);
+        assert_eq!(ranges, vec![range(1, 4), range(5, 8)]);
+
+        let mut ranges = vec![range(1, 2), range(1_000, 1_001)];
+        assert_eq!(merge_location_ranges(&mut ranges), 2);
+        assert_eq!(ranges, vec![range(1, 2), range(1_000, 1_001)]);
+
+        assert_eq!(merge_location_ranges(&mut Vec::new()), 1);
     }
 }

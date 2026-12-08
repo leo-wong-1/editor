@@ -94,6 +94,8 @@ use multi_buffer::MultiBufferSnapshot;
 use path::rel_path::RelPath;
 use project::Project;
 use project::ProjectPath;
+use project::git_store::RepositoryId;
+use project::git_store::RepositorySnapshot;
 use rustc_hash::FxBuildHasher;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
@@ -2394,7 +2396,7 @@ impl OutlinePanel {
             }
 
             let mut new_buffers = FxHashMap::<BufferId, BufferOutlines>::default();
-            let Ok((buffer_excerpts, repo_snapshots, mut collapsed_entries, mut unfolded_dirs)) =
+            let Ok((buffer_excerpts, repo_snapshots, collapsed_entries, unfolded_dirs)) =
                 outline_panel.update(cx, |outline_panel, cx| {
                     outline_panel.fs_entries_update_pending = false;
                     let git_store = outline_panel.project.read(cx).git_store().clone();
@@ -2472,156 +2474,9 @@ impl OutlinePanel {
                 return;
             };
 
-            let (fs_entries, children_count, collapsed_entries, unfolded_dirs) = cx
+            let FsEntriesUpdate { fs_entries, children_count, collapsed_entries, unfolded_dirs } = cx
                 .background_spawn(async move {
-                    let mut fs_entries = Vec::new();
-                    let mut directories = FxHashMap::<ProjectPath, FsEntryPath>::default();
-                    let mut parent_paths = Vec::<ProjectPath>::new();
-                    let repositories_by_root = repo_snapshots
-                        .values()
-                        .map(|snapshot| (snapshot.work_directory_abs_path.as_ref(), snapshot))
-                        .collect::<BTreeMap<_, _>>();
-                    for (buffer_id, buffer) in buffer_excerpts {
-                        let collapsed_entry = match &buffer.file {
-                            Some((worktree, _)) => CollapsedEntry::File(worktree.id(), buffer_id),
-                            None => CollapsedEntry::ExternalFile(buffer_id),
-                        };
-                        if buffer.is_folded {
-                            collapsed_entries.insert(collapsed_entry);
-                        } else if buffer.is_new {
-                            collapsed_entries.remove(&collapsed_entry);
-                        }
-                        let Some((worktree, entry)) = buffer.file else {
-                            parent_paths.clear();
-                            fs_entries.push(FsEntry::ExternalFile(FsEntryExternalFile {
-                                buffer_id,
-                                excerpts: Arc::from(buffer.excerpts),
-                            }));
-                            continue;
-                        };
-                        let worktree_id = worktree.id();
-                        let mut ancestors = entry.path.ancestors().skip(1).collect::<Vec<_>>();
-                        ancestors.reverse();
-                        let shared_depth = parent_paths
-                            .last()
-                            .filter(|parent| parent.worktree_id == worktree_id)
-                            .zip(ancestors.last())
-                            .map_or(0, |(parent, ancestor)| {
-                                parent
-                                    .path
-                                    .components()
-                                    .zip(ancestor.components())
-                                    .take_while(|(left, right)| left == right)
-                                    .count()
-                                    + 1
-                            });
-                        parent_paths.truncate(shared_depth);
-                        for (depth, path) in ancestors.into_iter().enumerate() {
-                            let ancestor = parent_paths
-                                .get(depth)
-                                .cloned()
-                                .unwrap_or_else(|| ProjectPath { worktree_id, path: Arc::from(path) });
-                            if buffer.is_new {
-                                collapsed_entries.remove(&CollapsedEntry::Dir(worktree_id, Arc::clone(&ancestor.path)));
-                            }
-                            if depth < shared_depth {
-                                continue;
-                            }
-                            let directory = directories.entry(ancestor.clone()).or_insert_with(|| {
-                                let indexed_entry =
-                                    worktree.entry_for_path(&ancestor.path).filter(|entry| entry.is_dir());
-                                let git_summary = indexed_entry
-                                    .and_then(|_| {
-                                        let abs_path = worktree.absolutize(&ancestor.path);
-                                        for query in abs_path.ancestors() {
-                                            let (_, repository) =
-                                                repositories_by_root.range(Path::new("")..=query).next_back()?;
-                                            let Some(path) = repository.abs_path_to_repo_path(&abs_path) else {
-                                                continue;
-                                            };
-                                            let mut statuses = repository.statuses_by_path.cursor::<PathProgress>(());
-                                            statuses.seek_forward(&PathTarget::Path(&path), Bias::Left);
-                                            return Some(statuses.summary(&PathTarget::Successor(&path), Bias::Left));
-                                        }
-                                        None
-                                    })
-                                    .unwrap_or_default();
-                                FsEntryPath {
-                                    path: Arc::clone(&ancestor.path),
-                                    git_summary,
-                                    is_ignored: indexed_entry.is_some_and(|entry| entry.is_ignored),
-                                }
-                            });
-                            fs_entries.push(FsEntry::Directory(FsEntryDirectory {
-                                worktree_id,
-                                first_buffer_id: buffer_id,
-                                entry: directory.clone(),
-                            }));
-                            parent_paths.push(ancestor);
-                        }
-                        fs_entries.push(FsEntry::File(FsEntryFile {
-                            worktree_id,
-                            entry,
-                            buffer_id,
-                            excerpts: Arc::from(buffer.excerpts),
-                            is_deleted: buffer.is_deleted,
-                        }));
-                    }
-                    collapsed_entries.retain(|entry| match entry {
-                        CollapsedEntry::Dir(worktree_id, path) => {
-                            directories.contains_key(&ProjectPath { worktree_id: *worktree_id, path: Arc::clone(path) })
-                        }
-                        CollapsedEntry::File(..)
-                        | CollapsedEntry::ExternalFile(..)
-                        | CollapsedEntry::Excerpt(..)
-                        | CollapsedEntry::Outline(..) => true,
-                    });
-                    unfolded_dirs.retain(|worktree_id, paths| {
-                        paths.retain(|path| {
-                            directories.contains_key(&ProjectPath { worktree_id: *worktree_id, path: Arc::clone(path) })
-                        });
-                        !paths.is_empty()
-                    });
-                    let mut children_count = FxHashMap::<WorktreeId, FxHashMap<Arc<RelPath>, FsChildren>>::default();
-                    for directory in directories.keys() {
-                        if let Some(parent) = directory.path.parent() {
-                            children_count
-                                .entry(directory.worktree_id)
-                                .or_default()
-                                .entry(Arc::from(parent))
-                                .or_default()
-                                .dirs += 1;
-                        }
-                    }
-                    for entry in &fs_entries {
-                        if let FsEntry::File(file) = entry
-                            && let Some(parent) = file.entry.path.parent()
-                        {
-                            children_count
-                                .entry(file.worktree_id)
-                                .or_default()
-                                .entry(Arc::from(parent))
-                                .or_default()
-                                .files += 1;
-                        }
-                    }
-                    for entry in &fs_entries {
-                        let FsEntry::Directory(directory) = entry else {
-                            continue;
-                        };
-                        let unfolded = unfolded_dirs.entry(directory.worktree_id).or_default();
-                        let path = &directory.entry.path;
-                        let children = children_count
-                            .get(&directory.worktree_id)
-                            .and_then(|children| children.get(path))
-                            .copied()
-                            .unwrap_or_default();
-                        let parent_unfolded = path.parent().is_none_or(|parent| unfolded.contains(parent));
-                        if path.is_empty() || !children.may_be_fold_part() || (children.dirs == 0 && parent_unfolded) {
-                            unfolded.insert(Arc::clone(path));
-                        }
-                    }
-                    (fs_entries, children_count, collapsed_entries, unfolded_dirs)
+                    build_fs_entries(buffer_excerpts, &repo_snapshots, collapsed_entries, unfolded_dirs)
                 })
                 .await;
 
@@ -3188,316 +3043,13 @@ impl OutlinePanel {
             let mut generation_state = GenerationState::default();
 
             let Ok(()) = outline_panel.update(cx, |outline_panel, cx| {
-                let mut folded_dirs_entry = None::<(usize, FoldedDirsEntry)>;
-                let track_matches = query.is_some();
-
-                let search_precomputed = if let ItemsDisplayMode::Search(search_state) = &outline_panel.mode {
-                    let multi_buffer_snapshot = active_editor.read(cx).buffer().read(cx).snapshot(cx);
-                    let mut folded_by_buffer = FxHashMap::default();
-                    let mut matches_by_buffer = FxHashMap::default();
-
-                    for (match_range, search_data) in &search_state.matches {
-                        let Some((start_anchor, _)) = multi_buffer_snapshot.anchor_to_buffer_anchor(match_range.start)
-                        else {
-                            continue;
-                        };
-                        let start_buffer_id = start_anchor.buffer_id;
-                        let end_buffer_id = multi_buffer_snapshot
-                            .anchor_to_buffer_anchor(match_range.end)
-                            .map(|(anchor, _)| anchor.buffer_id);
-
-                        let mut any_folded = false;
-                        for buffer_id in [Some(start_buffer_id), end_buffer_id].into_iter().flatten() {
-                            any_folded |= *folded_by_buffer
-                                .entry(buffer_id)
-                                .or_insert_with(|| active_editor.read(cx).is_buffer_folded(buffer_id, cx));
-                        }
-                        if any_folded {
-                            continue;
-                        }
-
-                        matches_by_buffer
-                            .entry(start_buffer_id)
-                            .or_insert_with(Vec::new)
-                            .push((match_range.clone(), Arc::clone(search_data)));
-                    }
-
-                    let folded_buffers = folded_by_buffer
-                        .into_iter()
-                        .filter_map(|(buffer_id, folded)| folded.then_some(buffer_id))
-                        .collect();
-                    Some(SearchPrecomputed { multi_buffer_snapshot, matches_by_buffer, folded_buffers })
-                } else {
-                    None
-                };
-
-                let mut parent_dirs = Vec::<ParentStats>::new();
-                for entry in outline_panel.fs_entries.clone() {
-                    let is_expanded = outline_panel.is_expanded(&entry);
-                    let (depth, should_add) = match &entry {
-                        FsEntry::Directory(directory_entry) => {
-                            let mut should_add = true;
-                            let is_root = directory_entry.entry.path.is_empty();
-                            let folded = !is_root
-                                && outline_panel
-                                    .unfolded_dirs
-                                    .get(&directory_entry.worktree_id)
-                                    .is_none_or(|unfolded_dirs| !unfolded_dirs.contains(&directory_entry.entry.path));
-                            let fs_depth = directory_entry.entry.path.components().count();
-                            while let Some(parent) = parent_dirs.last() {
-                                if !is_root
-                                    && parent.worktree_id == directory_entry.worktree_id
-                                    && directory_entry.entry.path.starts_with(&parent.path)
-                                {
-                                    break;
-                                }
-                                parent_dirs.pop();
-                            }
-                            let auto_fold = match parent_dirs.last() {
-                                Some(parent) => {
-                                    parent.folded
-                                        && Some(parent.path.as_ref()) == directory_entry.entry.path.parent()
-                                        && outline_panel
-                                            .fs_children_count
-                                            .get(&directory_entry.worktree_id)
-                                            .and_then(|entries| entries.get(&directory_entry.entry.path))
-                                            .copied()
-                                            .unwrap_or_default()
-                                            .may_be_fold_part()
-                                }
-                                None => false,
-                            };
-                            let folded = folded || auto_fold;
-                            let (depth, parent_expanded, parent_folded) = if let Some(parent) = parent_dirs.last() {
-                                let parent_folded = parent.folded;
-                                let parent_expanded = parent.expanded;
-                                let new_depth = if parent_folded { parent.depth } else { parent.depth + 1 };
-                                parent_dirs.push(ParentStats {
-                                    worktree_id: directory_entry.worktree_id,
-                                    path: Arc::clone(&directory_entry.entry.path),
-                                    folded,
-                                    expanded: parent_expanded && is_expanded,
-                                    depth: new_depth,
-                                });
-                                (new_depth, parent_expanded, parent_folded)
-                            } else {
-                                parent_dirs.push(ParentStats {
-                                    worktree_id: directory_entry.worktree_id,
-                                    path: Arc::clone(&directory_entry.entry.path),
-                                    folded,
-                                    expanded: is_expanded,
-                                    depth: fs_depth,
-                                });
-                                (fs_depth, true, false)
-                            };
-
-                            match folded_dirs_entry.take() {
-                                Some((folded_depth, mut folded_dirs))
-                                    if folded
-                                        && directory_entry.worktree_id == folded_dirs.worktree_id
-                                        && directory_entry.entry.path.parent()
-                                            == folded_dirs.entries.last().map(|entry| entry.path.as_ref()) =>
-                                {
-                                    folded_dirs.entries.push(directory_entry.entry.clone());
-                                    folded_dirs_entry = Some((folded_depth, folded_dirs));
-                                }
-                                Some((folded_depth, mut folded_dirs)) => {
-                                    let start_of_collapsed_dir_sequence = !parent_expanded
-                                        && parent_dirs
-                                            .iter()
-                                            .rev()
-                                            .nth(folded_dirs.entries.len() + 1)
-                                            .is_none_or(|parent| parent.expanded);
-                                    let push_folded_dirs = !is_singleton
-                                        && (start_of_collapsed_dir_sequence || parent_expanded || query.is_some());
-                                    if push_folded_dirs && parent_folded {
-                                        folded_dirs.entries.push(directory_entry.entry.clone());
-                                        should_add = false;
-                                    }
-                                    if push_folded_dirs {
-                                        let new_folded_dirs = PanelEntry::FoldedDirs(folded_dirs.clone());
-                                        outline_panel.push_entry(
-                                            &mut generation_state,
-                                            track_matches,
-                                            new_folded_dirs,
-                                            folded_depth,
-                                            cx,
-                                        );
-                                    }
-
-                                    folded_dirs_entry = if parent_folded {
-                                        None
-                                    } else {
-                                        Some((
-                                            depth,
-                                            FoldedDirsEntry {
-                                                worktree_id: directory_entry.worktree_id,
-                                                first_buffer_id: directory_entry.first_buffer_id,
-                                                entries: vec![directory_entry.entry.clone()],
-                                            },
-                                        ))
-                                    };
-                                }
-                                None if folded => {
-                                    folded_dirs_entry = Some((
-                                        depth,
-                                        FoldedDirsEntry {
-                                            worktree_id: directory_entry.worktree_id,
-                                            first_buffer_id: directory_entry.first_buffer_id,
-                                            entries: vec![directory_entry.entry.clone()],
-                                        },
-                                    ));
-                                }
-                                None => {}
-                            }
-
-                            let should_add = should_add && parent_expanded && folded_dirs_entry.is_none();
-                            (depth, should_add)
-                        }
-                        FsEntry::ExternalFile(..) => {
-                            if let Some((folded_depth, folded_dir)) = folded_dirs_entry.take() {
-                                let folded_paths =
-                                    folded_dir.entries.iter().map(|entry| &entry.path).collect::<FxHashSet<_>>();
-                                let parent_expanded = parent_dirs
-                                    .iter()
-                                    .rev()
-                                    .find(|parent| !folded_paths.contains(&parent.path))
-                                    .is_none_or(|parent| parent.expanded);
-                                if !is_singleton && (parent_expanded || query.is_some()) {
-                                    outline_panel.push_entry(
-                                        &mut generation_state,
-                                        track_matches,
-                                        PanelEntry::FoldedDirs(folded_dir),
-                                        folded_depth,
-                                        cx,
-                                    );
-                                }
-                            }
-                            parent_dirs.clear();
-                            (0, true)
-                        }
-                        FsEntry::File(file) => {
-                            if let Some((folded_depth, folded_dirs)) = folded_dirs_entry.take() {
-                                let folded_paths =
-                                    folded_dirs.entries.iter().map(|entry| &entry.path).collect::<FxHashSet<_>>();
-                                let parent_expanded = parent_dirs
-                                    .iter()
-                                    .rev()
-                                    .find(|parent| !folded_paths.contains(&parent.path))
-                                    .is_none_or(|parent| parent.expanded);
-                                if !is_singleton && (parent_expanded || query.is_some()) {
-                                    outline_panel.push_entry(
-                                        &mut generation_state,
-                                        track_matches,
-                                        PanelEntry::FoldedDirs(folded_dirs),
-                                        folded_depth,
-                                        cx,
-                                    );
-                                }
-                            }
-
-                            let fs_depth = file.entry.path.components().count();
-                            while let Some(parent) = parent_dirs.last() {
-                                if parent.worktree_id == file.worktree_id
-                                    && file.entry.path.parent().is_some_and(|path| path.starts_with(&parent.path))
-                                {
-                                    break;
-                                }
-                                parent_dirs.pop();
-                            }
-                            match parent_dirs.last() {
-                                Some(parent) => {
-                                    let new_depth = parent.depth + 1;
-                                    (new_depth, parent.expanded)
-                                }
-                                None => (fs_depth, true),
-                            }
-                        }
-                    };
-
-                    if !is_singleton && (should_add || (query.is_some() && folded_dirs_entry.is_none())) {
-                        outline_panel.push_entry(
-                            &mut generation_state,
-                            track_matches,
-                            PanelEntry::Fs(entry.clone()),
-                            depth,
-                            cx,
-                        );
-                    }
-
-                    match outline_panel.mode {
-                        ItemsDisplayMode::Search(_) => {
-                            if (is_singleton || query.is_some() || (should_add && is_expanded))
-                                && let Some(search) = &search_precomputed
-                            {
-                                outline_panel.add_search_entries(
-                                    &mut generation_state,
-                                    search,
-                                    &entry,
-                                    depth,
-                                    query.is_some(),
-                                    is_singleton,
-                                    cx,
-                                );
-                            }
-                        }
-                        ItemsDisplayMode::Outline => {
-                            let excerpts_to_consider = if is_singleton || query.is_some() || (should_add && is_expanded)
-                            {
-                                match &entry {
-                                    FsEntry::File(FsEntryFile { buffer_id, excerpts, .. })
-                                    | FsEntry::ExternalFile(FsEntryExternalFile { buffer_id, excerpts }) => {
-                                        Some((*buffer_id, excerpts))
-                                    }
-                                    FsEntry::Directory(_) => None,
-                                }
-                            } else {
-                                None
-                            };
-                            if let Some((buffer_id, _entry_excerpts)) = excerpts_to_consider
-                                && !active_editor.read(cx).is_buffer_folded(buffer_id, cx)
-                            {
-                                outline_panel.add_buffer_entries(
-                                    &mut generation_state,
-                                    buffer_id,
-                                    depth,
-                                    track_matches,
-                                    is_singleton,
-                                    query.as_deref(),
-                                    cx,
-                                );
-                            }
-                        }
-                    }
-
-                    if is_singleton
-                        && matches!(entry, FsEntry::File(..) | FsEntry::ExternalFile(..))
-                        && !generation_state
-                            .entries
-                            .iter()
-                            .any(|item| matches!(item.entry, PanelEntry::Outline(..) | PanelEntry::Search(_)))
-                    {
-                        outline_panel.push_entry(&mut generation_state, track_matches, PanelEntry::Fs(entry), 0, cx);
-                    }
-                }
-
-                if let Some((folded_depth, folded_dirs)) = folded_dirs_entry.take() {
-                    let folded_paths = folded_dirs.entries.iter().map(|entry| &entry.path).collect::<FxHashSet<_>>();
-                    let parent_expanded = parent_dirs
-                        .iter()
-                        .rev()
-                        .find(|parent| !folded_paths.contains(&parent.path))
-                        .is_none_or(|parent| parent.expanded);
-                    if parent_expanded || query.is_some() {
-                        outline_panel.push_entry(
-                            &mut generation_state,
-                            track_matches,
-                            PanelEntry::FoldedDirs(folded_dirs),
-                            folded_depth,
-                            cx,
-                        );
-                    }
-                }
+                outline_panel.generate_entries(
+                    &mut generation_state,
+                    &active_editor,
+                    is_singleton,
+                    query.as_deref(),
+                    cx,
+                );
             }) else {
                 return (Vec::new(), None);
             };
@@ -3538,6 +3090,306 @@ impl OutlinePanel {
 
             (generation_state.entries, generation_state.max_width_estimate_and_index.map(|(_, index)| index))
         })
+    }
+
+    fn generate_entries(
+        &mut self,
+        generation_state: &mut GenerationState,
+        active_editor: &Entity<Editor>,
+        is_singleton: bool,
+        query: Option<&str>,
+        cx: &Context<Self>,
+    ) {
+        let mut folded_dirs_entry = None::<(usize, FoldedDirsEntry)>;
+        let track_matches = query.is_some();
+
+        let search_precomputed = self.precompute_search(active_editor, cx);
+
+        let mut parent_dirs = Vec::<ParentStats>::new();
+        for entry in self.fs_entries.clone() {
+            let is_expanded = self.is_expanded(&entry);
+            let (depth, should_add) = match &entry {
+                FsEntry::Directory(directory_entry) => {
+                    let mut should_add = true;
+                    let is_root = directory_entry.entry.path.is_empty();
+                    let folded = !is_root
+                        && self
+                            .unfolded_dirs
+                            .get(&directory_entry.worktree_id)
+                            .is_none_or(|unfolded_dirs| !unfolded_dirs.contains(&directory_entry.entry.path));
+                    let fs_depth = directory_entry.entry.path.components().count();
+                    while let Some(parent) = parent_dirs.last() {
+                        if !is_root
+                            && parent.worktree_id == directory_entry.worktree_id
+                            && directory_entry.entry.path.starts_with(&parent.path)
+                        {
+                            break;
+                        }
+                        parent_dirs.pop();
+                    }
+                    let auto_fold = match parent_dirs.last() {
+                        Some(parent) => {
+                            parent.folded
+                                && Some(parent.path.as_ref()) == directory_entry.entry.path.parent()
+                                && self
+                                    .fs_children_count
+                                    .get(&directory_entry.worktree_id)
+                                    .and_then(|entries| entries.get(&directory_entry.entry.path))
+                                    .copied()
+                                    .unwrap_or_default()
+                                    .may_be_fold_part()
+                        }
+                        None => false,
+                    };
+                    let folded = folded || auto_fold;
+                    let (depth, parent_expanded, parent_folded) = if let Some(parent) = parent_dirs.last() {
+                        let parent_folded = parent.folded;
+                        let parent_expanded = parent.expanded;
+                        let new_depth = if parent_folded { parent.depth } else { parent.depth + 1 };
+                        parent_dirs.push(ParentStats {
+                            worktree_id: directory_entry.worktree_id,
+                            path: Arc::clone(&directory_entry.entry.path),
+                            folded,
+                            expanded: parent_expanded && is_expanded,
+                            depth: new_depth,
+                        });
+                        (new_depth, parent_expanded, parent_folded)
+                    } else {
+                        parent_dirs.push(ParentStats {
+                            worktree_id: directory_entry.worktree_id,
+                            path: Arc::clone(&directory_entry.entry.path),
+                            folded,
+                            expanded: is_expanded,
+                            depth: fs_depth,
+                        });
+                        (fs_depth, true, false)
+                    };
+
+                    match folded_dirs_entry.take() {
+                        Some((folded_depth, mut folded_dirs))
+                            if folded
+                                && directory_entry.worktree_id == folded_dirs.worktree_id
+                                && directory_entry.entry.path.parent()
+                                    == folded_dirs.entries.last().map(|entry| entry.path.as_ref()) =>
+                        {
+                            folded_dirs.entries.push(directory_entry.entry.clone());
+                            folded_dirs_entry = Some((folded_depth, folded_dirs));
+                        }
+                        Some((folded_depth, mut folded_dirs)) => {
+                            let start_of_collapsed_dir_sequence = !parent_expanded
+                                && parent_dirs
+                                    .iter()
+                                    .rev()
+                                    .nth(folded_dirs.entries.len() + 1)
+                                    .is_none_or(|parent| parent.expanded);
+                            let push_folded_dirs = !is_singleton
+                                && (start_of_collapsed_dir_sequence || parent_expanded || query.is_some());
+                            if push_folded_dirs && parent_folded {
+                                folded_dirs.entries.push(directory_entry.entry.clone());
+                                should_add = false;
+                            }
+                            if push_folded_dirs {
+                                let new_folded_dirs = PanelEntry::FoldedDirs(folded_dirs.clone());
+                                self.push_entry(generation_state, track_matches, new_folded_dirs, folded_depth, cx);
+                            }
+
+                            folded_dirs_entry = if parent_folded {
+                                None
+                            } else {
+                                Some((
+                                    depth,
+                                    FoldedDirsEntry {
+                                        worktree_id: directory_entry.worktree_id,
+                                        first_buffer_id: directory_entry.first_buffer_id,
+                                        entries: vec![directory_entry.entry.clone()],
+                                    },
+                                ))
+                            };
+                        }
+                        None if folded => {
+                            folded_dirs_entry = Some((
+                                depth,
+                                FoldedDirsEntry {
+                                    worktree_id: directory_entry.worktree_id,
+                                    first_buffer_id: directory_entry.first_buffer_id,
+                                    entries: vec![directory_entry.entry.clone()],
+                                },
+                            ));
+                        }
+                        None => {}
+                    }
+
+                    let should_add = should_add && parent_expanded && folded_dirs_entry.is_none();
+                    (depth, should_add)
+                }
+                FsEntry::ExternalFile(..) => {
+                    if let Some((folded_depth, folded_dir)) = folded_dirs_entry.take() {
+                        let folded_paths = folded_dir.entries.iter().map(|entry| &entry.path).collect::<FxHashSet<_>>();
+                        let parent_expanded = parent_dirs
+                            .iter()
+                            .rev()
+                            .find(|parent| !folded_paths.contains(&parent.path))
+                            .is_none_or(|parent| parent.expanded);
+                        if !is_singleton && (parent_expanded || query.is_some()) {
+                            self.push_entry(
+                                generation_state,
+                                track_matches,
+                                PanelEntry::FoldedDirs(folded_dir),
+                                folded_depth,
+                                cx,
+                            );
+                        }
+                    }
+                    parent_dirs.clear();
+                    (0, true)
+                }
+                FsEntry::File(file) => {
+                    if let Some((folded_depth, folded_dirs)) = folded_dirs_entry.take() {
+                        let folded_paths =
+                            folded_dirs.entries.iter().map(|entry| &entry.path).collect::<FxHashSet<_>>();
+                        let parent_expanded = parent_dirs
+                            .iter()
+                            .rev()
+                            .find(|parent| !folded_paths.contains(&parent.path))
+                            .is_none_or(|parent| parent.expanded);
+                        if !is_singleton && (parent_expanded || query.is_some()) {
+                            self.push_entry(
+                                generation_state,
+                                track_matches,
+                                PanelEntry::FoldedDirs(folded_dirs),
+                                folded_depth,
+                                cx,
+                            );
+                        }
+                    }
+
+                    let fs_depth = file.entry.path.components().count();
+                    while let Some(parent) = parent_dirs.last() {
+                        if parent.worktree_id == file.worktree_id
+                            && file.entry.path.parent().is_some_and(|path| path.starts_with(&parent.path))
+                        {
+                            break;
+                        }
+                        parent_dirs.pop();
+                    }
+                    match parent_dirs.last() {
+                        Some(parent) => {
+                            let new_depth = parent.depth + 1;
+                            (new_depth, parent.expanded)
+                        }
+                        None => (fs_depth, true),
+                    }
+                }
+            };
+
+            if !is_singleton && (should_add || (query.is_some() && folded_dirs_entry.is_none())) {
+                self.push_entry(generation_state, track_matches, PanelEntry::Fs(entry.clone()), depth, cx);
+            }
+
+            match self.mode {
+                ItemsDisplayMode::Search(_) => {
+                    if (is_singleton || query.is_some() || (should_add && is_expanded))
+                        && let Some(search) = &search_precomputed
+                    {
+                        self.add_search_entries(
+                            generation_state,
+                            search,
+                            &entry,
+                            depth,
+                            query.is_some(),
+                            is_singleton,
+                            cx,
+                        );
+                    }
+                }
+                ItemsDisplayMode::Outline => {
+                    let excerpts_to_consider = if is_singleton || query.is_some() || (should_add && is_expanded) {
+                        match &entry {
+                            FsEntry::File(FsEntryFile { buffer_id, excerpts, .. })
+                            | FsEntry::ExternalFile(FsEntryExternalFile { buffer_id, excerpts }) => {
+                                Some((*buffer_id, excerpts))
+                            }
+                            FsEntry::Directory(_) => None,
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some((buffer_id, _entry_excerpts)) = excerpts_to_consider
+                        && !active_editor.read(cx).is_buffer_folded(buffer_id, cx)
+                    {
+                        self.add_buffer_entries(
+                            generation_state,
+                            buffer_id,
+                            depth,
+                            track_matches,
+                            is_singleton,
+                            query,
+                            cx,
+                        );
+                    }
+                }
+            }
+
+            if is_singleton
+                && matches!(entry, FsEntry::File(..) | FsEntry::ExternalFile(..))
+                && !generation_state
+                    .entries
+                    .iter()
+                    .any(|item| matches!(item.entry, PanelEntry::Outline(..) | PanelEntry::Search(_)))
+            {
+                self.push_entry(generation_state, track_matches, PanelEntry::Fs(entry), 0, cx);
+            }
+        }
+
+        if let Some((folded_depth, folded_dirs)) = folded_dirs_entry.take() {
+            let folded_paths = folded_dirs.entries.iter().map(|entry| &entry.path).collect::<FxHashSet<_>>();
+            let parent_expanded = parent_dirs
+                .iter()
+                .rev()
+                .find(|parent| !folded_paths.contains(&parent.path))
+                .is_none_or(|parent| parent.expanded);
+            if parent_expanded || query.is_some() {
+                self.push_entry(generation_state, track_matches, PanelEntry::FoldedDirs(folded_dirs), folded_depth, cx);
+            }
+        }
+    }
+
+    /// Groups the search matches by buffer, skipping matches that touch a folded buffer.
+    fn precompute_search(&self, active_editor: &Entity<Editor>, cx: &App) -> Option<SearchPrecomputed> {
+        let ItemsDisplayMode::Search(search_state) = &self.mode else {
+            return None;
+        };
+        let multi_buffer_snapshot = active_editor.read(cx).buffer().read(cx).snapshot(cx);
+        let mut folded_by_buffer = FxHashMap::default();
+        let mut matches_by_buffer = FxHashMap::default();
+
+        for (match_range, search_data) in &search_state.matches {
+            let Some((start_anchor, _)) = multi_buffer_snapshot.anchor_to_buffer_anchor(match_range.start) else {
+                continue;
+            };
+            let start_buffer_id = start_anchor.buffer_id;
+            let end_buffer_id =
+                multi_buffer_snapshot.anchor_to_buffer_anchor(match_range.end).map(|(anchor, _)| anchor.buffer_id);
+
+            let mut any_folded = false;
+            for buffer_id in [Some(start_buffer_id), end_buffer_id].into_iter().flatten() {
+                any_folded |= *folded_by_buffer
+                    .entry(buffer_id)
+                    .or_insert_with(|| active_editor.read(cx).is_buffer_folded(buffer_id, cx));
+            }
+            if any_folded {
+                continue;
+            }
+
+            matches_by_buffer
+                .entry(start_buffer_id)
+                .or_insert_with(Vec::new)
+                .push((match_range.clone(), Arc::clone(search_data)));
+        }
+
+        let folded_buffers =
+            folded_by_buffer.into_iter().filter_map(|(buffer_id, folded)| folded.then_some(buffer_id)).collect();
+        Some(SearchPrecomputed { multi_buffer_snapshot, matches_by_buffer, folded_buffers })
     }
 
     fn push_entry(&self, state: &mut GenerationState, track_matches: bool, entry: PanelEntry, depth: usize, cx: &App) {
@@ -4202,6 +4054,149 @@ impl OutlinePanel {
             })
             .collect()
     }
+}
+
+struct FsEntriesUpdate {
+    fs_entries: Vec<FsEntry>,
+    children_count: FxHashMap<WorktreeId, FxHashMap<Arc<RelPath>, FsChildren>>,
+    collapsed_entries: FxHashSet<CollapsedEntry>,
+    unfolded_dirs: FxHashMap<WorktreeId, BTreeSet<Arc<RelPath>>>,
+}
+
+/// Builds the file tree rows for the excerpts, pruning collapse and unfold state of directories that left.
+fn build_fs_entries(
+    buffer_excerpts: IndexMap<BufferId, BufferExcerpts, FxBuildHasher>,
+    repo_snapshots: &FxHashMap<RepositoryId, RepositorySnapshot>,
+    mut collapsed_entries: FxHashSet<CollapsedEntry>,
+    mut unfolded_dirs: FxHashMap<WorktreeId, BTreeSet<Arc<RelPath>>>,
+) -> FsEntriesUpdate {
+    let mut fs_entries = Vec::new();
+    let mut directories = FxHashMap::<ProjectPath, FsEntryPath>::default();
+    let mut parent_paths = Vec::<ProjectPath>::new();
+    let repositories_by_root = repo_snapshots
+        .values()
+        .map(|snapshot| (snapshot.work_directory_abs_path.as_ref(), snapshot))
+        .collect::<BTreeMap<_, _>>();
+    for (buffer_id, buffer) in buffer_excerpts {
+        let collapsed_entry = match &buffer.file {
+            Some((worktree, _)) => CollapsedEntry::File(worktree.id(), buffer_id),
+            None => CollapsedEntry::ExternalFile(buffer_id),
+        };
+        if buffer.is_folded {
+            collapsed_entries.insert(collapsed_entry);
+        } else if buffer.is_new {
+            collapsed_entries.remove(&collapsed_entry);
+        }
+        let Some((worktree, entry)) = buffer.file else {
+            parent_paths.clear();
+            fs_entries
+                .push(FsEntry::ExternalFile(FsEntryExternalFile { buffer_id, excerpts: Arc::from(buffer.excerpts) }));
+            continue;
+        };
+        let worktree_id = worktree.id();
+        let mut ancestors = entry.path.ancestors().skip(1).collect::<Vec<_>>();
+        ancestors.reverse();
+        let shared_depth = parent_paths
+            .last()
+            .filter(|parent| parent.worktree_id == worktree_id)
+            .zip(ancestors.last())
+            .map_or(0, |(parent, ancestor)| {
+                parent.path.components().zip(ancestor.components()).take_while(|(left, right)| left == right).count()
+                    + 1
+            });
+        parent_paths.truncate(shared_depth);
+        for (depth, path) in ancestors.into_iter().enumerate() {
+            let ancestor =
+                parent_paths.get(depth).cloned().unwrap_or_else(|| ProjectPath { worktree_id, path: Arc::from(path) });
+            if buffer.is_new {
+                collapsed_entries.remove(&CollapsedEntry::Dir(worktree_id, Arc::clone(&ancestor.path)));
+            }
+            if depth < shared_depth {
+                continue;
+            }
+            let directory = directories.entry(ancestor.clone()).or_insert_with(|| {
+                let indexed_entry = worktree.entry_for_path(&ancestor.path).filter(|entry| entry.is_dir());
+                let git_summary = indexed_entry
+                    .and_then(|_| {
+                        let abs_path = worktree.absolutize(&ancestor.path);
+                        for query in abs_path.ancestors() {
+                            let (_, repository) = repositories_by_root.range(Path::new("")..=query).next_back()?;
+                            let Some(path) = repository.abs_path_to_repo_path(&abs_path) else {
+                                continue;
+                            };
+                            let mut statuses = repository.statuses_by_path.cursor::<PathProgress>(());
+                            statuses.seek_forward(&PathTarget::Path(&path), Bias::Left);
+                            return Some(statuses.summary(&PathTarget::Successor(&path), Bias::Left));
+                        }
+                        None
+                    })
+                    .unwrap_or_default();
+                FsEntryPath {
+                    path: Arc::clone(&ancestor.path),
+                    git_summary,
+                    is_ignored: indexed_entry.is_some_and(|entry| entry.is_ignored),
+                }
+            });
+            fs_entries.push(FsEntry::Directory(FsEntryDirectory {
+                worktree_id,
+                first_buffer_id: buffer_id,
+                entry: directory.clone(),
+            }));
+            parent_paths.push(ancestor);
+        }
+        fs_entries.push(FsEntry::File(FsEntryFile {
+            worktree_id,
+            entry,
+            buffer_id,
+            excerpts: Arc::from(buffer.excerpts),
+            is_deleted: buffer.is_deleted,
+        }));
+    }
+    collapsed_entries.retain(|entry| match entry {
+        CollapsedEntry::Dir(worktree_id, path) => {
+            directories.contains_key(&ProjectPath { worktree_id: *worktree_id, path: Arc::clone(path) })
+        }
+        CollapsedEntry::File(..)
+        | CollapsedEntry::ExternalFile(..)
+        | CollapsedEntry::Excerpt(..)
+        | CollapsedEntry::Outline(..) => true,
+    });
+    unfolded_dirs.retain(|worktree_id, paths| {
+        paths.retain(|path| {
+            directories.contains_key(&ProjectPath { worktree_id: *worktree_id, path: Arc::clone(path) })
+        });
+        !paths.is_empty()
+    });
+    let mut children_count = FxHashMap::<WorktreeId, FxHashMap<Arc<RelPath>, FsChildren>>::default();
+    for directory in directories.keys() {
+        if let Some(parent) = directory.path.parent() {
+            children_count.entry(directory.worktree_id).or_default().entry(Arc::from(parent)).or_default().dirs += 1;
+        }
+    }
+    for entry in &fs_entries {
+        if let FsEntry::File(file) = entry
+            && let Some(parent) = file.entry.path.parent()
+        {
+            children_count.entry(file.worktree_id).or_default().entry(Arc::from(parent)).or_default().files += 1;
+        }
+    }
+    for entry in &fs_entries {
+        let FsEntry::Directory(directory) = entry else {
+            continue;
+        };
+        let unfolded = unfolded_dirs.entry(directory.worktree_id).or_default();
+        let path = &directory.entry.path;
+        let children = children_count
+            .get(&directory.worktree_id)
+            .and_then(|children| children.get(path))
+            .copied()
+            .unwrap_or_default();
+        let parent_unfolded = path.parent().is_none_or(|parent| unfolded.contains(parent));
+        if path.is_empty() || !children.may_be_fold_part() || (children.dirs == 0 && parent_unfolded) {
+            unfolded.insert(Arc::clone(path));
+        }
+    }
+    FsEntriesUpdate { fs_entries, children_count, collapsed_entries, unfolded_dirs }
 }
 
 fn workspace_active_editor(workspace: &Workspace, cx: &App) -> Option<(Box<dyn ItemHandle>, Entity<Editor>)> {
