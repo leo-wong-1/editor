@@ -1959,8 +1959,18 @@ fn handle_view_event(this: &AnyObject, native_event: id) {
         match &event {
             PlatformInput::MouseDown(_) => {
                 drop(lock);
-                unsafe {
-                    input_context_handle_event(this, native_event);
+                // An input method keeps composing through a click it doesn't consume, and would
+                // commit at the old position. It is told first, so what it commits replaces the marked range.
+                if !unsafe { input_context_handle_event(this, native_event) }
+                    && with_input_handler(this, PlatformInputHandler::marked_text_range).flatten().is_some()
+                {
+                    unsafe {
+                        let input_context: id = msg_send![this, inputContext];
+                        if !input_context.is_null() {
+                            let _: () = msg_send![input_context, discardMarkedText];
+                        }
+                    }
+                    with_input_handler(this, PlatformInputHandler::unmark_text);
                 }
                 lock = window_state.as_ref().lock();
             }
