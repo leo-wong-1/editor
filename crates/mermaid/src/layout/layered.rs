@@ -1627,45 +1627,43 @@ fn settle(
         moved = false;
         for (v, side, span, ids, room, all) in &sides {
             let (v, side, span) = (*v, *side, *span);
-            {
-                let kinds = if side == 0 { etk } else { efk };
-                let dx = |g: &Graph, k: usize| if side == 0 { g.etd[k] } else { g.efd[k] };
-                let mut k = 0;
-                let mut lo = -span / 2.0;
-                for i in 0..=all.len() {
-                    let held = i < all.len() && kinds[all[i]] == End::Held;
-                    if i < all.len() && !held {
-                        continue;
-                    }
-                    // The run of free ends before this point is ids[k..], as many as were passed
-                    // since the last held end.
-                    let size = all[..i].iter().rev().take_while(|&&a| kinds[a] != End::Held).count();
-                    let hi = if held { dx(g, all[i]) - PORT_PITCH } else { span / 2.0 };
-                    if size > 0 {
-                        let run = k..k + size;
-                        moved |= fit_run(
-                            g,
-                            nodes,
-                            xs,
-                            (efk, etk),
-                            free,
-                            empty,
-                            &ids[run.clone()],
-                            &room[run],
-                            side,
-                            v,
-                            span,
-                            pass > 0,
-                            lo,
-                            hi,
-                            &mut sum,
-                            &mut count,
-                        );
-                        k += size;
-                    }
-                    if held {
-                        lo = dx(g, all[i]) + PORT_PITCH;
-                    }
+            let kinds = if side == 0 { etk } else { efk };
+            let dx = |g: &Graph, k: usize| if side == 0 { g.etd[k] } else { g.efd[k] };
+            let mut k = 0;
+            let mut lo = -span / 2.0;
+            for i in 0..=all.len() {
+                let held = i < all.len() && kinds[all[i]] == End::Held;
+                if i < all.len() && !held {
+                    continue;
+                }
+                // The run of free ends before this point is ids[k..], as many as were passed
+                // since the last held end.
+                let size = all[..i].iter().rev().take_while(|&&a| kinds[a] != End::Held).count();
+                let hi = if held { dx(g, all[i]) - PORT_PITCH } else { span / 2.0 };
+                if size > 0 {
+                    let run = k..k + size;
+                    moved |= fit_run(
+                        g,
+                        nodes,
+                        xs,
+                        (efk, etk),
+                        free,
+                        empty,
+                        &ids[run.clone()],
+                        &room[run],
+                        side,
+                        v,
+                        span,
+                        pass > 0,
+                        lo,
+                        hi,
+                        &mut sum,
+                        &mut count,
+                    );
+                    k += size;
+                }
+                if held {
+                    lo = dx(g, all[i]) + PORT_PITCH;
                 }
             }
         }

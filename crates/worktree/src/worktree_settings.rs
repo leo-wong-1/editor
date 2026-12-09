@@ -60,7 +60,7 @@ impl WorktreeSettings {
 fn valid_path_matchers(mut values: Vec<String>, context: &'static str) -> PathMatcher {
     values.sort();
     PathMatcher::new_lenient(values, |error| {
-        log::error!("Failed to compile patterns in `{context}`: {error}");
+        log::error!("Failed to compile patterns in `{context}`: {error:#}");
     })
 }
 
@@ -76,7 +76,7 @@ fn file_scan_inclusion_matchers(mut values: Vec<String>) -> (PathMatcher, PathMa
         .flat_map(|pattern| inclusion_parent_patterns(pattern))
         .collect();
     for error in errors {
-        log::error!("Failed to compile patterns in `file_scan_inclusions`: {error}");
+        log::error!("Failed to compile patterns in `file_scan_inclusions`: {error:#}");
     }
     (inclusions, valid_path_matchers(parent_inclusions, "file_scan_inclusions"))
 }

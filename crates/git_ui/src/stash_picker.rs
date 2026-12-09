@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use actions::menu;
+use exception::Exception;
 use fuzzy::StringMatchCandidate;
 use git::stash::StashEntry;
 use gpui::Action as _;
@@ -119,7 +120,7 @@ impl StashList {
         }
 
         cx.spawn_in(window, async move |this, cx| {
-            let result: anyhow::Result<()> = async {
+            let result: Result<(), Exception> = async {
                 let stash_entries = stash_request.map_or_default(|git_stash| git_stash.entries.to_vec());
 
                 this.update_in(cx, |this, window, cx| {
@@ -129,7 +130,7 @@ impl StashList {
                     });
                 })?;
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {

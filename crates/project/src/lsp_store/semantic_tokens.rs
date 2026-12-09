@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_macos::yield_now;
 use clock::Global;
+use exception::Exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use futures::future::join_all;
@@ -358,7 +359,7 @@ const fn semantic_tokens_provider_legend(
     }
 }
 
-pub(super) type SemanticTokensTask = Shared<Task<Result<BufferSemanticTokens, Arc<anyhow::Error>>>>;
+pub(super) type SemanticTokensTask = Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>;
 
 #[derive(Debug, Default, Clone)]
 pub struct BufferSemanticTokens {

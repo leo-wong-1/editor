@@ -3,8 +3,8 @@ use std::ops::DerefMut;
 use std::rc::Rc;
 use std::rc::Weak;
 
-use anyhow::Context as _;
-use anyhow::bail;
+use exception::Exception;
+use exception::exception;
 
 use super::Context;
 use super::WeakEntity;
@@ -25,7 +25,6 @@ use crate::GpuiBorrow;
 // lint: expect(module_cycle)
 use crate::Render;
 use crate::Reservation;
-use crate::Result;
 use crate::Task;
 use crate::VisualContext;
 // lint: expect(module_cycle)
@@ -72,7 +71,7 @@ impl AsyncApp {
         // lint: expect(module_cycle)
         build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
         // lint: expect(module_cycle)
-    ) -> Result<WindowHandle<V>>
+    ) -> Result<WindowHandle<V>, Exception>
     where
         // lint: expect(module_cycle)
         V: 'static + Render,
@@ -80,7 +79,7 @@ impl AsyncApp {
         let app = self.app();
         let mut lock = app.borrow_mut();
         if lock.quitting {
-            bail!("app is quitting");
+            return Err(exception!("app is quitting"));
         }
         lock.open_window(options, build_root_view)
     }
@@ -172,15 +171,15 @@ impl AppContext for AsyncApp {
 
     #[inline(always)]
     // lint: expect(module_cycle)
-    fn update_window<T, F>(&mut self, window: AnyWindowHandle, f: F) -> Result<T>
+    fn update_window<T, F>(&mut self, window: AnyWindowHandle, f: F) -> Result<T, Exception>
     where
         // lint: expect(module_cycle)
         F: FnOnce(AnyView, &mut Window, &mut App) -> T,
     {
-        let app = self.app.upgrade().context("app was released")?;
+        let app = self.app.upgrade().ok_or_else(|| exception!("app was released"))?;
         let mut lock = app.try_borrow_mut()?;
         if lock.quitting {
-            bail!("app is quitting");
+            return Err(exception!("app is quitting"));
         }
         lock.update_window(window, f)
     }
@@ -196,15 +195,19 @@ impl AppContext for AsyncApp {
         lock.with_window(entity_id, f)
     }
 
-    // lint: expect(module_cycle)
-    fn read_window<T, R>(&self, window: &WindowHandle<T>, read: impl FnOnce(Entity<T>, &App) -> R) -> Result<R>
+    fn read_window<T, R>(
+        &self,
+        // lint: expect(module_cycle)
+        window: &WindowHandle<T>,
+        read: impl FnOnce(Entity<T>, &App) -> R,
+    ) -> Result<R, Exception>
     where
         T: 'static,
     {
-        let app = self.app.upgrade().context("app was released")?;
+        let app = self.app.upgrade().ok_or_else(|| exception!("app was released"))?;
         let lock = app.borrow();
         if lock.quitting {
-            bail!("app is quitting");
+            return Err(exception!("app is quitting"));
         }
         lock.read_window(window, read)
     }
@@ -264,7 +267,7 @@ impl AsyncWindowContext {
     /// A convenience method for [`App::update_window`].
     #[inline(always)]
     // lint: expect(module_cycle)
-    pub fn update<R>(&mut self, update: impl FnOnce(&mut Window, &mut App) -> R) -> Result<R> {
+    pub fn update<R>(&mut self, update: impl FnOnce(&mut Window, &mut App) -> R) -> Result<R, Exception> {
         self.app.update_window(self.window, |_, window, cx| update(window, cx))
     }
 
@@ -346,7 +349,7 @@ impl AppContext for AsyncWindowContext {
 
     #[inline(always)]
     // lint: expect(module_cycle)
-    fn update_window<T, F>(&mut self, window: AnyWindowHandle, update: F) -> Result<T>
+    fn update_window<T, F>(&mut self, window: AnyWindowHandle, update: F) -> Result<T, Exception>
     where
         // lint: expect(module_cycle)
         F: FnOnce(AnyView, &mut Window, &mut App) -> T,
@@ -360,8 +363,12 @@ impl AppContext for AsyncWindowContext {
         self.app.with_window(entity_id, f)
     }
 
-    // lint: expect(module_cycle)
-    fn read_window<T, R>(&self, window: &WindowHandle<T>, read: impl FnOnce(Entity<T>, &App) -> R) -> Result<R>
+    fn read_window<T, R>(
+        &self,
+        // lint: expect(module_cycle)
+        window: &WindowHandle<T>,
+        read: impl FnOnce(Entity<T>, &App) -> R,
+    ) -> Result<R, Exception>
     where
         T: 'static,
     {
@@ -384,13 +391,13 @@ impl AppContext for AsyncWindowContext {
 }
 
 impl VisualContext for AsyncWindowContext {
-    type Result<T> = Result<T>;
+    type Result<T> = Result<T, Exception>;
 
     fn new_window_entity<T: 'static>(
         &mut self,
         // lint: expect(module_cycle)
         build_entity: impl FnOnce(&mut Window, &mut Context<T>) -> T,
-    ) -> Result<Entity<T>> {
+    ) -> Result<Entity<T>, Exception> {
         self.app.update_window(self.window, |_, window, cx| cx.new(|cx| build_entity(window, cx)))
     }
 
@@ -399,10 +406,10 @@ impl VisualContext for AsyncWindowContext {
         view: &Entity<T>,
         // lint: expect(module_cycle)
         update: impl FnOnce(&mut T, &mut Window, &mut Context<T>) -> R,
-    ) -> Result<R> {
+    ) -> Result<R, Exception> {
         let view = view.clone();
         self.app
             .with_window(view.entity_id(), |window, app| view.update(app, |entity, cx| update(entity, window, cx)))
-            .context("entity has no current window")
+            .ok_or_else(|| exception!("entity has no current window"))
     }
 }

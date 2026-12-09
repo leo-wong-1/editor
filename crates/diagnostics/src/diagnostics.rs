@@ -13,7 +13,6 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
 use buffer_diagnostics::BufferDiagnosticsEditor;
 use diagnostic_renderer::DiagnosticBlock;
 use diagnostic_renderer::DiagnosticsEditor;
@@ -23,6 +22,7 @@ use editor::display_map::BlockPlacement;
 use editor::display_map::BlockProperties;
 use editor::display_map::BlockStyle;
 use editor::display_map::CustomBlockId;
+use exception::Exception;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
@@ -103,7 +103,7 @@ pub(crate) struct ProjectDiagnosticsEditor {
     summary: DiagnosticSummary,
     multibuffer: Entity<MultiBuffer>,
     paths_to_update: BTreeSet<ProjectPath>,
-    update_excerpts_task: Option<Task<Result<()>>>,
+    update_excerpts_task: Option<Task<Result<(), Exception>>>,
     diagnostic_summary_update: Task<()>,
 }
 
@@ -269,19 +269,14 @@ impl ProjectDiagnosticsEditor {
         let project_handle = self.project.clone();
         self.update_excerpts_task = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(DIAGNOSTICS_UPDATE_DEBOUNCE).await;
-            loop {
-                let Some(path) = this.update(cx, |this, cx| {
-                    let Some(path) = this.paths_to_update.pop_first() else {
-                        this.update_excerpts_task = None;
-                        cx.notify();
-                        return None;
-                    };
-                    Some(path)
-                })?
-                else {
-                    break;
+            while let Some(path) = this.update(cx, |this, cx| {
+                let Some(path) = this.paths_to_update.pop_first() else {
+                    this.update_excerpts_task = None;
+                    cx.notify();
+                    return None;
                 };
-
+                Some(path)
+            })? {
                 let buffer = match project_handle.update(cx, |project, cx| project.open_buffer(path.clone(), cx)).await
                 {
                     Ok(buffer) => Some(buffer),
@@ -371,7 +366,7 @@ impl ProjectDiagnosticsEditor {
         retain_excerpts: RetainExcerpts,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let was_empty = self.multibuffer.read(cx).is_empty();
         let buffer_snapshot = buffer.read(cx).snapshot();
         let buffer_id = buffer_snapshot.buffer_id();
@@ -640,7 +635,7 @@ impl Item for ProjectDiagnosticsEditor {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.editor.save(options, project, window, cx)
     }
 
@@ -650,11 +645,16 @@ impl Item for ProjectDiagnosticsEditor {
         _: ProjectPath,
         _window: &mut Window,
         _: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         unreachable!()
     }
 
-    fn reload(&mut self, project: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload(
+        &mut self,
+        project: Entity<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         self.editor.reload(project, window, cx)
     }
 

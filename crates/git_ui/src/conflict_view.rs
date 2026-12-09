@@ -14,6 +14,7 @@ use editor::display_map::BlockPlacement;
 use editor::display_map::BlockProperties;
 use editor::display_map::BlockStyle;
 use editor::display_map::CustomBlockId;
+use exception::Exception;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Context;
@@ -95,11 +96,11 @@ fn open_conflict_set_for_buffer(_editor: &mut Editor, buffer: Entity<Buffer>, cx
             editor.update(cx, |editor, cx| {
                 buffer_ranges_updated(editor, conflict_set, cx);
             })?;
-            return anyhow::Ok(());
+            return Ok::<_, Exception>(());
         }
 
         let Some(project) = editor.read_with(cx, |editor, _| editor.project().cloned())? else {
-            return anyhow::Ok(());
+            return Ok::<_, Exception>(());
         };
         let git_store = project.read_with(cx, |project, _| project.git_store().clone());
         let Some(buffer) = buffer.upgrade() else {

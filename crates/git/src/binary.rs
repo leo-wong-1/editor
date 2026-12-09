@@ -1,11 +1,11 @@
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::process::ExitStatus;
+use std::process::Output;
 
-use anyhow::Result;
 use async_macos::command::Command;
 use async_macos::command::new_command;
-use thiserror::Error;
+use exception::Exception;
+use exception::exception;
 
 pub(crate) struct GitBinary {
     path: PathBuf,
@@ -17,7 +17,7 @@ impl GitBinary {
         Self { path: git_binary_path, working_directory }
     }
 
-    pub(crate) async fn run<S>(&self, args: &[S]) -> Result<String>
+    pub(crate) async fn run<S>(&self, args: &[S]) -> Result<String, Exception>
     where
         S: AsRef<OsStr>,
     {
@@ -29,20 +29,15 @@ impl GitBinary {
     }
 
     /// Returns the result of the command without trimming the trailing newline.
-    async fn run_raw<S>(&self, args: &[S]) -> Result<String>
+    async fn run_raw<S>(&self, args: &[S]) -> Result<String, Exception>
     where
         S: AsRef<OsStr>,
     {
         let mut command = self.build_command(args);
         let output = command.output().await?;
-        anyhow::ensure!(
-            output.status.success(),
-            GitBinaryCommandError {
-                stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-                stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-                status: output.status,
-            }
-        );
+        if !output.status.success() {
+            return Err(command_error(&output));
+        }
         Ok(String::from_utf8(output.stdout)?)
     }
 
@@ -66,10 +61,27 @@ impl GitBinary {
     }
 }
 
-#[derive(Error, Debug)]
-#[error("Git command failed:\n{stdout}{stderr}\n")]
-pub(crate) struct GitBinaryCommandError {
-    pub(crate) stdout: String,
-    pub(crate) stderr: String,
-    pub(crate) status: ExitStatus,
+pub(crate) fn command_error(output: &Output) -> Exception {
+    exception!(format!(
+        "git command failed, {}:\n{}{}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::ExitStatus;
+    use std::process::Output;
+
+    use super::command_error;
+
+    #[test]
+    fn command_error_has_status_and_output() {
+        let output =
+            Output { status: ExitStatus::from_raw(128 << 8), stdout: b"out\n".to_vec(), stderr: b"err\n".to_vec() };
+        assert_eq!(command_error(&output).message, "git command failed, exit status: 128:\nout\nerr\n");
+    }
 }

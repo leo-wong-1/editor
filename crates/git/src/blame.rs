@@ -1,8 +1,8 @@
 use std::ops::Range;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::command::Stdio;
+use exception::Exception;
+use exception::exception;
 use futures::AsyncWriteExt as _;
 use futures::TryFutureExt as _;
 use futures::io::AsyncBufReadExt as _;
@@ -38,17 +38,21 @@ impl Blame {
         path: &RepoPath,
         content: &Rope,
         line_ending: LineEnding,
-    ) -> Result<Self> {
+    ) -> Result<Self, Exception> {
         let entries = run_git_blame(git, path, BlameSource::Contents(content, line_ending)).await?;
         Self::with_commit_details(git, entries).await
     }
 
-    pub(crate) async fn for_path_at_revision(git: &GitBinary, path: &RepoPath, revision: Oid) -> Result<Self> {
+    pub(crate) async fn for_path_at_revision(
+        git: &GitBinary,
+        path: &RepoPath,
+        revision: Oid,
+    ) -> Result<Self, Exception> {
         let entries = run_git_blame(git, path, BlameSource::Revision(revision)).await?;
         Self::with_commit_details(git, entries).await
     }
 
-    async fn with_commit_details(git: &GitBinary, mut entries: Vec<BlameEntry>) -> Result<Self> {
+    async fn with_commit_details(git: &GitBinary, mut entries: Vec<BlameEntry>) -> Result<Self, Exception> {
         let mut unique_shas = FxHashSet::default();
 
         for entry in &mut entries {
@@ -57,7 +61,7 @@ impl Blame {
 
         let shas = unique_shas.into_iter().collect::<Vec<_>>();
         let (messages, tag_names) = try_join!(
-            get_messages(git, &shas).map_err(|error| error.context("failed to get commit messages")),
+            get_messages(git, &shas).map_err(|error| exception!("failed to get commit messages", source = error)),
             async {
                 match get_tag_names(git, &shas).await {
                     Ok(tag_names) => Ok(tag_names),
@@ -84,7 +88,11 @@ enum BlameSource<'a> {
     Revision(Oid),
 }
 
-async fn run_git_blame(git: &GitBinary, path: &RepoPath, source: BlameSource<'_>) -> Result<Vec<BlameEntry>> {
+async fn run_git_blame(
+    git: &GitBinary,
+    path: &RepoPath,
+    source: BlameSource<'_>,
+) -> Result<Vec<BlameEntry>, Exception> {
     let mut child = {
         let mut args = vec!["blame", "--incremental"];
         let revision_string;
@@ -103,22 +111,22 @@ async fn run_git_blame(git: &GitBinary, path: &RepoPath, source: BlameSource<'_>
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .context("starting git blame process")?
+            .map_err(|error| exception!("starting git blame process", source = error))?
     };
 
     let stdin = child.stdin.take();
-    let stdout = child.stdout.take().context("failed to get stdout from git blame command")?;
-    let stderr = child.stderr.take().context("failed to get stderr from git blame command")?;
+    let stdout = child.stdout.take().ok_or_else(|| exception!("failed to get stdout from git blame command"))?;
+    let stderr = child.stderr.take().ok_or_else(|| exception!("failed to get stderr from git blame command"))?;
 
     let write_stdin = async move {
         if let BlameSource::Contents(contents, line_ending) = source {
-            let mut stdin = stdin.context("failed to get pipe to stdin of git blame command")?;
+            let mut stdin = stdin.ok_or_else(|| exception!("failed to get pipe to stdin of git blame command"))?;
             for chunk in text::chunks_with_line_ending(contents, line_ending) {
                 stdin.write_all(chunk.as_bytes()).await?;
             }
             stdin.flush().await?;
         }
-        anyhow::Ok(())
+        Ok::<_, Exception>(())
     };
 
     let read_stdout = async move {
@@ -129,7 +137,10 @@ async fn run_git_blame(git: &GitBinary, path: &RepoPath, source: BlameSource<'_>
 
         loop {
             line_buffer.clear();
-            let bytes_read = reader.read_line(&mut line_buffer).await.context("reading git blame stdout")?;
+            let bytes_read = reader
+                .read_line(&mut line_buffer)
+                .await
+                .map_err(|error| exception!("reading git blame stdout", source = error))?;
             if bytes_read == 0 {
                 break;
             }
@@ -148,24 +159,28 @@ async fn run_git_blame(git: &GitBinary, path: &RepoPath, source: BlameSource<'_>
 
     let read_stderr = async move {
         let mut stderr_output = String::new();
-        BufReader::new(stderr).read_to_string(&mut stderr_output).await.context("reading git blame stderr")?;
-        Result::<String>::Ok(stderr_output)
+        BufReader::new(stderr)
+            .read_to_string(&mut stderr_output)
+            .await
+            .map_err(|error| exception!("reading git blame stderr", source = error))?;
+        Ok::<_, Exception>(stderr_output)
     };
 
-    let wait_for_status = async { child.status().await.context("waiting for git blame process") };
+    let wait_for_status =
+        async { child.status().await.map_err(|error| exception!("waiting for git blame process", source = error)) };
 
     // Git closes stdin when it exits early, so its status is checked before the write error.
     let (write_result, entries, stderr, status) =
-        try_join!(async { anyhow::Ok(write_stdin.await) }, read_stdout, read_stderr, wait_for_status)?;
+        try_join!(async { Ok::<_, Exception>(write_stdin.await) }, read_stdout, read_stderr, wait_for_status)?;
 
     if !status.success() {
         let trimmed = stderr.trim();
         if trimmed == GIT_BLAME_NO_COMMIT_ERROR || trimmed.contains(GIT_BLAME_NO_PATH) {
             return Ok(Vec::new());
         }
-        anyhow::bail!("git blame process failed: {stderr}");
+        return Err(exception!(format!("git blame process failed: {stderr}")));
     }
-    write_result.context("writing contents to git blame")?;
+    write_result.map_err(|error| exception!("writing contents to git blame", source = error))?;
 
     Ok(entries)
 }
@@ -199,17 +214,22 @@ pub struct BlameEntry {
 
 impl BlameEntry {
     // Parses an entry's first line: `<40-byte-hex-sha1> <sourceline> <resultline> <num-lines>`.
-    fn new_from_blame_line(line: &str) -> Result<BlameEntry> {
+    fn new_from_blame_line(line: &str) -> Result<BlameEntry, Exception> {
         let mut parts = line.split_whitespace();
 
-        let sha = parts.next().and_then(|line| line.parse::<Oid>().ok()).context("parsing sha")?;
+        let sha = parts.next().and_then(|line| line.parse::<Oid>().ok()).ok_or_else(|| exception!("parsing sha"))?;
 
-        let original_line_number =
-            parts.next().and_then(|line| line.parse::<u32>().ok()).context("parsing original line number")?;
-        let final_line_number =
-            parts.next().and_then(|line| line.parse::<u32>().ok()).context("parsing final line number")?;
+        let original_line_number = parts
+            .next()
+            .and_then(|line| line.parse::<u32>().ok())
+            .ok_or_else(|| exception!("parsing original line number"))?;
+        let final_line_number = parts
+            .next()
+            .and_then(|line| line.parse::<u32>().ok())
+            .ok_or_else(|| exception!("parsing final line number"))?;
 
-        let line_count = parts.next().and_then(|line| line.parse::<u32>().ok()).context("parsing line count")?;
+        let line_count =
+            parts.next().and_then(|line| line.parse::<u32>().ok()).ok_or_else(|| exception!("parsing line count"))?;
 
         let start_line = final_line_number.saturating_sub(1);
         let end_line = start_line + line_count;
@@ -251,7 +271,7 @@ impl BlameEntry {
         Some((sha, RepoPath::new(filename).ok()?))
     }
 
-    pub fn author_offset_date_time(&self) -> Result<OffsetDateTime> {
+    pub fn author_offset_date_time(&self) -> Result<OffsetDateTime, Exception> {
         if let (Some(author_time), Some(author_tz)) = (self.author_time, &self.author_tz) {
             let format = format_description!("[offset_hour][offset_minute]");
             let offset = UtcOffset::parse(author_tz, &format)?;
@@ -278,7 +298,7 @@ impl GitBlameParser {
         Self { entries: Vec::new(), index: FxHashMap::default(), current_entry: None }
     }
 
-    fn push_line(&mut self, line: &str) -> Result<()> {
+    fn push_line(&mut self, line: &str) -> Result<(), Exception> {
         let mut done = false;
 
         match &mut self.current_entry {

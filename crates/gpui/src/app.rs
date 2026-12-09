@@ -23,9 +23,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 pub use async_context::AsyncApp;
 pub use async_context::AsyncWindowContext;
 pub use context::Context;
@@ -37,6 +34,8 @@ pub(crate) use entity_map::EntityMap;
 pub(crate) use entity_map::Lease;
 pub(crate) use entity_map::Slot;
 pub use entity_map::WeakEntity;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future;
@@ -600,7 +599,7 @@ impl App {
         // lint: expect(module_cycle)
         build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
         // lint: expect(module_cycle)
-    ) -> Result<WindowHandle<V>> {
+    ) -> Result<WindowHandle<V>, Exception> {
         self.update(|cx| {
             let id = cx.windows.insert(None);
             // lint: expect(module_cycle)
@@ -711,7 +710,10 @@ impl App {
     }
 
     /// Relays the selected paths asynchronously, or `None` if cancelled.
-    pub fn prompt_for_paths(&self, options: PathPromptOptions) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+    pub fn prompt_for_paths(
+        &self,
+        options: PathPromptOptions,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>, Exception>> {
         self.platform.prompt_for_paths(options)
     }
 
@@ -720,7 +722,7 @@ impl App {
         &self,
         directory: &Path,
         suggested_name: Option<&str>,
-    ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
+    ) -> oneshot::Receiver<Result<Option<PathBuf>, Exception>> {
         self.platform.prompt_for_new_path(directory, suggested_name)
     }
 
@@ -938,7 +940,7 @@ impl App {
 
     #[inline(always)]
     // lint: expect(module_cycle)
-    fn update_window_id<T, F>(&mut self, id: WindowId, update: F) -> Result<T>
+    fn update_window_id<T, F>(&mut self, id: WindowId, update: F) -> Result<T, Exception>
     where
         // lint: expect(module_cycle)
         F: FnOnce(AnyView, &mut Window, &mut App) -> T,
@@ -953,7 +955,7 @@ impl App {
                 drop(result.take());
             }
         });
-        result.context("window not found")
+        result.ok_or_else(|| exception!("window not found"))
     }
 
     /// Creates an `AsyncApp`, which can be cloned and has a static lifetime
@@ -1519,7 +1521,7 @@ impl AppContext for App {
     }
 
     // lint: expect(module_cycle)
-    fn update_window<T, F>(&mut self, handle: AnyWindowHandle, update: F) -> Result<T>
+    fn update_window<T, F>(&mut self, handle: AnyWindowHandle, update: F) -> Result<T, Exception>
     where
         // lint: expect(module_cycle)
         F: FnOnce(AnyView, &mut Window, &mut App) -> T,
@@ -1533,8 +1535,12 @@ impl AppContext for App {
         App::with_window(self, entity_id, f)
     }
 
-    // lint: expect(module_cycle)
-    fn read_window<T, R>(&self, window: &WindowHandle<T>, read: impl FnOnce(Entity<T>, &App) -> R) -> Result<R>
+    fn read_window<T, R>(
+        &self,
+        // lint: expect(module_cycle)
+        window: &WindowHandle<T>,
+        read: impl FnOnce(Entity<T>, &App) -> R,
+    ) -> Result<R, Exception>
     where
         T: 'static,
     {
@@ -1542,7 +1548,7 @@ impl AppContext for App {
             .windows
             // lint: expect(module_cycle)
             .get(window.id)
-            .context("window not found")?
+            .ok_or_else(|| exception!("window not found"))?
             .as_deref()
             .expect("attempted to read a window that is already on the stack");
 
@@ -1550,7 +1556,7 @@ impl AppContext for App {
         let root_view = window.root.clone().expect("window has a root view");
         #[expect(clippy::map_err_ignore, reason = "the error is the unmatched view itself")]
         // lint: expect(module_cycle)
-        let view = root_view.downcast::<T>().map_err(|_| anyhow!("root view's type has changed"))?;
+        let view = root_view.downcast::<T>().map_err(|_| exception!("root view's type has changed"))?;
 
         Ok(read(view, self))
     }

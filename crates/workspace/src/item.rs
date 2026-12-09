@@ -3,7 +3,7 @@ use std::any::TypeId;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use gpui::Action;
 use gpui::AnyElement;
 use gpui::AnyEntity;
@@ -202,7 +202,7 @@ pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
         _project: Entity<Project>,
         _window: &mut Window,
         _cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         unreachable!("save() must be implemented if can_save() returns true")
     }
     fn save_as(
@@ -211,10 +211,15 @@ pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
         _path: ProjectPath,
         _window: &mut Window,
         _cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         unreachable!("save_as() must be implemented if can_save() returns true")
     }
-    fn reload(&mut self, _project: Entity<Project>, _window: &mut Window, _cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload(
+        &mut self,
+        _project: Entity<Project>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         unreachable!("reload() must be implemented if can_save() returns true")
     }
 
@@ -283,7 +288,7 @@ pub trait SerializableItem: Item {
         _state: serde_json::Value,
         _window: &mut Window,
         _cx: &mut App,
-    ) -> Task<Result<Entity<Self>>>;
+    ) -> Task<Result<Entity<Self>, Exception>>;
 
     /// The state `.ed/workspace.json` keeps for this tab, or `None` to leave the
     /// tab out.
@@ -356,15 +361,15 @@ pub trait ItemHandle: 'static + Send {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<()>>;
+    ) -> Task<Result<(), Exception>>;
     fn save_as(
         &self,
         project: Entity<Project>,
         path: ProjectPath,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<()>>;
-    fn reload(&self, project: Entity<Project>, window: &mut Window, cx: &mut App) -> Task<Result<()>>;
+    ) -> Task<Result<(), Exception>>;
+    fn reload(&self, project: Entity<Project>, window: &mut Window, cx: &mut App) -> Task<Result<(), Exception>>;
     fn act_as_type(&self, type_id: TypeId, cx: &App) -> Option<AnyEntity>;
     fn to_serializable_item_handle(&self, cx: &App) -> Option<Box<dyn SerializableItemHandle>>;
     fn on_release(&self, cx: &mut App, callback: Box<dyn FnOnce(&mut App) + Send>) -> gpui::Subscription;
@@ -645,7 +650,7 @@ impl<T: Item> ItemHandle for Entity<T> {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.update(cx, |item, cx| item.save(options, project, window, cx))
     }
 
@@ -655,11 +660,11 @@ impl<T: Item> ItemHandle for Entity<T> {
         path: ProjectPath,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.update(cx, |item, cx| item.save_as(project, path, window, cx))
     }
 
-    fn reload(&self, project: Entity<Project>, window: &mut Window, cx: &mut App) -> Task<Result<()>> {
+    fn reload(&self, project: Entity<Project>, window: &mut Window, cx: &mut App) -> Task<Result<(), Exception>> {
         self.update(cx, |item, cx| item.reload(project, window, cx))
     }
 
@@ -788,7 +793,7 @@ pub trait ProjectItem: Item {
     /// Called after [`project::ProjectItem::try_open`] fails, to open an item displaying the error.
     fn for_broken_project_item(
         _abs_path: &Path,
-        _e: &anyhow::Error,
+        _e: &Exception,
         _window: &mut Window,
         _cx: &mut App,
     ) -> Option<InvalidItemView>

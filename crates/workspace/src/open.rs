@@ -3,8 +3,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::channel::oneshot;
 use gpui::App;
 use gpui::AppContext as _;
@@ -49,39 +49,36 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> oneshot::Receiver<Option<Vec<PathBuf>>> {
-        {
-            let (tx, rx) = oneshot::channel();
-            let abs_path = cx.prompt_for_paths(path_prompt_options);
+        let (tx, rx) = oneshot::channel();
+        let abs_path = cx.prompt_for_paths(path_prompt_options);
 
-            cx.spawn_in(window, async move |workspace, cx| {
-                let Ok(result) = abs_path.await else {
-                    return Ok(());
-                };
+        cx.spawn_in(window, async move |workspace, cx| {
+            let Ok(result) = abs_path.await else {
+                return Ok(());
+            };
 
-                match result {
-                    Ok(result) => {
-                        tx.send(result).ok();
-                    }
-                    Err(err) => {
-                        let rx = workspace.update_in(cx, |workspace, window, cx| {
-                            workspace.show_error(&err.to_string(), cx);
-                            let prompt =
-                                workspace.on_prompt_for_open_path.take().expect("open path prompt handler is set");
-                            let rx = prompt(workspace, lister, window, cx);
-                            workspace.on_prompt_for_open_path = Some(prompt);
-                            rx
-                        })?;
-                        if let Ok(path) = rx.await {
-                            tx.send(path).ok();
-                        }
+            match result {
+                Ok(result) => {
+                    tx.send(result).ok();
+                }
+                Err(err) => {
+                    let rx = workspace.update_in(cx, |workspace, window, cx| {
+                        workspace.show_error(&err.to_string(), cx);
+                        let prompt = workspace.on_prompt_for_open_path.take().expect("open path prompt handler is set");
+                        let rx = prompt(workspace, lister, window, cx);
+                        workspace.on_prompt_for_open_path = Some(prompt);
+                        rx
+                    })?;
+                    if let Ok(path) = rx.await {
+                        tx.send(path).ok();
                     }
                 }
-                anyhow::Ok(())
-            })
-            .detach();
+            }
+            Ok::<_, Exception>(())
+        })
+        .detach();
 
-            rx
-        }
+        rx
     }
 
     pub(crate) fn prompt_for_new_path(
@@ -119,12 +116,12 @@ impl Workspace {
                     if let Ok(path) = rx.await {
                         tx.send(path).ok();
                     }
-                    return anyhow::Ok(());
+                    return Ok::<_, Exception>(());
                 }
             };
 
             tx.send(abs_path.map(|path| vec![path])).ok();
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach();
 
@@ -138,7 +135,7 @@ impl Workspace {
         paths: Vec<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Workspace>>> {
+    ) -> Task<Result<Entity<Workspace>, Exception>> {
         let requesting_window = window.window_handle().downcast::<Workspace>();
         let has_worktree = self.project.read(cx).worktrees(cx).next().is_some();
         let has_dirty_items = self.items(cx).any(|item| item.is_dirty(cx));
@@ -179,7 +176,7 @@ impl Workspace {
         pane: Option<WeakEntity<Pane>>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Vec<Option<Result<Box<dyn ItemHandle>>>>> {
+    ) -> Task<Vec<Option<Result<Box<dyn ItemHandle>, Exception>>>> {
         let fs = fs::Fs::global(cx);
 
         let caller_ordered_abs_paths = abs_paths.clone();
@@ -358,7 +355,7 @@ impl Workspace {
         path: ResolvedPath,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         match path {
             ResolvedPath::ProjectPath { project_path, .. } => self.open_path(project_path, None, true, window, cx),
             ResolvedPath::AbsPath { path, .. } => self.open_abs_path(
@@ -411,7 +408,7 @@ impl Workspace {
                         }
                     }
                 }
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {
@@ -427,7 +424,7 @@ impl Workspace {
         abs_path: &Path,
         visible: bool,
         cx: &mut App,
-    ) -> Task<Result<(Entity<Worktree>, ProjectPath)>> {
+    ) -> Task<Result<(Entity<Worktree>, ProjectPath), Exception>> {
         let entry = project.update(cx, |project, cx| project.find_or_create_worktree(abs_path, visible, cx));
         cx.spawn(async move |cx| {
             let (worktree, path) = entry.await?;
@@ -496,21 +493,23 @@ impl Workspace {
         options: OpenOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         cx.spawn_in(window, async move |workspace, cx| {
             let open_paths_task_result = workspace
                 .update_in(cx, |workspace, window, cx| {
                     workspace.open_paths(vec![abs_path.clone()], options, None, window, cx)
                 })
-                .with_context(|| format!("open abs path {abs_path:?} task spawn"))?
+                .map_err(|error| exception!(format!("open abs path {abs_path:?} task spawn"), source = error))?
                 .await;
-            anyhow::ensure!(
-                open_paths_task_result.len() == 1,
-                "open abs path {abs_path:?} task returned incorrect number of results"
-            );
+            if !(open_paths_task_result.len() == 1) {
+                return Err(exception!(format!(
+                    "open abs path {abs_path:?} task returned incorrect number of results"
+                )));
+            }
             match open_paths_task_result.into_iter().next().expect("ensured single task result") {
-                Some(open_result) => open_result.with_context(|| format!("open abs path {abs_path:?} task join")),
-                None => anyhow::bail!("open abs path {abs_path:?} task returned None"),
+                Some(open_result) => open_result
+                    .map_err(|error| exception!(format!("open abs path {abs_path:?} task join"), source = error)),
+                None => Err(exception!(format!("open abs path {abs_path:?} task returned None"))),
             }
         })
     }
@@ -521,7 +520,7 @@ impl Workspace {
         visible: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         let project_path_task = Workspace::project_path_for_path(self.project.clone(), abs_path, visible, cx);
         cx.spawn_in(window, async move |this, cx| {
             let (_, path) = project_path_task.await?;
@@ -538,7 +537,7 @@ impl Workspace {
         focus_item: bool,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         self.open_path_preview(path, pane, focus_item, false, true, window, cx)
     }
 
@@ -551,7 +550,7 @@ impl Workspace {
         activate: bool,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         let requested_pane = pane.unwrap_or_else(|| {
             self.last_active_center_pane
                 .clone()
@@ -704,7 +703,7 @@ impl Workspace {
         path: impl Into<ProjectPath>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         self.split_path_preview(path, false, None, window, cx)
     }
 
@@ -715,7 +714,7 @@ impl Workspace {
         split_direction: Option<SplitDirection>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         let pane = self
             .last_active_center_pane
             .clone()
@@ -764,7 +763,7 @@ impl Workspace {
                     ))
                 })
             })
-            .map(|option| option.context("pane was dropped"))?
+            .map(|option| option.ok_or_else(|| exception!("pane was dropped")))?
         })
     }
 
@@ -773,7 +772,7 @@ impl Workspace {
         path: &ProjectPath,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<(Option<ProjectEntryId>, WorkspaceItemBuilder)>> {
+    ) -> Task<Result<(Option<ProjectEntryId>, WorkspaceItemBuilder), Exception>> {
         let registry = cx.default_global::<ProjectItemRegistry>().clone();
         registry.open_path(self.project(), path, window, cx)
     }
@@ -875,7 +874,7 @@ impl Workspace {
         open_mode: OpenMode,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Workspace>>> {
+    ) -> Task<Result<Entity<Workspace>, Exception>> {
         cx.spawn_in(window, async move |this, cx| {
             let should_continue = this
                 .update_in(cx, |this, window, cx| this.prepare_to_close(CloseIntent::ReplaceWindow, window, cx))?
@@ -884,7 +883,7 @@ impl Workspace {
                 this.update_in(cx, |this, window, cx| this.open_workspace_for_paths(open_mode, paths, window, cx))?
                     .await
             } else {
-                this.upgrade().context("workspace was released")
+                this.upgrade().ok_or_else(|| exception!("workspace was released"))
             }
         })
     }
@@ -906,7 +905,7 @@ pub(super) fn prompt_and_open_paths(options: PathPromptOptions, create_new_windo
                     window.activate_window();
                     prompt_for_open_path_and_open(workspace, options, create_new_window, window, cx);
                 })?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {
@@ -1029,11 +1028,15 @@ impl OpenOptions {
 pub struct OpenResult {
     pub window: WindowHandle<Workspace>,
     pub workspace: Entity<Workspace>,
-    pub opened_items: Vec<Option<Result<Box<dyn ItemHandle>>>>,
+    pub opened_items: Vec<Option<Result<Box<dyn ItemHandle>, Exception>>>,
 }
 
 #[allow(clippy::type_complexity)]
-pub fn open_paths(abs_paths: &[PathBuf], open_options: OpenOptions, cx: &mut App) -> Task<Result<OpenResult>> {
+pub fn open_paths(
+    abs_paths: &[PathBuf],
+    open_options: OpenOptions,
+    cx: &mut App,
+) -> Task<Result<OpenResult, Exception>> {
     let abs_paths = abs_paths.to_vec();
     let fs = fs::Fs::global(cx);
 
@@ -1112,7 +1115,7 @@ pub fn open_new(
     open_options: &OpenOptions,
     cx: &mut App,
     init: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static + Send,
-) -> Task<Result<()>> {
+) -> Task<Result<(), Exception>> {
     let addition = open_options.open_mode;
     let task = Workspace::new_local(Vec::new(), open_options.requesting_window, Some(Box::new(init)), addition, cx);
     cx.spawn(async move |cx| {

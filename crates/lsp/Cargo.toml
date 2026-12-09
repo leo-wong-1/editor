@@ -8,7 +8,7 @@ doctest = false
 path = "src/lsp.rs"
 
 [dependencies]
-anyhow.workspace = true
+exception.workspace = true
 async-channel = { workspace = true, features = ["std"] }
 async_macos.workspace = true
 futures.workspace = true

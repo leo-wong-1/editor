@@ -8,8 +8,8 @@ doctest = false
 path = "src/project.rs"
 
 [dependencies]
+exception.workspace = true
 aho-corasick.workspace = true
-anyhow.workspace = true
 app_paths.workspace = true
 async-channel.workspace = true
 async-lock = { version = "3.4", default-features = false }

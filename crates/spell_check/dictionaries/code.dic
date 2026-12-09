@@ -114,6 +114,7 @@ backends
 backface
 backtick
 backticks
+backtrace
 badarg
 badfile
 badkey

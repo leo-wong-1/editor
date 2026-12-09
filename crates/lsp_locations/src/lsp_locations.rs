@@ -10,6 +10,7 @@ use editor::actions::GoToDefinition;
 use editor::actions::GoToImplementation;
 use editor::actions::GoToTypeDefinition;
 use editor::hover_links::HoverLink;
+use exception::Exception;
 use file_icons::FileIcons;
 use fuzzy::StringMatchCandidate;
 use gpui::ActionTable;
@@ -179,7 +180,11 @@ impl LspPickerKind {
 
     /// Runs the query for this kind against the active editor, returning the raw
     /// locations to populate the picker.
-    fn run_query(self, editor: &mut Editor, cx: &mut Context<Editor>) -> Option<Task<anyhow::Result<Vec<Location>>>> {
+    fn run_query(
+        self,
+        editor: &mut Editor,
+        cx: &mut Context<Editor>,
+    ) -> Option<Task<Result<Vec<Location>, Exception>>> {
         match self {
             LspPickerKind::References => editor.find_all_references_locations(cx),
             LspPickerKind::Definition => editor.definition_locations_of_kind(GotoDefinitionKind::Symbol, cx),

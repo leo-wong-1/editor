@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Sender;
+use exception::Exception;
 use futures::Stream;
 use futures::StreamExt as _;
 use gpui::BackgroundExecutor;
@@ -43,7 +44,7 @@ pub(crate) async fn watch(
         Arc::new(FsWatcher::new(native_watcher, Arc::clone(&fs), executor.clone(), tx, Arc::clone(&pending_paths)));
 
     if let Err(e) = watcher.add(path) {
-        log::warn!("Failed to watch {}:\n{e}", path.display());
+        log::warn!("Failed to watch {}:\n{e:#}", path.display());
     }
 
     // Check if path is a symlink and follow the target parent
@@ -122,8 +123,8 @@ impl FsWatcher {
         }
     }
 
-    fn add_existing_path(&self, path: Arc<Path>) -> anyhow::Result<()> {
-        let case_insensitive = !self.fs.is_path_case_sensitive(&path);
+    fn add_existing_path(&self, path: Arc<Path>) -> Result<(), Exception> {
+        let case_insensitive = !self.fs.is_case_sensitive(&path);
         let key = WatchKey::for_registration(SanitizedPath::new(&path), case_insensitive);
         if self.registrations.lock().contains_key(&key) {
             log::trace!("path to watch is already registered: {path:?}");
@@ -177,7 +178,7 @@ impl Drop for FsWatcher {
 }
 
 impl Watcher for FsWatcher {
-    fn add(&self, path: &Path) -> anyhow::Result<()> {
+    fn add(&self, path: &Path) -> Result<(), Exception> {
         log::trace!("watcher add: {path:?}");
 
         let path: Arc<Path> = path.into();
@@ -199,7 +200,7 @@ impl Watcher for FsWatcher {
         self.add_existing_path(path)
     }
 
-    fn remove(&self, path: &Path) -> anyhow::Result<()> {
+    fn remove(&self, path: &Path) -> Result<(), Exception> {
         log::trace!("remove watched path: {path:?}");
         self.pending_registrations.lock().remove(path);
 
@@ -235,7 +236,7 @@ fn register_existing_path(
     case_insensitive: bool,
     tx: Sender<()>,
     pending_path_events: Arc<Mutex<Vec<PathEvent>>>,
-) -> anyhow::Result<FsWatcherRegistration> {
+) -> Result<FsWatcherRegistration, Exception> {
     let root_path = SanitizedPath::new_arc(path.as_ref());
     let path_for_callback = Arc::clone(&path);
     let registration_id = native_watcher.add(path, case_insensitive, move |event: &fsevents::Event| {
@@ -250,13 +251,20 @@ fn register_existing_path(
 pub(crate) fn case_insensitive_path(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt as _;
 
-    // `pathconf(_PC_CASE_SENSITIVE)` returns 1 (sensitive), 0 (insensitive), or -1
-    // on error; default errors to insensitive (the APFS/HFS+ default).
-    let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-        return true;
-    };
-    // SAFETY: We just initialized c_path, so it's a valid pointer
-    unsafe { libc::pathconf(c_path.as_ptr(), libc::_PC_CASE_SENSITIVE) == 0 }
+    // A missing path is answered by its nearest existing ancestor; with no answer
+    // at all, assume insensitive (the APFS/HFS+ default).
+    for ancestor in path.ancestors() {
+        let Ok(c_path) = std::ffi::CString::new(ancestor.as_os_str().as_bytes()) else {
+            break;
+        };
+        // SAFETY: `c_path` is a valid NUL-terminated string that outlives the call.
+        match unsafe { libc::pathconf(c_path.as_ptr(), libc::_PC_CASE_SENSITIVE) } {
+            0 => return true,
+            1 => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 /// Whether `path` is `root` or sits beneath it, folding case on case-insensitive
@@ -333,7 +341,7 @@ async fn poll_path_until_created(
         let case_insensitive = async_macos::unblock({
             let path = Arc::clone(&path);
             let fs = Arc::clone(&fs);
-            move || !fs.is_path_case_sensitive(&path)
+            move || !fs.is_case_sensitive(&path)
         })
         .await;
         let key = WatchKey::for_registration(SanitizedPath::new(&path), case_insensitive);
@@ -373,7 +381,7 @@ async fn poll_path_until_created(
                 return;
             }
             Err(error) => {
-                log::warn!("failed to watch newly-created path {path:?}: {error}; retrying");
+                log::warn!("failed to watch newly-created path {path:?}: {error:#}; retrying");
             }
         }
     }
@@ -675,7 +683,7 @@ impl OsWatcher {
         path: Arc<Path>,
         case_insensitive: bool,
         cb: impl Fn(&fsevents::Event) + Send + Sync + 'static,
-    ) -> anyhow::Result<WatcherRegistrationId> {
+    ) -> Result<WatcherRegistrationId, Exception> {
         let path = SanitizedPath::from_arc(path);
         let key = WatchKey::for_registration(&path, case_insensitive);
         let mut state = self.state.lock();
@@ -802,7 +810,7 @@ impl OsWatcher {
         }
     }
 
-    fn watch(&self, path: &Path) -> anyhow::Result<()> {
+    fn watch(&self, path: &Path) -> Result<(), Exception> {
         let stream = fsevents::Stream::new(path, self.event_tx.clone())?;
         self.streams.lock().insert(path.to_path_buf(), stream);
         Ok(())
@@ -1035,5 +1043,16 @@ mod tests {
         assert!(report.contains("reason=\"unspecified\""), "{report}");
         assert!(report.contains("path=\"/root\""), "{report}");
         assert!(report.contains("/root/11") && !report.contains("/root/1\""), "{report}");
+    }
+
+    #[test]
+    fn case_insensitive_path_asks_the_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("probe"), "").unwrap();
+        let folds_case = dir.path().join("PROBE").exists();
+
+        assert_eq!(case_insensitive_path(dir.path()), folds_case);
+        // A missing path is answered by its nearest existing ancestor.
+        assert_eq!(case_insensitive_path(&dir.path().join("missing/child")), folds_case);
     }
 }

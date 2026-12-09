@@ -1682,49 +1682,47 @@ impl MultiBufferSnapshot {
             let end_row = if range.end.column == 0 { range.end.row } else { range.end.row + 1 };
 
             let word_diffs = if !hunk.base_word_diffs.is_empty() || !hunk.buffer_word_diffs.is_empty() {
-                {
-                    let mut word_diffs = Vec::new();
+                let mut word_diffs = Vec::new();
 
-                    let hunk_start_offset = if is_inverted {
-                        Anchor::in_buffer(
-                            excerpt.path_key_index,
-                            buffer_snapshot.anchor_after(hunk.diff_base_byte_range.start),
-                        )
-                        .to_offset(self)
-                    } else {
-                        Anchor::in_buffer(excerpt.path_key_index, hunk.buffer_range.start).to_offset(self)
-                    };
+                let hunk_start_offset = if is_inverted {
+                    Anchor::in_buffer(
+                        excerpt.path_key_index,
+                        buffer_snapshot.anchor_after(hunk.diff_base_byte_range.start),
+                    )
+                    .to_offset(self)
+                } else {
+                    Anchor::in_buffer(excerpt.path_key_index, hunk.buffer_range.start).to_offset(self)
+                };
 
-                    // `show_deleted_hunks` only says deleted text *can* be shown; base-side offsets are valid
-                    // only when this hunk is actually expanded, otherwise they'd land in the modified text.
-                    let hunk_has_deleted_text = !is_inverted && {
-                        let mut cursor = self.diff_transforms.cursor::<MultiBufferOffset>(());
-                        cursor.seek(&hunk_start_offset, Bias::Right);
-                        matches!(
-                            cursor.item(),
-                            Some(DiffTransform::DeletedHunk { buffer_id, hunk_info, .. })
-                                if *buffer_id == buffer_snapshot.buffer_id()
-                                    && hunk_info.hunk_start_anchor == hunk.buffer_range.start
-                        )
-                    };
+                // `show_deleted_hunks` only says deleted text *can* be shown; base-side offsets are valid
+                // only when this hunk is actually expanded, otherwise they'd land in the modified text.
+                let hunk_has_deleted_text = !is_inverted && {
+                    let mut cursor = self.diff_transforms.cursor::<MultiBufferOffset>(());
+                    cursor.seek(&hunk_start_offset, Bias::Right);
+                    matches!(
+                        cursor.item(),
+                        Some(DiffTransform::DeletedHunk { buffer_id, hunk_info, .. })
+                            if *buffer_id == buffer_snapshot.buffer_id()
+                                && hunk_info.hunk_start_anchor == hunk.buffer_range.start
+                    )
+                };
 
-                    if hunk_has_deleted_text || is_inverted {
-                        word_diffs.extend(
-                            hunk.base_word_diffs
-                                .iter()
-                                .map(|diff| hunk_start_offset + diff.start..hunk_start_offset + diff.end),
-                        );
-                    }
-
-                    if !is_inverted {
-                        word_diffs.extend(
-                            hunk.buffer_word_diffs
-                                .into_iter()
-                                .map(|diff| Anchor::range_in_buffer(excerpt.path_key_index, diff).to_offset(self)),
-                        );
-                    }
-                    word_diffs
+                if hunk_has_deleted_text || is_inverted {
+                    word_diffs.extend(
+                        hunk.base_word_diffs
+                            .iter()
+                            .map(|diff| hunk_start_offset + diff.start..hunk_start_offset + diff.end),
+                    );
                 }
+
+                if !is_inverted {
+                    word_diffs.extend(
+                        hunk.buffer_word_diffs
+                            .into_iter()
+                            .map(|diff| Anchor::range_in_buffer(excerpt.path_key_index, diff).to_offset(self)),
+                    );
+                }
+                word_diffs
             } else {
                 Vec::default()
             };

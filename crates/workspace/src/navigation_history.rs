@@ -4,8 +4,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::Context;
 use gpui::Entity;
@@ -277,7 +277,7 @@ impl Workspace {
         mode: NavigationMode,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.navigate_history_impl(mode, window, &mut |history, cx| history.pop(mode, cx), cx)
     }
 
@@ -286,7 +286,7 @@ impl Workspace {
         mode: TagNavigationMode,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.navigate_history_impl(NavigationMode::Normal, window, &mut |history, _cx| history.pop_tag(mode), cx)
     }
 
@@ -298,7 +298,7 @@ impl Workspace {
         window: &mut Window,
         cb: &mut dyn FnMut(&mut NavHistory, &mut App) -> Option<NavigationEntry>,
         cx: &mut Context<Workspace>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let mut history = self.nav_history.clone();
         // Only where the user is now is recorded on the opposite stack: what the target's pane
         // showed before activating it was never visited.
@@ -346,7 +346,9 @@ impl Workspace {
         cx.spawn_in(window, async move |workspace, cx| {
             let open_by_project_path = open_by_project_path.await;
             let mut navigated = false;
-            match open_by_project_path.with_context(|| format!("Navigating to {project_path:?}")) {
+            match open_by_project_path
+                .map_err(|error| exception!(format!("Navigating to {project_path:?}"), source = error))
+            {
                 Ok((project_entry_id, build_item)) => {
                     let prev_active_item_id = pane.update(cx, |pane, _| {
                         pane.nav_history_mut().disable();
@@ -388,7 +390,9 @@ impl Workspace {
                                 cx,
                             )
                         })?;
-                        let result = open_by_abs_path.await.with_context(|| format!("Navigating to {abs_path:?}"));
+                        let result = open_by_abs_path
+                            .await
+                            .map_err(|error| exception!(format!("Navigating to {abs_path:?}"), source = error));
                         pane.update_in(cx, |pane, window, cx| {
                             if let Ok(item) = &result {
                                 navigated |= Some(item.item_id()) != prev_active_item_id;
@@ -452,15 +456,23 @@ impl Workspace {
         self.nav_history.can_go_forward()
     }
 
-    pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> Task<Result<()>> {
+    pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> Task<Result<(), Exception>> {
         self.navigate_history(NavigationMode::GoingBack, window, cx)
     }
 
-    pub(crate) fn go_forward(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> Task<Result<()>> {
+    pub(crate) fn go_forward(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Task<Result<(), Exception>> {
         self.navigate_history(NavigationMode::GoingForward, window, cx)
     }
 
-    pub(crate) fn reopen_closed_item(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> Task<Result<()>> {
+    pub(crate) fn reopen_closed_item(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Task<Result<(), Exception>> {
         self.navigate_history(NavigationMode::ReopeningClosedItem, window, cx)
     }
 }

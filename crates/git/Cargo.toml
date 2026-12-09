@@ -8,9 +8,9 @@ doctest = false
 path = "src/git.rs"
 
 [dependencies]
-anyhow.workspace = true
 async-channel.workspace = true
 async_macos.workspace = true
+exception.workspace = true
 file_content.workspace = true
 futures.workspace = true
 gpui.workspace = true
@@ -23,7 +23,6 @@ serde.workspace = true
 smallvec.workspace = true
 sum_tree.workspace = true
 text.workspace = true
-thiserror.workspace = true
 time.workspace = true
 
 [lints]

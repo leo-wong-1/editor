@@ -1,9 +1,8 @@
 use std::collections::hash_map;
-use std::io;
 use std::sync::Arc;
 
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::App;
@@ -37,7 +36,7 @@ use crate::worktree_store::WorktreeStoreEvent;
 pub struct BufferStore {
     local: LocalBufferStore,
     #[allow(clippy::type_complexity)]
-    loading_buffers: FxHashMap<ProjectPath, Shared<Task<Result<Entity<Buffer>, Arc<anyhow::Error>>>>>,
+    loading_buffers: FxHashMap<ProjectPath, Shared<Task<Result<Entity<Buffer>, Arc<Exception>>>>>,
     worktree_store: Entity<WorktreeStore>,
     opened_buffers: FxHashMap<BufferId, WeakEntity<Buffer>>,
     path_to_buffer_id: FxHashMap<ProjectPath, BufferId>,
@@ -76,7 +75,7 @@ impl LocalBufferStore {
         path: Arc<RelPath>,
         mut has_changed_file: bool,
         cx: &mut Context<BufferStore>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let buffer = buffer_handle.read(cx);
 
         let text = buffer.as_rope().clone();
@@ -258,9 +257,9 @@ impl LocalBufferStore {
             .is_some_and(|entry| entry.kind == worktree::EntryKind::UnloadedDir)
     }
 
-    fn save_buffer(&self, buffer: Entity<Buffer>, cx: &mut Context<BufferStore>) -> Task<Result<()>> {
+    fn save_buffer(&self, buffer: Entity<Buffer>, cx: &mut Context<BufferStore>) -> Task<Result<(), Exception>> {
         let Some(file) = File::from_dyn(buffer.read(cx).file()) else {
-            return Task::ready(Err(anyhow!("buffer doesn't have a file")));
+            return Task::ready(Err(exception!("buffer doesn't have a file")));
         };
         let worktree = file.worktree.clone();
         self.save_local_buffer(buffer, worktree, Arc::clone(&file.path), false, cx)
@@ -271,9 +270,9 @@ impl LocalBufferStore {
         buffer: Entity<Buffer>,
         path: ProjectPath,
         cx: &mut Context<BufferStore>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let Some(worktree) = self.worktree_store.read(cx).worktree_for_id(path.worktree_id, cx) else {
-            return Task::ready(Err(anyhow!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree")));
         };
         self.save_local_buffer(buffer, worktree, path.path, true, cx)
     }
@@ -283,7 +282,7 @@ impl LocalBufferStore {
         path: Arc<RelPath>,
         worktree: Entity<Worktree>,
         cx: &mut Context<BufferStore>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         let load_file = worktree.update(cx, |worktree, cx| worktree.load_file(path.as_ref(), cx));
         cx.spawn(async move |this, cx| {
             let path = Arc::clone(&path);
@@ -328,7 +327,7 @@ impl LocalBufferStore {
                     }
                 }
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })??;
 
             Ok(buffer)
@@ -340,7 +339,7 @@ impl LocalBufferStore {
         language: Option<Arc<Language>>,
         project_searchable: bool,
         cx: &Context<BufferStore>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         cx.spawn(async move |buffer_store, cx| {
             let buffer = cx.new(|cx| {
                 let mut buffer =
@@ -365,7 +364,7 @@ impl LocalBufferStore {
         buffers: FxHashSet<Entity<Buffer>>,
         push_to_history: bool,
         cx: &Context<BufferStore>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         cx.spawn(async move |_, cx| {
             let mut project_transaction = ProjectTransaction::default();
             for buffer in buffers {
@@ -411,7 +410,7 @@ impl BufferStore {
         &mut self,
         project_path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         if let Some(buffer) = self.get_by_path(&project_path) {
             return Task::ready(Ok(buffer));
         }
@@ -421,7 +420,7 @@ impl BufferStore {
             hash_map::Entry::Vacant(entry) => {
                 let path = Arc::clone(&project_path.path);
                 let Some(worktree) = self.worktree_store.read(cx).worktree_for_id(project_path.worktree_id, cx) else {
-                    return Task::ready(Err(anyhow!("no such worktree")));
+                    return Task::ready(Err(exception!("no such worktree")));
                 };
                 let is_library = worktree.read(cx).library_name().is_some();
                 let load_buffer = self.local.open_buffer(path, worktree, cx);
@@ -447,7 +446,7 @@ impl BufferStore {
             }
         };
 
-        cx.background_spawn(async move { task.await.map_err(|e| anyhow!("{e}")) })
+        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
     }
 
     pub(crate) fn create_buffer(
@@ -455,11 +454,11 @@ impl BufferStore {
         language: Option<Arc<Language>>,
         project_searchable: bool,
         cx: &Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         self.local.create_buffer(language, project_searchable, cx)
     }
 
-    pub(crate) fn save_buffer(&self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub(crate) fn save_buffer(&self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         self.local.save_buffer(buffer, cx)
     }
 
@@ -468,7 +467,7 @@ impl BufferStore {
         buffer: Entity<Buffer>,
         path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let old_file = buffer.read(cx).file().cloned();
         let task = self.local.save_buffer_as(buffer.clone(), path, cx);
         cx.spawn(async move |this, cx| {
@@ -484,14 +483,14 @@ impl BufferStore {
         })
     }
 
-    fn add_buffer(&mut self, buffer_entity: Entity<Buffer>, cx: &mut Context<Self>) -> Result<()> {
+    fn add_buffer(&mut self, buffer_entity: Entity<Buffer>, cx: &mut Context<Self>) -> Result<(), Exception> {
         let buffer = buffer_entity.read(cx);
         let buffer_id = buffer.buffer_id();
         let path = File::from_dyn(buffer.file())
             .map(|file| ProjectPath { path: Arc::clone(&file.path), worktree_id: file.worktree_id(cx) });
 
         if self.opened_buffers.get(&buffer_id).is_some_and(|buffer| buffer.upgrade().is_some()) {
-            anyhow::bail!("buffer {buffer_id} was already registered");
+            return Err(exception!(format!("buffer {buffer_id} was already registered")));
         }
         self.opened_buffers.insert(buffer_id, buffer_entity.downgrade());
 
@@ -568,7 +567,7 @@ impl BufferStore {
         buffers: FxHashSet<Entity<Buffer>>,
         push_to_history: bool,
         cx: &Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         if buffers.is_empty() {
             return Task::ready(Ok(ProjectTransaction::default()));
         }
@@ -576,8 +575,8 @@ impl BufferStore {
     }
 }
 
-fn is_not_found_error(error: &anyhow::Error) -> bool {
-    error.root_cause().downcast_ref::<io::Error>().is_some_and(|err| err.kind() == io::ErrorKind::NotFound)
+fn is_not_found_error(error: &Exception) -> bool {
+    error.code == Some(fs::error_code::NOT_FOUND)
 }
 
 fn apply_initial_line_ending(buffer: &mut Buffer, cx: &mut Context<Buffer>) {

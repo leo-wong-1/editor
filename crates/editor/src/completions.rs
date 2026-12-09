@@ -1,7 +1,8 @@
 use std::mem;
 use std::sync::atomic::AtomicBool;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use language::language_settings::COMPLETIONS;
 use lsp_types::CompletionContext;
 use multi_buffer::AnchorRangeExt as _;
@@ -54,7 +55,6 @@ use super::Range;
 use super::RangeToAnchorExt as _;
 use super::Rc;
 use super::RefCell;
-use super::Result;
 use super::Reverse;
 use super::ShowCompletions;
 use super::ShowWordCompletions;
@@ -94,7 +94,7 @@ impl Editor {
         action: &ConfirmCompletion,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -106,7 +106,7 @@ impl Editor {
         _: &ConfirmCompletionInsert,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -118,7 +118,7 @@ impl Editor {
         _: &ConfirmCompletionReplace,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -130,7 +130,7 @@ impl Editor {
         action: &ComposeCompletion,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         self.do_completion(action.item_ix, CompletionIntent::Compose, window, cx)
     }
 
@@ -166,7 +166,11 @@ impl Editor {
         }
     }
 
-    pub(super) fn trigger_on_type_formatting(&self, input: String, cx: &mut Context<Self>) -> Option<Task<Result<()>>> {
+    pub(super) fn trigger_on_type_formatting(
+        &self,
+        input: String,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<(), Exception>>> {
         if input.chars().count() != 1 {
             return None;
         }
@@ -595,7 +599,7 @@ impl Editor {
         intent: CompletionIntent,
         window: &mut Window,
         cx: &mut Context<Editor>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         use text::ToOffset as _;
 
         let CodeContextMenu::Completions(completions_menu) = self.hide_context_menu(cx)? else {
@@ -760,7 +764,7 @@ impl Editor {
                 let project_transaction = lsp_store
                     .update(cx, |lsp_store, cx| lsp_store.apply_code_action(buffer_handle, command, false, cx))
                     .await
-                    .context("applying post-completion command")?;
+                    .map_err(|error| exception!("applying post-completion command", source = error))?;
                 if let Some(workspace) = editor.read_with(cx, |editor, _| editor.workspace())? {
                     Self::open_project_transaction(&editor, workspace.downgrade(), project_transaction, title, cx)?;
                 }
@@ -775,7 +779,7 @@ impl Editor {
                             .buffer
                             .update(cx, |buffer, cx| buffer.merge_transactions(additional_edits_tx.id, tx_id, cx));
                     })
-                    .context("merge transactions")?;
+                    .map_err(|error| exception!("merge transactions", source = error))?;
             }
 
             Ok(())
@@ -812,7 +816,7 @@ fn snippet_completions(
     buffer_anchor: text::Anchor,
     classifier: CharClassifier,
     cx: &App,
-) -> Task<Result<CompletionResponse>> {
+) -> Task<Result<CompletionResponse, Exception>> {
     let languages = buffer.read(cx).languages_at(buffer_anchor);
 
     let scopes: Vec<_> = languages
@@ -1009,7 +1013,7 @@ impl CompletionProvider for Entity<Project> {
         options: CompletionContext,
         _window: &mut Window,
         cx: &mut Context<Editor>,
-    ) -> Task<Result<Vec<CompletionResponse>>> {
+    ) -> Task<Result<Vec<CompletionResponse>, Exception>> {
         self.update(cx, |project, cx| {
             let task = project.completions(buffer, buffer_position, options, cx);
             cx.background_spawn(task)
@@ -1022,7 +1026,7 @@ impl CompletionProvider for Entity<Project> {
         completion_indices: Vec<usize>,
         completions: Rc<RefCell<Box<[Completion]>>>,
         cx: &mut Context<Editor>,
-    ) -> Task<Result<bool>> {
+    ) -> Task<Result<bool, Exception>> {
         self.update(cx, |project, cx| {
             project
                 .lsp_store()
@@ -1038,7 +1042,7 @@ impl CompletionProvider for Entity<Project> {
         push_to_history: bool,
         all_commit_ranges: Vec<Range<text::Anchor>>,
         cx: &mut Context<Editor>,
-    ) -> Task<Result<Option<text::Transaction>>> {
+    ) -> Task<Result<Option<text::Transaction>, Exception>> {
         self.update(cx, |project, cx| {
             project.lsp_store().update(cx, |lsp_store, cx| {
                 lsp_store.apply_additional_edits_for_completion(

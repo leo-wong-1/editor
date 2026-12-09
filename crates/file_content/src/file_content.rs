@@ -4,7 +4,6 @@
 use std::io;
 use std::io::Read;
 
-use anyhow::Result;
 use async_macos::yield_now;
 use chardetng::EncodingDetector;
 use chardetng::Iso2022JpDetection;
@@ -14,6 +13,8 @@ use encoding_rs::Decoder;
 use encoding_rs::Encoding;
 use encoding_rs::UTF_16BE;
 use encoding_rs::UTF_16LE;
+use exception::Exception;
+use exception::exception;
 
 /// Number of leading bytes that [`analyze_byte_content`] inspects.
 pub const FILE_ANALYSIS_BYTES: usize = 1024;
@@ -48,7 +49,7 @@ pub fn decode_byte_header(prefix: &[u8]) -> (Option<&'static Encoding>, ByteCont
 
 /// Decodes a whole file into UTF-8, detecting its encoding.
 /// Fails when the bytes are classified as [`ByteContent::Binary`].
-pub fn decode_text(bytes: Vec<u8>) -> Result<String> {
+pub fn decode_text(bytes: Vec<u8>) -> Result<String, Exception> {
     let (bom_encoding, byte_content) = decode_byte_header(&bytes);
     if let Some(encoding) = bom_encoding {
         let (text, _) = encoding.decode_with_bom_removal(&bytes);
@@ -59,7 +60,9 @@ pub fn decode_text(bytes: Vec<u8>) -> Result<String> {
         let (text, _, _) = encoding.decode(&bytes);
         return Ok(text.into_owned());
     }
-    anyhow::ensure!(byte_content != ByteContent::Binary, "Binary files cannot be decoded into text");
+    if !(byte_content != ByteContent::Binary) {
+        return Err(exception!("Binary files cannot be decoded into text"));
+    }
 
     match String::from_utf8(bytes) {
         Ok(text) if !text.contains('\x1b') => Ok(text),

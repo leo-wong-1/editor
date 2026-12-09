@@ -1,3 +1,4 @@
+use exception::Exception;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToPoint as _;
@@ -266,7 +267,7 @@ impl Editor {
                     });
 
                     cx.spawn_in(window, async move |editor, cx| {
-                        let result: anyhow::Result<()> = async {
+                        let result: Result<(), Exception> = async {
                             create_task.await?;
                             editor
                                 .update_in(cx, |editor, window, cx| editor.insert_image_snippet(&filename, window, cx))

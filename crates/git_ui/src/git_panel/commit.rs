@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use anyhow::Context as _;
 use editor::Editor;
 use editor::EditorMode;
 use editor::RewrapOptions;
 use editor::SizingBehavior;
 use editor::actions::SelectAll;
+use exception::Exception;
+use exception::exception;
 use git::Amend;
 use git::Commit;
 use git::Signoff;
@@ -260,12 +261,12 @@ impl GitPanel {
         &self,
         window: &Window,
         cx: &Context<Self>,
-    ) -> impl Future<Output = anyhow::Result<bool>> + use<> {
+    ) -> impl Future<Output = Result<bool, Exception>> + use<> {
         let repo = self.active_repository.clone();
         let mut cx = window.to_async(cx);
 
         async move {
-            let repo = repo.context("No active repository")?;
+            let repo = repo.ok_or_else(|| exception!("No active repository"))?;
 
             let pushed_to: Vec<SharedString> =
                 repo.update(&mut cx, |repo, _| repo.check_for_pushed_commits()).await??;
@@ -360,7 +361,7 @@ impl GitPanel {
                     }
                 })?;
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
 
@@ -441,16 +442,16 @@ impl GitPanel {
         &self,
         sha: String,
         cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<CommitDetails>> {
+    ) -> Task<Result<CommitDetails, Exception>> {
         let Some(repo) = self.active_repository.clone() else {
-            return Task::ready(Err(anyhow::anyhow!("no active repo")));
+            return Task::ready(Err(exception!("no active repo")));
         };
         repo.update(cx, |repo, cx| repo.show_commit(sha, cx))
     }
 
-    fn load_commit_template(&self, cx: &mut Context<Self>) -> Task<anyhow::Result<Option<GitCommitTemplate>>> {
+    fn load_commit_template(&self, cx: &mut Context<Self>) -> Task<Result<Option<GitCommitTemplate>, Exception>> {
         let Some(repo) = self.active_repository.clone() else {
-            return Task::ready(Err(anyhow::anyhow!("no active repo")));
+            return Task::ready(Err(exception!("no active repo")));
         };
         repo.update(cx, |repo, cx| {
             let rx = repo.load_commit_template_text();

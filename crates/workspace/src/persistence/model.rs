@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::future;
 use gpui::AsyncWindowContext;
 use gpui::Axis;
@@ -195,7 +195,7 @@ impl SerializedPaneGroup {
                 let new_items = match serialized_pane
                     .deserialize_to(project, &pane, workspace.clone(), cx)
                     .await
-                    .context("Could not deserialize pane)")
+                    .map_err(|error| exception!("Could not deserialize pane)", source = error))
                 {
                     Ok(new_items) => new_items,
                     Err(error) => {
@@ -256,7 +256,7 @@ impl SerializedPane {
         pane: &WeakEntity<Pane>,
         workspace: WeakEntity<Workspace>,
         cx: &mut AsyncWindowContext,
-    ) -> Result<Vec<Option<Box<dyn ItemHandle>>>> {
+    ) -> Result<Vec<Option<Box<dyn ItemHandle>>>, Exception> {
         let mut item_tasks = Vec::new();
         let mut active_item_index = None;
         let mut preview_item_index = None;
@@ -317,7 +317,7 @@ impl SerializedPane {
             pane.set_pinned_count(pinned_count);
         })?;
 
-        anyhow::Ok(items)
+        Ok::<_, Exception>(items)
     }
 }
 

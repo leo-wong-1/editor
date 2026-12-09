@@ -19,7 +19,7 @@ pub(crate) fn delete(path: &Path) -> Result<TrashItem, Exception> {
     let mut trashed_url = None;
     NSFileManager::defaultManager()
         .trashItemAtURL_resultingItemURL_error(&url, Some(&mut trashed_url))
-        .map_err(|error| exception!(format!("`trashItemAtURL` failed for {path:?}: {error}")))?;
+        .map_err(|error| exception!(format!("`trashItemAtURL` failed for {path:?}"), source = error))?;
 
     // Without a resulting URL the item is trashed but can't be restored;
     // restoring then reports it as no longer in the trash.

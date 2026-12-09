@@ -9,7 +9,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AsyncWindowContext;
@@ -302,7 +303,7 @@ fn show_hover(
                         .and_then(|renderer| {
                             renderer.render_hover(group, point_range, buffer_id, language_registry.clone(), cx)
                         })
-                        .context("no rendered diagnostic")
+                        .ok_or_else(|| exception!("no rendered diagnostic"))
                 })??;
 
                 let severity = local_diagnostic.diagnostic.severity;
@@ -455,7 +456,7 @@ fn show_hover(
                 window.refresh();
             })?;
 
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         }
         .await;
         match result {
@@ -922,12 +923,12 @@ pub fn open_markdown_url(workspace: Option<Entity<Workspace>>, link: &str, windo
             );
 
             cx.spawn_in(window, async move |_, cx| {
-                let result: anyhow::Result<()> = async {
+                let result: Result<(), Exception> = async {
                     let item = task.await?;
                     // Ruby LSP uses URLs with #L1,1-4,4
                     // we'll just take the first number and assume it's a line number
                     let Some(fragment) = fragment else {
-                        return anyhow::Ok(());
+                        return Ok::<_, Exception>(());
                     };
                     let mut accum = 0_u32;
                     for c in fragment.chars() {

@@ -5,7 +5,7 @@ use std::borrow::BorrowMut;
 use std::ops;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use futures::FutureExt as _;
 
 use super::App;
@@ -671,7 +671,7 @@ impl<T> AppContext for Context<'_, T> {
 
     #[inline]
     // lint: expect(module_cycle)
-    fn update_window<R, F>(&mut self, window: AnyWindowHandle, update: F) -> Result<R>
+    fn update_window<R, F>(&mut self, window: AnyWindowHandle, update: F) -> Result<R, Exception>
     where
         // lint: expect(module_cycle)
         F: FnOnce(AnyView, &mut Window, &mut App) -> R,
@@ -686,8 +686,12 @@ impl<T> AppContext for Context<'_, T> {
     }
 
     #[inline]
-    // lint: expect(module_cycle)
-    fn read_window<U, R>(&self, window: &WindowHandle<U>, read: impl FnOnce(Entity<U>, &App) -> R) -> Result<R>
+    fn read_window<U, R>(
+        &self,
+        // lint: expect(module_cycle)
+        window: &WindowHandle<U>,
+        read: impl FnOnce(Entity<U>, &App) -> R,
+    ) -> Result<R, Exception>
     where
         U: 'static,
     {

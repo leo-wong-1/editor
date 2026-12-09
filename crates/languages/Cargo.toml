@@ -7,12 +7,12 @@ edition.workspace = true
 doctest = false
 
 [dependencies]
+exception.workspace = true
 text.workspace = true
 path.workspace = true
 rope.workspace = true
 fs.workspace = true
 async_macos.workspace = true
-anyhow.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 gpui.workspace = true

@@ -1029,25 +1029,21 @@ impl Interactivity {
                 });
             }
 
-            {
-                let active_group_hitbox = self
-                    .group_active_style
-                    .as_ref()
-                    .and_then(|group_active| GroupHitboxes::get(&group_active.group, cx));
-                let hitbox = hitbox.clone();
-                window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _cx| {
-                    if phase == DispatchPhase::Bubble && !window.default_prevented() {
-                        let group_hovered =
-                            active_group_hitbox.is_some_and(|group_hitbox_id| group_hitbox_id.is_hovered(window));
-                        let element_hovered = hitbox.is_hovered(window);
-                        if group_hovered || element_hovered {
-                            *active_state.borrow_mut() =
-                                ElementClickedState { group: group_hovered, element: element_hovered };
-                            window.refresh();
-                        }
+            let active_group_hitbox =
+                self.group_active_style.as_ref().and_then(|group_active| GroupHitboxes::get(&group_active.group, cx));
+            let hitbox = hitbox.clone();
+            window.on_mouse_event(move |_: &MouseDownEvent, phase, window, _cx| {
+                if phase == DispatchPhase::Bubble && !window.default_prevented() {
+                    let group_hovered =
+                        active_group_hitbox.is_some_and(|group_hitbox_id| group_hitbox_id.is_hovered(window));
+                    let element_hovered = hitbox.is_hovered(window);
+                    if group_hovered || element_hovered {
+                        *active_state.borrow_mut() =
+                            ElementClickedState { group: group_hovered, element: element_hovered };
+                        window.refresh();
                     }
-                });
-            }
+                }
+            });
         }
     }
 

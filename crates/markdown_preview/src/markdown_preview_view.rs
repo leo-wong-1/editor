@@ -10,14 +10,14 @@ use std::time::Duration;
 use actions::DecreaseBufferFontSize;
 use actions::IncreaseBufferFontSize;
 use actions::ResetBufferFontSize;
-use anyhow::Context as _;
-use anyhow::Result;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::MAX_TAB_TITLE_LEN;
 use editor::SelectionEffects;
 use editor::items::open_resolved_target;
 use editor::scroll::Autoscroll;
+use exception::Exception;
+use exception::exception;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
@@ -125,7 +125,7 @@ pub struct MarkdownPreviewView {
     list_state: MarkdownListState,
     image_cache: Entity<RetainAllImageCache>,
     base_directory: Option<PathBuf>,
-    pending_update_task: Option<Task<Result<()>>>,
+    pending_update_task: Option<Task<Result<(), Exception>>>,
     hovered_url: Option<SharedString>,
     /// Search results depend on the parsed markdown, which lags behind the source while a
     /// background parse is in flight. Tracked so matches can be invalidated once it lands.
@@ -420,7 +420,7 @@ impl MarkdownPreviewView {
         editor: Entity<Editor>,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         cx.spawn_in(window, async move |view, cx| {
             if wait_for_debounce {
                 // Wait for the user to stop typing
@@ -931,19 +931,19 @@ fn open_markdown_link_in_preview(
             workspace.update_in(cx, |workspace, window, cx| {
                 workspace.open_url_or_file(&fallback_url, base_directory.as_deref(), window, cx);
             })?;
-            return anyhow::Ok(());
+            return Ok::<_, Exception>(());
         };
 
         let project = workspace.read_with(cx, |workspace, _| workspace.project().clone())?;
         let (worktree, relative_path) = project
             .update(cx, |project, cx| project.find_or_create_worktree(abs_path, false, cx))
             .await
-            .context("resolving Markdown preview link worktree")?;
+            .map_err(|error| exception!("resolving Markdown preview link worktree", source = error))?;
         let worktree_id = worktree.read_with(cx, |worktree, _| worktree.id());
         let buffer = project
             .update(cx, |project, cx| project.open_buffer(ProjectPath { worktree_id, path: relative_path }, cx))
             .await
-            .context("opening Markdown preview link buffer")?;
+            .map_err(|error| exception!("opening Markdown preview link buffer", source = error))?;
 
         workspace.update_in(cx, |workspace, window, cx| {
             if let Some(source_view) = source_view.as_ref().and_then(WeakEntity::upgrade)
@@ -977,7 +977,7 @@ fn open_markdown_link_in_preview(
                 view.navigate_to_link_target(link_target, window, cx);
             });
         })?;
-        anyhow::Ok(())
+        Ok::<_, Exception>(())
     });
     task.detach_and_notify_err(workspace_for_error, window, cx);
 }
@@ -996,7 +996,9 @@ fn open_preview_path_with_position(
     let workspace_for_error = workspace.clone();
     let task = window.spawn(cx, async move |cx| {
         let opened = if let Some(open_target) = open_target.await {
-            open_resolved_target(&workspace, &open_target, cx).await.context("opening Markdown preview link")?
+            open_resolved_target(&workspace, &open_target, cx)
+                .await
+                .map_err(|error| exception!("opening Markdown preview link", source = error))?
         } else {
             false
         };
@@ -1007,7 +1009,7 @@ fn open_preview_path_with_position(
             })?;
         }
 
-        anyhow::Ok(())
+        Ok::<_, Exception>(())
     });
     task.detach_and_notify_err(workspace_for_error, window, cx);
 }
@@ -1188,7 +1190,7 @@ impl Item for MarkdownPreviewView {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.active_editor.as_ref().map_or_else(
             || Task::ready(Ok(())),
             |editor_state| editor_state.editor.update(cx, |editor, cx| editor.save(options, project, window, cx)),
@@ -1201,14 +1203,19 @@ impl Item for MarkdownPreviewView {
         path: ProjectPath,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.active_editor.as_ref().map_or_else(
             || Task::ready(Ok(())),
             |editor_state| editor_state.editor.update(cx, |editor, cx| editor.save_as(project, path, window, cx)),
         )
     }
 
-    fn reload(&mut self, _project: Entity<Project>, _window: &mut Window, _cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload(
+        &mut self,
+        _project: Entity<Project>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         // The preview doesn't own the source buffer, so force-closing must not discard its changes.
         Task::ready(Ok(()))
     }
@@ -1489,15 +1496,15 @@ impl SerializableItem for MarkdownPreviewView {
         state: serde_json::Value,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
-            let SerializedMarkdownPreview { abs_path } =
-                serde_json::from_value(state).context("deserializing markdown preview state")?;
+            let SerializedMarkdownPreview { abs_path } = serde_json::from_value(state)
+                .map_err(|error| exception!("deserializing markdown preview state", source = error))?;
 
             let (worktree, relative_path) = project
                 .update(cx, |project, cx| project.find_or_create_worktree(abs_path.clone(), false, cx))
                 .await
-                .context("Path not found")?;
+                .map_err(|error| exception!("Path not found", source = error))?;
             let worktree_id = worktree.read_with(cx, |worktree, _| worktree.id());
 
             let project_path = ProjectPath { worktree_id, path: relative_path };

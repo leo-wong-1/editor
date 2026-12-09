@@ -6,6 +6,8 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use exception::Exception;
+use exception::exception;
 use gpui::Animation;
 use gpui::AnimationExt as _;
 use gpui::AnyElement;
@@ -104,7 +106,7 @@ struct ViewState {
 }
 
 struct CachedMermaidDiagram {
-    render_image: Arc<OnceLock<anyhow::Result<Arc<RenderImage>>>>,
+    render_image: Arc<OnceLock<Result<Arc<RenderImage>, Exception>>>,
     /// The previous raster shown while `render_image` is pending.
     fallback_image: Option<Arc<RenderImage>>,
     _task: Task<()>,
@@ -283,7 +285,7 @@ impl CachedMermaidDiagram {
         fallback_image: Option<Arc<RenderImage>>,
         cx: &Context<MermaidDiagrams>,
     ) -> Self {
-        let render_image = Arc::new(OnceLock::<anyhow::Result<Arc<RenderImage>>>::new());
+        let render_image = Arc::new(OnceLock::<Result<Arc<RenderImage>, Exception>>::new());
         let svg_renderer = cx.svg_renderer();
         let theme = mermaid_theme();
 
@@ -296,10 +298,10 @@ impl CachedMermaidDiagram {
                         let svg_string = render_to_svg(&contents.contents, &theme)?;
                         let tree = svg_renderer
                             .parse_svg(svg_string.as_bytes())
-                            .map_err(|error| anyhow::anyhow!("{error}"))?;
+                            .map_err(|error| exception!("could not parse mermaid svg", source = error))?;
                         svg_renderer
                             .render_parsed(&tree, contents.scale as f32 / 100.0 * zoom)
-                            .map_err(|error| anyhow::anyhow!("{error}"))
+                            .map_err(|error| exception!("could not render mermaid svg", source = error))
                     })
                     .await;
                 render_image.set(value).ok();
@@ -345,10 +347,10 @@ impl CachedMermaidDiagram {
     }
 }
 
-fn render_to_svg(source: &str, theme: &mermaid::Theme) -> anyhow::Result<String> {
+fn render_to_svg(source: &str, theme: &mermaid::Theme) -> Result<String, Exception> {
     mermaid::render(source, &mermaid::Options::default(), theme)
         .map(|rendered| rendered.svg)
-        .map_err(|error| anyhow::anyhow!("{error:?}"))
+        .map_err(|error| exception!(format!("{error:?}")))
 }
 
 /// How far the preview font is zoomed (cmd +/-) from its default size.

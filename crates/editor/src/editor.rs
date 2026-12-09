@@ -4,6 +4,7 @@ use std::fmt::Debug;
 use std::fmt::Formatter;
 use std::marker;
 
+use exception::Exception;
 use theme::built_in;
 use ui::font;
 
@@ -269,8 +270,6 @@ pub(crate) use actions::UuidVersion;
 use aho_corasick::AhoCorasick;
 use aho_corasick::AhoCorasickBuilder;
 use aho_corasick::BuildError;
-use anyhow::Result;
-use anyhow::bail;
 use blink_manager::BlinkManager;
 use code_context_menus::AvailableCodeAction;
 use code_context_menus::CodeActionContents;
@@ -798,7 +797,7 @@ struct ScrollbarMarkerState {
     track_size: Size<Pixels>,
     dirty: bool,
     markers: Arc<[PaintQuad]>,
-    pending_refresh: Option<Task<Result<()>>>,
+    pending_refresh: Option<Task<Result<(), Exception>>>,
 }
 
 impl ScrollbarMarkerState {
@@ -2032,15 +2031,13 @@ impl Editor {
             subscriptions: if is_minimap {
                 Vec::default()
             } else {
-                {
-                    vec![
-                        cx.observe(&multi_buffer, Self::on_buffer_changed),
-                        cx.subscribe_in(&multi_buffer, window, Self::on_buffer_event),
-                        cx.observe_in(&display_map, window, Self::on_display_map_changed),
-                        cx.observe(&blink_manager, |_, _, cx| cx.notify()),
-                        observe_buffer_font_size_adjustment(cx, |_, cx| cx.notify()),
-                    ]
-                }
+                vec![
+                    cx.observe(&multi_buffer, Self::on_buffer_changed),
+                    cx.subscribe_in(&multi_buffer, window, Self::on_buffer_event),
+                    cx.observe_in(&display_map, window, Self::on_display_map_changed),
+                    cx.observe(&blink_manager, |_, _, cx| cx.notify()),
+                    observe_buffer_font_size_adjustment(cx, |_, cx| cx.notify()),
+                ]
             },
             runnables: RunnableData::new(),
             lsp_data_tasks: FxHashMap::default(),

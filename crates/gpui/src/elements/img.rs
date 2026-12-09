@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use anyhow::Result;
+use exception::Exception;
 
 use super::Stateful;
 use super::StatefulInteractiveElement;
@@ -20,7 +20,6 @@ use crate::ElementId;
 use crate::GlobalElementId;
 use crate::Hitbox;
 use crate::Image;
-use crate::ImageCacheError;
 use crate::InteractiveElement;
 use crate::Interactivity;
 use crate::IntoElement;
@@ -48,7 +47,7 @@ pub enum ImageSource {
     /// Cached image data.
     Image(Arc<Image>),
     /// A custom loading function to use.
-    Custom(Arc<dyn Fn(&mut Window, &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>>>),
+    Custom(Arc<dyn Fn(&mut Window, &mut App) -> Option<Result<Arc<RenderImage>, Arc<Exception>>>>),
 }
 
 impl From<Arc<RenderImage>> for ImageSource {
@@ -65,7 +64,7 @@ impl From<Arc<Image>> for ImageSource {
 
 impl<F> From<F> for ImageSource
 where
-    F: Fn(&mut Window, &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>> + 'static,
+    F: Fn(&mut Window, &mut App) -> Option<Result<Arc<RenderImage>, Arc<Exception>>> + 'static,
 {
     fn from(value: F) -> Self {
         Self::Custom(Arc::new(value))
@@ -361,7 +360,7 @@ impl ImageSource {
         &self,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    ) -> Option<Result<Arc<RenderImage>, Arc<Exception>>> {
         match self {
             ImageSource::Custom(loading_fn) => loading_fn(window, cx),
             ImageSource::Render(data) => Some(Ok(data.to_owned())),
@@ -373,7 +372,7 @@ impl ImageSource {
         &self,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    ) -> Option<Result<Arc<RenderImage>, Arc<Exception>>> {
         match self {
             ImageSource::Custom(loading_fn) => loading_fn(window, cx),
             ImageSource::Render(data) => Some(Ok(data.to_owned())),
@@ -395,11 +394,11 @@ struct ImageDecoder(!);
 
 impl Asset for ImageDecoder {
     type Source = Arc<Image>;
-    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+    type Output = Result<Arc<RenderImage>, Arc<Exception>>;
 
     fn load(source: Self::Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let renderer = cx.svg_renderer();
-        async move { source.to_image_data(&renderer).map_err(Into::into) }
+        async move { source.to_image_data(&renderer).map_err(Arc::new) }
     }
 }
 

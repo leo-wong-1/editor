@@ -9,9 +9,9 @@ use std::ptr::NonNull;
 use std::slice;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use block2::RcBlock;
+use exception::Exception;
+use exception::exception;
 use gpui::AtlasTextureId;
 use gpui::Background;
 use gpui::Bounds;
@@ -408,7 +408,7 @@ impl MetalRenderer {
         (0..self.surfaces.len()).find(|&ix| Some(ix) != self.front && !self.surfaces[ix].surface.is_in_use())
     }
 
-    fn acquire_surface(&mut self) -> Result<usize> {
+    fn acquire_surface(&mut self) -> Result<usize, Exception> {
         if let Some(ix) = self.free_surface() {
             return Ok(ix);
         }
@@ -424,11 +424,13 @@ impl MetalRenderer {
         Ok(ix)
     }
 
-    fn new_surface(&self) -> Result<Surface> {
+    fn new_surface(&self) -> Result<Surface, Exception> {
         let Size { width, height } = self.drawable_size;
         // Zero-sized texture creation causes SIGABRT.
         // https://github.com/zed-industries/zed/issues/36229
-        anyhow::ensure!(width.0 > 0 && height.0 > 0, "window has no drawable area");
+        if !(width.0 > 0 && height.0 > 0) {
+            return Err(exception!("window has no drawable area"));
+        }
         let keys = unsafe { [kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement, kIOSurfacePixelFormat] };
         let values = [
             CFNumber::new_i32(width.0),
@@ -438,7 +440,8 @@ impl MetalRenderer {
         ];
         let properties: CFRetained<CFDictionary<CFString, CFNumber>> =
             CFDictionary::from_slices(&keys, &[&*values[0], &*values[1], &*values[2], &*values[3]]);
-        let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }.context("failed to create a surface")?;
+        let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }
+            .ok_or_else(|| exception!("failed to create a surface"))?;
         // Tag output as Display P3: sRGB-authored colors are deliberately interpreted as P3, matching
         // the untagged look on Mac panels; macOS converts per monitor so screenshots stay consistent.
         if let Some(color_space) = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceDisplayP3 }))
@@ -464,7 +467,7 @@ impl MetalRenderer {
         let texture = self
             .device
             .newTextureWithDescriptor_iosurface_plane(&texture_descriptor, &surface, 0)
-            .context("failed to create a surface texture")?;
+            .ok_or_else(|| exception!("failed to create a surface texture"))?;
         Ok(Surface { surface, texture })
     }
 
@@ -555,9 +558,11 @@ impl MetalRenderer {
     }
 
     /// Render `scene` offscreen at the drawable size and read it back.
-    pub(crate) fn render_to_image(&mut self, scene: &Scene) -> Result<RgbaImage> {
+    pub(crate) fn render_to_image(&mut self, scene: &Scene) -> Result<RgbaImage, Exception> {
         let viewport_size = self.drawable_size;
-        anyhow::ensure!(viewport_size.width.0 > 0 && viewport_size.height.0 > 0, "window has no drawable area");
+        if !(viewport_size.width.0 > 0 && viewport_size.height.0 > 0) {
+            return Err(exception!("window has no drawable area"));
+        }
         let width = viewport_size.width.0 as usize;
         let height = viewport_size.height.0 as usize;
 
@@ -569,17 +574,20 @@ impl MetalRenderer {
         texture_descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
         texture_descriptor.setStorageMode(MTLStorageMode::Private);
         texture_descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
-        let texture =
-            self.device.newTextureWithDescriptor(&texture_descriptor).context("failed to create capture texture")?;
+        let texture = self
+            .device
+            .newTextureWithDescriptor(&texture_descriptor)
+            .ok_or_else(|| exception!("failed to create capture texture"))?;
 
         let bytes_per_row = width * 4;
         let buffer = self
             .device
             .newBufferWithLength_options(bytes_per_row * height, MTLResourceOptions::StorageModeShared)
-            .context("failed to create capture buffer")?;
+            .ok_or_else(|| exception!("failed to create capture buffer"))?;
 
         let command_buffer = self.render_frame(scene, &texture, viewport_size)?;
-        let blit_encoder = command_buffer.blitCommandEncoder().context("failed to create blit encoder")?;
+        let blit_encoder =
+            command_buffer.blitCommandEncoder().ok_or_else(|| exception!("failed to create blit encoder"))?;
         unsafe {
             blit_encoder.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
                 &texture,
@@ -602,7 +610,8 @@ impl MetalRenderer {
         for pixel in bgra.as_chunks::<4>().0 {
             rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
         }
-        RgbaImage::from_raw(width as u32, height as u32, rgba).context("capture buffer has the wrong size")
+        RgbaImage::from_raw(width as u32, height as u32, rgba)
+            .ok_or_else(|| exception!("capture buffer has the wrong size"))
     }
 
     fn render_frame(
@@ -610,20 +619,23 @@ impl MetalRenderer {
         scene: &Scene,
         texture: &Texture,
         viewport_size: Size<DevicePixels>,
-    ) -> Result<Retained<CommandBuffer>> {
+    ) -> Result<Retained<CommandBuffer>, Exception> {
         if !scene.paths.is_empty() {
             self.ensure_path_intermediate_textures(viewport_size);
         }
         let mut writer = InstanceBufferWriter::new(&self.device, &self.instance_buffer_pool, self.is_unified_memory);
-        let instance_bindings = write_instances(scene, &mut writer).with_context(|| {
-            format!(
-                "scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly",
-                scene.paths.len(),
-                scene.shadows.len(),
-                scene.quads.len(),
-                scene.underlines.len(),
-                scene.monochrome_sprites.len(),
-                scene.polychrome_sprites.len(),
+        let instance_bindings = write_instances(scene, &mut writer).map_err(|error| {
+            exception!(
+                format!(
+                    "scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly",
+                    scene.paths.len(),
+                    scene.shadows.len(),
+                    scene.quads.len(),
+                    scene.underlines.len(),
+                    scene.monochrome_sprites.len(),
+                    scene.polychrome_sprites.len(),
+                ),
+                source = error
             )
         })?;
         let command_buffer =
@@ -651,8 +663,9 @@ impl MetalRenderer {
         writer: &mut InstanceBufferWriter,
         texture: &Texture,
         viewport_size: Size<DevicePixels>,
-    ) -> Result<Retained<CommandBuffer>> {
-        let command_buffer = self.command_queue.commandBuffer().context("failed to create command buffer")?;
+    ) -> Result<Retained<CommandBuffer>, Exception> {
+        let command_buffer =
+            self.command_queue.commandBuffer().ok_or_else(|| exception!("failed to create command buffer"))?;
         let alpha = if self.opaque { 1. } else { 0. };
 
         let mut command_encoder = new_command_encoder_for_texture(
@@ -709,12 +722,12 @@ impl MetalRenderer {
         writer: &mut InstanceBufferWriter,
         viewport_size: Size<DevicePixels>,
         command_buffer: &CommandBuffer,
-    ) -> Result<bool> {
+    ) -> Result<bool, Exception> {
         if paths.is_empty() {
             return Ok(false);
         }
         let intermediate_texture =
-            self.path_intermediate_texture.as_ref().context("missing path intermediate texture")?;
+            self.path_intermediate_texture.as_ref().ok_or_else(|| exception!("missing path intermediate texture"))?;
 
         let mut vertices = Vec::new();
         for path in paths {
@@ -743,7 +756,7 @@ impl MetalRenderer {
 
         let command_encoder = command_buffer
             .renderCommandEncoderWithDescriptor(&render_pass_descriptor)
-            .context("failed to create render command encoder")?;
+            .ok_or_else(|| exception!("failed to create render command encoder"))?;
         command_encoder.setRenderPipelineState(&self.paths_rasterization_pipeline_state);
         unsafe {
             command_encoder.setVertexBuffer_offset_atIndex(
@@ -866,12 +879,12 @@ impl MetalRenderer {
         writer: &mut InstanceBufferWriter,
         viewport_size: Size<DevicePixels>,
         command_encoder: &RenderCommandEncoder,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let Some(first_path) = paths.first() else {
             return Ok(());
         };
         let intermediate_texture =
-            self.path_intermediate_texture.as_ref().context("missing path intermediate texture")?;
+            self.path_intermediate_texture.as_ref().ok_or_else(|| exception!("missing path intermediate texture"))?;
 
         command_encoder.setRenderPipelineState(&self.path_sprites_pipeline_state);
         unsafe {
@@ -1101,7 +1114,7 @@ fn new_command_encoder_for_texture(
     texture: &Texture,
     viewport_size: Size<DevicePixels>,
     clear_color: Option<MTLClearColor>,
-) -> Result<Retained<RenderCommandEncoder>> {
+) -> Result<Retained<RenderCommandEncoder>, Exception> {
     let render_pass_descriptor = MTLRenderPassDescriptor::new();
     let color_attachment = unsafe { render_pass_descriptor.colorAttachments().objectAtIndexedSubscript(0) };
     color_attachment.setTexture(Some(texture));
@@ -1115,7 +1128,7 @@ fn new_command_encoder_for_texture(
 
     let command_encoder = command_buffer
         .renderCommandEncoderWithDescriptor(&render_pass_descriptor)
-        .context("failed to create render command encoder")?;
+        .ok_or_else(|| exception!("failed to create render command encoder"))?;
     command_encoder.setViewport(MTLViewport {
         originX: 0.0,
         originY: 0.0,
@@ -1233,7 +1246,7 @@ struct InstanceBindings {
     polychrome_sprites: InstanceBinding,
 }
 
-fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<InstanceBindings> {
+fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<InstanceBindings, Exception> {
     Ok(InstanceBindings {
         quads: writer.write(&scene.quads)?,
         shadows: writer.write(&scene.shadows)?,
@@ -1258,7 +1271,7 @@ impl InstanceBufferWriter {
         Self { device: device.clone(), pool: Arc::clone(pool), unified_memory, filled: Vec::new(), current, offset: 0 }
     }
 
-    fn allocate<T>(&mut self, count: usize) -> Result<(InstanceBinding, &mut [MaybeUninit<T>])> {
+    fn allocate<T>(&mut self, count: usize) -> Result<(InstanceBinding, &mut [MaybeUninit<T>]), Exception> {
         let size = size_of::<T>() * count;
         let mut offset = self.offset.next_multiple_of(INSTANCE_BUFFER_ALIGNMENT);
         if offset + size > self.current.size {
@@ -1277,7 +1290,7 @@ impl InstanceBufferWriter {
         Ok((binding, values))
     }
 
-    fn write<T>(&mut self, values: &[T]) -> Result<InstanceBinding> {
+    fn write<T>(&mut self, values: &[T]) -> Result<InstanceBinding, Exception> {
         let (binding, destination) = self.allocate::<T>(values.len())?;
         unsafe {
             ptr::copy_nonoverlapping(values.as_ptr(), destination.as_mut_ptr().cast::<T>(), values.len());
@@ -1285,17 +1298,17 @@ impl InstanceBufferWriter {
         Ok(binding)
     }
 
-    fn grow(&mut self, required: usize) -> Result<()> {
+    fn grow(&mut self, required: usize) -> Result<(), Exception> {
         let mut pool = self.pool.lock();
         let buffer_size = (pool.buffer_size * 2).max(required.next_power_of_two()).min(MAX_INSTANCE_BUFFER_SIZE);
-        anyhow::ensure!(
-            buffer_size >= required,
-            "instance buffer needs {required} bytes, above the maximum of {MAX_INSTANCE_BUFFER_SIZE}"
-        );
-        anyhow::ensure!(
-            buffer_size > self.current.size,
-            "frame instance data exceeds the {MAX_INSTANCE_BUFFER_SIZE}-byte maximum"
-        );
+        if !(buffer_size >= required) {
+            return Err(exception!(format!(
+                "instance buffer needs {required} bytes, above the maximum of {MAX_INSTANCE_BUFFER_SIZE}"
+            )));
+        }
+        if !(buffer_size > self.current.size) {
+            return Err(exception!(format!("frame instance data exceeds the {MAX_INSTANCE_BUFFER_SIZE}-byte maximum")));
+        }
         if buffer_size != pool.buffer_size {
             log::info!("increased instance buffer size to {buffer_size}");
             pool.reset(buffer_size);

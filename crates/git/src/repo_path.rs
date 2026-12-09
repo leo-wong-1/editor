@@ -4,7 +4,7 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use path::rel_path::RelPath;
 
 #[derive(Clone, Ord, Hash, PartialOrd, Eq, PartialEq)]
@@ -17,7 +17,7 @@ impl fmt::Debug for RepoPath {
 }
 
 impl RepoPath {
-    pub fn new<S: AsRef<str> + ?Sized>(s: &S) -> Result<Self> {
+    pub fn new<S: AsRef<str> + ?Sized>(s: &S) -> Result<Self, Exception> {
         let rel_path = RelPath::from_unix_str(s.as_ref())?;
         Ok(Self::from_rel_path(rel_path))
     }

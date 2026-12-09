@@ -9,12 +9,12 @@ use std::time::Duration;
 use actions::editor::MoveDown;
 use actions::editor::MoveUp;
 use actions::menu;
-use anyhow::Result;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::SelectionEffects;
 use editor::actions::SelectAll;
 use editor::scroll::Autoscroll;
+use exception::Exception;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Bounds;
@@ -108,7 +108,7 @@ gpui::action!(picker, ConfirmInput, no_build);
 
 struct PendingUpdateMatches {
     delegate_update_matches: Option<Task<()>>,
-    _task: Task<Result<()>>,
+    _task: Task<Result<(), Exception>>,
 }
 
 #[derive(Clone, Copy)]

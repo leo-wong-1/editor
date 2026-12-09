@@ -1,7 +1,7 @@
 use std::mem;
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use exception::exception;
 use multi_buffer::ToOffset;
 
 use super::BlockCommentConfig;
@@ -15,7 +15,6 @@ use super::NonZeroU32;
 use super::Point;
 use super::RangeExt as _;
 use super::RangeInclusive;
-use super::Result;
 use super::RewrapBehavior;
 use super::RewrapOptions;
 use super::text_diff_with_options;
@@ -289,11 +288,11 @@ impl Editor {
                     } else if let Some(CommentFormat::BlockLine(prefix)) = &comment_prefix {
                         line_trimmed
                             .strip_prefix(prefix)
-                            .with_context(|| format!("line did not start with prefix {prefix:?}: {line:?}"))
+                            .ok_or_else(|| exception!(format!("line did not start with prefix {prefix:?}: {line:?}")))
                     } else {
-                        line_trimmed
-                            .strip_prefix(line_prefix.trim_start())
-                            .with_context(|| format!("line did not start with prefix {line_prefix:?}: {line:?}"))
+                        line_trimmed.strip_prefix(line_prefix.trim_start()).ok_or_else(|| {
+                            exception!(format!("line did not start with prefix {line_prefix:?}: {line:?}"))
+                        })
                     }
                 })
                 .collect::<Result<Vec<_>, _>>()

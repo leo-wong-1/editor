@@ -2,14 +2,14 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_trait::async_trait;
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
 use gpui::AsyncApp;
 use language::LanguageName;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
-use language::ServerNotInstalled;
 use lsp::LanguageServerBinary;
 use lsp::LanguageServerName;
 use rustc_hash::FxHashMap;
@@ -69,18 +69,23 @@ impl LspAdapter for TsgoLspAdapter {
 
     /// Uses the project's `typescript` when it is 7 or newer and refuses to start for
     /// older versions. Projects without `typescript` run the latest 7.x through npx.
-    async fn find_binary(&self, delegate: &Arc<LspAdapterDelegate>, _: &AsyncApp) -> Result<LanguageServerBinary> {
+    async fn find_binary(
+        &self,
+        delegate: &Arc<LspAdapterDelegate>,
+        _: &AsyncApp,
+    ) -> Result<LanguageServerBinary, Exception> {
         if let Some(installed) = self.installed_typescript(delegate.worktree_root_path()).await {
             let supported = major_version(&installed.version).is_some_and(|major| major >= Self::MIN_MAJOR_VERSION);
-            anyhow::ensure!(
-                supported,
-                "{} requires TypeScript {} or newer, but the project has typescript {} \
+            if !(supported) {
+                return Err(exception!(format!(
+                    "{} requires TypeScript {} or newer, but the project has typescript {} \
                 (at {})",
-                Self::SERVER_NAME,
-                Self::MIN_MAJOR_VERSION,
-                installed.version,
-                installed.bin.display(),
-            );
+                    Self::SERVER_NAME,
+                    Self::MIN_MAJOR_VERSION,
+                    installed.version,
+                    installed.bin.display()
+                )));
+            }
             return Ok(LanguageServerBinary {
                 path: installed.bin,
                 env: Some(delegate.shell_env().await),
@@ -89,12 +94,14 @@ impl LspAdapter for TsgoLspAdapter {
         }
 
         npx::npx_binary(delegate, &[Self::NPX_PACKAGE], "tsc", Self::ARGUMENTS).await.ok_or_else(|| {
-            ServerNotInstalled(format!(
-                "language server {} is not installed: `node_modules/.bin/tsc` was not \
+            exception!(
+                format!(
+                    "language server {} is not installed: `node_modules/.bin/tsc` was not \
                     found in the project, and `npx` was not found on your PATH",
-                Self::SERVER_NAME,
-            ))
-            .into()
+                    Self::SERVER_NAME,
+                ),
+                code = language::error_code::SERVER_NOT_INSTALLED
+            )
         })
     }
 

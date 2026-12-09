@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use anyhow::Result;
+use exception::Exception;
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
@@ -66,8 +66,8 @@ impl GlyphCache {
     fn get_or_insert_with(
         &mut self,
         params: RenderGlyphParams,
-        resolve: impl FnOnce(&RenderGlyphParams) -> Result<(Bounds<DevicePixels>, Option<AtlasTile>)>,
-    ) -> Result<(Bounds<DevicePixels>, Option<AtlasTile>)> {
+        resolve: impl FnOnce(&RenderGlyphParams) -> Result<(Bounds<DevicePixels>, Option<AtlasTile>), Exception>,
+    ) -> Result<(Bounds<DevicePixels>, Option<AtlasTile>), Exception> {
         if let Some(entry) = self.entries.get(&params) {
             return Ok(*entry);
         }
@@ -515,7 +515,10 @@ impl Window {
     }
 
     /// The glyph's raster bounds and atlas tile, rasterizing it on first use. No tile means nothing to draw.
-    fn glyph_sprite(&mut self, params: RenderGlyphParams) -> Result<(Bounds<DevicePixels>, Option<AtlasTile>)> {
+    fn glyph_sprite(
+        &mut self,
+        params: RenderGlyphParams,
+    ) -> Result<(Bounds<DevicePixels>, Option<AtlasTile>), Exception> {
         let text_system = &self.text_system;
         let sprite_atlas = &self.sprite_atlas;
         self.glyph_cache.get_or_insert_with(params, |params| {
@@ -540,7 +543,7 @@ impl Window {
         glyph_id: GlyphId,
         font_size: Pixels,
         color: Hsla,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
@@ -594,7 +597,7 @@ impl Window {
         font_id: FontId,
         glyph_id: GlyphId,
         font_size: Pixels,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
         let integer_origin = glyph_origin.map(|c| ScaledPixels(round_half_toward_zero(c.0)));
@@ -642,7 +645,7 @@ impl Window {
         animation: Option<SpriteAnimation>,
         color: Hsla,
         cx: &App,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let element_opacity = self.element_opacity();
         let bounds = self.snap_bounds(bounds);
 
@@ -697,7 +700,7 @@ impl Window {
         data: &RenderImage,
         frame_index: usize,
         grayscale: bool,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let visible_bounds = bounds.intersect(&image_bounds);
         if visible_bounds.size.width <= Pixels::ZERO || visible_bounds.size.height <= Pixels::ZERO {
             return Ok(());
@@ -775,7 +778,7 @@ impl Window {
     }
 
     /// Removes an image from the sprite atlas.
-    pub fn drop_image(&mut self, data: &RenderImage) -> Result<()> {
+    pub fn drop_image(&mut self, data: &RenderImage) -> Result<(), Exception> {
         for frame_index in 0..data.frame_count() {
             let params = RenderImageParams { image_id: data.id, frame_index };
 
@@ -883,6 +886,8 @@ fn cover_bounds(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<ScaledPixel
 
 #[cfg(test)]
 mod tests {
+    use exception::exception;
+
     use super::*;
 
     fn glyph_params(glyph_id: u32) -> RenderGlyphParams {
@@ -917,7 +922,7 @@ mod tests {
         for _ in 0..2 {
             let result = cache.get_or_insert_with(glyph_params(2), |_| {
                 resolved += 1;
-                Err(anyhow::anyhow!("no glyph"))
+                Err(exception!("no glyph"))
             });
             result.unwrap_err();
         }

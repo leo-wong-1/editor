@@ -13,6 +13,7 @@ use editor::EditorStyle;
 use editor::actions::Copy;
 use editor::actions::Cut;
 use editor::actions::Paste;
+use exception::Exception;
 use git::Amend;
 use git::Commit;
 use git::OpenFile;
@@ -1209,14 +1210,14 @@ impl GitPanel {
         self.change_entries_by_path().any(|entry| entry.status.is_conflicted() && entry.staging.has_unstaged())
     }
 
-    fn show_error_toast(&self, action: impl Into<SharedString>, e: &anyhow::Error, cx: &mut App) {
+    fn show_error_toast(&self, action: impl Into<SharedString>, e: &Exception, cx: &mut App) {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
         show_error_toast(workspace, action, e, cx);
     }
 
-    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> anyhow::Result<Entity<Self>> {
+    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> Result<Entity<Self>, Exception> {
         workspace.update_in(cx, |workspace, window, cx| GitPanel::new(workspace, window, cx))
     }
 }

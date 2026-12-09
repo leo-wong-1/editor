@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use clock::Global;
+use exception::Exception;
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::Shared;
@@ -948,7 +949,7 @@ impl Editor {
         buffer_excerpts: VisibleExcerpts,
         known_chunks: Option<(Global, FxHashSet<Range<BufferRow>>)>,
         cx: &mut Context<Self>,
-    ) -> Option<Vec<Task<(Range<BufferRow>, anyhow::Result<CacheInlayHints>)>>> {
+    ) -> Option<Vec<Task<(Range<BufferRow>, Result<CacheInlayHints, Exception>)>>> {
         let semantics_provider = self.semantics_provider()?;
 
         let new_hint_tasks = semantics_provider
@@ -967,7 +968,7 @@ impl Editor {
         buffer_id: BufferId,
         query_version: &Global,
         invalidate_cache: InvalidationStrategy,
-        new_hints: Vec<(Range<BufferRow>, anyhow::Result<CacheInlayHints>)>,
+        new_hints: Vec<(Range<BufferRow>, Result<CacheInlayHints, Exception>)>,
         cx: &mut Context<Self>,
     ) {
         let multi_buffer_snapshot = self.buffer.read(cx).snapshot(cx);

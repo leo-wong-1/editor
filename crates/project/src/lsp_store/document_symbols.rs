@@ -2,7 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::AppContext as _;
@@ -27,7 +28,7 @@ use crate::lsp_store::lsp_command::GetDocumentSymbols;
 use crate::lsp_store::missing_servers_to_query;
 use crate::lsp_store::next_lsp_fetch_id;
 
-type DocumentSymbolsTask = Shared<Task<Result<Vec<OutlineItem<Anchor>>, Arc<anyhow::Error>>>>;
+type DocumentSymbolsTask = Shared<Task<Result<Vec<OutlineItem<Anchor>>, Arc<Exception>>>>;
 
 #[derive(Debug, Default)]
 pub(super) struct DocumentSymbolsData {
@@ -137,7 +138,7 @@ impl LspStore {
                         })
                         .map_err(Arc::new)?
                         .await
-                        .context("fetching document symbols")
+                        .map_err(|error| exception!("fetching document symbols", source = error))
                         .map_err(Arc::new);
 
                     let fetched = match fetched {
@@ -182,18 +183,16 @@ impl LspStore {
                                     doc_symbols.fetched_servers = queried_servers;
                                 }
                             }
-                            {
-                                let mut symbols = doc_symbols
-                                    .symbols
-                                    .values()
-                                    .flatten()
-                                    .collect::<FxHashSet<_>>()
-                                    .into_iter()
-                                    .cloned()
-                                    .collect::<Vec<_>>();
-                                symbols.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
-                                symbols
-                            }
+                            let mut symbols = doc_symbols
+                                .symbols
+                                .values()
+                                .flatten()
+                                .collect::<FxHashSet<_>>()
+                                .into_iter()
+                                .cloned()
+                                .collect::<Vec<_>>();
+                            symbols.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                            symbols
                         })
                         .map_err(Arc::new)
                 }
@@ -224,7 +223,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, Vec<DocumentSymbol>>>>> {
+    ) -> Task<Result<Option<FxHashMap<LanguageServerId, Vec<DocumentSymbol>>>, Exception>> {
         let symbols_task = self.request_filtered_lsp_locally(buffer, &GetDocumentSymbols, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(symbols_task.await.into_iter().collect())) })
     }

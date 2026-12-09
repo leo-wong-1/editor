@@ -24,7 +24,7 @@ pub(crate) fn ensure_only_instance() -> IsOnlyInstance {
         Err(err) => {
             // Avoid failing to start when the lock file is unusable; a second
             // instance may then start alongside this one.
-            log::warn!("Error opening single instance lock {path:?}: {err}");
+            log::warn!("Error opening single instance lock {path:?}: {err:#}");
             return IsOnlyInstance::Yes;
         }
     };
@@ -36,7 +36,7 @@ pub(crate) fn ensure_only_instance() -> IsOnlyInstance {
         }
         Err(TryLockError::WouldBlock) => IsOnlyInstance::No,
         Err(TryLockError::Error(err)) => {
-            log::warn!("Error locking single instance lock {path:?}: {err}");
+            log::warn!("Error locking single instance lock {path:?}: {err:#}");
             IsOnlyInstance::Yes
         }
     }

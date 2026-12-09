@@ -6,8 +6,8 @@ use std::str;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
-use anyhow::Result;
 use async_trait::async_trait;
+use exception::Exception;
 use gpui::App;
 use gpui::AsyncApp;
 use gpui::Task;
@@ -67,7 +67,7 @@ impl LspAdapter for GoLspAdapter {
         self: Arc<Self>,
         _: &Arc<LspAdapterDelegate>,
         _: &mut AsyncApp,
-    ) -> Result<Option<serde_json::Value>> {
+    ) -> Result<Option<serde_json::Value>, Exception> {
         Ok(Some(json!({
             "usePlaceholders": false,
             "hints": {

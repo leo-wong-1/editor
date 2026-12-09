@@ -1,14 +1,13 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 use buffer_diff::BufferDiff;
 use buffer_diff::DiffHunk;
 use buffer_diff::DiffHunkSecondaryStatus;
 use buffer_diff::PendingHunk;
 use buffer_diff::PendingSense;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt;
 use futures::future;
 use gpui::App;
@@ -47,7 +46,7 @@ impl GitStore {
         &mut self,
         buffer: Entity<Buffer>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<BufferDiff>>> {
+    ) -> Task<Result<Entity<BufferDiff>, Exception>> {
         let buffer_id = buffer.read(cx).buffer_id();
         if let Some(diff_state) = self.diffs.get(&buffer_id)
             && let Some(unstaged_diff) = diff_state.read(cx).unstaged_diff.as_ref().and_then(WeakEntity::upgrade)
@@ -62,7 +61,7 @@ impl GitStore {
         }
 
         let Some((repo, repo_path)) = self.repository_and_path_for_buffer_id(buffer.read(cx).buffer_id(), cx) else {
-            return Task::ready(Err(anyhow!("failed to find git repository for buffer")));
+            return Task::ready(Err(exception!("failed to find git repository for buffer")));
         };
 
         let is_symlink = Self::buffer_is_symlink(&buffer, cx);
@@ -90,7 +89,7 @@ impl GitStore {
             })
             .clone();
 
-        cx.background_spawn(async move { task.await.map_err(|e| anyhow!("{e}")) })
+        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
     }
 
     /// "Stage" is the same index change from either view, so uncommitted-diff callers pass its unstaged
@@ -102,7 +101,7 @@ impl GitStore {
         unstaged_diff: Entity<BufferDiff>,
         worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         if worktree_ranges.is_empty() {
             return Ok(());
         }
@@ -158,7 +157,8 @@ impl GitStore {
             pending_hunks(&uncommitted_hunks, &version, PendingSense::SetSecondaryStatus { stage: true });
         drop(unstaged_snapshot);
 
-        let diff_state = self.diffs.get(&buffer_id).cloned().context("failed to find git state for buffer")?;
+        let diff_state =
+            self.diffs.get(&buffer_id).cloned().ok_or_else(|| exception!("failed to find git state for buffer"))?;
         diff_state.update(cx, |diff_state, _| {
             diff_state.remove_overlapping_pending_index_edits(&index_footprints);
             diff_state.insert_pending_index_edits(index_edits);
@@ -185,7 +185,7 @@ impl GitStore {
         uncommitted_diff: Entity<BufferDiff>,
         worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         if worktree_ranges.is_empty() {
             return Ok(());
         }
@@ -194,7 +194,8 @@ impl GitStore {
         let file_exists = buffer_snapshot.file().is_some_and(|file| file.disk_state().exists());
 
         let uncommitted_snapshot = uncommitted_diff.read(cx).snapshot(cx);
-        let unstaged_snapshot = uncommitted_snapshot.secondary_diff().context("diff has no unstaged secondary")?;
+        let unstaged_snapshot =
+            uncommitted_snapshot.secondary_diff().ok_or_else(|| exception!("diff has no unstaged secondary"))?;
 
         let mut hunks = Vec::new();
         for range in worktree_ranges {
@@ -212,7 +213,8 @@ impl GitStore {
         );
         drop(uncommitted_snapshot);
 
-        let diff_state = self.diffs.get(&buffer_id).cloned().context("failed to find git state for buffer")?;
+        let diff_state =
+            self.diffs.get(&buffer_id).cloned().ok_or_else(|| exception!("failed to find git state for buffer"))?;
         diff_state.update(cx, |diff_state, _| diff_state.insert_pending_index_edits(index_edits));
 
         uncommitted_diff.update(cx, |diff, cx| {
@@ -239,7 +241,7 @@ impl GitStore {
         buffer: Entity<Buffer>,
         repo: Entity<Repository>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<BufferDiff>>> {
+    ) -> Task<Result<Entity<BufferDiff>, Exception>> {
         let buffer_id = buffer.read(cx).buffer_id();
 
         if let Some(diff_state) = self.diffs.get(&buffer_id)
@@ -257,12 +259,12 @@ impl GitStore {
         let diff_kind = DiffKind::SinceOid(oid);
         if let Some(task) = self.loading_diffs.get(&(buffer_id, diff_kind)) {
             let task = task.clone();
-            return cx.background_spawn(async move { task.await.map_err(|e| anyhow!("{e}")) });
+            return cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) });
         }
 
         let task = cx
             .spawn(async move |this, cx| {
-                let result: Result<Entity<BufferDiff>> = async {
+                let result: Result<Entity<BufferDiff>, Exception> = async {
                     let content: Option<Arc<str>> = match oid {
                         None => None,
                         Some(oid) => Some({
@@ -327,14 +329,14 @@ impl GitStore {
             .shared();
 
         self.loading_diffs.insert((buffer_id, diff_kind), task.clone());
-        cx.background_spawn(async move { task.await.map_err(|e| anyhow!("{e}")) })
+        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
     }
 
     pub fn open_uncommitted_diff(
         &mut self,
         buffer: Entity<Buffer>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<BufferDiff>>> {
+    ) -> Task<Result<Entity<BufferDiff>, Exception>> {
         let buffer_id = buffer.read(cx).buffer_id();
 
         if let Some(diff_state) = self.diffs.get(&buffer_id)
@@ -350,7 +352,7 @@ impl GitStore {
         }
 
         let Some((repo, repo_path)) = self.repository_and_path_for_buffer_id(buffer.read(cx).buffer_id(), cx) else {
-            return Task::ready(Err(anyhow!("failed to find git repository for buffer")));
+            return Task::ready(Err(exception!("failed to find git repository for buffer")));
         };
 
         let is_symlink = Self::buffer_is_symlink(&buffer, cx);
@@ -374,16 +376,16 @@ impl GitStore {
             })
             .clone();
 
-        cx.background_spawn(async move { task.await.map_err(|e| anyhow!("{e}")) })
+        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
     }
 
     async fn open_diff_internal(
         this: WeakEntity<Self>,
         kind: DiffKind,
-        texts: Result<DiffBasesChange>,
+        texts: Result<DiffBasesChange, Exception>,
         buffer_entity: Entity<Buffer>,
         cx: &mut AsyncApp,
-    ) -> Result<Entity<BufferDiff>> {
+    ) -> Result<Entity<BufferDiff>, Exception> {
         let diff_bases_change = match texts {
             Err(e) => {
                 this.update(cx, |this, cx| {
@@ -479,7 +481,7 @@ impl GitStore {
                 diff_state.diff_bases_changed(text_snapshot, Some(diff_bases_change), cx);
                 let rx = diff_state.wait_for_recalculation();
 
-                anyhow::Ok(async move {
+                Ok::<_, Exception>(async move {
                     if let Some(rx) = rx {
                         rx.await;
                     }

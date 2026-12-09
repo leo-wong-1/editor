@@ -1,5 +1,7 @@
 use std::fs as std_fs;
 
+use exception::Exception;
+use exception::exception;
 use futures::future;
 use project::git_store;
 pub(crate) mod model;
@@ -11,8 +13,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use fs::Fs;
 use gpui::App;
 use gpui::AppContext as _;
@@ -217,9 +217,9 @@ impl ProjectsStore {
             let tmp_path = self.path.with_extension("json.tmp");
             std_fs::write(&tmp_path, json)?;
             std_fs::rename(&tmp_path, &self.path)?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })();
-        if let Err(error) = result.with_context(|| format!("writing {:?}", self.path)) {
+        if let Err(error) = result.map_err(|error| exception!(format!("writing {:?}", self.path), source = error)) {
             log::error!("{error:#}");
         }
     }
@@ -327,7 +327,7 @@ pub(crate) fn write_workspace_state(
     root: &Path,
     json: String,
     cx: &App,
-) -> Task<Result<()>> {
+) -> Task<Result<(), Exception>> {
     let fs = Arc::clone(project.read(cx).fs());
     let path = workspace_state_path(root);
     cx.background_spawn(async move {

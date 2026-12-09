@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use anyhow::Result;
+use exception::Exception;
 use gpui::App;
 use gpui::AsyncApp;
 use gpui::Entity;
@@ -63,7 +63,7 @@ pub(super) async fn definition_from_symbols(
     buffer: Entity<Buffer>,
     query: DefinitionSymbolQuery,
     cx: &mut AsyncApp,
-) -> Result<Option<LocationLink>> {
+) -> Result<Option<LocationLink>, Exception> {
     let symbols = this.update(cx, |this, cx| this.symbols(&query.word, cx))?.await?;
     let Some(symbol) = definition_symbol(symbols, &query.server, &query.label, query.file.as_ref()) else {
         return Ok(None);

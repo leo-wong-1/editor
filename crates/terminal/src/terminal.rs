@@ -1,6 +1,5 @@
 use std::cell::OnceCell;
 use std::env;
-use std::io;
 use std::iter;
 use std::mem;
 
@@ -21,7 +20,6 @@ use std::cmp;
 use std::cmp::min;
 use std::collections::VecDeque;
 use std::fmt;
-use std::fmt::Display;
 use std::fmt::Formatter;
 use std::ops::BitOr;
 use std::ops::BitOrAssign;
@@ -35,12 +33,11 @@ use std::time::Duration;
 use std::time::Instant;
 
 use alacritty_terminal::grid::Dimensions as _;
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::bail;
 use async_channel::Receiver;
 use async_channel::Sender;
 use async_macos::yield_now;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -87,7 +84,6 @@ use task::SpawnInTerminal;
 use terminal_settings::CursorShape as SettingsCursorShape;
 use terminal_settings::TerminalSettings;
 use theme::Theme;
-use thiserror::Error;
 use util::truncate_and_trailoff;
 pub use vte::ansi::Color;
 use vte::ansi::Handler;
@@ -684,54 +680,19 @@ fn normalize_terminal_bounds(mut bounds: TerminalBounds) -> TerminalBounds {
     bounds
 }
 
-#[derive(Error, Debug)]
-struct TerminalError {
-    directory: Option<PathBuf>,
-    program: Option<String>,
-    args: Option<Vec<String>>,
-    title_override: Option<String>,
-    source: io::Error,
-}
-
-impl TerminalError {
-    fn fmt_directory(&self) -> String {
-        self.directory.clone().map_or_else(
-            || "<none specified>".to_owned(),
-            |path| match path
-                .into_os_string()
-                .into_string()
-                .map_err(|os_str| format!("<non-utf8 path> {}", os_str.to_string_lossy()))
-            {
-                Ok(s) | Err(s) => s,
-            },
-        )
-    }
-
-    fn fmt_shell(&self) -> String {
-        if let Some(title_override) = &self.title_override {
-            format!(
-                "{} {} ({})",
-                self.program.as_deref().unwrap_or("<system defined shell>"),
-                self.args.as_deref().unwrap_or_default().join(" "),
-                title_override
-            )
-        } else {
-            format!(
-                "{} {}",
-                self.program.as_deref().unwrap_or("<system defined shell>"),
-                self.args.as_deref().unwrap_or_default().join(" ")
-            )
+fn spawn_failure(directory: Option<&Path>, shell_params: Option<&ShellParams>) -> String {
+    let directory = directory.map_or_else(|| "<none specified>".to_owned(), |path| path.display().to_string());
+    let shell = match shell_params {
+        None => "<system defined shell>".to_owned(),
+        Some(params) => {
+            let command = format!("{} {}", params.program, params.args.as_deref().unwrap_or_default().join(" "));
+            match &params.title_override {
+                Some(title_override) => format!("{command} ({title_override})"),
+                None => command,
+            }
         }
-    }
-}
-
-impl Display for TerminalError {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let dir_string = self.fmt_directory();
-        let shell = self.fmt_shell();
-
-        write!(f, "Working directory: {} Shell command: `{}`, IOError: {}", dir_string, shell, self.source)
-    }
+    };
+    format!("could not spawn terminal, working directory: {directory}, shell command: `{shell}`")
 }
 
 // Alacritty's defaults:
@@ -796,16 +757,17 @@ impl TerminalBuilder {
         path_hyperlink_timeout: Duration,
         window_id: u64,
         cx: &App,
-    ) -> Task<Result<TerminalBuilder>> {
+    ) -> Task<Result<TerminalBuilder, Exception>> {
         let background_executor = cx.background_executor().clone();
         // Headless hosts have no controlling TTY, so PTY setup fails with `ENOTTY`.
         let no_pty = HeadlessTerminal::is_enabled(cx);
 
-        let child_signal_mask =
-            match current_child_signal_mask().context("failed to capture terminal child signal mask") {
-                Ok(signal_mask) => Some(signal_mask),
-                Err(error) => return Task::ready(Err(error)),
-            };
+        let child_signal_mask = match current_child_signal_mask()
+            .map_err(|error| exception!("failed to capture terminal child signal mask", source = error))
+        {
+            Ok(signal_mask) => Some(signal_mask),
+            Err(error) => return Task::ready(Err(error)),
+        };
         let fut = async move {
             let (task, completion_tx) = match mode.0 {
                 TerminalModeKind::Interactive => (None, None),
@@ -867,13 +829,8 @@ impl TerminalBuilder {
                 ) {
                     Ok(subprocess) => subprocess,
                     Err(error) => {
-                        bail!(TerminalError {
-                            directory: working_directory,
-                            program: shell_params.as_ref().map(|params| params.program.clone()),
-                            args: shell_params.as_ref().and_then(|params| params.args.clone()),
-                            title_override: terminal_title_override,
-                            source: io::Error::other(format!("{error:#}")),
-                        });
+                        let failure = spawn_failure(working_directory.as_deref(), shell_params.as_ref());
+                        return Err(exception!(failure, source = error));
                     }
                 };
                 (TerminalType::DisplayOnly, Some(subprocess))
@@ -888,13 +845,8 @@ impl TerminalBuilder {
                 let pty = match open_pty(&pty_options, TerminalBounds::default(), window_id, child_signal_mask) {
                     Ok(pty) => pty,
                     Err(error) => {
-                        bail!(TerminalError {
-                            directory: working_directory,
-                            program: shell_params.as_ref().map(|params| params.program.clone()),
-                            args: shell_params.as_ref().and_then(|params| params.args.clone()),
-                            title_override: terminal_title_override,
-                            source: error,
-                        });
+                        let failure = spawn_failure(working_directory.as_deref(), shell_params.as_ref());
+                        return Err(exception!(failure, source = error));
                     }
                 };
 
@@ -1013,7 +965,7 @@ impl TerminalBuilder {
                     yield_now().await;
                 }
             }
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         });
         self.terminal
     }
@@ -1066,7 +1018,7 @@ pub struct Terminal {
     template: CopyTemplate,
     child_exited: Option<ExitStatus>,
     keyboard_input_sent: bool,
-    event_loop_task: Task<Result<(), anyhow::Error>>,
+    event_loop_task: Task<Result<(), Exception>>,
     background_executor: BackgroundExecutor,
     cwd_history: Vec<CwdHistoryEntry>,
     pending_cwd_boundary: Option<i32>,
@@ -2204,7 +2156,7 @@ impl Terminal {
         self.vi_mode_enabled
     }
 
-    pub fn clone_builder(&self, cx: &App, cwd: Option<PathBuf>) -> Task<Result<TerminalBuilder>> {
+    pub fn clone_builder(&self, cx: &App, cwd: Option<PathBuf>) -> Task<Result<TerminalBuilder, Exception>> {
         let working_directory = self.working_directory().or(cwd);
         TerminalBuilder::new(
             working_directory,
@@ -2259,7 +2211,7 @@ fn spawn_task_subprocess(
     term: Arc<AlacrittyTermLock>,
     events_tx: UnboundedSender<PtyEvent>,
     executor: &BackgroundExecutor,
-) -> Result<SubprocessHandle> {
+) -> Result<SubprocessHandle, Exception> {
     use std::process::Stdio;
 
     use futures::io::AsyncReadExt as _;
@@ -2295,7 +2247,7 @@ fn spawn_task_subprocess(
                         match reader.read(&mut buffer).await {
                             Ok(0) => return,
                             Err(error) => {
-                                log::warn!("failed to read subprocess output: {error}");
+                                log::warn!("failed to read subprocess output: {error:#}");
                                 return;
                             }
                             Ok(count) => {
@@ -2321,7 +2273,7 @@ fn spawn_task_subprocess(
                     Some(child) => match child.try_status() {
                         Ok(status) => status,
                         Err(error) => {
-                            log::warn!("failed to get subprocess exit status: {error}");
+                            log::warn!("failed to get subprocess exit status: {error:#}");
                             break None;
                         }
                     },
@@ -2434,4 +2386,25 @@ const fn rgb_for_index(i: u8) -> (u8, u8, u8) {
 
 pub fn rgba_color(r: u8, g: u8, b: u8) -> Hsla {
     Rgba { r: (r as f32 / 255.), g: (g as f32 / 255.), b: (b as f32 / 255.), a: 1. }.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::ShellParams;
+    use super::spawn_failure;
+
+    #[test]
+    fn spawn_failure_describes_directory_and_shell() {
+        assert_eq!(
+            spawn_failure(None, None),
+            "could not spawn terminal, working directory: <none specified>, shell command: `<system defined shell>`"
+        );
+        let params = ShellParams::new("zsh".to_owned(), Some(vec!["-l".to_owned()]), Some("dev".to_owned()));
+        assert_eq!(
+            spawn_failure(Some(Path::new("/repo")), Some(&params)),
+            "could not spawn terminal, working directory: /repo, shell command: `zsh -l (dev)`"
+        );
+    }
 }

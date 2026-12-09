@@ -11,14 +11,13 @@ use std::ops::Range;
 use std::path;
 use std::ptr;
 use std::rc::Rc;
-use std::result;
 use std::sync::Arc;
 use std::thread;
 use std::thread::AccessError;
 use std::time::Duration;
 use std::time::Instant;
 
-use anyhow::Result;
+use exception::Exception;
 use futures::channel::oneshot;
 use raw_window_handle::HandleError;
 use raw_window_handle::HasDisplayHandle;
@@ -773,7 +772,7 @@ fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
 }
 
 impl Window {
-    pub(crate) fn new(handle: AnyWindowHandle, options: WindowOptions, cx: &mut App) -> Result<Self> {
+    pub(crate) fn new(handle: AnyWindowHandle, options: WindowOptions, cx: &mut App) -> Result<Self, Exception> {
         let WindowOptions {
             window_bounds,
             titlebar,
@@ -2634,7 +2633,7 @@ impl HasWindowHandle for Window {
 }
 
 impl HasDisplayHandle for Window {
-    fn display_handle(&self) -> result::Result<raw_window_handle::DisplayHandle<'_>, HandleError> {
+    fn display_handle(&self) -> Result<raw_window_handle::DisplayHandle<'_>, HandleError> {
         self.platform_window.display_handle()
     }
 }

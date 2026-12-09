@@ -2,14 +2,13 @@ use std::any::Any;
 use std::any::TypeId;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 use editor::Addon;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::HiddenDiffHunkRenderer;
 use editor::SplittableEditor;
+use exception::Exception;
+use exception::exception;
 use git::repository::Branch;
 use git::status::FileStatus;
 use gpui::App;
@@ -98,7 +97,7 @@ impl BranchDiff {
             let workspace = cx.entity().downgrade();
             window
                 .spawn(cx, async |_cx| {
-                    let result: Result<()> = Err(anyhow!("No active repository"));
+                    let result: Result<(), Exception> = Err(exception!("No active repository"));
                     result
                 })
                 .detach_and_notify_err(workspace, window, cx);
@@ -119,7 +118,7 @@ impl BranchDiff {
                     Self::deploy_branch_diff_with_base_ref(workspace, project, intended_repo, base_ref, window, cx);
                 })?;
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })
             .detach_and_notify_err(workspace_weak, window, cx);
     }
@@ -135,7 +134,7 @@ impl BranchDiff {
             let workspace = cx.entity().downgrade();
             window
                 .spawn(cx, async |_cx| {
-                    let result: Result<()> = Err(anyhow!("No active repository"));
+                    let result: Result<(), Exception> = Err(exception!("No active repository"));
                     result
                 })
                 .detach_and_notify_err(workspace, window, cx);
@@ -205,7 +204,7 @@ impl BranchDiff {
                         workspace.add_item_to_active_pane(Box::new(this), None, true, window, cx);
                     })
                     .ok();
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })
             .detach_and_notify_err(workspace_weak, window, cx);
     }
@@ -217,7 +216,7 @@ impl BranchDiff {
         repo: Entity<Repository>,
         window: &Window,
         cx: &App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
             cx.update(|window, cx| {
                 cx.new(|cx| Self::new_with_base_ref(project, workspace, base_ref, Some(repo), None, window, cx))
@@ -356,7 +355,7 @@ impl Item for BranchDiff {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.diff.update(cx, |diff, cx| diff.save(options, project, window, cx))
     }
 
@@ -366,11 +365,16 @@ impl Item for BranchDiff {
         _: ProjectPath,
         _: &mut Window,
         _: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         unreachable!()
     }
 
-    fn reload(&mut self, project: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload(
+        &mut self,
+        project: Entity<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         self.diff.update(cx, |diff, cx| diff.reload(project, window, cx))
     }
 
@@ -417,13 +421,14 @@ impl SerializableItem for BranchDiff {
         state: serde_json::Value,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
-            let diff_base: DiffBase = serde_json::from_value(state).context("deserializing branch diff state")?;
+            let diff_base: DiffBase = serde_json::from_value(state)
+                .map_err(|error| exception!("deserializing branch diff state", source = error))?;
             let DiffBase::Merge { base_ref } = diff_base else {
-                anyhow::bail!("expected a merge base for a branch diff");
+                return Err(exception!("expected a merge base for a branch diff"));
             };
-            let workspace = workspace.upgrade().context("workspace gone")?;
+            let workspace = workspace.upgrade().ok_or_else(|| exception!("workspace gone"))?;
             cx.update(|window, cx| {
                 cx.new(|cx| Self::new_with_base_ref(project, workspace, base_ref, None, None, window, cx))
             })

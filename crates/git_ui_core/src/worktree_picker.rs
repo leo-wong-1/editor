@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use actions::menu;
+use exception::Exception;
 use fuzzy::StringMatchCandidate;
 use git::CreateWorktree;
 use git::NewWorktreeBranchTarget;
@@ -176,17 +177,17 @@ impl WorktreePicker {
         {
             let picker_handle = picker.downgrade();
             cx.spawn_in(window, async move |_this, cx| {
-                let result: anyhow::Result<()> = async {
+                let result: Result<(), Exception> = async {
                     let all_worktrees: Vec<_> = match all_worktrees_request {
                         Some(req) => match req.await {
                             Ok(Ok(worktrees)) => worktrees.into_iter().filter(|wt| !wt.is_bare).collect(),
                             Ok(Err(err)) => {
-                                log::warn!("WorktreePicker: git worktree list failed: {err}");
-                                return anyhow::Ok(());
+                                log::warn!("WorktreePicker: git worktree list failed: {err:#}");
+                                return Ok::<_, Exception>(());
                             }
                             Err(_) => {
                                 log::warn!("WorktreePicker: worktree request was cancelled");
-                                return anyhow::Ok(());
+                                return Ok::<_, Exception>(());
                             }
                         },
                         None => Vec::new(),
@@ -204,7 +205,7 @@ impl WorktreePicker {
                         picker.refresh(window, cx);
                     })?;
 
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {
@@ -221,14 +222,14 @@ impl WorktreePicker {
                     let worktrees_request = repo.update(cx, |repo, _| repo.worktrees());
                     let picker = picker_entity.clone();
                     cx.spawn_in(window, async move |_, cx| {
-                        let result: anyhow::Result<()> = async {
+                        let result: Result<(), Exception> = async {
                             let all_worktrees: Vec<_> =
                                 worktrees_request.await??.into_iter().filter(|wt| !wt.is_bare).collect();
                             picker.update_in(cx, |picker, window, cx| {
                                 picker.delegate.all_worktrees = all_worktrees;
                                 picker.refresh(window, cx);
                             })?;
-                            anyhow::Ok(())
+                            Ok::<_, Exception>(())
                         }
                         .await;
                         if let Err(error) = result {
@@ -387,7 +388,7 @@ fn dirty_worktree_force_delete_prompt(display_name: &str) -> String {
     format!("Worktree \"{display_name}\" contains modified or untracked files. Force delete it?")
 }
 
-fn force_delete_prompt_for_worktree_remove_error(error: &anyhow::Error, display_name: &str) -> Option<String> {
+fn force_delete_prompt_for_worktree_remove_error(error: &Exception, display_name: &str) -> Option<String> {
     let normalized_error_message = error.to_string().to_lowercase();
     WORKTREE_REMOVE_FORCE_DELETE_PROMPTS
         .iter()
@@ -501,7 +502,7 @@ impl WorktreePickerDelegate {
         cx.notify();
 
         cx.spawn_in(window, async move |picker, cx| {
-            let result: anyhow::Result<()> = async {
+            let result: Result<(), Exception> = async {
                 let initial_result = match repo.update(cx, |repo, _| repo.remove_worktree(path.clone(), force)).await {
                     Ok(result) => result,
                     Err(error) => {
@@ -517,7 +518,7 @@ impl WorktreePickerDelegate {
                 let (result, attempted_force) = match initial_result {
                     Ok(()) => (Ok(()), force),
                     Err(error) => {
-                        log::error!("Failed to remove worktree: {error}");
+                        log::error!("Failed to remove worktree: {error:#}");
 
                         let force_delete_prompt = (!force)
                             .then(|| force_delete_prompt_for_worktree_remove_error(&error, &display_name))
@@ -568,7 +569,7 @@ impl WorktreePickerDelegate {
                             };
 
                             if let Err(error) = &retry {
-                                log::error!("Failed to force remove worktree: {error}");
+                                log::error!("Failed to force remove worktree: {error:#}");
                             }
 
                             (retry, true)
@@ -610,7 +611,7 @@ impl WorktreePickerDelegate {
                     cx.notify();
                 })?;
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {

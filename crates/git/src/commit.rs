@@ -1,8 +1,8 @@
 use std::iter;
 use std::str::FromStr as _;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::SharedString;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
@@ -16,7 +16,7 @@ pub struct ParsedCommitMessage {
     pub message: SharedString,
 }
 
-pub(crate) async fn get_messages(git: &GitBinary, shas: &[Oid]) -> Result<FxHashMap<Oid, String>> {
+pub(crate) async fn get_messages(git: &GitBinary, shas: &[Oid]) -> Result<FxHashMap<Oid, String>, Exception> {
     if shas.is_empty() {
         return Ok(FxHashMap::default());
     }
@@ -26,7 +26,7 @@ pub(crate) async fn get_messages(git: &GitBinary, shas: &[Oid]) -> Result<FxHash
     Ok(shas.iter().copied().zip(output).collect::<FxHashMap<Oid, String>>())
 }
 
-pub(crate) async fn get_tag_names(git: &GitBinary, shas: &[Oid]) -> Result<FxHashMap<Oid, Vec<String>>> {
+pub(crate) async fn get_tag_names(git: &GitBinary, shas: &[Oid]) -> Result<FxHashMap<Oid, Vec<String>>, Exception> {
     if shas.is_empty() {
         return Ok(FxHashMap::default());
     }
@@ -40,12 +40,13 @@ pub(crate) async fn get_tag_names(git: &GitBinary, shas: &[Oid]) -> Result<FxHas
         ])
         .output()
         .await
-        .context("starting git for-each-ref process")?;
-    anyhow::ensure!(
-        output.status.success(),
-        "'git for-each-ref' failed with error {:?}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+        .map_err(|error| exception!("starting git for-each-ref process", source = error))?;
+    if !(output.status.success()) {
+        return Err(exception!(format!(
+            "'git for-each-ref' failed with error {:?}",
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
 
     Ok(parse_tag_names(&String::from_utf8_lossy(&output.stdout), shas))
 }
@@ -71,7 +72,7 @@ fn parse_tag_names(output: &str, shas: &[Oid]) -> FxHashMap<Oid, Vec<String>> {
     result
 }
 
-async fn get_messages_impl(git: &GitBinary, shas: &[Oid]) -> Result<Vec<String>> {
+async fn get_messages_impl(git: &GitBinary, shas: &[Oid]) -> Result<Vec<String>, Exception> {
     const MARKER: &str = "<MARKER>";
     let output = git
         .build_command(&["show"])
@@ -80,12 +81,10 @@ async fn get_messages_impl(git: &GitBinary, shas: &[Oid]) -> Result<Vec<String>>
         .args(shas.iter().map(ToString::to_string))
         .output()
         .await
-        .context("starting git show process")?;
-    anyhow::ensure!(
-        output.status.success(),
-        "'git show' failed with error {:?}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+        .map_err(|error| exception!("starting git show process", source = error))?;
+    if !(output.status.success()) {
+        return Err(exception!(format!("'git show' failed with error {:?}", String::from_utf8_lossy(&output.stderr))));
+    }
     Ok(String::from_utf8_lossy(&output.stdout)
         .trim()
         .split_terminator(MARKER)
@@ -116,7 +115,7 @@ pub(crate) struct CommitDiffEntry<'a> {
 }
 
 /// Parses the output of `git diff --raw --no-abbrev -z`.
-pub(crate) fn parse_git_diff_raw(content: &str) -> impl Iterator<Item = Result<CommitDiffEntry<'_>>> {
+pub(crate) fn parse_git_diff_raw(content: &str) -> impl Iterator<Item = Result<CommitDiffEntry<'_>, Exception>> {
     let mut parts = content.split('\0');
     iter::from_fn(move || {
         let metadata = parts.next()?;
@@ -125,26 +124,28 @@ pub(crate) fn parse_git_diff_raw(content: &str) -> impl Iterator<Item = Result<C
         }
 
         let Some(path) = parts.next() else {
-            return Some(Err(anyhow::anyhow!("raw diff is missing the path")));
+            return Some(Err(exception!("raw diff is missing the path")));
         };
         Some(parse_git_diff_raw_entry(metadata, path))
     })
 }
 
-fn parse_git_diff_raw_entry<'a>(metadata: &'a str, path: &'a str) -> Result<CommitDiffEntry<'a>> {
-    let mut fields =
-        metadata.strip_prefix(':').context("raw diff metadata is missing its ':' prefix")?.split_ascii_whitespace();
-    let old_mode = fields.next().context("raw diff is missing the old mode")?;
-    let new_mode = fields.next().context("raw diff is missing the new mode")?;
-    let old_oid = fields.next().context("raw diff is missing the old object ID")?;
-    let new_oid = fields.next().context("raw diff is missing the new object ID")?;
+fn parse_git_diff_raw_entry<'a>(metadata: &'a str, path: &'a str) -> Result<CommitDiffEntry<'a>, Exception> {
+    let mut fields = metadata
+        .strip_prefix(':')
+        .ok_or_else(|| exception!("raw diff metadata is missing its ':' prefix"))?
+        .split_ascii_whitespace();
+    let old_mode = fields.next().ok_or_else(|| exception!("raw diff is missing the old mode"))?;
+    let new_mode = fields.next().ok_or_else(|| exception!("raw diff is missing the new mode"))?;
+    let old_oid = fields.next().ok_or_else(|| exception!("raw diff is missing the old object ID"))?;
+    let new_oid = fields.next().ok_or_else(|| exception!("raw diff is missing the new object ID"))?;
     let status = match fields.next() {
         Some("M") => StatusCode::Modified,
         Some("T") => StatusCode::TypeChanged,
         Some("A") => StatusCode::Added,
         Some("D") => StatusCode::Deleted,
-        Some(status) => anyhow::bail!("unsupported raw diff status {status}"),
-        None => anyhow::bail!("raw diff is missing the status"),
+        Some(status) => return Err(exception!(format!("unsupported raw diff status {status}"))),
+        None => return Err(exception!("raw diff is missing the status")),
     };
 
     Ok(CommitDiffEntry {

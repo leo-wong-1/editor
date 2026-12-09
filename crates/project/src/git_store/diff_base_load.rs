@@ -1,7 +1,7 @@
 use std::mem;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::channel::oneshot;
 use git::RepoPath;
 
@@ -17,9 +17,9 @@ pub(super) struct DiffBaseLoad {
 
 pub(super) enum DiffBaseLoadKind {
     /// HEAD and index text.
-    Committed(oneshot::Sender<Result<DiffBasesChange>>),
+    Committed(oneshot::Sender<Result<DiffBasesChange, Exception>>),
     /// Index text.
-    Staged(oneshot::Sender<Result<Option<String>>>),
+    Staged(oneshot::Sender<Result<Option<String>, Exception>>),
 }
 
 impl DiffBaseLoad {
@@ -32,7 +32,7 @@ impl DiffBaseLoad {
     }
 
     /// Sends this load's result, given the result of loading its `revisions`.
-    pub(super) fn finish(self, texts: Result<Vec<Option<Vec<u8>>>>) {
+    pub(super) fn finish(self, texts: Result<Vec<Option<Vec<u8>>>, Exception>) {
         match self.kind {
             DiffBaseLoadKind::Committed(result_tx) => {
                 let result = texts.and_then(|texts| {
@@ -46,7 +46,7 @@ impl DiffBaseLoad {
             // Like `GitRepository::load_index_text`, treats an unreadable index entry as a
             // missing one, so the unstaged diff still opens.
             DiffBaseLoadKind::Staged(result_tx) => {
-                let index = match texts.context("failed to load index text") {
+                let index = match texts.map_err(|error| exception!("failed to load index text", source = error)) {
                     Ok(texts) => texts.into_iter().next().flatten(),
                     Err(error) => {
                         log::error!("{error:#}");
@@ -64,10 +64,10 @@ impl DiffBaseLoad {
 pub(super) async fn load_revision_groups<F, Fut>(
     load: F,
     mut groups: Vec<Vec<String>>,
-) -> Vec<Result<Vec<Option<Vec<u8>>>>>
+) -> Vec<Result<Vec<Option<Vec<u8>>>, Exception>>
 where
     F: Fn(Vec<String>) -> Fut,
-    Fut: Future<Output = Result<Vec<Option<Vec<u8>>>>>,
+    Fut: Future<Output = Result<Vec<Option<Vec<u8>>>, Exception>>,
 {
     // `git cat-file --batch` is line-based, so a newline in a revision fails its batch; isolating those
     // groups keeps them from pushing every other group into the retries below.
@@ -102,7 +102,6 @@ where
 
 #[cfg(test)]
 mod tests {
-    use anyhow::anyhow;
     use futures::executor::block_on;
 
     use super::*;
@@ -112,9 +111,9 @@ mod tests {
     }
 
     /// Echoes each revision back as its text; fails any batch containing a "bad" or multi-line revision.
-    async fn echo(revisions: Vec<String>) -> Result<Vec<Option<Vec<u8>>>> {
+    async fn echo(revisions: Vec<String>) -> Result<Vec<Option<Vec<u8>>>, Exception> {
         if revisions.iter().any(|revision| revision.contains("bad") || revision.contains('\n')) {
-            return Err(anyhow!("unreadable"));
+            return Err(exception!("unreadable"));
         }
         Ok(revisions
             .into_iter()
@@ -122,7 +121,7 @@ mod tests {
             .collect())
     }
 
-    fn texts(result: &Result<Vec<Option<Vec<u8>>>>) -> Option<Vec<Option<&str>>> {
+    fn texts(result: &Result<Vec<Option<Vec<u8>>>, Exception>) -> Option<Vec<Option<&str>>> {
         let texts = result.as_ref().ok()?;
         Some(texts.iter().map(|text| text.as_deref().map(|text| str::from_utf8(text).expect("utf-8"))).collect())
     }
@@ -172,7 +171,7 @@ mod tests {
 
     #[test]
     fn committed_load_reports_head_and_index() {
-        let load = |texts: Result<Vec<Option<Vec<u8>>>>| {
+        let load = |texts: Result<Vec<Option<Vec<u8>>>, Exception>| {
             let (result_tx, mut result_rx) = oneshot::channel();
             let load = DiffBaseLoad {
                 repo_path: RepoPath::new("a.txt").expect("valid path"),
@@ -191,12 +190,12 @@ mod tests {
             Ok(DiffBasesChange::Each { index: None, head: Some(head) }) if head == "head"
         ));
         assert!(matches!(load(Ok(vec![None, None])), Ok(DiffBasesChange::Both(None))));
-        load(Err(anyhow!("unreadable"))).unwrap_err();
+        load(Err(exception!("unreadable"))).unwrap_err();
     }
 
     #[test]
     fn staged_load_treats_a_failed_load_as_missing() {
-        let load = |texts: Result<Vec<Option<Vec<u8>>>>| {
+        let load = |texts: Result<Vec<Option<Vec<u8>>>, Exception>| {
             let (result_tx, mut result_rx) = oneshot::channel();
             let load = DiffBaseLoad {
                 repo_path: RepoPath::new("a.txt").expect("valid path"),
@@ -208,6 +207,6 @@ mod tests {
         };
         assert_eq!(load(Ok(vec![Some(b"index".to_vec())])).expect("loaded"), Some("index".to_owned()));
         assert_eq!(load(Ok(vec![None])).expect("loaded"), None);
-        assert_eq!(load(Err(anyhow!("unreadable"))).expect("loaded"), None);
+        assert_eq!(load(Err(exception!("unreadable"))).expect("loaded"), None);
     }
 }

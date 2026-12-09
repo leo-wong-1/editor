@@ -1,8 +1,8 @@
 use std::env::consts::OS;
 use std::fmt;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 
 use crate::SharedString;
 
@@ -20,9 +20,9 @@ struct ContextEntry {
 }
 
 impl<'a> TryFrom<&'a str> for KeyContext {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
-    fn try_from(value: &'a str) -> Result<Self> {
+    fn try_from(value: &'a str) -> Result<Self, Exception> {
         Self::parse(value)
     }
 }
@@ -37,14 +37,14 @@ impl KeyContext {
     }
 
     /// Whitespace-separated identifiers and `key = value` pairs, e.g. `StatusBar mode = visible`.
-    pub fn parse(source: &str) -> Result<Self> {
+    pub fn parse(source: &str) -> Result<Self, Exception> {
         let mut context = Self::default();
         let source = skip_whitespace(source);
         Self::parse_expr(source, &mut context)?;
         Ok(context)
     }
 
-    fn parse_expr(mut source: &str, context: &mut Self) -> Result<()> {
+    fn parse_expr(mut source: &str, context: &mut Self) -> Result<(), Exception> {
         if source.is_empty() {
             return Ok(());
         }
@@ -158,11 +158,11 @@ impl fmt::Display for KeyBindingContextPredicate {
 impl KeyBindingContextPredicate {
     /// Supports identifiers, `key == value`, `!=`, `!`, `&&`, `||` and `>` (descendant), e.g.
     /// `StatusBar > mode == visible`.
-    pub fn parse(source: &str) -> Result<Self> {
+    pub fn parse(source: &str) -> Result<Self, Exception> {
         let source = skip_whitespace(source);
         let (predicate, rest) = Self::parse_expr(source, 0)?;
         if let Some(next) = rest.chars().next() {
-            anyhow::bail!("unexpected character '{next:?}'");
+            return Err(exception!(format!("unexpected character '{next:?}'")));
         }
         Ok(predicate)
     }
@@ -243,8 +243,9 @@ impl KeyBindingContextPredicate {
         }
     }
 
-    fn parse_expr(mut source: &str, min_precedence: u32) -> Result<(Self, &str)> {
-        type Op = fn(KeyBindingContextPredicate, KeyBindingContextPredicate) -> Result<KeyBindingContextPredicate>;
+    fn parse_expr(mut source: &str, min_precedence: u32) -> Result<(Self, &str), Exception> {
+        type Op =
+            fn(KeyBindingContextPredicate, KeyBindingContextPredicate) -> Result<KeyBindingContextPredicate, Exception>;
 
         let (mut predicate, rest) = Self::parse_primary(source)?;
         source = rest;
@@ -271,13 +272,13 @@ impl KeyBindingContextPredicate {
         Ok((predicate, source))
     }
 
-    fn parse_primary(mut source: &str) -> Result<(Self, &str)> {
-        let next = source.chars().next().context("unexpected end")?;
+    fn parse_primary(mut source: &str) -> Result<(Self, &str), Exception> {
+        let next = source.chars().next().ok_or_else(|| exception!("unexpected end"))?;
         match next {
             '(' => {
                 source = skip_whitespace(&source[1..]);
                 let (predicate, rest) = Self::parse_expr(source, 0)?;
-                let stripped = rest.strip_prefix(')').context("expected a ')'")?;
+                let stripped = rest.strip_prefix(')').ok_or_else(|| exception!("expected a ')'"))?;
                 source = skip_whitespace(stripped);
                 Ok((predicate, source))
             }
@@ -298,38 +299,38 @@ impl KeyBindingContextPredicate {
                 source = skip_whitespace(rest);
                 Ok((KeyBindingContextPredicate::Identifier(operator.to_owned().into()), source))
             }
-            _ => anyhow::bail!("unexpected character '{next:?}'"),
+            _ => Err(exception!(format!("unexpected character '{next:?}'"))),
         }
     }
 
     #[allow(clippy::unnecessary_wraps)] // must match the fallible `Op` signature
-    fn new_or(self, other: Self) -> Result<Self> {
+    fn new_or(self, other: Self) -> Result<Self, Exception> {
         Ok(Self::Or(Box::new(self), Box::new(other)))
     }
 
     #[allow(clippy::unnecessary_wraps)] // must match the fallible `Op` signature
-    fn new_and(self, other: Self) -> Result<Self> {
+    fn new_and(self, other: Self) -> Result<Self, Exception> {
         Ok(Self::And(Box::new(self), Box::new(other)))
     }
 
     #[allow(clippy::unnecessary_wraps)] // must match the fallible `Op` signature
-    fn new_child(self, other: Self) -> Result<Self> {
+    fn new_child(self, other: Self) -> Result<Self, Exception> {
         Ok(Self::Descendant(Box::new(self), Box::new(other)))
     }
 
-    fn new_eq(self, other: Self) -> Result<Self> {
+    fn new_eq(self, other: Self) -> Result<Self, Exception> {
         if let (Self::Identifier(left), Self::Identifier(right)) = (self, other) {
             Ok(Self::Equal(left, right))
         } else {
-            anyhow::bail!("operands of == must be identifiers");
+            Err(exception!("operands of == must be identifiers"))
         }
     }
 
-    fn new_neq(self, other: Self) -> Result<Self> {
+    fn new_neq(self, other: Self) -> Result<Self, Exception> {
         if let (Self::Identifier(left), Self::Identifier(right)) = (self, other) {
             Ok(Self::NotEqual(left, right))
         } else {
-            anyhow::bail!("operands of != must be identifiers");
+            Err(exception!("operands of != must be identifiers"))
         }
     }
 

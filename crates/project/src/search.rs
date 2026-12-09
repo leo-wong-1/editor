@@ -3,16 +3,15 @@ use std::collections::BTreeSet;
 use std::io;
 use std::io::Read;
 use std::ops::Range;
-use std::result;
 use std::str as std_str;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
 use aho_corasick::AhoCorasick;
 use aho_corasick::AhoCorasickBuilder;
-use anyhow::Ok;
-use anyhow::Result;
 use async_macos::yield_now;
+use exception::Exception;
+use exception::exception;
 use fancy_regex::Captures;
 use fancy_regex::Expander;
 use fancy_regex::Regex;
@@ -112,7 +111,7 @@ impl SearchQuery {
         files_to_exclude: PathMatcher,
         match_full_paths: bool,
         buffers: Option<Vec<Entity<Buffer>>>,
-    ) -> Result<Self> {
+    ) -> Result<Self, Exception> {
         let mut query: String = query.into();
         text::LineEnding::normalize(&mut query);
         if !case_sensitive && !query.is_ascii() {
@@ -145,7 +144,7 @@ impl SearchQuery {
         files_to_exclude: PathMatcher,
         match_full_paths: bool,
         buffers: Option<Vec<Entity<Buffer>>>,
-    ) -> Result<Self> {
+    ) -> Result<Self, Exception> {
         let query: String = query.into();
         let inner = SearchInputs {
             query: Arc::from(query.as_str()),
@@ -167,7 +166,7 @@ impl SearchQuery {
         files_to_exclude: PathMatcher,
         match_full_paths: bool,
         buffers: Option<Vec<Entity<Buffer>>>,
-    ) -> Result<Self> {
+    ) -> Result<Self, Exception> {
         text::LineEnding::normalize(&mut query);
         let inner = SearchInputs {
             query: Arc::from(query.as_str()),
@@ -187,7 +186,7 @@ impl SearchQuery {
         one_match_per_line: bool,
         inner: SearchInputs,
         escaped: bool,
-    ) -> Result<Self> {
+    ) -> Result<Self, Exception> {
         if let Some((case_sensitive_from_pattern, new_pattern)) = Self::case_sensitive_from_pattern(&pattern) {
             case_sensitive = case_sensitive_from_pattern;
             pattern = new_pattern;
@@ -267,7 +266,7 @@ impl SearchQuery {
         self
     }
 
-    pub(crate) async fn detect(&self, reader: &mut (dyn Read + Send)) -> Result<Option<MatchPositionHint>> {
+    pub(crate) async fn detect(&self, reader: &mut (dyn Read + Send)) -> Result<Option<MatchPositionHint>, Exception> {
         let query_str = self.as_str();
         if query_str.is_empty() {
             return Ok(None);
@@ -379,7 +378,7 @@ impl SearchQuery {
                         yield_now().await;
                     }
 
-                    let result::Result::Ok(mat) = mat else {
+                    let Ok(mat) = mat else {
                         continue;
                     };
                     let should_push = if *one_match_per_line {
@@ -511,7 +510,10 @@ impl SearchQuery {
     }
 }
 
-async fn detect_single_line(search: &AhoCorasick, reader: &mut (dyn Read + Send)) -> Result<Option<MatchPositionHint>> {
+async fn detect_single_line(
+    search: &AhoCorasick,
+    reader: &mut (dyn Read + Send),
+) -> Result<Option<MatchPositionHint>, Exception> {
     const BLOCK_BYTES: usize = 64 * 1024;
     let batch_size = search.max_pattern_len().max(BLOCK_BYTES);
     let carry_len = search.max_pattern_len().saturating_sub(1).max(3);
@@ -524,7 +526,7 @@ async fn detect_single_line(search: &AhoCorasick, reader: &mut (dyn Read + Send)
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             result => result,
         };
-        if let result::Result::Ok(read) = read_result {
+        if let Ok(read) = read_result {
             window.extend(&block[..read], batch_size + carry_len)?;
             if read > 0 && window.bytes.len() < batch_end {
                 yield_now().await;
@@ -557,7 +559,7 @@ struct TextSearchWindow {
 }
 
 impl TextSearchWindow {
-    fn extend(&mut self, bytes: &[u8], max_capacity: usize) -> Result<()> {
+    fn extend(&mut self, bytes: &[u8], max_capacity: usize) -> Result<(), Exception> {
         if self.bytes.len() + bytes.len() > self.bytes.capacity() {
             let capacity =
                 self.bytes.capacity().saturating_mul(2).max(self.bytes.len() + bytes.len()).min(max_capacity);
@@ -579,7 +581,7 @@ impl TextSearchWindow {
         self.bytes[start..].iter().position(|&byte| byte == b'\n').map(|offset| start + offset + 1)
     }
 
-    fn validate_prefix(&mut self, line_end: Option<usize>, read_failed: bool) -> Result<()> {
+    fn validate_prefix(&mut self, line_end: Option<usize>, read_failed: bool) -> Result<(), Exception> {
         let validation_end = line_end.unwrap_or_else(|| {
             if read_failed {
                 self.bytes
@@ -607,7 +609,7 @@ impl TextSearchWindow {
     }
 }
 
-async fn read_to_string(reader: &mut (dyn Read + Send)) -> Result<String> {
+async fn read_to_string(reader: &mut (dyn Read + Send)) -> Result<String, Exception> {
     const BLOCK_BYTES: usize = 64 * 1024;
     let mut bytes = Vec::new();
     loop {
@@ -681,8 +683,8 @@ fn count_newlines(bytes: &[u8]) -> usize {
     bytes.iter().map(|&byte| usize::from(byte == b'\n')).sum()
 }
 
-fn invalid_data() -> anyhow::Error {
-    anyhow::Error::from(io::Error::from(io::ErrorKind::InvalidData))
+fn invalid_data() -> Exception {
+    exception!("file is not valid UTF-8", code = crate::error_code::INVALID_UTF8)
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 use actions::menu;
+use exception::Exception;
 use workspace::item::ItemBufferKind;
 mod terminal_element;
 mod terminal_mode;
@@ -1124,7 +1125,7 @@ impl Item for TerminalView {
                                 let new_pane =
                                     terminal_panel::new_terminal_pane(workspace, project, is_zoomed, window, cx);
                                 terminal_panel.center.split(&this_pane, &new_pane, split_direction);
-                                anyhow::Ok(new_pane)
+                                Ok::<_, Exception>(new_pane)
                             }) else {
                                 return;
                             };

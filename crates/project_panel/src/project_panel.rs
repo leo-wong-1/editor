@@ -2,6 +2,8 @@ use actions::menu;
 use actions::search as search_actions;
 use editor::actions::MoveToBeginningOfLine;
 use editor::actions::MoveToEndOfLine;
+use exception::Exception;
+use exception::exception;
 use path::SortMode;
 use path::SortOrder;
 use ui::utils as ui_utils;
@@ -31,8 +33,6 @@ use actions::menu::SelectFirst;
 use actions::menu::SelectLast;
 use actions::menu::SelectNext;
 use actions::menu::SelectPrevious;
-use anyhow::Context as _;
-use anyhow::Result;
 use editor::Editor;
 use editor::EditorEvent;
 use fuzzy::CharBag;
@@ -859,7 +859,7 @@ impl ProjectPanel {
                             .detach_and_prompt_err("Failed to open file", window, cx, move |e| {
                                 // Returning Some prevents the error popup from saying "Try Again",
                                 // which is a red herring for a file that is too large.
-                                e.to_string().contains("File is too large to load").then(|| e.to_string())
+                                (e.code == Some(worktree::error_code::FILE_TOO_LARGE)).then(|| e.to_string())
                             });
 
                         if let Some(project_panel) = project_panel.upgrade() {
@@ -903,7 +903,7 @@ impl ProjectPanel {
         project_panel
     }
 
-    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> Result<Entity<Self>> {
+    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> Result<Entity<Self>, Exception> {
         workspace.update_in(cx, ProjectPanel::new)
     }
 
@@ -1815,11 +1815,11 @@ impl ProjectPanel {
             };
 
             cx.spawn_in(window, async move |panel, cx| {
-                let result: Result<()> = async {
+                let result: Result<(), Exception> = async {
                     if let Some(answer) = answer
                         && answer.await != Ok(0)
                     {
-                        return anyhow::Ok(());
+                        return Ok::<_, Exception>(());
                     }
 
                     let task = panel.update(cx, |_panel, cx| {
@@ -1859,7 +1859,7 @@ impl ProjectPanel {
                         })
                         .ok();
 
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {
@@ -1888,7 +1888,7 @@ impl ProjectPanel {
             let receiver = repository.update(cx, |repo, _| repo.add_path_to_gitignore(&repo_path, is_dir));
 
             cx.spawn(async move |_, cx| {
-                let result: Result<()> = async {
+                let result: Result<(), Exception> = async {
                     if let Err(e) = receiver.await?
                         && let Some(workspace) = workspace.upgrade()
                     {
@@ -1902,7 +1902,7 @@ impl ProjectPanel {
                             });
                         });
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {
@@ -1931,7 +1931,7 @@ impl ProjectPanel {
             let receiver = repository.update(cx, |repo, _| repo.add_path_to_git_info_exclude(&repo_path, is_dir));
 
             cx.spawn(async move |_, cx| {
-                let result: Result<()> = async {
+                let result: Result<(), Exception> = async {
                     if let Err(e) = receiver.await?
                         && let Some(workspace) = workspace.upgrade()
                     {
@@ -1945,7 +1945,7 @@ impl ProjectPanel {
                             });
                         });
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {
@@ -2618,11 +2618,11 @@ impl ProjectPanel {
         skip_ignored: bool,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let worktree = project
             .read(cx)
             .worktree_for_entry(entry_id, cx)
-            .context("can't reveal a non-existent entry in the project panel")?;
+            .ok_or_else(|| exception!("can't reveal a non-existent entry in the project panel"))?;
         let worktree = worktree.read(cx);
         let worktree_id = worktree.id();
         let is_ignored =
@@ -2631,7 +2631,7 @@ impl ProjectPanel {
         // registry), but opening one should still reveal it.
         if skip_ignored && is_ignored && worktree.library_name().is_none() {
             if self.index_for_entry(entry_id, worktree_id).is_none() {
-                anyhow::bail!("can't reveal an ignored entry in the project panel");
+                return Err(exception!("can't reveal an ignored entry in the project panel"));
             }
 
             self.selection = Some(SelectedEntry { worktree_id, entry_id });
@@ -2762,11 +2762,12 @@ fn context_menu_placement(entry_bounds: Bounds<Pixels>, viewport_size: gpui::Siz
     }
 }
 
-fn explain_move_error(err: anyhow::Error, names: Option<&(String, String)>) -> anyhow::Error {
+fn explain_move_error(err: Exception, names: Option<&(String, String)>) -> Exception {
     match names {
-        Some((from, to)) if already_exists_error(&err) => {
-            err.context(format!("Failed to move `{from}` to `{to}`. A file or folder already exists there."))
-        }
+        Some((from, to)) if already_exists_error(&err) => exception!(
+            format!("Failed to move `{from}` to `{to}`. A file or folder already exists there."),
+            source = err
+        ),
         _ => err,
     }
 }

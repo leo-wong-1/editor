@@ -5,8 +5,8 @@ use std::fmt::Formatter;
 use std::ops::Range;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::future::Shared;
 use gpui::App;
 use gpui::AppContext as _;
@@ -34,7 +34,7 @@ use crate::ResolveState;
 use crate::lsp_store::lsp_command::InlayHints;
 
 pub type CacheInlayHints = FxHashMap<LanguageServerId, Vec<(InlayId, InlayHint)>>;
-pub(crate) type CacheInlayHintsTask = Shared<Task<Result<CacheInlayHints, Arc<anyhow::Error>>>>;
+pub(crate) type CacheInlayHintsTask = Shared<Task<Result<CacheInlayHints, Arc<Exception>>>>;
 
 pub(super) fn hints_in_range(
     mut hints: Vec<InlayHint>,
@@ -262,7 +262,7 @@ impl LspStore {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: &mut Context<Self>,
-    ) -> Task<Result<InlayHint>> {
+    ) -> Task<Result<InlayHint, Exception>> {
         if !self.text_document_capability_matches_for_server(
             &buffer,
             server_id,
@@ -287,7 +287,10 @@ impl LspStore {
                 InlayHints::project_to_lsp_hint(hint, &buffer_snapshot)?,
                 request_timeout,
             );
-            let resolved_hint = resolve_task.await.into_response().context("inlay hint resolve LSP request")?;
+            let resolved_hint = resolve_task
+                .await
+                .into_response()
+                .map_err(|error| exception!("inlay hint resolve LSP request", source = error))?;
             InlayHints::lsp_to_project_hint(
                 resolved_hint,
                 origin_position,

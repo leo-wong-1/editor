@@ -16,8 +16,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
-use anyhow::Result;
 pub use app_menu::Menu;
 pub use app_menu::MenuItem;
 pub use app_menu::OsAction;
@@ -25,6 +23,8 @@ pub use app_menu::OsMenu;
 pub use app_menu::SystemMenuType;
 pub(crate) use app_menu::init_app_menus;
 use async_task::Runnable;
+use exception::Exception;
+use exception::exception;
 use futures::channel::oneshot;
 use image::DynamicImage;
 use image::Frame;
@@ -147,7 +147,8 @@ pub trait Platform: 'static {
     }
 
     // lint: expect(module_cycle)
-    fn open_window(&self, handle: AnyWindowHandle, options: WindowParams) -> Result<Box<dyn PlatformWindow>>;
+    fn open_window(&self, handle: AnyWindowHandle, options: WindowParams)
+    -> Result<Box<dyn PlatformWindow>, Exception>;
 
     /// Returns the appearance of the application's windows.
     fn window_appearance(&self) -> WindowAppearance;
@@ -155,12 +156,15 @@ pub trait Platform: 'static {
     fn open_url(&self, url: &str);
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>);
 
-    fn prompt_for_paths(&self, options: PathPromptOptions) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>>;
+    fn prompt_for_paths(
+        &self,
+        options: PathPromptOptions,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>, Exception>>;
     fn prompt_for_new_path(
         &self,
         directory: &Path,
         suggested_name: Option<&str>,
-    ) -> oneshot::Receiver<Result<Option<PathBuf>>>;
+    ) -> oneshot::Receiver<Result<Option<PathBuf>, Exception>>;
     fn reveal_path(&self, path: &Path);
     fn open_with_system(&self, path: &Path);
 
@@ -319,8 +323,8 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     // lint: expect(module_cycle)
     fn draw(&self, scene: &Scene);
     // lint: expect(module_cycle)
-    fn render_to_image(&self, _scene: &Scene) -> Result<image::RgbaImage> {
-        anyhow::bail!("rendering a window to an image is not supported on this platform")
+    fn render_to_image(&self, _scene: &Scene) -> Result<image::RgbaImage, Exception> {
+        Err(exception!("rendering a window to an image is not supported on this platform"))
     }
     fn schedule_frame(&self) {}
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
@@ -351,21 +355,21 @@ pub trait PlatformDispatcher: Send + Sync {
 
 pub trait PlatformTextSystem: Send + Sync {
     /// Get the font ID for a font descriptor.
-    fn font_id(&self, descriptor: &Font) -> Result<FontId>;
+    fn font_id(&self, descriptor: &Font) -> Result<FontId, Exception>;
     /// Get metrics for a font.
     fn font_metrics(&self, font_id: FontId) -> FontMetrics;
     /// Get the advance width for a glyph.
-    fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>>;
+    fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>, Exception>;
     /// Get the glyph ID for a character.
     fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId>;
     /// Get raster bounds for a glyph.
-    fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>>;
+    fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>, Exception>;
     /// Rasterize a glyph.
     fn rasterize_glyph(
         &self,
         params: &RenderGlyphParams,
         raster_bounds: Bounds<DevicePixels>,
-    ) -> Result<(Size<DevicePixels>, Vec<u8>)>;
+    ) -> Result<(Size<DevicePixels>, Vec<u8>), Exception>;
     /// Layout a line of text with the given font runs.
     fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout;
     /// Returns the dilation level to use for a glyph painted in the given color.
@@ -421,14 +425,19 @@ pub trait PlatformAtlas {
     fn get_or_insert_with<'a>(
         &self,
         key: AtlasKey,
-        build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
-    ) -> Result<Option<AtlasTile>>;
+        build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>, Exception>,
+    ) -> Result<Option<AtlasTile>, Exception>;
     fn remove(&self, key: &AtlasKey);
 }
 
 /// Allocates and releases sprite atlas tiles for a platform.
 pub trait AtlasBackend {
-    fn insert(&mut self, kind: AtlasTextureKind, size: Size<DevicePixels>, bytes: &[u8]) -> Result<AtlasTile>;
+    fn insert(
+        &mut self,
+        kind: AtlasTextureKind,
+        size: Size<DevicePixels>,
+        bytes: &[u8],
+    ) -> Result<AtlasTile, Exception>;
 
     fn remove(&mut self, tile: AtlasTile);
 }
@@ -455,8 +464,8 @@ impl<Backend: AtlasBackend> AtlasState<Backend> {
     pub fn get_or_insert_with<'a>(
         &mut self,
         key: AtlasKey,
-        build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
-    ) -> Result<Option<AtlasTile>> {
+        build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>, Exception>,
+    ) -> Result<Option<AtlasTile>, Exception> {
         match self.tiles_by_key.entry(key) {
             Entry::Occupied(entry) => Ok(Some(*entry.get())),
             Entry::Vacant(entry) => {
@@ -1302,15 +1311,18 @@ pub struct Image {
     pub id: u64,
 }
 
-pub(crate) fn decode_static_image(bytes: &[u8], format: image::ImageFormat) -> Result<SmallVec<[Frame; 1]>> {
-    let decoder =
-        image::ImageReader::with_format(Cursor::new(bytes), format).into_decoder().context("creating image decoder")?;
+pub(crate) fn decode_static_image(bytes: &[u8], format: image::ImageFormat) -> Result<SmallVec<[Frame; 1]>, Exception> {
+    let decoder = image::ImageReader::with_format(Cursor::new(bytes), format)
+        .into_decoder()
+        .map_err(|error| exception!(format!("could not create {format:?} decoder"), source = error))?;
     decode_static_image_from_decoder(decoder)
 }
 
-fn decode_static_image_from_decoder(mut decoder: impl image::ImageDecoder) -> Result<SmallVec<[Frame; 1]>> {
-    let orientation = decoder.orientation().context("reading decoder's orientation")?;
-    let mut image = DynamicImage::from_decoder(decoder).context("decoding image")?;
+fn decode_static_image_from_decoder(mut decoder: impl image::ImageDecoder) -> Result<SmallVec<[Frame; 1]>, Exception> {
+    let orientation =
+        decoder.orientation().map_err(|error| exception!("could not read image orientation", source = error))?;
+    let mut image =
+        DynamicImage::from_decoder(decoder).map_err(|error| exception!("could not decode image", source = error))?;
     image.apply_orientation(orientation);
 
     let mut data = image.into_rgba8();
@@ -1324,7 +1336,7 @@ fn decode_static_image_from_decoder(mut decoder: impl image::ImageDecoder) -> Re
 fn decode_animated_frames<'a>(
     decoder: impl image::AnimationDecoder<'a>,
     format_name: &str,
-) -> Result<SmallVec<[Frame; 1]>> {
+) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let mut frames = SmallVec::new();
 
     for frame in decoder.into_frames() {
@@ -1337,25 +1349,27 @@ fn decode_animated_frames<'a>(
                 frames.push(frame);
             }
             Err(err) => {
-                log::debug!("Skipping {format_name} frame due to decode error: {err}");
+                log::debug!("Skipping {format_name} frame due to decode error: {err:#}");
             }
         }
     }
 
     if frames.is_empty() {
-        anyhow::bail!("{format_name} could not be decoded: all frames failed");
+        return Err(exception!(format!("{format_name} could not be decoded: all frames failed")));
     }
 
     Ok(frames)
 }
 
-pub(crate) fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>> {
-    let decoder = GifDecoder::new(Cursor::new(bytes))?;
+pub(crate) fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
+    let decoder = GifDecoder::new(Cursor::new(bytes))
+        .map_err(|error| exception!("could not create GIF decoder", source = error))?;
     decode_animated_frames(decoder, "GIF")
 }
 
-pub(crate) fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>> {
-    let mut decoder = WebPDecoder::new(Cursor::new(bytes))?;
+pub(crate) fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
+    let mut decoder = WebPDecoder::new(Cursor::new(bytes))
+        .map_err(|error| exception!("could not create WebP decoder", source = error))?;
 
     if decoder.has_animation() {
         decoder.set_background_color(Rgba([0, 0, 0, 0])).ok();
@@ -1404,14 +1418,16 @@ impl Image {
     }
 
     /// Convert the clipboard image to an `ImageData` object.
-    pub(crate) fn to_image_data(&self, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage>> {
+    pub(crate) fn to_image_data(&self, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage>, Exception> {
         let frames = match self.format {
             ImageFormat::Gif => decode_gif_image(&self.bytes)?,
             ImageFormat::Png => decode_static_image(&self.bytes, image::ImageFormat::Png)?,
             ImageFormat::Jpeg => decode_static_image(&self.bytes, image::ImageFormat::Jpeg)?,
             ImageFormat::Webp => decode_webp_image(&self.bytes)?,
             ImageFormat::Svg => {
-                return svg_renderer.render_single_frame(&self.bytes, 1.0).map_err(Into::into);
+                return svg_renderer
+                    .render_single_frame(&self.bytes, 1.0)
+                    .map_err(|error| exception!("could not render SVG", source = error));
             }
         };
 
@@ -1478,6 +1494,7 @@ mod tests {
     use crate::ImageFormat;
     use crate::SvgRenderer;
     use crate::decode_gif_image;
+    use crate::decode_static_image;
     use crate::decode_webp_image;
     use crate::size;
 
@@ -1546,11 +1563,20 @@ mod tests {
 
     #[test]
     fn decode_webp_image_rejects_garbage() {
-        assert!(decode_webp_image(b"not a webp").is_err());
+        let Err(error) = decode_webp_image(b"not a webp") else { panic!("garbage decoded") };
+        assert_eq!(error.message, "could not create WebP decoder");
     }
 
     #[test]
     fn decode_gif_image_rejects_garbage() {
-        assert!(decode_gif_image(b"not a gif").is_err());
+        let Err(error) = decode_gif_image(b"not a gif") else { panic!("garbage decoded") };
+        assert_eq!(error.message, "could not create GIF decoder");
+        assert!(error.source.is_some());
+    }
+
+    #[test]
+    fn decode_static_image_rejects_garbage() {
+        let Err(error) = decode_static_image(b"not a png", image::ImageFormat::Png) else { panic!("garbage decoded") };
+        assert_eq!(error.message, "could not create Png decoder");
     }
 }

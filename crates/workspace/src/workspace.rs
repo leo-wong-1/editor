@@ -2,6 +2,8 @@ use std::mem;
 use std::sync::atomic::Ordering;
 
 use actions::menu;
+use exception::Exception;
+use exception::exception;
 use ui::font;
 
 use crate::mode::Editor;
@@ -45,8 +47,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use dock::Dock;
 use dock::DockPosition;
 pub use dock::Panel;
@@ -235,7 +235,12 @@ fn window_title(project_name: &str, file_name: Option<&str>) -> String {
 }
 
 pub trait TerminalProvider {
-    fn spawn(&self, task: SpawnInTerminal, window: &mut Window, cx: &mut App) -> Task<Option<Result<ExitStatus>>>;
+    fn spawn(
+        &self,
+        task: SpawnInTerminal,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Task<Option<Result<ExitStatus, Exception>>>;
 }
 
 /// Opens a file or directory.
@@ -826,7 +831,7 @@ pub struct Workspace {
     last_serialized_state: Option<String>,
     scheduled_tasks: Vec<Task<()>>,
     removing: bool,
-    panels_task: Option<Task<Result<()>>>,
+    panels_task: Option<Task<Result<(), Exception>>>,
     active_worktree_creation: ActiveWorktreeCreation,
     deferred_save_items: Vec<Box<dyn WeakItemHandle>>,
     persisted_recent_navigation_history: Vec<PathBuf>,
@@ -1076,7 +1081,7 @@ impl Workspace {
         init: Option<Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) + Send>>,
         open_mode: OpenMode,
         cx: &mut App,
-    ) -> Task<Result<OpenResult>> {
+    ) -> Task<Result<OpenResult, Exception>> {
         let fs = fs::Fs::global(cx);
         let project_handle = Project::local(LanguageRegistry::global(cx), Arc::clone(&fs), cx);
 
@@ -1264,11 +1269,11 @@ impl Workspace {
         true
     }
 
-    pub fn set_panels_task(&mut self, task: Task<Result<()>>) {
+    pub fn set_panels_task(&mut self, task: Task<Result<(), Exception>>) {
         self.panels_task = Some(task);
     }
 
-    pub const fn take_panels_task(&mut self) -> Option<Task<Result<()>>> {
+    pub const fn take_panels_task(&mut self) -> Option<Task<Result<(), Exception>>> {
         self.panels_task.take()
     }
 
@@ -1362,7 +1367,7 @@ impl Workspace {
         close_intent: CloseIntent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<bool>> {
+    ) -> Task<Result<bool, Exception>> {
         cx.spawn_in(window, async move |this, cx| {
             let running_items = this.update(cx, |this, cx| this.terminals_with_running_process(cx))?;
             if !pane::confirm_close_running_items(&running_items, cx).await? {
@@ -1464,7 +1469,7 @@ impl Workspace {
 
     /// Saves every dirty item that already has a file, without prompting for
     /// a path for untitled ones. Resolves to false if a save was cancelled.
-    pub fn save_dirty_files(&self, window: &Window, cx: &Context<Self>) -> Task<Result<bool>> {
+    pub fn save_dirty_files(&self, window: &Window, cx: &Context<Self>) -> Task<Result<bool, Exception>> {
         let dirty_items = self
             .panes
             .iter()
@@ -1491,7 +1496,7 @@ impl Workspace {
         mut save_intent: SaveIntent,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<bool>> {
+    ) -> Task<Result<bool, Exception>> {
         let dirty_items = self
             .panes
             .iter()
@@ -1579,7 +1584,7 @@ impl Workspace {
         })
     }
 
-    fn save_active_item(&self, save_intent: SaveIntent, window: &Window, cx: &App) -> Task<Result<()>> {
+    fn save_active_item(&self, save_intent: SaveIntent, window: &Window, cx: &App) -> Task<Result<(), Exception>> {
         let project = self.project.clone();
         let pane = self.active_pane().clone();
         let item = pane.read(cx).active_item();
@@ -1681,7 +1686,7 @@ impl Workspace {
         save_intent: SaveIntent,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         let current_pane = self.active_pane();
 
         let mut tasks = Vec::new();
@@ -2433,9 +2438,9 @@ impl Workspace {
             let result = async {
                 if !prepare_window_to_close(window_handle, CloseIntent::CloseWindow, cx)
                     .await
-                    .context("preparing the window to close")?
+                    .map_err(|error| exception!("preparing the window to close", source = error))?
                 {
-                    return anyhow::Ok(());
+                    return Ok::<_, Exception>(());
                 }
 
                 flush_windows_serialization(&[window_handle], cx).await;
@@ -2444,9 +2449,9 @@ impl Workspace {
                     .update(cx, |_, window, _cx| {
                         window.remove_window();
                     })
-                    .context("removing the closed window")?;
+                    .map_err(|error| exception!("removing the closed window", source = error))?;
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {
@@ -2747,7 +2752,7 @@ pub(crate) async fn prepare_window_to_close(
     window: WindowHandle<Workspace>,
     close_intent: CloseIntent,
     cx: &mut AsyncApp,
-) -> Result<bool> {
+) -> Result<bool, Exception> {
     let prepared = match window.update(cx, |workspace, window, cx| {
         if close_intent == CloseIntent::Quit {
             window.activate_window();
@@ -2760,7 +2765,9 @@ pub(crate) async fn prepare_window_to_close(
             return Ok(true);
         }
     };
-    let prepared = prepared.await.with_context(|| format!("preparing window {:?} to close", window.window_id()));
+    let prepared = prepared
+        .await
+        .map_err(|error| exception!(format!("preparing window {:?} to close", window.window_id()), source = error));
 
     if !matches!(prepared, Ok(true))
         && let Err(error) = window.update(cx, |workspace, _, _| {

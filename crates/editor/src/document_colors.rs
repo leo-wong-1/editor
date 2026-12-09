@@ -178,7 +178,7 @@ impl Editor {
                         }
                     }
                 }
-                Err(e) => log::error!("Failed to retrieve document colors: {e}"),
+                Err(e) => log::error!("Failed to retrieve document colors: {e:#}"),
             }
 
             editor

@@ -2,9 +2,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::vec;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use gpui::AppContext as _;
 use gpui::AsyncApp;
 use gpui::Context;
@@ -55,7 +54,7 @@ impl LocalLspStore {
         _: Arc<CachedLspAdapter>,
         language_server: Arc<LanguageServer>,
         cx: &mut AsyncApp,
-    ) -> Result<Option<Transaction>> {
+    ) -> Result<Option<Transaction>, Exception> {
         let edits = this
             .update(cx, |this, cx| {
                 this.local.edits_from_lsp(&buffer_to_edit, edits, language_server.server_id(), None, cx)
@@ -89,7 +88,7 @@ impl LocalLspStore {
         server_id: LanguageServerId,
         version: Option<i32>,
         cx: &Context<LspStore>,
-    ) -> Task<Result<Vec<(Range<Anchor>, Arc<str>)>>> {
+    ) -> Task<Result<Vec<(Range<Anchor>, Arc<str>)>, Exception>> {
         let snapshot = self.buffer_snapshot_for_lsp_version(buffer, server_id, version, cx);
         cx.background_spawn(async move {
             let snapshot = snapshot?;
@@ -160,7 +159,7 @@ impl LocalLspStore {
         push_to_history: bool,
         language_server: Arc<LanguageServer>,
         cx: &mut AsyncApp,
-    ) -> Result<ProjectTransaction> {
+    ) -> Result<ProjectTransaction, Exception> {
         let fs = this.read_with(cx, |this, _| Arc::clone(&this.local.fs));
 
         let mut operations = Vec::new();
@@ -184,7 +183,7 @@ impl LocalLspStore {
         for operation in operations {
             match operation {
                 lsp_types::DocumentChangeOperation::Op(lsp_types::ResourceOp::Create(op)) => {
-                    let abs_path = op.uri.to_file_path().map_err(|()| anyhow!("can't convert URI to path"))?;
+                    let abs_path = op.uri.to_file_path().map_err(|()| exception!("can't convert URI to path"))?;
 
                     if let Some(parent_path) = abs_path.parent() {
                         fs.create_dir(parent_path).await?;
@@ -205,9 +204,9 @@ impl LocalLspStore {
 
                 lsp_types::DocumentChangeOperation::Op(lsp_types::ResourceOp::Rename(op)) => {
                     let source_abs_path =
-                        op.old_uri.to_file_path().map_err(|()| anyhow!("can't convert URI to path"))?;
+                        op.old_uri.to_file_path().map_err(|()| exception!("can't convert URI to path"))?;
                     let target_abs_path =
-                        op.new_uri.to_file_path().map_err(|()| anyhow!("can't convert URI to path"))?;
+                        op.new_uri.to_file_path().map_err(|()| exception!("can't convert URI to path"))?;
 
                     // A rename-symbol file rename edits only the in-memory buffer; save it first or fs.rename moves
                     // stale disk content and the files' contents swap.
@@ -256,7 +255,7 @@ impl LocalLspStore {
                 }
 
                 lsp_types::DocumentChangeOperation::Op(lsp_types::ResourceOp::Delete(op)) => {
-                    let abs_path = op.uri.to_file_path().map_err(|()| anyhow!("can't convert URI to path"))?;
+                    let abs_path = op.uri.to_file_path().map_err(|()| exception!("can't convert URI to path"))?;
                     let options = op.options.map_or_default(|options| fs::RemoveOptions {
                         recursive: options.recursive.unwrap_or(false),
                         ignore_if_not_exists: options.ignore_if_not_exists.unwrap_or(false),
@@ -386,11 +385,11 @@ impl LocalLspStore {
         params: lsp_types::ApplyWorkspaceEditParams,
         server_id: LanguageServerId,
         cx: &mut AsyncApp,
-    ) -> Result<lsp_types::ApplyWorkspaceEditResponse> {
-        let this = this.upgrade().context("project project closed")?;
+    ) -> Result<lsp_types::ApplyWorkspaceEditResponse, Exception> {
+        let this = this.upgrade().ok_or_else(|| exception!("project project closed"))?;
         let language_server = this
             .read_with(cx, |this, _| this.language_server_for_id(server_id))
-            .context("language server not found")?;
+            .ok_or_else(|| exception!("language server not found"))?;
         let transaction =
             match Self::deserialize_workspace_edit(this.clone(), params.edit, true, Arc::clone(&language_server), cx)
                 .await

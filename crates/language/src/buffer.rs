@@ -18,8 +18,8 @@ use std::sync::Arc;
 use std::time::Instant;
 use std::vec;
 
-use anyhow::Result;
 pub use bracket_ranges::BracketMatch;
+use exception::Exception;
 use file_content::decode_text;
 use fs::MTime;
 use futures::channel::oneshot;
@@ -107,7 +107,7 @@ pub struct Buffer {
     preview_version: clock::Global,
     transaction_depth: usize,
     was_dirty_before_starting_transaction: Option<bool>,
-    reload_task: Option<Task<Result<()>>>,
+    reload_task: Option<Task<Result<(), Exception>>>,
     language: Option<Arc<Language>>,
     autoindent_requests: Vec<AutoindentRequest>,
     language_registry: Option<Arc<LanguageRegistry>>,

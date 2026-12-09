@@ -12,11 +12,11 @@ doctest = false
 path = "src/gpui_macos.rs"
 
 [dependencies]
-anyhow.workspace = true
 async-task.workspace = true
 block2 = "0.6"
 dispatch2 = { workspace = true, features = ["block2", "objc2"] }
 etagere.workspace = true
+exception.workspace = true
 futures.workspace = true
 gpui.workspace = true
 image.workspace = true

@@ -8,7 +8,7 @@ doctest = false
 path = "src/language.rs"
 
 [dependencies]
-anyhow.workspace = true
+exception.workspace = true
 async_macos.workspace = true
 async-trait.workspace = true
 clock.workspace = true

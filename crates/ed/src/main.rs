@@ -3,6 +3,8 @@ use std::panic;
 use std::thread;
 
 use ed::control_server;
+use exception::Exception;
+use exception::exception;
 use search::buffer_search;
 use shell::shell_env;
 mod ed;
@@ -17,7 +19,6 @@ use std::process;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use anyhow::Result;
 use clap::Parser;
 use ed::initialize_keymap;
 use ed::initialize_workspace;
@@ -96,17 +97,17 @@ fn files_not_created_on_launch(errors: FxHashMap<io::ErrorKind, Vec<&Path>>) {
                 log::error!("{error:#}");
             }
         } else {
-            fail_to_open_window(&anyhow::anyhow!("{message}: {error_details}"), cx);
+            fail_to_open_window(&exception!(format!("{message}: {error_details}")), cx);
         }
     });
 }
 
-fn fail_to_open_window_async(e: &anyhow::Error, cx: &AsyncApp) {
+fn fail_to_open_window_async(e: &Exception, cx: &AsyncApp) {
     cx.update(|cx| fail_to_open_window(e, cx));
 }
 
 #[expect(clippy::print_stderr, reason = "fatal startup error, the log may not be visible")]
-fn fail_to_open_window(e: &anyhow::Error, _cx: &mut App) {
+fn fail_to_open_window(e: &Exception, _cx: &mut App) {
     log::error!("Failed to open window: {e:#}");
     eprintln!("ed failed to open a window: {e:#}.");
     process::exit(1);
@@ -160,11 +161,9 @@ fn main() {
     let failed_single_instance_check = if cfg!(debug_assertions) {
         false
     } else {
-        {
-            use ed::mac_only_instance::IsOnlyInstance;
-            use ed::mac_only_instance::ensure_only_instance;
-            ensure_only_instance() != IsOnlyInstance::Yes
-        }
+        use ed::mac_only_instance::IsOnlyInstance;
+        use ed::mac_only_instance::ensure_only_instance;
+        ensure_only_instance() != IsOnlyInstance::Yes
     };
     if failed_single_instance_check {
         println!("ed is already running");
@@ -334,7 +333,7 @@ fn handle_open_request(request: OpenRequest, cx: &App) {
                 log::error!("Error opening path: {err:#}");
             }
         }
-        anyhow::Ok(())
+        Ok::<_, Exception>(())
     });
     cx.spawn(async move |cx| {
         if let Err(err) = task.await {
@@ -344,7 +343,7 @@ fn handle_open_request(request: OpenRequest, cx: &App) {
     .detach();
 }
 
-pub(crate) async fn restore_or_create_workspace(cx: &mut AsyncApp) -> Result<()> {
+pub(crate) async fn restore_or_create_workspace(cx: &mut AsyncApp) -> Result<(), Exception> {
     if let Some(session_workspaces) = restorable_workspaces(cx).await {
         let mut error_count = 0;
         for session_workspace in session_workspaces {
@@ -489,7 +488,7 @@ fn prevent_root_execution() {
 }
 
 /// Call during startup, before spawning children that will inherit the limit.
-fn increase_open_file_limit() -> Result<()> {
+fn increase_open_file_limit() -> Result<(), Exception> {
     fn get() -> io::Result<libc::rlimit> {
         let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } {
@@ -506,9 +505,8 @@ fn increase_open_file_limit() -> Result<()> {
         }
     }
 
-    use anyhow::Context as _;
-
-    let libc::rlimit { rlim_cur: soft_limit, rlim_max: hard_limit } = get().context("getrlimit(RLIMIT_NOFILE)")?;
+    let libc::rlimit { rlim_cur: soft_limit, rlim_max: hard_limit } =
+        get().map_err(|error| exception!("getrlimit(RLIMIT_NOFILE)", source = error))?;
     // These are startup targets, not OS ceilings. Preserve higher inherited limits.
     let mut requested_limit = hard_limit.min(10_240);
 
@@ -520,7 +518,7 @@ fn increase_open_file_limit() -> Result<()> {
 
         // Some systems enforce a ceiling below the reported hard limit.
         if error.raw_os_error() != Some(libc::EINVAL) || requested_limit == soft_limit + 1 {
-            return Err(error).context("setrlimit(RLIMIT_NOFILE)");
+            return Err(error).map_err(|error| exception!("setrlimit(RLIMIT_NOFILE)", source = error));
         }
         requested_limit = soft_limit + (requested_limit - soft_limit) / 2;
     }

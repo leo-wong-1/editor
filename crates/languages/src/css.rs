@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_trait::async_trait;
+use exception::Exception;
 use gpui::AsyncApp;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
@@ -40,7 +40,7 @@ impl LspAdapter for CssLspAdapter {
         self: Arc<Self>,
         _: &Arc<LspAdapterDelegate>,
         _: &mut AsyncApp,
-    ) -> Result<Option<serde_json::Value>> {
+    ) -> Result<Option<serde_json::Value>, Exception> {
         Ok(Some(json!({
             "provideFormatter": true
         })))
@@ -51,7 +51,7 @@ impl LspAdapter for CssLspAdapter {
         _: &Arc<LspAdapterDelegate>,
         _: Option<Uri>,
         _: &mut AsyncApp,
-    ) -> Result<serde_json::Value> {
+    ) -> Result<serde_json::Value, Exception> {
         Ok(json!({
             "css": {
                 "lint": {}

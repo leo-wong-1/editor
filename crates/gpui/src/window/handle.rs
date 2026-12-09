@@ -9,8 +9,8 @@ use std::marker::PhantomData;
 use std::ops::Deref;
 use std::ops::DerefMut;
 
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 
 use super::Window;
 // lint: expect(module_cycle)
@@ -83,7 +83,11 @@ impl<V: 'static + Render> WindowHandle<V> {
     }
 
     /// Fails if the window has been closed or the root view's type does not match.
-    pub fn update<C, R>(&self, cx: &mut C, update: impl FnOnce(&mut V, &mut Window, &mut Context<V>) -> R) -> Result<R>
+    pub fn update<C, R>(
+        &self,
+        cx: &mut C,
+        update: impl FnOnce(&mut V, &mut Window, &mut Context<V>) -> R,
+    ) -> Result<R, Exception>
     where
         C: AppContext,
     {
@@ -91,14 +95,14 @@ impl<V: 'static + Render> WindowHandle<V> {
             #[expect(clippy::map_err_ignore, reason = "the error is the unmatched view itself")]
             let view =
                 // lint: expect(module_cycle)
-                root_view.downcast::<V>().map_err(|_| anyhow!("the type of the window's root view has changed"))?;
+                root_view.downcast::<V>().map_err(|_| exception!("the type of the window's root view has changed"))?;
 
             Ok(view.update(cx, |view, cx| update(view, window, cx)))
         })?
     }
 
     /// Fails if the window is closed or the root view's type does not match `V`.
-    pub fn entity<C>(&self, cx: &C) -> Result<Entity<V>>
+    pub fn entity<C>(&self, cx: &C) -> Result<Entity<V>, Exception>
     where
         C: AppContext,
     {
@@ -160,8 +164,12 @@ impl AnyWindowHandle {
     }
 
     /// Fails if the window has been closed.
-    // lint: expect(module_cycle)
-    pub fn update<C, R>(self, cx: &mut C, update: impl FnOnce(AnyView, &mut Window, &mut App) -> R) -> Result<R>
+    pub fn update<C, R>(
+        self,
+        cx: &mut C,
+        // lint: expect(module_cycle)
+        update: impl FnOnce(AnyView, &mut Window, &mut App) -> R,
+    ) -> Result<R, Exception>
     where
         C: AppContext,
     {

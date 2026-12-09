@@ -2,6 +2,8 @@ use std::hash::Hash;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
+use exception::Exception;
+use exception::exception;
 use image::Frame;
 use resvg::tiny_skia::Pixmap;
 use resvg::tiny_skia::Transform;
@@ -20,7 +22,6 @@ use usvg::fontdb::Weight;
 use crate::DevicePixels;
 use crate::IsZero as _;
 use crate::RenderImage;
-use crate::Result;
 use crate::SharedString;
 use crate::Size;
 use crate::swap_rgba_pa_to_bgra;
@@ -216,8 +217,10 @@ impl SvgRenderer {
         &self,
         params: &RenderSvgParams,
         bytes: &[u8],
-    ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
-        anyhow::ensure!(!params.size.is_zero(), "can't render at a zero size");
+    ) -> Result<(Size<DevicePixels>, Vec<u8>), Exception> {
+        if !(!params.size.is_zero()) {
+            return Err(exception!("can't render at a zero size"));
+        }
         let pixmap = self.render_pixmap(bytes, SvgSize::Size(params.size))?;
 
         // Convert the pixmap's pixels into an alpha mask.

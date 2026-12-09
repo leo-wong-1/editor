@@ -10,6 +10,7 @@ use ::git::status::FileStatus;
 use buffer_diff::BufferDiff;
 use buffer_diff::DiffHunkStatus;
 use buffer_diff::DiffHunkStatusKind;
+use exception::Exception;
 use gpui::FluentBuilder as _;
 use gpui::InteractiveElement as _;
 use gpui::ParentElement as _;
@@ -69,7 +70,6 @@ use super::Point;
 use super::Project;
 use super::Range;
 use super::RangeExt as _;
-use super::Result;
 use super::SelectionEffects;
 use super::Task;
 use super::ToggleAllDiffHunks;
@@ -497,7 +497,7 @@ impl Editor {
         let ranges: Vec<_> = self.selections.disjoint_anchors().iter().map(Selection::range).collect();
         let task = self.save_buffers_for_ranges_if_needed(&ranges, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let result: Result<()> = async {
+            let result: Result<(), Exception> = async {
                 task.await?;
                 this.update_in(cx, |this, window, cx| {
                     let snapshot = this.buffer.read(cx).snapshot(cx);
@@ -705,7 +705,7 @@ impl Editor {
     ) {
         let task = self.save_buffers_for_ranges_if_needed(&ranges, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let result: Result<()> = async {
+            let result: Result<(), Exception> = async {
                 task.await?;
                 this.update_in(cx, |this, window, cx| {
                     let snapshot = this.buffer.read(cx).snapshot(cx);
@@ -767,7 +767,7 @@ impl Editor {
         &self,
         ranges: &[Range<Anchor>],
         cx: &mut Context<Editor>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let multibuffer = self.buffer.read(cx);
         let snapshot = multibuffer.read(cx);
         let buffer_ids: FxHashSet<_> =

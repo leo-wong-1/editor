@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use exception::Exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::App;
@@ -54,7 +54,7 @@ impl Project {
         &mut self,
         task: SpawnInTerminal,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Terminal>>> {
+    ) -> Task<Result<Entity<Terminal>, Exception>> {
         let path: Option<Arc<Path>> = if let Some(cwd) = &task.cwd {
             let cwd = cwd.to_string_lossy();
             let tilde_substituted = path::expand_tilde(&cwd);
@@ -89,7 +89,7 @@ impl Project {
                     } else {
                         Shell::System
                     };
-                    anyhow::Ok(TerminalBuilder::new(
+                    Ok::<_, Exception>(TerminalBuilder::new(
                         path.map(|path| path.to_path_buf()),
                         terminal_mode,
                         shell,
@@ -128,7 +128,7 @@ impl Project {
         &mut self,
         cwd: Option<PathBuf>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Terminal>>> {
+    ) -> Task<Result<Entity<Terminal>, Exception>> {
         let path: Option<Arc<Path>> = cwd.map(|p| Arc::from(&*p));
 
         let settings = TerminalSettings::get().clone();
@@ -146,7 +146,7 @@ impl Project {
             let builder = project
                 .update(cx, move |_, cx| {
                     let (shell, env) = (settings.shell, env);
-                    anyhow::Ok(TerminalBuilder::new(
+                    Ok::<_, Exception>(TerminalBuilder::new(
                         path.map(|path| path.to_path_buf()),
                         TerminalMode::interactive(),
                         shell,
@@ -186,7 +186,7 @@ impl Project {
         terminal: &Entity<Terminal>,
         cx: &mut Context<'_, Project>,
         cwd: Option<PathBuf>,
-    ) -> Task<Result<Entity<Terminal>>> {
+    ) -> Task<Result<Entity<Terminal>, Exception>> {
         // We cannot clone the task's terminal, as it will effectively re-spawn the task, which might not be desirable.
         // For now, create a new shell instead.
         if terminal.read(cx).task().is_some() {

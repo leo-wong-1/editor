@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use futures::FutureExt as _;
 use gpui::App;
 use gpui::AppContext as _;
@@ -91,7 +91,12 @@ impl Editor {
         head
     }
 
-    pub(crate) fn rename(&self, _: &Rename, window: &Window, cx: &mut Context<Self>) -> Option<Task<Result<()>>> {
+    pub(crate) fn rename(
+        &self,
+        _: &Rename,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<(), Exception>>> {
         use text::ToOffset as _;
 
         // The inline box is a fold, and a split diff's display map takes none.
@@ -276,7 +281,7 @@ impl Editor {
         _: &ConfirmRename,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -386,7 +391,12 @@ impl Editor {
             .any(|buffer| project.supports_range_formatting(&buffer, cx))
     }
 
-    pub(super) fn format(&self, _: &Format, window: &Window, cx: &mut Context<Self>) -> Option<Task<Result<()>>> {
+    pub(super) fn format(
+        &self,
+        _: &Format,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -401,7 +411,7 @@ impl Editor {
         _: &FormatSelections,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -425,7 +435,7 @@ impl Editor {
         target: FormatTarget,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if self.read_only(cx) {
             return Task::ready(Ok(()));
         }
@@ -517,7 +527,7 @@ impl Editor {
         _: &OrganizeImports,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -532,7 +542,7 @@ impl Editor {
         kind: CodeActionKind,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let buffer = self.buffer.clone();
         let buffers = buffer.read(cx).all_buffers();
         let mut timeout = cx.background_executor().timer(CODE_ACTION_TIMEOUT).fuse();

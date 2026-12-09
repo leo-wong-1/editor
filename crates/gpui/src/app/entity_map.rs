@@ -18,8 +18,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::SeqCst;
 use std::thread::panicking;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use parking_lot::RwLock;
 use parking_lot::RwLockUpgradableReadGuard;
 use rustc_hash::FxHashSet;
@@ -671,11 +671,11 @@ impl<T: 'static> WeakEntity<T> {
     /// Returns an error if the entity has been released.
     #[inline(always)]
     // lint: expect(module_cycle) an entity is updated through its context
-    pub fn update<C, R>(&self, cx: &mut C, update: impl FnOnce(&mut T, &mut Context<T>) -> R) -> Result<R>
+    pub fn update<C, R>(&self, cx: &mut C, update: impl FnOnce(&mut T, &mut Context<T>) -> R) -> Result<R, Exception>
     where
         C: AppContext,
     {
-        let entity = self.upgrade().context("entity released")?;
+        let entity = self.upgrade().ok_or_else(|| exception!("entity released"))?;
         Ok(cx.update_entity(&entity, update))
     }
 
@@ -686,22 +686,22 @@ impl<T: 'static> WeakEntity<T> {
         cx: &mut C,
         // lint: expect(module_cycle) an entity is updated through its context
         update: impl FnOnce(&mut T, &mut Window, &mut Context<T>) -> R,
-    ) -> Result<R>
+    ) -> Result<R, Exception>
     where
         C: AppContext,
     {
-        let entity = self.upgrade().context("entity released")?;
+        let entity = self.upgrade().ok_or_else(|| exception!("entity released"))?;
         cx.with_window(entity.entity_id(), |window, app| entity.update(app, |entity, cx| update(entity, window, cx)))
-            .context("entity has no current window")
+            .ok_or_else(|| exception!("entity has no current window"))
     }
 
     /// Returns an error if the entity has been released.
     #[inline(always)]
-    pub fn read_with<C, R>(&self, cx: &C, read: impl FnOnce(&T, &App) -> R) -> Result<R>
+    pub fn read_with<C, R>(&self, cx: &C, read: impl FnOnce(&T, &App) -> R) -> Result<R, Exception>
     where
         C: AppContext,
     {
-        let entity = self.upgrade().context("entity released")?;
+        let entity = self.upgrade().ok_or_else(|| exception!("entity released"))?;
         Ok(cx.read_entity(&entity, read))
     }
 

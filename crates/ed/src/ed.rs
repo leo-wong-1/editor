@@ -1,5 +1,7 @@
 use actions::menu;
 use diagnostics::items::DiagnosticIndicator;
+use exception::Exception;
+use exception::exception;
 use go_to_line::cursor_position::CursorPosition;
 use search::search_status_button::SearchButton;
 use ui::font;
@@ -18,7 +20,6 @@ use std::sync::Arc;
 
 use actions::About;
 use actions::Quit;
-use anyhow::Context as _;
 use app_menus::app_menus;
 use editor::Editor;
 use git_ui::branch_diff::BranchDiffToolbar;
@@ -208,14 +209,14 @@ pub(crate) fn initialize_workspace(workspace_actions: &mut WorkspaceActions, cx:
     .detach();
 }
 
-fn initialize_panels(window: &Window, cx: &Context<Workspace>) -> Task<anyhow::Result<()>> {
+fn initialize_panels(window: &Window, cx: &Context<Workspace>) -> Task<Result<(), Exception>> {
     cx.spawn_in(window, async move |workspace_handle, cx| {
         fn add_panel(
-            panel: anyhow::Result<Entity<impl workspace::Panel>>,
+            panel: Result<Entity<impl workspace::Panel>, Exception>,
             workspace_handle: &WeakEntity<Workspace>,
             cx: &mut gpui::AsyncWindowContext,
         ) {
-            match panel.context("failed to load panel") {
+            match panel.map_err(|error| exception!("failed to load panel", source = error)) {
                 Ok(panel) => {
                     if let Err(error) = workspace_handle.update_in(cx, |workspace, window, cx| {
                         workspace.add_panel(panel, window, cx);
@@ -240,7 +241,7 @@ fn initialize_panels(window: &Window, cx: &Context<Workspace>) -> Task<anyhow::R
             workspace.finish_dock_restoration(cx);
         })?;
 
-        anyhow::Ok(())
+        Ok::<_, Exception>(())
     })
 }
 
@@ -326,7 +327,7 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
                         })?
                         .await?;
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {

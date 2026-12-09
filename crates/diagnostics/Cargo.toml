@@ -8,12 +8,12 @@ doctest = false
 path = "src/diagnostics.rs"
 
 [dependencies]
+exception.workspace = true
 icons.workspace = true
 rope.workspace = true
 sum_tree.workspace = true
 multi_buffer.workspace = true
 async_macos.workspace = true
-anyhow.workspace = true
 editor.workspace = true
 gpui.workspace = true
 language.workspace = true

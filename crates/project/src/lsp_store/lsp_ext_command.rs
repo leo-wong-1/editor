@@ -4,7 +4,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::AsyncApp;
 use gpui::Entity;
@@ -77,7 +78,13 @@ impl LspCommand for ExpandMacro {
         true
     }
 
-    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<ExpandMacroParams> {
+    fn to_lsp(
+        &self,
+        path: &Path,
+        _: &Buffer,
+        _: &Arc<LanguageServer>,
+        _: &App,
+    ) -> Result<ExpandMacroParams, Exception> {
         Ok(ExpandMacroParams {
             text_document: make_text_document_identifier(path)?,
             position: point_to_lsp(self.position),
@@ -91,7 +98,7 @@ impl LspCommand for ExpandMacro {
         _: Entity<Buffer>,
         _: LanguageServerId,
         _: AsyncApp,
-    ) -> Result<ExpandedMacro> {
+    ) -> Result<ExpandedMacro, Exception> {
         Ok(message.unwrap_or_default())
     }
 }
@@ -142,8 +149,9 @@ impl LspCommand for OpenDocs {
         true
     }
 
-    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<OpenDocsParams> {
-        let uri = lsp_types::Uri::from_file_path(path).map_err(|()| anyhow::anyhow!("{path:?} is not a valid URI"))?;
+    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<OpenDocsParams, Exception> {
+        let uri =
+            lsp_types::Uri::from_file_path(path).map_err(|()| exception!(format!("{path:?} is not a valid URI")))?;
         Ok(OpenDocsParams {
             text_document: lsp_types::TextDocumentIdentifier { uri },
             position: point_to_lsp(self.position),
@@ -157,7 +165,7 @@ impl LspCommand for OpenDocs {
         _: Entity<Buffer>,
         _: LanguageServerId,
         _: AsyncApp,
-    ) -> Result<DocsUrls> {
+    ) -> Result<DocsUrls, Exception> {
         Ok(message.unwrap_or_default())
     }
 }
@@ -203,7 +211,7 @@ where
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::TextDocumentPositionParams> {
+    ) -> Result<lsp_types::TextDocumentPositionParams, Exception> {
         make_lsp_text_document_position(path, self.position)
     }
 
@@ -214,7 +222,7 @@ where
         _: Entity<Buffer>,
         _: LanguageServerId,
         _: AsyncApp,
-    ) -> Result<R::Result> {
+    ) -> Result<R::Result, Exception> {
         Ok(message)
     }
 }
@@ -301,7 +309,7 @@ impl LspCommand for RelatedTests {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::TextDocumentPositionParams> {
+    ) -> Result<lsp_types::TextDocumentPositionParams, Exception> {
         make_lsp_text_document_position(path, self.position)
     }
 
@@ -312,7 +320,7 @@ impl LspCommand for RelatedTests {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         mut cx: AsyncApp,
-    ) -> Result<Vec<LocationLink>> {
+    ) -> Result<Vec<LocationLink>, Exception> {
         let mut links = Vec::with_capacity(tests.len());
         for location in tests.into_iter().filter_map(|test| test.runnable.location) {
             // The origin is the test itself, not the queried item.
@@ -448,7 +456,13 @@ impl LspCommand for GetLspRunnables {
         true
     }
 
-    fn to_lsp(&self, path: &Path, buffer: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<RunnablesParams> {
+    fn to_lsp(
+        &self,
+        path: &Path,
+        buffer: &Buffer,
+        _: &Arc<LanguageServer>,
+        _: &App,
+    ) -> Result<RunnablesParams, Exception> {
         let url = file_path_to_lsp_url(path)?;
         Ok(RunnablesParams {
             text_document: lsp_types::TextDocumentIdentifier::new(url),
@@ -463,7 +477,7 @@ impl LspCommand for GetLspRunnables {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         mut cx: AsyncApp,
-    ) -> Result<LspRunnables> {
+    ) -> Result<LspRunnables, Exception> {
         let mut runnables = Vec::with_capacity(lsp_runnables.len());
 
         for runnable in lsp_runnables {

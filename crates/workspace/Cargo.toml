@@ -8,8 +8,8 @@ doctest = false
 path = "src/workspace.rs"
 
 [dependencies]
+exception.workspace = true
 actions.workspace = true
-anyhow.workspace = true
 app_paths.workspace = true
 async_macos.workspace = true
 fs.workspace = true

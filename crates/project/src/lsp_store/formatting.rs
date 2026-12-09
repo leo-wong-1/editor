@@ -7,9 +7,9 @@ use std::time::Duration;
 use std::time::Instant;
 use std::vec;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::command;
+use exception::Exception;
+use exception::exception;
 use futures::AsyncWriteExt as _;
 use gpui::App;
 use gpui::AppContext as _;
@@ -128,11 +128,11 @@ fn extend_formatting_transaction(
     formatting_transaction_id: text::TransactionId,
     cx: &mut AsyncApp,
     operation: impl FnOnce(&mut Buffer, &mut Context<Buffer>),
-) -> Result<()> {
+) -> Result<(), Exception> {
     buffer.handle.update(cx, |buffer, cx| {
         let last_transaction_id = buffer.peek_undo_stack().map(text::HistoryEntry::transaction_id);
         if last_transaction_id != Some(formatting_transaction_id) {
-            anyhow::bail!("Buffer edited while formatting. Aborting")
+            return Err(exception!("Buffer edited while formatting. Aborting"));
         }
         buffer.start_transaction();
         operation(buffer, cx);
@@ -149,7 +149,7 @@ impl LocalLspStore {
         mut buffers: Vec<FormattableBuffer>,
         push_to_history: bool,
         cx: &mut AsyncApp,
-    ) -> Result<ProjectTransaction> {
+    ) -> Result<ProjectTransaction, Exception> {
         // Do not allow multiple concurrent formatting requests for the
         // same buffer.
         lsp_store.update(cx, |this, cx| {
@@ -180,11 +180,11 @@ impl LocalLspStore {
             let formatting_transaction_id = buffer.handle.update(cx, |buffer, cx| {
                 // Keep formatting transactions from grouping with the previous one by the group interval.
                 buffer.finalize_last_transaction();
-                buffer.start_transaction().context("transaction already open")?;
+                buffer.start_transaction().ok_or_else(|| exception!("transaction already open"))?;
                 buffer.end_transaction(cx);
                 let transaction_id = buffer.push_empty_transaction(cx.background_executor().now());
                 buffer.finalize_last_transaction();
-                anyhow::Ok(transaction_id)
+                Ok::<_, Exception>(transaction_id)
             })?;
 
             let result = Self::format_buffer_locally(lsp_store.clone(), buffer, formatting_transaction_id, cx).await;
@@ -221,7 +221,7 @@ impl LocalLspStore {
         buffer: &FormattableBuffer,
         formatting_transaction_id: clock::Lamport,
         cx: &mut AsyncApp,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let (adapters_and_servers, settings, request_timeout) = lsp_store.update(cx, |lsp_store, cx| {
             buffer.handle.update(cx, |buffer, cx| {
                 let adapters_and_servers =
@@ -339,7 +339,7 @@ impl LocalLspStore {
         buffer: &FormattableBuffer,
         formatting_transaction_id: clock::Lamport,
         cx: &mut AsyncApp,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         // Biome formats whole files only; for selections keep just the edits overlapping the selected ranges.
         let byte_ranges = buffer.ranges.as_ref().map(|ranges| {
             buffer.handle.read_with(cx, |buffer, _| {
@@ -382,7 +382,7 @@ impl LocalLspStore {
         settings: &LanguageSettings,
         request_timeout: Duration,
         cx: &mut AsyncApp,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         match formatter {
             Formatter::Auto => {
                 log::error!("Auto resolved above");
@@ -433,7 +433,7 @@ impl LocalLspStore {
                         cx,
                     )
                     .await
-                    .context("Failed to format ranges via language server")?;
+                    .map_err(|error| exception!("Failed to format ranges via language server", source = error))?;
 
                     range_edits.unwrap_or_default()
                 } else {
@@ -447,7 +447,7 @@ impl LocalLspStore {
                         cx,
                     )
                     .await
-                    .context("failed to format via language server")?
+                    .map_err(|error| exception!("failed to format via language server", source = error))?
                 };
 
                 if edits.is_empty() {
@@ -478,11 +478,14 @@ impl LocalLspStore {
                         cx,
                     )
                     .await
-                    .with_context(|| {
-                        format!(
-                            "Failed to resolve code action {:?} with language server {}",
-                            code_action_kind,
-                            language_server.name()
+                    .map_err(|error| {
+                        exception!(
+                            format!(
+                                "Failed to resolve code action {:?} with language server {}",
+                                code_action_kind,
+                                language_server.name()
+                            ),
+                            source = error
                         )
                     });
                     let Ok(actions) = actions_result else {
@@ -662,7 +665,7 @@ impl LocalLspStore {
         edit: lsp_types::WorkspaceEdit,
         describe: &dyn Fn() -> String,
         cx: &mut AsyncApp,
-    ) -> Result<Option<Vec<(Range<Anchor>, Arc<str>)>>> {
+    ) -> Result<Option<Vec<(Range<Anchor>, Arc<str>)>>, Exception> {
         if edit.changes.is_none() && edit.document_changes.is_none() {
             return Ok(None);
         }
@@ -774,7 +777,7 @@ impl LocalLspStore {
         language_server: &Arc<LanguageServer>,
         settings: &LanguageSettings,
         cx: &mut AsyncApp,
-    ) -> Result<Option<Vec<(Range<Anchor>, Arc<str>)>>> {
+    ) -> Result<Option<Vec<(Range<Anchor>, Arc<str>)>>, Exception> {
         let range_formatting_supported = this.read_with(cx, |this, cx| {
             let local = &this.local;
             buffer_supports_lsp_range_formatting(local, buffer_handle.read(cx), adapter, language_server)
@@ -800,7 +803,7 @@ impl LocalLspStore {
                 for range in ranges {
                     lsp_ranges.push(range_to_lsp(range.to_point_utf16(&snapshot))?);
                 }
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })??;
 
             let mut edits = None::<Vec<TextEdit>>;
@@ -889,7 +892,7 @@ impl LocalLspStore {
         language_server: &Arc<LanguageServer>,
         settings: &LanguageSettings,
         cx: &mut AsyncApp,
-    ) -> Result<Vec<(Range<Anchor>, Arc<str>)>> {
+    ) -> Result<Vec<(Range<Anchor>, Arc<str>)>, Exception> {
         let uri = file_path_to_lsp_url(abs_path)?;
         let text_document = lsp_types::TextDocumentIdentifier::new(uri);
 
@@ -977,7 +980,7 @@ impl LocalLspStore {
     }
 
     /// Formats the buffer with Biome, resolved per `biome::resolve_command`.
-    async fn format_via_biome(buffer: &FormattableBuffer, cx: &mut AsyncApp) -> Result<Option<Diff>> {
+    async fn format_via_biome(buffer: &FormattableBuffer, cx: &mut AsyncApp) -> Result<Option<Diff>, Exception> {
         let language = buffer.handle.read_with(cx, |buffer, _| buffer.language().cloned());
         let stdin_file_path = biome::stdin_file_path(buffer.abs_path.as_deref(), language.as_deref());
         let start_dir = buffer.abs_path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
@@ -1007,11 +1010,11 @@ impl LocalLspStore {
         mut child: command::Command,
         name: &str,
         cx: &mut AsyncApp,
-    ) -> Result<Option<Diff>> {
+    ) -> Result<Option<Diff>, Exception> {
         use async_macos::command::Stdio;
         let mut child = child.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
 
-        let stdin = child.stdin.as_mut().context("failed to acquire stdin")?;
+        let stdin = child.stdin.as_mut().ok_or_else(|| exception!("failed to acquire stdin"))?;
         let text = buffer.handle.read_with(cx, |buffer, _| buffer.as_rope().clone());
         for chunk in text.chunks() {
             stdin.write_all(chunk.as_bytes()).await?;
@@ -1019,13 +1022,14 @@ impl LocalLspStore {
         stdin.flush().await?;
 
         let output = child.output().await?;
-        anyhow::ensure!(
-            output.status.success(),
-            "command failed with exit code {:?}:\nstdout: {}\nstderr: {}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
-        );
+        if !(output.status.success()) {
+            return Err(exception!(format!(
+                "command failed with exit code {:?}:\nstdout: {}\nstderr: {}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
 
         let stdout = String::from_utf8(output.stdout)?;
         if stdout.is_empty() && !text.is_empty() {
@@ -1042,41 +1046,37 @@ impl LocalLspStore {
 impl LspStore {
     pub(crate) fn supports_range_formatting(&self, buffer: &Entity<Buffer>, cx: &App) -> bool {
         let settings = buffer.read(cx).settings();
-        {
-            match &settings.formatter {
-                Formatter::Auto => {
-                    biome::supports(buffer.read(cx).language().map(AsRef::as_ref))
-                        || self.check_if_any_relevant_text_document_server_matches(
-                            buffer,
-                            "textDocument/rangeFormatting",
-                            |_, capabilities| {
-                                server_capabilities_support_range_formatting(capabilities.server_capabilities)
-                            },
-                            cx,
-                        )
-                }
-                Formatter::LanguageServer(LanguageServerFormatterSpecifier::Current) => self
-                    .check_if_any_relevant_text_document_server_matches(
+        match &settings.formatter {
+            Formatter::Auto => {
+                biome::supports(buffer.read(cx).language().map(AsRef::as_ref))
+                    || self.check_if_any_relevant_text_document_server_matches(
                         buffer,
                         "textDocument/rangeFormatting",
                         |_, capabilities| {
                             server_capabilities_support_range_formatting(capabilities.server_capabilities)
                         },
                         cx,
-                    ),
-                Formatter::LanguageServer(LanguageServerFormatterSpecifier::Specific { name }) => self
-                    .check_if_any_relevant_text_document_server_matches(
-                        buffer,
-                        "textDocument/rangeFormatting",
-                        |server_name, capabilities| {
-                            server_name.0.as_ref() == name
-                                && server_capabilities_support_range_formatting(capabilities.server_capabilities)
-                        },
-                        cx,
-                    ),
-                // Code actions act on the whole buffer, so they can't honor `FormatSelections` ranges.
-                Formatter::CodeAction(_) => false,
+                    )
             }
+            Formatter::LanguageServer(LanguageServerFormatterSpecifier::Current) => self
+                .check_if_any_relevant_text_document_server_matches(
+                    buffer,
+                    "textDocument/rangeFormatting",
+                    |_, capabilities| server_capabilities_support_range_formatting(capabilities.server_capabilities),
+                    cx,
+                ),
+            Formatter::LanguageServer(LanguageServerFormatterSpecifier::Specific { name }) => self
+                .check_if_any_relevant_text_document_server_matches(
+                    buffer,
+                    "textDocument/rangeFormatting",
+                    |server_name, capabilities| {
+                        server_name.0.as_ref() == name
+                            && server_capabilities_support_range_formatting(capabilities.server_capabilities)
+                    },
+                    cx,
+                ),
+            // Code actions act on the whole buffer, so they can't honor `FormatSelections` ranges.
+            Formatter::CodeAction(_) => false,
         }
     }
 
@@ -1087,7 +1087,7 @@ impl LspStore {
         trigger: String,
         push_to_history: bool,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<Option<Transaction>>>> {
+    ) -> Option<Task<Result<Option<Transaction>, Exception>>> {
         if !self.check_if_any_relevant_text_document_server_matches(
             &buffer,
             "textDocument/onTypeFormatting",
@@ -1114,7 +1114,7 @@ impl LspStore {
         trigger: String,
         push_to_history: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Transaction>>> {
+    ) -> Task<Result<Option<Transaction>, Exception>> {
         let options = buffer.update(cx, |buffer, cx| lsp_formatting_options(buffer.settings_at(position, cx).as_ref()));
 
         cx.spawn(async move |this, cx| {
@@ -1147,44 +1147,41 @@ impl LspStore {
         target: LspFormatTarget,
         push_to_history: bool,
         cx: &Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
-        {
-            let buffers = buffers
-                .into_iter()
-                .map(|buffer_handle| {
-                    let buffer = buffer_handle.read(cx);
-                    let buffer_abs_path = File::from_dyn(buffer.file()).map(|file| file.abs_path(cx));
+    ) -> Task<Result<ProjectTransaction, Exception>> {
+        let buffers = buffers
+            .into_iter()
+            .map(|buffer_handle| {
+                let buffer = buffer_handle.read(cx);
+                let buffer_abs_path = File::from_dyn(buffer.file()).map(|file| file.abs_path(cx));
 
-                    (buffer_handle, buffer_abs_path, buffer.buffer_id())
-                })
-                .collect::<Vec<_>>();
-
-            cx.spawn(async move |lsp_store, cx| {
-                let mut formattable_buffers = Vec::with_capacity(buffers.len());
-
-                for (handle, abs_path, id) in buffers {
-                    let env =
-                        lsp_store.update(cx, |lsp_store, cx| lsp_store.environment_for_buffer(&handle, cx))?.await;
-
-                    let ranges = match &target {
-                        LspFormatTarget::Buffers => None,
-                        LspFormatTarget::Ranges(ranges) => {
-                            Some(ranges.get(&id).context("No format ranges provided for buffer")?.clone())
-                        }
-                    };
-
-                    formattable_buffers.push(FormattableBuffer { handle, abs_path, env, ranges });
-                }
-
-                let result =
-                    LocalLspStore::format_locally(lsp_store.clone(), formattable_buffers, push_to_history, cx).await;
-
-                lsp_store.update(cx, |lsp_store, _| {
-                    lsp_store.update_last_formatting_failure(&result);
-                })?;
-
-                result
+                (buffer_handle, buffer_abs_path, buffer.buffer_id())
             })
-        }
+            .collect::<Vec<_>>();
+
+        cx.spawn(async move |lsp_store, cx| {
+            let mut formattable_buffers = Vec::with_capacity(buffers.len());
+
+            for (handle, abs_path, id) in buffers {
+                let env = lsp_store.update(cx, |lsp_store, cx| lsp_store.environment_for_buffer(&handle, cx))?.await;
+
+                let ranges = match &target {
+                    LspFormatTarget::Buffers => None,
+                    LspFormatTarget::Ranges(ranges) => {
+                        Some(ranges.get(&id).ok_or_else(|| exception!("No format ranges provided for buffer"))?.clone())
+                    }
+                };
+
+                formattable_buffers.push(FormattableBuffer { handle, abs_path, env, ranges });
+            }
+
+            let result =
+                LocalLspStore::format_locally(lsp_store.clone(), formattable_buffers, push_to_history, cx).await;
+
+            lsp_store.update(cx, |lsp_store, _| {
+                lsp_store.update_last_formatting_failure(&result);
+            })?;
+
+            result
+        })
     }
 }

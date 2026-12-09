@@ -252,7 +252,7 @@ impl PickerDelegate for LspCommandSelectorDelegate {
                 }
                 Err(error) => {
                     let error = format!("Failed to execute LSP command {}: {error:#}", command.command);
-                    log::error!("{error}");
+                    log::error!("{error:#}");
                     Execution::Failed(SharedString::from(error))
                 }
             };

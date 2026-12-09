@@ -7,9 +7,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
 use editor::items::entry_diagnostic_aware_icon_decoration_and_color;
 use editor::items::entry_git_aware_label_color;
+use exception::exception;
 use file_icons::FileIcons;
 use git::status::GitSummary;
 use gpui::AppContext as _;
@@ -267,7 +267,7 @@ impl ProjectPanel {
                     let path_name = match entry
                         .path
                         .file_name()
-                        .with_context(|| format!("Non-root entry has no file name: {entry:?}"))
+                        .ok_or_else(|| exception!(format!("Non-root entry has no file name: {entry:?}")))
                     {
                         Ok(path_name) => path_name,
                         Err(error) => {

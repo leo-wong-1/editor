@@ -5,6 +5,8 @@ use std::process;
 use std::task::Context;
 
 use async_macos::command;
+use exception::Exception;
+use exception::exception;
 use lsp_types::error_codes::CONTENT_MODIFIED;
 use lsp_types::error_codes::REQUEST_FAILED;
 use lsp_types::error_codes::SERVER_CANCELLED;
@@ -28,9 +30,6 @@ use std::task::Poll;
 use std::time::Duration;
 use std::time::Instant;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 use async_macos::command::Child;
 use async_macos::command::Stdio;
 use futures::AsyncBufReadExt as _;
@@ -421,21 +420,34 @@ impl ResponseError {
         Self { code, message: message.into(), data: None }
     }
 
+    pub fn into_exception(self) -> Exception {
+        let code = if self.is_protocol_error() {
+            error_code::PROTOCOL_ERROR
+        } else if self.should_retrigger() {
+            error_code::CANCELLED_RETRIGGER
+        } else if self.is_request_denied() {
+            error_code::REQUEST_DENIED
+        } else {
+            error_code::RESPONSE_ERROR
+        };
+        exception!(self.message, code = code)
+    }
+
     fn method_not_found(method: &str) -> Self {
         Self::new(ResponseErrorCode::MethodNotFound, format!("Unrecognized method `{method}`"))
     }
 
-    pub fn is_request_denied(&self) -> bool {
+    fn is_request_denied(&self) -> bool {
         self.code == ResponseErrorCode::ServerCancelled || self.code == ResponseErrorCode::ContentModified
     }
 
     /// The server rejected the request itself (parse, invalid request/params, unknown method),
     /// as opposed to failing to produce a result.
-    pub fn is_protocol_error(&self) -> bool {
+    fn is_protocol_error(&self) -> bool {
         matches!(i64::from(self.code), -32700 | -32600 | -32601 | -32602)
     }
 
-    pub fn should_retrigger(&self) -> bool {
+    fn should_retrigger(&self) -> bool {
         self.code == ResponseErrorCode::ServerCancelled
             && self
                 .data
@@ -451,6 +463,19 @@ impl ResponseError {
     }
 }
 
+pub mod error_code {
+    use exception::ErrorCode;
+
+    /// The server rejected the request itself: parse error, invalid request or params, unknown method.
+    pub(crate) const PROTOCOL_ERROR: ErrorCode = ErrorCode::new("LSP_PROTOCOL_ERROR");
+    /// The server cancelled the request and asks for it again.
+    pub const CANCELLED_RETRIGGER: ErrorCode = ErrorCode::new("LSP_CANCELLED_RETRIGGER");
+    /// The server cancelled the request, or its content was modified meanwhile.
+    pub const REQUEST_DENIED: ErrorCode = ErrorCode::new("LSP_REQUEST_DENIED");
+    /// The server answered with any other error.
+    pub const RESPONSE_ERROR: ErrorCode = ErrorCode::new("LSP_RESPONSE_ERROR");
+}
+
 impl Display for ResponseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.message)
@@ -463,21 +488,21 @@ impl error::Error for ResponseError {}
 pub enum ConnectionResult<O> {
     Timeout,
     ConnectionReset,
-    Result(Result<O>),
+    Result(Result<O, Exception>),
 }
 
 impl<O> ConnectionResult<O> {
-    pub fn into_response(self) -> Result<O> {
+    pub fn into_response(self) -> Result<O, Exception> {
         match self {
-            ConnectionResult::Timeout => anyhow::bail!("Request timed out"),
-            ConnectionResult::ConnectionReset => anyhow::bail!("Server reset the connection"),
+            ConnectionResult::Timeout => Err(exception!("Request timed out")),
+            ConnectionResult::ConnectionReset => Err(exception!("Server reset the connection")),
             ConnectionResult::Result(r) => r,
         }
     }
 }
 
-impl<O> From<Result<O>> for ConnectionResult<O> {
-    fn from(result: Result<O>) -> Self {
+impl<O> From<Result<O, Exception>> for ConnectionResult<O> {
+    fn from(result: Result<O, Exception>) -> Self {
         ConnectionResult::Result(result)
     }
 }
@@ -584,10 +609,11 @@ impl LanguageServer {
         code_action_kinds: Option<Vec<CodeActionKind>>,
         workspace_folders: Option<Arc<Mutex<BTreeSet<Uri>>>>,
         cx: &mut AsyncApp,
-    ) -> Result<Self> {
+    ) -> Result<Self, Exception> {
         let working_dir =
             if root_path.is_dir() { root_path } else { root_path.parent().unwrap_or_else(|| Path::new("/")) };
-        let root_uri = Uri::from_file_path(working_dir).map_err(|()| anyhow!("{working_dir:?} is not a valid URI"))?;
+        let root_uri =
+            Uri::from_file_path(working_dir).map_err(|()| exception!(format!("{working_dir:?} is not a valid URI")))?;
         log::info!(
             "starting language server process. binary path: \
             {:?}, working directory: {:?}, args: {:?}",
@@ -605,7 +631,9 @@ impl LanguageServer {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut server = command.spawn().with_context(|| format!("failed to spawn command {command:?}"))?;
+        let mut server = command
+            .spawn()
+            .map_err(|error| exception!(format!("failed to spawn command {command:?}"), source = error))?;
 
         let stdin = server.stdin.take().expect("stdin is piped");
         let stdout = server.stdout.take().expect("stdout is piped");
@@ -797,7 +825,7 @@ impl LanguageServer {
         pending_respond_tasks: PendingRespondTasks,
         io_handlers: Arc<Mutex<FxHashMap<i32, IoHandler>>>,
         cx: &mut AsyncApp,
-    ) -> Result<()>
+    ) -> Result<(), Exception>
     where
         Stdout: AsyncRead + Unpin + Send + 'static,
     {
@@ -849,7 +877,7 @@ impl LanguageServer {
         stderr: Stderr,
         io_handlers: Arc<Mutex<FxHashMap<i32, IoHandler>>>,
         stderr_capture: Arc<Mutex<Option<String>>>,
-    ) -> Result<()>
+    ) -> Result<(), Exception>
     where
         Stderr: AsyncRead + Unpin + Send + 'static,
     {
@@ -886,7 +914,7 @@ impl LanguageServer {
         output_done_tx: oneshot::Sender<()>,
         response_handlers: Arc<Mutex<Option<FxHashMap<RequestId, ResponseHandler>>>>,
         io_handlers: Arc<Mutex<FxHashMap<i32, IoHandler>>>,
-    ) -> Result<()>
+    ) -> Result<(), Exception>
     where
         Stdin: AsyncWrite + Unpin + Send + 'static,
     {
@@ -1148,13 +1176,12 @@ impl LanguageServer {
         configuration: Arc<DidChangeConfigurationParams>,
         timeout: Duration,
         cx: &App,
-    ) -> Task<Result<Arc<Self>>> {
+    ) -> Task<Result<Arc<Self>, Exception>> {
         cx.background_spawn(async move {
-            let response = self
-                .request::<request::Initialize>(params, timeout)
-                .await
-                .into_response()
-                .with_context(|| format!("initializing server {}, id {}", self.name(), self.server_id()))?;
+            let response =
+                self.request::<request::Initialize>(params, timeout).await.into_response().map_err(|error| {
+                    exception!(format!("initializing server {}, id {}", self.name(), self.server_id()), source = error)
+                })?;
             if let Some(info) = response.server_info {
                 self.version = info.version.map(SharedString::from);
                 self.process_name = info.name.into();
@@ -1230,7 +1257,7 @@ impl LanguageServer {
             if let Some(mut child) = server.lock().take()
                 && let Err(error) = child.kill()
             {
-                log::warn!("failed to kill language server {name} (id {server_id}): {error}");
+                log::warn!("failed to kill language server {name} (id {server_id}): {error:#}");
             }
             log::debug!("language server shutdown finished");
             Some(())
@@ -1252,7 +1279,7 @@ impl LanguageServer {
         T: request::Request,
         T::Params: 'static + Send,
         F: 'static + FnMut(T::Params, &mut AsyncApp) -> Fut + Send,
-        Fut: 'static + Future<Output = Result<T::Result>>,
+        Fut: 'static + Future<Output = Result<T::Result, Exception>>,
     {
         self.on_custom_request(T::METHOD, f)
     }
@@ -1289,7 +1316,7 @@ impl LanguageServer {
     fn on_custom_request<Params, Res, Fut, F>(&self, method: &'static str, mut f: F) -> Subscription
     where
         F: 'static + FnMut(Params, &mut AsyncApp) -> Fut + Send,
-        Fut: 'static + Future<Output = Result<Res>>,
+        Fut: 'static + Future<Output = Result<Res, Exception>>,
         Params: DeserializeOwned + Send + 'static,
         Res: Serialize,
     {
@@ -1316,13 +1343,10 @@ impl LanguageServer {
                                         Err(error) => Response {
                                             jsonrpc: JSON_RPC_VERSION,
                                             id: id.clone(),
-                                            value: LspResult::Error(Some(match error.downcast::<ResponseError>() {
-                                                Ok(response_error) => response_error,
-                                                Err(error) => ResponseError::new(
-                                                    ResponseErrorCode::RequestFailed,
-                                                    error.to_string(),
-                                                ),
-                                            })),
+                                            value: LspResult::Error(Some(ResponseError::new(
+                                                ResponseErrorCode::RequestFailed,
+                                                error.message,
+                                            ))),
                                         },
                                     };
                                     match serde_json::to_string(&response) {
@@ -1466,7 +1490,7 @@ impl LanguageServer {
         let handle_response = response_handlers
             .lock()
             .as_mut()
-            .context("server shut down")
+            .ok_or_else(|| exception!("server shut down"))
             .map(|handlers| {
                 let executor = executor.clone();
                 handlers.insert(
@@ -1478,11 +1502,11 @@ impl LanguageServer {
                                     Ok(response) => match deserialize_result(&response) {
                                         Ok(deserialized) => Ok(deserialized),
                                         Err(error) => {
-                                            log::error!("failed to deserialize response from language server: {error}. response from language server: {response:?}");
-                                            Err(error).context("failed to deserialize response")
+                                            log::error!("failed to deserialize response from language server: {error:#}. response from language server: {response:?}");
+                                            Err(exception!("failed to deserialize response", source = error))
                                         }
                                     }
-                                    Err(error) => Err(anyhow::Error::new(error)),
+                                    Err(error) => Err(error.into_exception()),
                                 };
                                 tx.send(response).ok();
                             })
@@ -1492,7 +1516,7 @@ impl LanguageServer {
 
         let send = outbound_tx
             .try_send(OutboundMessage::Serialized(message))
-            .context("failed to write to language server's stdin");
+            .map_err(|error| exception!("failed to write to language server's stdin", source = error));
 
         let response_handlers = Arc::clone(response_handlers);
         let outbound_tx = outbound_tx.downgrade();
@@ -1532,7 +1556,7 @@ impl LanguageServer {
                     match response_handlers
                         .lock()
                         .as_mut()
-                        .context("server shut down") {
+                        .ok_or_else(|| exception!("server shut down")) {
                             Ok(handlers) => {
                                 handlers.remove(&RequestId::Int(id));
                                 ConnectionResult::Timeout
@@ -1584,14 +1608,14 @@ impl LanguageServer {
         Self::request_timeout_future(&self.executor, timeout)
     }
 
-    pub fn notify<T: notification::Notification>(&self, params: T::Params) -> Result<()> {
+    pub fn notify<T: notification::Notification>(&self, params: T::Params) -> Result<(), Exception> {
         Self::notify_internal::<T>(&self.outbound_tx, params)
     }
 
     fn notify_internal<T: notification::Notification>(
         outbound_tx: &async_channel::Sender<OutboundMessage>,
         params: T::Params,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let message = OutboundMessage::PendingSerialization(Box::new(move || {
             serde_json::to_string(&Notification { jsonrpc: JSON_RPC_VERSION, method: T::METHOD, params })
                 .expect("notification serializes")
@@ -1749,9 +1773,19 @@ mod tests {
     #[test]
     fn connection_result_into_response() {
         assert_eq!(ConnectionResult::Result(Ok(1)).into_response().unwrap(), 1);
-        assert_eq!(ConnectionResult::from(Ok::<_, anyhow::Error>(2)).into_response().unwrap(), 2);
+        assert_eq!(ConnectionResult::from(Ok::<_, Exception>(2)).into_response().unwrap(), 2);
         assert!(ConnectionResult::<()>::Timeout.into_response().unwrap_err().to_string().contains("timed out"));
         assert!(ConnectionResult::<()>::ConnectionReset.into_response().unwrap_err().to_string().contains("reset"));
+    }
+
+    #[test]
+    fn response_error_into_exception_codes_its_kind() {
+        let code = |code: i64| ResponseError::new(code.into(), "message").into_exception().code;
+        assert_eq!(code(-32601), Some(error_code::PROTOCOL_ERROR));
+        assert_eq!(code(SERVER_CANCELLED), Some(error_code::CANCELLED_RETRIGGER));
+        assert_eq!(code(CONTENT_MODIFIED), Some(error_code::REQUEST_DENIED));
+        assert_eq!(code(-32098), Some(error_code::RESPONSE_ERROR));
+        assert_eq!(ResponseError::new(REQUEST_FAILED.into(), "failed").into_exception().message, "failed");
     }
 
     #[test]

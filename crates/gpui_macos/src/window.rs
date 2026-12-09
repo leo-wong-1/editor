@@ -13,6 +13,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use block2::RcBlock;
+use exception::Exception;
 use futures::channel::oneshot;
 use gpui::AnyWindowHandle;
 use gpui::BackgroundExecutor;
@@ -1516,7 +1517,7 @@ impl PlatformWindow for MacWindow {
         this.renderer.draw(scene);
     }
 
-    fn render_to_image(&self, scene: &gpui::Scene) -> anyhow::Result<image::RgbaImage> {
+    fn render_to_image(&self, scene: &gpui::Scene) -> Result<image::RgbaImage, Exception> {
         self.0.lock().renderer.render_to_image(scene)
     }
 

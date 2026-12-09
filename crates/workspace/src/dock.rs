@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use gpui::Action;
 use gpui::AnyView;
 use gpui::App;
@@ -419,11 +420,10 @@ impl Dock {
         self.panel_entries.iter().map(|entry| entry.panel.enabled(cx)).collect()
     }
 
-    pub(crate) fn first_enabled_panel_idx(&self, cx: &Context<Self>) -> anyhow::Result<usize> {
-        self.panel_entries
-            .iter()
-            .position(|entry| entry.panel.enabled(cx))
-            .with_context(|| format!("Couldn't find any enabled panel for the {} dock.", self.position.label()))
+    pub(crate) fn first_enabled_panel_idx(&self, cx: &Context<Self>) -> Result<usize, Exception> {
+        self.panel_entries.iter().position(|entry| entry.panel.enabled(cx)).ok_or_else(|| {
+            exception!(format!("Couldn't find any enabled panel for the {} dock.", self.position.label()))
+        })
     }
 
     fn active_panel_entry(&self) -> Option<&PanelEntry> {
@@ -874,7 +874,7 @@ impl Render for PanelButtons {
                 let icon_tooltip = match entry
                     .panel
                     .icon_tooltip(window, cx)
-                    .ok_or_else(|| anyhow::anyhow!("can't render a panel button without an icon tooltip"))
+                    .ok_or_else(|| exception!("can't render a panel button without an icon tooltip"))
                 {
                     Ok(icon_tooltip) => icon_tooltip,
                     Err(error) => {

@@ -5,13 +5,13 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
 use buffer_diff::BufferDiff;
 use editor::DiffViewStyle;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::HiddenUnstagedDiffHunkRenderer;
 use editor::SplittableEditor;
+use exception::Exception;
 use git_ui_core::file_diff_view::build_buffer_diff;
 use gpui::App;
 use gpui::AppContext as _;
@@ -61,7 +61,7 @@ async fn load_entries(
     diff_pairs: Vec<[String; 2]>,
     project: &Entity<Project>,
     cx: &mut AsyncApp,
-) -> Result<(Vec<Entry>, Option<PathBuf>)> {
+) -> Result<(Vec<Entry>, Option<PathBuf>), Exception> {
     let mut entries = Vec::with_capacity(diff_pairs.len());
     let mut all_paths = Vec::with_capacity(diff_pairs.len());
 
@@ -154,7 +154,7 @@ impl MultiDiffView {
         workspace: &Workspace,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         let project = workspace.project().clone();
         let workspace = workspace.weak_handle();
         let context_lines = EXCERPT_CONTEXT_LINES;
@@ -332,7 +332,7 @@ impl Item for MultiDiffView {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.editor.update(cx, |editor, cx| editor.save(options, project, window, cx))
     }
 }

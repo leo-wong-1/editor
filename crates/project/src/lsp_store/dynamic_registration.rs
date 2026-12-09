@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::Context;
 use gpui::SharedString;
 use indexmap::IndexMap;
@@ -236,8 +236,9 @@ impl LspStore {
         server_id: LanguageServerId,
         params: lsp_types::RegistrationParams,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
-        let server = self.language_server_for_id(server_id).with_context(|| format!("no server {server_id} found"))?;
+    ) -> Result<(), Exception> {
+        let server =
+            self.language_server_for_id(server_id).ok_or_else(|| exception!(format!("no server {server_id} found")))?;
         for reg in params.registrations {
             match reg.method.as_str() {
                 "workspace/didChangeWatchedFiles" => {
@@ -561,7 +562,7 @@ impl LspStore {
                     let state = local
                         .language_servers
                         .get_mut(&server_id)
-                        .context("Could not obtain Language Servers state")?;
+                        .ok_or_else(|| exception!("Could not obtain Language Servers state"))?;
                     if let LanguageServerState::Running { workspace_diagnostics_refresh_tasks, .. } = state {
                         workspace_diagnostics_refresh_tasks.remove(&Some(registration_id.clone()));
                         if supports_workspace_diagnostics(&caps)
@@ -671,8 +672,9 @@ impl LspStore {
         server_id: LanguageServerId,
         params: &lsp_types::UnregistrationParams,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
-        let server = self.language_server_for_id(server_id).with_context(|| format!("no server {server_id} found"))?;
+    ) -> Result<(), Exception> {
+        let server =
+            self.language_server_for_id(server_id).ok_or_else(|| exception!(format!("no server {server_id} found")))?;
         for unreg in &params.unregisterations {
             match unreg.method.as_str() {
                 "workspace/didChangeWatchedFiles" => {
@@ -847,7 +849,7 @@ impl LspStore {
                         let state = local
                             .language_servers
                             .get_mut(&server_id)
-                            .context("Could not obtain Language Servers state")?;
+                            .ok_or_else(|| exception!("Could not obtain Language Servers state"))?;
                         if let LanguageServerState::Running { workspace_diagnostics_refresh_tasks, .. } = state {
                             workspace_diagnostics_refresh_tasks.remove(&Some(unreg.id.clone()));
                         }
@@ -1001,7 +1003,7 @@ fn remove_capability_registration<T: PartialEq>(
 
 fn parse_text_document_registration(
     register_options: Option<&serde_json::Value>,
-) -> Result<Option<lsp_types::DocumentSelector>> {
+) -> Result<Option<lsp_types::DocumentSelector>, Exception> {
     Ok(register_options
         .cloned()
         .map(serde_json::from_value::<lsp_types::TextDocumentRegistrationOptions>)
@@ -1012,7 +1014,7 @@ fn parse_text_document_registration(
 // Null registerOptions means enabled, matching vscode-languageserver-node.
 fn parse_register_capabilities<T: DeserializeOwned>(
     register_options: Option<serde_json::Value>,
-) -> Result<OneOf<bool, T>> {
+) -> Result<OneOf<bool, T>, Exception> {
     Ok(match register_options {
         Some(options) => OneOf::Right(serde_json::from_value::<T>(options)?),
         None => OneOf::Left(true),

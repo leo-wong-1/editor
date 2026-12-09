@@ -5,7 +5,6 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
 use async_channel::Receiver;
 use async_channel::Sender;
 use futures::FutureExt as _;
@@ -109,7 +108,7 @@ impl Repository {
                 }
 
                 Err(error) => {
-                    log::error!("failed to get repository state for commit search: {error}");
+                    log::error!("failed to get repository state for commit search: {error:#}");
                 }
             }
         })
@@ -133,7 +132,7 @@ impl Repository {
                     Ok(RepositoryState { backend, .. }) => {
                         Self::local_git_graph_data(repository.clone(), backend, log_source.clone(), log_order, cx).await
                     }
-                    Err(e) => Err(SharedString::from(e)),
+                    Err(error) => Err(SharedString::from(error.to_string())),
                 };
 
                 let update_result = repository.update(cx, |repository, cx| {
@@ -345,7 +344,7 @@ impl Repository {
                     Self::local_commit_data_reader(backend, request_rx, result_tx, background_executor).await;
                 }
                 Err(error) => {
-                    log::error!("failed to get repository state: {error}");
+                    log::error!("failed to get repository state: {error:#}");
                 }
             }
         })

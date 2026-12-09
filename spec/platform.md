@@ -184,6 +184,9 @@ parsing, path sort orders); `util` has none.
     (`/a/b/`, `/a//b`, `/a/./b`) share one backend watch and receive the same
     events; on case-insensitive volumes the key is also case-folded and
     Unicode-normalized.
+- Case sensitivity is read per volume from `pathconf(_PC_CASE_SENSITIVE)` on the
+  path in question (nearest existing ancestor if it is missing; insensitive if
+  unknown), never probed by creating files. A worktree uses its root's volume.
   - A registration under a recursive watch shares its ancestor's backend watch.
     Removing that ancestor first installs replacement watches for the surviving
     descendants (shallowest first); if a replacement fails, the ancestor's watch

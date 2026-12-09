@@ -3,6 +3,8 @@ use std::iter;
 use std::slice;
 use std::str;
 
+use exception::Exception;
+use exception::exception;
 use futures::future;
 mod gitignore;
 mod ignore;
@@ -32,8 +34,6 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 use std::time::Instant;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_channel::Sender;
 use async_macos::yield_now;
 use file_content::ByteContent;
@@ -115,6 +115,12 @@ use sum_tree::TreeMap;
 use sum_tree::TreeSet;
 use text::LineEnding;
 pub use worktree_settings::WorktreeSettings;
+
+pub mod error_code {
+    use exception::ErrorCode;
+
+    pub const FILE_TOO_LARGE: ErrorCode = ErrorCode::new("FILE_TOO_LARGE");
+}
 
 const FS_WATCH_LATENCY: Duration = Duration::from_millis(100);
 
@@ -444,18 +450,17 @@ impl Worktree {
         scanning_enabled: bool,
         worktree_id: WorktreeId,
         cx: &mut AsyncApp,
-    ) -> Result<Entity<Self>> {
+    ) -> Result<Entity<Self>, Exception> {
         let abs_path = path.into();
-        let metadata = fs.metadata(&abs_path).await.context("failed to stat worktree path")?;
+        let metadata =
+            fs.metadata(&abs_path).await.map_err(|error| exception!("failed to stat worktree path", source = error))?;
 
-        let fs_case_sensitive = fs.is_case_sensitive().await;
+        let fs_case_sensitive = fs.is_case_sensitive(&abs_path);
 
         let root_file_handle = if metadata.as_ref().is_some() {
-            match fs
-                .open_sync(&abs_path)
-                .map(Arc::new)
-                .with_context(|| format!("failed to open local worktree root at {}", abs_path.display()))
-            {
+            match fs.open_sync(&abs_path).map(Arc::new).map_err(|error| {
+                exception!(format!("failed to open local worktree root at {}", abs_path.display()), source = error)
+            }) {
                 Ok(handle) => Some(handle),
                 Err(error) => {
                     log::error!("{error:#}");
@@ -568,7 +573,7 @@ impl Worktree {
         &mut self,
         entry_id: ProjectEntryId,
         cx: &mut Context<Worktree>,
-    ) -> Option<Task<Result<TrashId>>> {
+    ) -> Option<Task<Result<TrashId, Exception>>> {
         let entry = self.entry_for_id(entry_id)?.clone();
 
         let task = self.trash_entry_inner(entry.clone(), cx);
@@ -582,7 +587,11 @@ impl Worktree {
         Some(task)
     }
 
-    pub fn delete_entry(&mut self, entry_id: ProjectEntryId, cx: &mut Context<Worktree>) -> Option<Task<Result<()>>> {
+    pub fn delete_entry(
+        &mut self,
+        entry_id: ProjectEntryId,
+        cx: &mut Context<Worktree>,
+    ) -> Option<Task<Result<(), Exception>>> {
         let entry = self.entry_for_id(entry_id)?.clone();
 
         let task = self.delete_entry_inner(entry.clone(), cx);
@@ -685,7 +694,7 @@ impl Worktree {
                         Arc::new(NullWatcher) as Arc<dyn Watcher>,
                     )
                 };
-                let fs_case_sensitive = fs.is_case_sensitive().await;
+                let fs_case_sensitive = fs.is_case_sensitive(&abs_path);
 
                 let is_single_file = snapshot.snapshot.root_dir().is_none();
                 let mut scanner = BackgroundScanner {
@@ -880,7 +889,7 @@ impl Worktree {
         }
     }
 
-    pub fn wait_for_snapshot(&mut self, scan_id: usize) -> impl Future<Output = Result<()>> + use<> {
+    pub fn wait_for_snapshot(&mut self, scan_id: usize) -> impl Future<Output = Result<(), Exception>> + use<> {
         let (tx, rx) = oneshot::channel();
         if self.snapshot.completed_scan_id >= scan_id {
             tx.send(()).ok();
@@ -904,7 +913,11 @@ impl Worktree {
         self.settings.clone()
     }
 
-    pub fn load_binary_file(&self, path: &RelPath, cx: &Context<Worktree>) -> Task<Result<LoadedBinaryFile>> {
+    pub fn load_binary_file(
+        &self,
+        path: &RelPath,
+        cx: &Context<Worktree>,
+    ) -> Task<Result<LoadedBinaryFile, Exception>> {
         let path = Arc::from(path);
         let abs_path = self.absolutize(&path);
         let fs = Arc::clone(&self.fs);
@@ -914,15 +927,17 @@ impl Worktree {
         cx.background_spawn(async move {
             let content = fs.load_bytes(&abs_path).await?;
 
-            let worktree = worktree.upgrade().context("worktree was dropped")?;
+            let worktree = worktree.upgrade().ok_or_else(|| exception!("worktree was dropped"))?;
             let file = if let Some(entry) = entry.await? {
                 File::for_entry(&entry, worktree)
             } else {
                 let metadata = fs
                     .metadata(&abs_path)
                     .await
-                    .with_context(|| format!("Loading metadata for excluded file {abs_path:?}"))?
-                    .with_context(|| format!("Excluded file {abs_path:?} got removed during loading"))?;
+                    .map_err(|error| {
+                        exception!(format!("Loading metadata for excluded file {abs_path:?}"), source = error)
+                    })?
+                    .ok_or_else(|| exception!(format!("Excluded file {abs_path:?} got removed during loading")))?;
                 Arc::new(File {
                     entry_id: None,
                     worktree,
@@ -935,7 +950,7 @@ impl Worktree {
         })
     }
 
-    pub fn load_file(&self, path: &RelPath, cx: &Context<Worktree>) -> Task<Result<LoadedFile>> {
+    pub fn load_file(&self, path: &RelPath, cx: &Context<Worktree>) -> Task<Result<LoadedFile, Exception>> {
         let path = Arc::from(path);
         let abs_path = self.absolutize(&path);
         let fs = Arc::clone(&self.fs);
@@ -950,20 +965,22 @@ impl Worktree {
             if let Some(metadata) = metadata.as_ref()
                 && metadata.len >= FILE_SIZE_MAX
             {
-                anyhow::bail!("File is too large to load");
+                return Err(exception!("File is too large to load", code = error_code::FILE_TOO_LARGE));
             }
             let (text, line_ending) = decode_file_text_to_rope(fs.as_ref(), &abs_path).await?;
             let is_writable = metadata.is_some_and(|metadata| metadata.is_writable);
 
-            let worktree = this.upgrade().context("worktree was dropped")?;
+            let worktree = this.upgrade().ok_or_else(|| exception!("worktree was dropped"))?;
             let file = if let Some(entry) = entry.await? {
                 File::for_entry(&entry, worktree)
             } else {
                 let metadata = fs
                     .metadata(&abs_path)
                     .await
-                    .with_context(|| format!("Loading metadata for excluded file {abs_path:?}"))?
-                    .with_context(|| format!("Excluded file {abs_path:?} got removed during loading"))?;
+                    .map_err(|error| {
+                        exception!(format!("Loading metadata for excluded file {abs_path:?}"), source = error)
+                    })?
+                    .ok_or_else(|| exception!(format!("Excluded file {abs_path:?} got removed during loading")))?;
                 Arc::new(File {
                     entry_id: None,
                     worktree,
@@ -995,18 +1012,20 @@ impl Worktree {
         is_dir: bool,
         content: Option<Vec<u8>>,
         cx: &Context<Worktree>,
-    ) -> Task<Result<CreatedEntry>> {
+    ) -> Task<Result<CreatedEntry, Exception>> {
         let abs_path = self.absolutize(&path);
         let path_excluded = self.settings.is_path_excluded(&path);
         let fs = Arc::clone(&self.fs);
         let task_abs_path = abs_path.clone();
         let write = cx.background_spawn(async move {
             if is_dir {
-                fs.create_dir(&task_abs_path).await.with_context(|| format!("creating directory {task_abs_path:?}"))
+                fs.create_dir(&task_abs_path)
+                    .await
+                    .map_err(|error| exception!(format!("creating directory {task_abs_path:?}"), source = error))
             } else {
                 fs.write(&task_abs_path, content.as_deref().unwrap_or(&[]))
                     .await
-                    .with_context(|| format!("creating file {task_abs_path:?}"))
+                    .map_err(|error| exception!(format!("creating file {task_abs_path:?}"), source = error))
             }
         });
 
@@ -1046,7 +1065,7 @@ impl Worktree {
         text: Rope,
         line_ending: LineEnding,
         cx: &Context<Worktree>,
-    ) -> Task<Result<Arc<File>>> {
+    ) -> Task<Result<Arc<File>, Exception>> {
         let fs = Arc::clone(&self.fs);
         let abs_path = self.absolutize(&path);
 
@@ -1059,15 +1078,20 @@ impl Worktree {
         cx.spawn(async move |this, cx| {
             write.await?;
             let entry = this.update(cx, |this, cx| this.refresh_entry(Arc::clone(&path), None, cx))?.await?;
-            let worktree = this.upgrade().context("worktree dropped")?;
+            let worktree = this.upgrade().ok_or_else(|| exception!("worktree dropped"))?;
             if let Some(entry) = entry {
                 Ok(File::for_entry(&entry, worktree))
             } else {
                 let metadata = fs
                     .metadata(&abs_path)
                     .await
-                    .with_context(|| format!("Fetching metadata after saving the excluded buffer {abs_path:?}"))?
-                    .with_context(|| format!("Excluded buffer {path:?} got removed during saving"))?;
+                    .map_err(|error| {
+                        exception!(
+                            format!("Fetching metadata after saving the excluded buffer {abs_path:?}"),
+                            source = error
+                        )
+                    })?
+                    .ok_or_else(|| exception!(format!("Excluded buffer {path:?} got removed during saving")))?;
                 Ok(Arc::new(File {
                     worktree,
                     path,
@@ -1078,7 +1102,7 @@ impl Worktree {
         })
     }
 
-    fn trash_entry_inner(&self, entry: Entry, cx: &Context<Worktree>) -> Task<Result<TrashId>> {
+    fn trash_entry_inner(&self, entry: Entry, cx: &Context<Worktree>) -> Task<Result<TrashId, Exception>> {
         let abs_path = self.absolutize(&entry.path);
         let fs = Arc::clone(&self.fs);
 
@@ -1095,7 +1119,7 @@ impl Worktree {
         })
     }
 
-    fn delete_entry_inner(&self, entry: Entry, cx: &Context<Worktree>) -> Task<Result<()>> {
+    fn delete_entry_inner(&self, entry: Entry, cx: &Context<Worktree>) -> Task<Result<(), Exception>> {
         let abs_path = self.absolutize(&entry.path);
         let fs = Arc::clone(&self.fs);
 
@@ -1112,19 +1136,25 @@ impl Worktree {
         })
     }
 
-    pub fn restore_entry(&mut self, trash_id: TrashId, cx: &mut Context<'_, Worktree>) -> Task<Result<Entry>> {
+    pub fn restore_entry(
+        &mut self,
+        trash_id: TrashId,
+        cx: &mut Context<'_, Worktree>,
+    ) -> Task<Result<Entry, Exception>> {
         let fs = Arc::clone(&self.fs);
         let worktree_abs_path = self.abs_path();
 
         cx.spawn(async move |this, cx| {
-            let path_buf = fs.restore(trash_id).await.map_err(anyhow::Error::msg)?;
-            let path = path_buf.strip_prefix(worktree_abs_path).context("Could not strip prefix")?;
+            let path_buf = fs.restore(trash_id).await?;
+            let path = path_buf
+                .strip_prefix(worktree_abs_path)
+                .map_err(|error| exception!("Could not strip prefix", source = error))?;
             let path = Arc::from(RelPath::new(path)?.as_ref());
 
             let entry = this
                 .update(cx, |this, cx| this.refresh_entry(path, None, cx))?
                 .await?
-                .context("Entry not found after restore")?;
+                .ok_or_else(|| exception!("Entry not found after restore"))?;
 
             Ok(entry)
         })
@@ -1135,7 +1165,7 @@ impl Worktree {
         target_directory: &RelPath,
         paths: Vec<Arc<Path>>,
         cx: &Context<Worktree>,
-    ) -> Task<Result<Vec<ProjectEntryId>>> {
+    ) -> Task<Result<Vec<ProjectEntryId>, Exception>> {
         let target_directory = self.absolutize(target_directory);
         let worktree_path = self.abs_path();
         let fs = Arc::clone(&self.fs);
@@ -1168,36 +1198,43 @@ impl Worktree {
                             fs::CopyOptions { overwrite: true, ..Default::default() },
                         )
                         .await
-                        .with_context(|| format!("Failed to copy file from {source:?} to {target:?}"))?;
+                        .map_err(|error| {
+                            exception!(format!("Failed to copy file from {source:?} to {target:?}"), source = error)
+                        })?;
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 })
                 .await;
             if let Err(error) = copy_result {
                 log::error!("{error:#}");
             }
-            let refresh = cx.read_entity(&this.upgrade().with_context(|| "Dropped worktree")?, |this, _| {
-                anyhow::Ok::<oneshot::Receiver<()>>(this.refresh_entries_for_paths(paths_to_refresh.clone()))
-            })?;
+            let refresh =
+                cx.read_entity(&this.upgrade().ok_or_else(|| exception!("Dropped worktree"))?, |this, _| {
+                    Ok::<oneshot::Receiver<()>, Exception>(this.refresh_entries_for_paths(paths_to_refresh.clone()))
+                })?;
 
             let refresh_result = cx
                 .background_spawn(async move {
                     refresh.await.ok();
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 })
                 .await;
             if let Err(error) = refresh_result {
                 log::error!("{error:#}");
             }
 
-            let this = this.upgrade().with_context(|| "Dropped worktree")?;
+            let this = this.upgrade().ok_or_else(|| exception!("Dropped worktree"))?;
             Ok(cx.read_entity(&this, |this, _| {
                 paths_to_refresh.iter().filter_map(|path| Some(this.entry_for_path(path)?.id)).collect()
             }))
         })
     }
 
-    pub fn expand_entry(&self, entry_id: ProjectEntryId, cx: &Context<Worktree>) -> Option<Task<Result<()>>> {
+    pub fn expand_entry(
+        &self,
+        entry_id: ProjectEntryId,
+        cx: &Context<Worktree>,
+    ) -> Option<Task<Result<(), Exception>>> {
         let path = Arc::clone(&self.entry_for_id(entry_id)?.path);
         let refresh = self.refresh_entries_for_paths(vec![path]);
         Some(cx.background_spawn(async move {
@@ -1206,7 +1243,11 @@ impl Worktree {
         }))
     }
 
-    pub fn expand_all_for_entry(&self, entry_id: ProjectEntryId, cx: &Context<Worktree>) -> Option<Task<Result<()>>> {
+    pub fn expand_all_for_entry(
+        &self,
+        entry_id: ProjectEntryId,
+        cx: &Context<Worktree>,
+    ) -> Option<Task<Result<(), Exception>>> {
         let path = Arc::clone(&self.entry_for_id(entry_id).expect("entry id is in the snapshot").path);
         let rx = self.add_path_prefix_to_scan(path);
         Some(cx.background_spawn(async move {
@@ -1242,7 +1283,7 @@ impl Worktree {
         path: Arc<RelPath>,
         old_path: Option<&Arc<RelPath>>,
         cx: &Context<Worktree>,
-    ) -> Task<Result<Option<Entry>>> {
+    ) -> Task<Result<Option<Entry>, Exception>> {
         if self.settings.is_path_excluded(&path) {
             return Task::ready(Ok(None));
         }
@@ -1260,7 +1301,7 @@ impl Worktree {
             let new_entry = this.read_with(cx, |this, _| {
                 this.entry_for_path(&path)
                     .cloned()
-                    .with_context(|| format!("Could not find entry in worktree for {path:?} after refresh"))
+                    .ok_or_else(|| exception!(format!("Could not find entry in worktree for {path:?} after refresh")))
             })??;
             Ok(Some(new_entry))
         })
@@ -1788,13 +1829,12 @@ impl BackgroundScannerState {
         removed_dir_abs_paths
     }
 
-    fn insert_git_repository(&mut self, repository: DiscoveredRepository) -> Result<()> {
+    fn insert_git_repository(&mut self, repository: DiscoveredRepository) -> Result<(), Exception> {
         let DiscoveredRepository { work_directory, dot_git_abs_path, repository_dir_abs_path, common_dir_abs_path } =
             repository;
-        let work_dir_entry = self
-            .snapshot
-            .entry_for_path(&work_directory.path_key().0)
-            .with_context(|| format!("working directory `{}` not indexed", work_directory.path_key().0.display()))?;
+        let work_dir_entry = self.snapshot.entry_for_path(&work_directory.path_key().0).ok_or_else(|| {
+            exception!(format!("working directory `{}` not indexed", work_directory.path_key().0.display()))
+        })?;
         let work_directory_abs_path = self.snapshot.work_directory_abs_path(&work_directory);
         let work_directory_id = work_dir_entry.id;
 
@@ -1902,10 +1942,16 @@ async fn discover_repository(
     watcher: &dyn Watcher,
 ) -> DiscoveredRepository {
     let (repository_dir_abs_path, common_dir_abs_path) = discover_git_paths(&dot_git_abs_path, fs).await;
-    if let Err(error) = watcher.add(&common_dir_abs_path).context("failed to add common directory to watcher") {
+    if let Err(error) = watcher
+        .add(&common_dir_abs_path)
+        .map_err(|error| exception!("failed to add common directory to watcher", source = error))
+    {
         log::error!("{error:#}");
     }
-    if let Err(error) = watcher.add(&repository_dir_abs_path).context("failed to add repository directory to watcher") {
+    if let Err(error) = watcher
+        .add(&repository_dir_abs_path)
+        .map_err(|error| exception!("failed to add repository directory to watcher", source = error))
+    {
         log::error!("{error:#}");
     }
 
@@ -1922,7 +1968,9 @@ async fn discover_repository(
 async fn watch_git_dir_subdirectories(git_dir_abs_path: &Path, fs: &Fs, watcher: &dyn Watcher) {
     let reftable_dir_abs_path = git_dir_abs_path.join(REFTABLE_DIR);
     if fs.is_dir(&reftable_dir_abs_path).await
-        && let Err(error) = watcher.add(&reftable_dir_abs_path).context("failed to add reftable directory to watcher")
+        && let Err(error) = watcher
+            .add(&reftable_dir_abs_path)
+            .map_err(|error| exception!("failed to add reftable directory to watcher", source = error))
     {
         log::error!("{error:#}");
     }
@@ -1937,8 +1985,9 @@ async fn watch_dir_tree(root_abs_path: PathBuf, fs: &Fs, watcher: &dyn Watcher) 
         if !fs.is_dir(&dir_abs_path).await {
             continue;
         }
-        if let Err(error) =
-            watcher.add(&dir_abs_path).with_context(|| format!("failed to watch directory {dir_abs_path:?}"))
+        if let Err(error) = watcher
+            .add(&dir_abs_path)
+            .map_err(|error| exception!(format!("failed to watch directory {dir_abs_path:?}"), source = error))
         {
             log::error!("{error:#}");
         }
@@ -1981,17 +2030,18 @@ async fn is_file_or_symlink(path: &Path, fs: &Fs) -> bool {
     fs.is_file(path).await || fs.read_link(path).await.is_ok()
 }
 
-async fn build_gitignore(abs_path: &Path, fs: &Fs) -> Result<Gitignore> {
+async fn build_gitignore(abs_path: &Path, fs: &Fs) -> Result<Gitignore, Exception> {
     let parent = abs_path.parent().unwrap_or_else(|| Path::new("/"));
     build_gitignore_with_root(abs_path, parent, fs).await
 }
 
-async fn build_gitignore_with_root(abs_path: &Path, root: &Path, fs: &Fs) -> Result<Gitignore> {
-    let contents = fs
-        .load_regular_file(abs_path)
-        .await
-        .with_context(|| format!("failed to load gitignore file at {}", abs_path.display()))?;
-    Gitignore::new(root, &contents).with_context(|| format!("failed to parse gitignore file at {}", abs_path.display()))
+async fn build_gitignore_with_root(abs_path: &Path, root: &Path, fs: &Fs) -> Result<Gitignore, Exception> {
+    let contents = fs.load_regular_file(abs_path).await.map_err(|error| {
+        exception!(format!("failed to load gitignore file at {}", abs_path.display()), source = error)
+    })?;
+    Gitignore::new(root, &contents).map_err(|error| {
+        exception!(format!("failed to parse gitignore file at {}", abs_path.display()), source = error)
+    })
 }
 
 impl Deref for Worktree {
@@ -2083,7 +2133,7 @@ impl language::LocalFile for File {
         self.worktree.read(cx).absolutize(&self.path)
     }
 
-    fn load_bytes(&self, cx: &App) -> Task<Result<Vec<u8>>> {
+    fn load_bytes(&self, cx: &App) -> Task<Result<Vec<u8>, Exception>> {
         let worktree = self.worktree.read(cx);
         let abs_path = worktree.absolutize(&self.path);
         let fs = Arc::clone(&worktree.fs);
@@ -2818,7 +2868,7 @@ impl BackgroundScanner {
     }
 
     /// Uses the open root handle to find where it moved (or, for single files, reports the deletion).
-    fn report_root_moved_or_deleted(&self, root_path: &Arc<SanitizedPath>, canonicalize_error: &anyhow::Error) {
+    fn report_root_moved_or_deleted(&self, root_path: &Arc<SanitizedPath>, canonicalize_error: &Exception) {
         let root_file_handle = self.state.lock().snapshot.root_file_handle.clone();
         let new_path = root_file_handle
             .and_then(|handle| match fs::file_current_path(&handle) {
@@ -3302,7 +3352,7 @@ impl BackgroundScanner {
             .is_ok()
     }
 
-    async fn scan_dir(&self, job: &ScanJob) -> Result<()> {
+    async fn scan_dir(&self, job: &ScanJob) -> Result<(), Exception> {
         if self.settings.is_path_excluded(&job.path) {
             log::error!("skipping excluded directory {:?}", job.path);
             return Ok(());
@@ -3573,7 +3623,7 @@ impl BackgroundScanner {
                     }
                 }
 
-                anyhow::Ok(Some((metadata, SanitizedPath::new_arc(&canonical_path))))
+                Ok::<_, Exception>(Some((metadata, SanitizedPath::new_arc(&canonical_path))))
             } else {
                 Ok(None)
             }
@@ -3872,11 +3922,14 @@ impl BackgroundScanner {
         }
 
         let mut ignore_changes = Vec::new();
-        let path = match job.abs_path.strip_prefix(snapshot.abs_path.as_path()).with_context(|| {
-            format!(
-                "Failed to strip prefix '{}' from path '{}'",
-                snapshot.abs_path.as_path().display(),
-                job.abs_path.display()
+        let path = match job.abs_path.strip_prefix(snapshot.abs_path.as_path()).map_err(|error| {
+            exception!(
+                format!(
+                    "Failed to strip prefix '{}' from path '{}'",
+                    snapshot.abs_path.as_path().display(),
+                    job.abs_path.display()
+                ),
+                source = error
             )
         }) {
             Ok(path) => path,
@@ -4131,7 +4184,7 @@ impl BackgroundScanner {
     }
 
     /// The main loop's next request: a rescan deferred by a scan goes first.
-    async fn next_scan_request(&self) -> Result<ScanRequest> {
+    async fn next_scan_request(&self) -> Result<ScanRequest, Exception> {
         let deferred = self.deferred_rescan.lock().take();
         let request = match deferred {
             Some(request) => request,
@@ -4622,8 +4675,9 @@ impl ProjectEntryId {
     }
 }
 
-fn parse_gitfile(content: &str) -> Result<&Path> {
-    let path = content.strip_prefix("gitdir:").with_context(|| format!("parsing gitfile content {content:?}"))?;
+fn parse_gitfile(content: &str) -> Result<&Path, Exception> {
+    let path =
+        content.strip_prefix("gitdir:").ok_or_else(|| exception!(format!("parsing gitfile content {content:?}")))?;
     Ok(Path::new(path.trim()))
 }
 
@@ -4690,11 +4744,11 @@ async fn discover_git_paths(dot_git_abs_path: &Arc<Path>, fs: &Fs) -> (Arc<Path>
 struct NullWatcher;
 
 impl Watcher for NullWatcher {
-    fn add(&self, _path: &Path) -> Result<()> {
+    fn add(&self, _path: &Path) -> Result<(), Exception> {
         Ok(())
     }
 
-    fn remove(&self, _path: &Path) -> Result<()> {
+    fn remove(&self, _path: &Path) -> Result<(), Exception> {
         Ok(())
     }
 }
@@ -4702,13 +4756,16 @@ impl Watcher for NullWatcher {
 const STREAM_BLOCK_BYTES: usize = 1024 * 1024;
 
 /// Returns the rope with normalized line endings and the [`LineEnding`] detected before normalizing.
-async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, LineEnding)> {
-    let mut file = fs.open_sync(abs_path).with_context(|| format!("opening file {abs_path:?}"))?;
+async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, LineEnding), Exception> {
+    let mut file =
+        fs.open_sync(abs_path).map_err(|error| exception!(format!("opening file {abs_path:?}"), source = error))?;
 
-    let (prefix, reached_eof) =
-        read_byte_header(&mut file).with_context(|| format!("reading bytes of the file {abs_path:?}"))?;
+    let (prefix, reached_eof) = read_byte_header(&mut file)
+        .map_err(|error| exception!(format!("reading bytes of the file {abs_path:?}"), source = error))?;
     let (bom_encoding, byte_content) = decode_byte_header(&prefix);
-    anyhow::ensure!(byte_content != ByteContent::Binary, "Binary files are not supported");
+    if !(byte_content != ByteContent::Binary) {
+        return Err(exception!("Binary files are not supported"));
+    }
 
     if bom_encoding.is_none()
         && byte_content == ByteContent::Unknown
@@ -4728,7 +4785,7 @@ async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, Lin
     let mut reader = DecodingReader::new(&mut file, encoding);
     stream_utf8_into_rope(&mut reader, Vec::new(), false, abs_path, false)
         .await?
-        .with_context(|| format!("decoding the file {abs_path:?}"))
+        .ok_or_else(|| exception!(format!("decoding the file {abs_path:?}")))
 }
 
 /// `None` if the file isn't plain UTF-8, so the caller re-reads it slowly; `prefix` is what encoding
@@ -4739,7 +4796,7 @@ async fn stream_utf8_into_rope(
     reached_eof: bool,
     abs_path: &Path,
     reject_escape_sequences: bool,
-) -> Result<Option<(Rope, LineEnding)>> {
+) -> Result<Option<(Rope, LineEnding)>, Exception> {
     let mut rope = Rope::new();
     let mut line_ending = None;
     let mut scratch = String::new();
@@ -4750,7 +4807,9 @@ async fn stream_utf8_into_rope(
     loop {
         // Fill a whole block before decoding.
         while !eof && pending.len() < STREAM_BLOCK_BYTES {
-            let n = file.read(&mut buf).with_context(|| format!("reading bytes of the file {abs_path:?}"))?;
+            let n = file
+                .read(&mut buf)
+                .map_err(|error| exception!(format!("reading bytes of the file {abs_path:?}"), source = error))?;
             if n == 0 {
                 eof = true;
             } else {

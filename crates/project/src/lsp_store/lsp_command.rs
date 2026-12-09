@@ -6,8 +6,8 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::AsyncApp;
 use gpui::Entity;
@@ -111,21 +111,21 @@ fn code_action_kind_matches(requested: &CodeActionKind, actual: &CodeActionKind)
     actual_str == requested_str || actual_str.strip_prefix(requested_str).is_some_and(|suffix| suffix.starts_with('.'))
 }
 
-pub(crate) fn file_path_to_lsp_url(path: &Path) -> Result<lsp_types::Uri> {
+pub(crate) fn file_path_to_lsp_url(path: &Path) -> Result<lsp_types::Uri, Exception> {
     match lsp_types::Uri::from_file_path(path) {
         Ok(url) => Ok(url),
-        Err(()) => anyhow::bail!("Invalid file path provided to LSP request: {path:?}"),
+        Err(()) => Err(exception!(format!("Invalid file path provided to LSP request: {path:?}"))),
     }
 }
 
-pub(crate) fn make_text_document_identifier(path: &Path) -> Result<lsp_types::TextDocumentIdentifier> {
+pub(crate) fn make_text_document_identifier(path: &Path) -> Result<lsp_types::TextDocumentIdentifier, Exception> {
     Ok(lsp_types::TextDocumentIdentifier { uri: file_path_to_lsp_url(path)? })
 }
 
 pub(crate) fn make_lsp_text_document_position(
     path: &Path,
     position: PointUtf16,
-) -> Result<lsp_types::TextDocumentPositionParams> {
+) -> Result<lsp_types::TextDocumentPositionParams, Exception> {
     Ok(lsp_types::TextDocumentPositionParams {
         text_document: make_text_document_identifier(path)?,
         position: point_to_lsp(position),
@@ -160,7 +160,7 @@ pub trait LspCommand: 'static + Sized + Send + Debug {
         buffer: &Buffer,
         language_server: &Arc<LanguageServer>,
         cx: &App,
-    ) -> Result<<Self::LspRequest as Request>::Params>;
+    ) -> Result<<Self::LspRequest as Request>::Params, Exception>;
 
     async fn response_from_lsp(
         self,
@@ -169,7 +169,7 @@ pub trait LspCommand: 'static + Sized + Send + Debug {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Self::Response>;
+    ) -> Result<Self::Response, Exception>;
 }
 
 #[derive(Debug)]
@@ -345,7 +345,7 @@ impl LspCommand for PrepareRename {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::TextDocumentPositionParams> {
+    ) -> Result<lsp_types::TextDocumentPositionParams, Exception> {
         make_lsp_text_document_position(path, self.position)
     }
 
@@ -356,7 +356,7 @@ impl LspCommand for PrepareRename {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<PrepareRenameResponse> {
+    ) -> Result<PrepareRenameResponse, Exception> {
         buffer.read_with(&cx, |buffer, _| match message {
             Some(
                 lsp_types::PrepareRenameResponse::Range(range)
@@ -400,7 +400,13 @@ impl LspCommand for PerformRename {
         })
     }
 
-    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<lsp_types::RenameParams> {
+    fn to_lsp(
+        &self,
+        path: &Path,
+        _: &Buffer,
+        _: &Arc<LanguageServer>,
+        _: &App,
+    ) -> Result<lsp_types::RenameParams, Exception> {
         Ok(lsp_types::RenameParams {
             text_document_position: make_lsp_text_document_position(path, self.position)?,
             new_name: self.new_name.clone(),
@@ -415,7 +421,7 @@ impl LspCommand for PerformRename {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         mut cx: AsyncApp,
-    ) -> Result<ProjectTransaction> {
+    ) -> Result<ProjectTransaction, Exception> {
         if let Some(edit) = message {
             let (_, lsp_server) = language_server_for_buffer(&lsp_store, &buffer, server_id, &mut cx)?;
             LocalLspStore::deserialize_workspace_edit(lsp_store, edit, self.push_to_history, lsp_server, &mut cx).await
@@ -446,7 +452,7 @@ impl LspCommand for GetDefinitions {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::GotoDefinitionParams> {
+    ) -> Result<lsp_types::GotoDefinitionParams, Exception> {
         Ok(lsp_types::GotoDefinitionParams {
             text_document_position_params: make_lsp_text_document_position(path, self.position)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -461,7 +467,7 @@ impl LspCommand for GetDefinitions {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<LocationLink>> {
+    ) -> Result<Vec<LocationLink>, Exception> {
         location_links_from_lsp(message, lsp_store, buffer, server_id, cx).await
     }
 }
@@ -488,7 +494,7 @@ impl LspCommand for GetDeclarations {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<request::GotoDeclarationParams> {
+    ) -> Result<request::GotoDeclarationParams, Exception> {
         Ok(request::GotoDeclarationParams {
             text_document_position_params: make_lsp_text_document_position(path, self.position)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -503,7 +509,7 @@ impl LspCommand for GetDeclarations {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<LocationLink>> {
+    ) -> Result<Vec<LocationLink>, Exception> {
         location_links_from_lsp(message, lsp_store, buffer, server_id, cx).await
     }
 }
@@ -529,7 +535,7 @@ impl LspCommand for GetImplementations {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<request::GotoImplementationParams> {
+    ) -> Result<request::GotoImplementationParams, Exception> {
         Ok(request::GotoImplementationParams {
             text_document_position_params: make_lsp_text_document_position(path, self.position)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -544,7 +550,7 @@ impl LspCommand for GetImplementations {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<LocationLink>> {
+    ) -> Result<Vec<LocationLink>, Exception> {
         location_links_from_lsp(message, lsp_store, buffer, server_id, cx).await
     }
 }
@@ -570,7 +576,7 @@ impl LspCommand for GetTypeDefinitions {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<request::GotoTypeDefinitionParams> {
+    ) -> Result<request::GotoTypeDefinitionParams, Exception> {
         Ok(request::GotoTypeDefinitionParams {
             text_document_position_params: make_lsp_text_document_position(path, self.position)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -585,7 +591,7 @@ impl LspCommand for GetTypeDefinitions {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<LocationLink>> {
+    ) -> Result<Vec<LocationLink>, Exception> {
         location_links_from_lsp(message, project, buffer, server_id, cx).await
     }
 }
@@ -595,7 +601,7 @@ fn language_server_for_buffer(
     buffer: &Entity<Buffer>,
     server_id: LanguageServerId,
     cx: &mut AsyncApp,
-) -> Result<(Arc<CachedLspAdapter>, Arc<LanguageServer>)> {
+) -> Result<(Arc<CachedLspAdapter>, Arc<LanguageServer>), Exception> {
     lsp_store
         .update(cx, |lsp_store, cx| {
             buffer.update(cx, |buffer, cx| {
@@ -604,7 +610,7 @@ fn language_server_for_buffer(
                     .map(|(adapter, server)| (Arc::clone(adapter), Arc::clone(server)))
             })
         })
-        .context("no language server found for buffer")
+        .ok_or_else(|| exception!("no language server found for buffer"))
 }
 
 async fn location_links_from_lsp(
@@ -613,7 +619,7 @@ async fn location_links_from_lsp(
     buffer: Entity<Buffer>,
     server_id: LanguageServerId,
     mut cx: AsyncApp,
-) -> Result<Vec<LocationLink>> {
+) -> Result<Vec<LocationLink>, Exception> {
     let unresolved_links = definition_locations_from_lsp(message);
 
     let (_, language_server) = language_server_for_buffer(&lsp_store, &buffer, server_id, &mut cx)?;
@@ -684,7 +690,7 @@ pub(crate) async fn location_link_from_lsp(
     buffer: &Entity<Buffer>,
     server_id: LanguageServerId,
     cx: &mut AsyncApp,
-) -> Result<LocationLink> {
+) -> Result<LocationLink, Exception> {
     let (_, language_server) = language_server_for_buffer(lsp_store, buffer, server_id, cx)?;
 
     let (origin_range, target_uri, target_range) =
@@ -739,7 +745,13 @@ impl LspCommand for GetReferences {
         }
     }
 
-    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<lsp_types::ReferenceParams> {
+    fn to_lsp(
+        &self,
+        path: &Path,
+        _: &Buffer,
+        _: &Arc<LanguageServer>,
+        _: &App,
+    ) -> Result<lsp_types::ReferenceParams, Exception> {
         Ok(lsp_types::ReferenceParams {
             text_document_position: make_lsp_text_document_position(path, self.position)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -755,7 +767,7 @@ impl LspCommand for GetReferences {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         mut cx: AsyncApp,
-    ) -> Result<Vec<Location>> {
+    ) -> Result<Vec<Location>, Exception> {
         let mut references = Vec::new();
         let (_, language_server) = language_server_for_buffer(&lsp_store, &buffer, server_id, &mut cx)?;
 
@@ -805,7 +817,7 @@ impl LspCommand for GetDocumentHighlights {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::DocumentHighlightParams> {
+    ) -> Result<lsp_types::DocumentHighlightParams, Exception> {
         Ok(lsp_types::DocumentHighlightParams {
             text_document_position_params: make_lsp_text_document_position(path, self.position)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -820,7 +832,7 @@ impl LspCommand for GetDocumentHighlights {
         buffer: Entity<Buffer>,
         _: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<DocumentHighlight>> {
+    ) -> Result<Vec<DocumentHighlight>, Exception> {
         Ok(buffer.read_with(&cx, |buffer, _| {
             let mut lsp_highlights = lsp_highlights.unwrap_or_default();
             lsp_highlights.sort_unstable_by_key(|h| (h.range.start, Reverse(h.range.end)));
@@ -861,7 +873,7 @@ impl LspCommand for GetDocumentSymbols {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::DocumentSymbolParams> {
+    ) -> Result<lsp_types::DocumentSymbolParams, Exception> {
         Ok(lsp_types::DocumentSymbolParams {
             text_document: make_text_document_identifier(path)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -876,7 +888,7 @@ impl LspCommand for GetDocumentSymbols {
         _: Entity<Buffer>,
         _: LanguageServerId,
         _: AsyncApp,
-    ) -> Result<Vec<DocumentSymbol>> {
+    ) -> Result<Vec<DocumentSymbol>, Exception> {
         let Some(lsp_symbols) = lsp_symbols else {
             return Ok(Vec::new());
         };
@@ -925,7 +937,13 @@ impl LspCommand for GetHover {
         }
     }
 
-    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<lsp_types::HoverParams> {
+    fn to_lsp(
+        &self,
+        path: &Path,
+        _: &Buffer,
+        _: &Arc<LanguageServer>,
+        _: &App,
+    ) -> Result<lsp_types::HoverParams, Exception> {
         Ok(lsp_types::HoverParams {
             text_document_position_params: make_lsp_text_document_position(path, self.position)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -939,7 +957,7 @@ impl LspCommand for GetHover {
         buffer: Entity<Buffer>,
         _: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Self::Response> {
+    ) -> Result<Self::Response, Exception> {
         fn hover_blocks_from_marked_string(marked_string: lsp_types::MarkedString) -> Option<HoverBlock> {
             let block = match marked_string {
                 lsp_types::MarkedString::String(content) => {
@@ -1007,7 +1025,13 @@ impl LspCommand for GetCompletions {
         capabilities.server_capabilities.completion_provider.is_some()
     }
 
-    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<lsp_types::CompletionParams> {
+    fn to_lsp(
+        &self,
+        path: &Path,
+        _: &Buffer,
+        _: &Arc<LanguageServer>,
+        _: &App,
+    ) -> Result<lsp_types::CompletionParams, Exception> {
         Ok(lsp_types::CompletionParams {
             text_document_position: make_lsp_text_document_position(path, self.position)?,
             context: Some(self.context.clone()),
@@ -1023,7 +1047,7 @@ impl LspCommand for GetCompletions {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         mut cx: AsyncApp,
-    ) -> Result<Self::Response> {
+    ) -> Result<Self::Response, Exception> {
         let mut response_list = None;
         let (mut completions, mut is_incomplete) = if let Some(completions) = completions {
             match completions {
@@ -1043,7 +1067,7 @@ impl LspCommand for GetCompletions {
 
         let language_server_adapter = lsp_store
             .read_with(&cx, |lsp_store, _| lsp_store.language_server_adapter_for_id(server_id))
-            .with_context(|| format!("no language server with id {server_id}"))?;
+            .ok_or_else(|| exception!(format!("no language server with id {server_id}")))?;
 
         let lsp_defaults = response_list.as_ref().and_then(|list| list.item_defaults.clone()).map(Arc::new);
 
@@ -1222,7 +1246,7 @@ impl LspCommand for GetCodeActions {
         buffer: &Buffer,
         language_server: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::CodeActionParams> {
+    ) -> Result<lsp_types::CodeActionParams, Exception> {
         let text_document = make_text_document_identifier(path)?;
         let snapshot = buffer.snapshot();
         let mut relevant_diagnostics = Vec::new();
@@ -1260,14 +1284,13 @@ impl LspCommand for GetCodeActions {
         _: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<CodeAction>> {
+    ) -> Result<Vec<CodeAction>, Exception> {
         let requested_kinds = self.kinds.as_ref();
 
         let language_server = cx.update(|cx| {
-            lsp_store
-                .read(cx)
-                .language_server_for_id(server_id)
-                .with_context(|| format!("Missing the language server that just returned a response {server_id}"))
+            lsp_store.read(cx).language_server_for_id(server_id).ok_or_else(|| {
+                exception!(format!("Missing the language server that just returned a response {server_id}"))
+            })
         })?;
 
         let server_capabilities = language_server.capabilities();
@@ -1358,7 +1381,7 @@ impl LspCommand for OnTypeFormatting {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::DocumentOnTypeFormattingParams> {
+    ) -> Result<lsp_types::DocumentOnTypeFormattingParams, Exception> {
         Ok(lsp_types::DocumentOnTypeFormattingParams {
             text_document_position: make_lsp_text_document_position(path, self.position)?,
             ch: self.trigger.clone(),
@@ -1373,7 +1396,7 @@ impl LspCommand for OnTypeFormatting {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         mut cx: AsyncApp,
-    ) -> Result<Option<Transaction>> {
+    ) -> Result<Option<Transaction>, Exception> {
         if let Some(edits) = message {
             let (lsp_adapter, lsp_server) = language_server_for_buffer(&lsp_store, &buffer, server_id, &mut cx)?;
             LocalLspStore::deserialize_text_edits(
@@ -1430,7 +1453,7 @@ impl InlayHints {
         server_id: LanguageServerId,
         resolve_state: ResolveState,
         force_no_type_left_padding: bool,
-    ) -> Result<InlayHint> {
+    ) -> Result<InlayHint, Exception> {
         let kind = lsp_hint.kind.and_then(|kind| match kind {
             lsp_types::InlayHintKind::TYPE => Some(InlayHintKind::Type),
             lsp_types::InlayHintKind::PARAMETER => Some(InlayHintKind::Parameter),
@@ -1446,15 +1469,16 @@ impl InlayHints {
                         let range = range_from_lsp(edit.range);
                         let start = snapshot.clip_point_utf16(range.start, Bias::Left);
                         let end = snapshot.clip_point_utf16(range.end, Bias::Left);
-                        anyhow::ensure!(start <= end, "invalid inlay hint text edit range: {:?}", edit.range);
+                        if !(start <= end) {
+                            return Err(exception!(format!("invalid inlay hint text edit range: {:?}", edit.range)));
+                        }
                         Ok((start..end, edit.new_text))
                     })
-                    .collect::<Result<Vec<_>>>()?;
+                    .collect::<Result<Vec<_>, Exception>>()?;
                 edits.sort_by_key(|(range, _)| (range.start, range.end));
-                anyhow::ensure!(
-                    edits.iter().zip(edits.iter().skip(1)).all(|(a, b)| a.0.end <= b.0.start),
-                    "overlapping inlay hint text edits"
-                );
+                if !(edits.iter().zip(edits.iter().skip(1)).all(|(a, b)| a.0.end <= b.0.start)) {
+                    return Err(exception!("overlapping inlay hint text edits"));
+                }
                 edits.dedup_by(|(range, new_text), (previous_range, previous_text)| {
                     let adjacent = previous_range.end == range.start;
                     if adjacent {
@@ -1472,7 +1496,7 @@ impl InlayHints {
                         (start..end, new_text)
                     })
                     .collect();
-                anyhow::Ok(InlayHintTextEdits { edits, buffer_version: snapshot.version().clone() })
+                Ok::<_, Exception>(InlayHintTextEdits { edits, buffer_version: snapshot.version().clone() })
             })
             .transpose()?;
         let label = Self::lsp_inlay_label_to_project(lsp_hint.label, server_id);
@@ -1534,8 +1558,13 @@ impl InlayHints {
         }
     }
 
-    pub(crate) fn project_to_lsp_hint(hint: InlayHint, snapshot: &BufferSnapshot) -> Result<lsp_types::InlayHint> {
-        anyhow::ensure!(snapshot.can_resolve(&hint.position), "invalid inlay hint position anchor");
+    pub(crate) fn project_to_lsp_hint(
+        hint: InlayHint,
+        snapshot: &BufferSnapshot,
+    ) -> Result<lsp_types::InlayHint, Exception> {
+        if !(snapshot.can_resolve(&hint.position)) {
+            return Err(exception!("invalid inlay hint position anchor"));
+        }
         Ok(lsp_types::InlayHint {
             position: point_to_lsp(hint.position.to_point_utf16(snapshot)),
             kind: hint.kind.map(|kind| match kind {
@@ -1549,23 +1578,23 @@ impl InlayHints {
                         .edits
                         .into_iter()
                         .map(|(range, new_text)| {
-                            anyhow::ensure!(
-                                snapshot.can_resolve(&range.start),
-                                "invalid inlay hint text edit start anchor"
-                            );
-                            anyhow::ensure!(
-                                snapshot.can_resolve(&range.end),
-                                "invalid inlay hint text edit end anchor"
-                            );
+                            if !(snapshot.can_resolve(&range.start)) {
+                                return Err(exception!("invalid inlay hint text edit start anchor"));
+                            }
+                            if !(snapshot.can_resolve(&range.end)) {
+                                return Err(exception!("invalid inlay hint text edit end anchor"));
+                            }
                             let start = range.start.to_point_utf16(snapshot);
                             let end = range.end.to_point_utf16(snapshot);
-                            anyhow::ensure!(start <= end, "reversed inlay hint text edit range");
+                            if !(start <= end) {
+                                return Err(exception!("reversed inlay hint text edit range"));
+                            }
                             Ok(lsp_types::TextEdit {
                                 range: lsp_types::Range::new(point_to_lsp(start), point_to_lsp(end)),
                                 new_text,
                             })
                         })
-                        .collect::<Result<Vec<_>>>()
+                        .collect::<Result<Vec<_>, Exception>>()
                 })
                 .transpose()?,
             tooltip: hint.tooltip.and_then(|tooltip| {
@@ -1664,7 +1693,7 @@ impl LspCommand for InlayHints {
         buffer: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::InlayHintParams> {
+    ) -> Result<lsp_types::InlayHintParams, Exception> {
         Ok(lsp_types::InlayHintParams {
             text_document: lsp_types::TextDocumentIdentifier { uri: file_path_to_lsp_url(path)? },
             range: range_to_lsp(self.range.to_point_utf16(buffer))?,
@@ -1679,7 +1708,7 @@ impl LspCommand for InlayHints {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         mut cx: AsyncApp,
-    ) -> Result<Vec<InlayHint>> {
+    ) -> Result<Vec<InlayHint>, Exception> {
         let (lsp_adapter, lsp_server) = language_server_for_buffer(&lsp_store, &buffer, server_id, &mut cx)?;
         // TS servers pad type hints on the left (`const foo : boolean`) while rust-analyzer doesn't; trim only
         // that case rather than the whole string, which may carry meaningful whitespace.
@@ -1715,7 +1744,7 @@ impl LspCommand for InlayHints {
                     resolve_state,
                     force_no_type_left_padding,
                 )
-                .context("lsp to project inlay hint conversion");
+                .map_err(|error| exception!("lsp to project inlay hint conversion", source = error));
                 match hint {
                     Ok(hint) => Some(hint),
                     Err(error) => {
@@ -1761,7 +1790,7 @@ impl LspCommand for SemanticTokensFull {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::SemanticTokensParams> {
+    ) -> Result<lsp_types::SemanticTokensParams, Exception> {
         Ok(lsp_types::SemanticTokensParams {
             text_document: lsp_types::TextDocumentIdentifier { uri: file_path_to_lsp_url(path)? },
             partial_result_params: lsp_types::PartialResultParams::default(),
@@ -1776,14 +1805,14 @@ impl LspCommand for SemanticTokensFull {
         _: Entity<Buffer>,
         _: LanguageServerId,
         _: AsyncApp,
-    ) -> Result<SemanticTokensResponse> {
+    ) -> Result<SemanticTokensResponse, Exception> {
         match message {
             Some(lsp_types::SemanticTokensResult::Tokens(tokens)) => Ok(SemanticTokensResponse::Full {
                 data: tokens.data,
                 result_id: tokens.result_id.map(SharedString::new),
             }),
             Some(lsp_types::SemanticTokensResult::Partial(_)) => {
-                anyhow::bail!("Unexpected semantic tokens response with partial result for inlay hints")
+                Err(exception!("Unexpected semantic tokens response with partial result for inlay hints"))
             }
             None => Ok(SemanticTokensResponse::default()),
         }
@@ -1821,7 +1850,7 @@ impl LspCommand for SemanticTokensDelta {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::SemanticTokensDeltaParams> {
+    ) -> Result<lsp_types::SemanticTokensDeltaParams, Exception> {
         Ok(lsp_types::SemanticTokensDeltaParams {
             text_document: lsp_types::TextDocumentIdentifier { uri: file_path_to_lsp_url(path)? },
             previous_result_id: self.previous_result_id.clone().map(|s| s.to_string()),
@@ -1837,7 +1866,7 @@ impl LspCommand for SemanticTokensDelta {
         _: Entity<Buffer>,
         _: LanguageServerId,
         _: AsyncApp,
-    ) -> Result<SemanticTokensResponse> {
+    ) -> Result<SemanticTokensResponse, Exception> {
         match message {
             Some(lsp_types::SemanticTokensFullDeltaResult::Tokens(tokens)) => Ok(SemanticTokensResponse::Full {
                 data: tokens.data,
@@ -1856,7 +1885,7 @@ impl LspCommand for SemanticTokensDelta {
                 result_id: delta.result_id.map(SharedString::new),
             }),
             Some(lsp_types::SemanticTokensFullDeltaResult::PartialTokensDelta { .. }) => {
-                anyhow::bail!("Unexpected semantic tokens response with partial result for inlay hints")
+                Err(exception!("Unexpected semantic tokens response with partial result for inlay hints"))
             }
             None => Ok(SemanticTokensResponse::default()),
         }
@@ -1875,7 +1904,13 @@ impl LspCommand for GetCodeLens {
         capabilities.server_capabilities.code_lens_provider.is_some()
     }
 
-    fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<lsp_types::CodeLensParams> {
+    fn to_lsp(
+        &self,
+        path: &Path,
+        _: &Buffer,
+        _: &Arc<LanguageServer>,
+        _: &App,
+    ) -> Result<lsp_types::CodeLensParams, Exception> {
         Ok(lsp_types::CodeLensParams {
             text_document: lsp_types::TextDocumentIdentifier { uri: file_path_to_lsp_url(path)? },
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -1890,7 +1925,7 @@ impl LspCommand for GetCodeLens {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<CodeAction>> {
+    ) -> Result<Vec<CodeAction>, Exception> {
         let snapshot = buffer.read_with(&cx, |buffer, _| buffer.snapshot());
         let code_lenses = message.unwrap_or_default();
 
@@ -1935,7 +1970,7 @@ impl LspCommand for LinkedEditingRange {
         buffer: &Buffer,
         _server: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::LinkedEditingRangeParams> {
+    ) -> Result<lsp_types::LinkedEditingRangeParams, Exception> {
         let position = self.position.to_point_utf16(&buffer.snapshot());
         Ok(lsp_types::LinkedEditingRangeParams {
             text_document_position_params: make_lsp_text_document_position(path, position)?,
@@ -1950,7 +1985,7 @@ impl LspCommand for LinkedEditingRange {
         buffer: Entity<Buffer>,
         _server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Vec<Range<Anchor>>> {
+    ) -> Result<Vec<Range<Anchor>>, Exception> {
         if let Some(lsp_types::LinkedEditingRanges { mut ranges, .. }) = message {
             ranges.sort_by_key(|range| range.start);
 
@@ -2090,7 +2125,7 @@ impl LspCommand for GetDocumentDiagnostics {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::DocumentDiagnosticParams> {
+    ) -> Result<lsp_types::DocumentDiagnosticParams, Exception> {
         Ok(lsp_types::DocumentDiagnosticParams {
             text_document: lsp_types::TextDocumentIdentifier { uri: file_path_to_lsp_url(path)? },
             identifier: self.identifier.as_ref().map(ToString::to_string),
@@ -2107,7 +2142,7 @@ impl LspCommand for GetDocumentDiagnostics {
         buffer: Entity<Buffer>,
         server_id: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Self::Response> {
+    ) -> Result<Self::Response, Exception> {
         let url = buffer.read_with(&cx, |buffer, cx| {
             buffer
                 .file()
@@ -2117,7 +2152,7 @@ impl LspCommand for GetDocumentDiagnostics {
                     file_path_to_lsp_url(&abs_path)
                 })
                 .transpose()?
-                .with_context(|| format!("missing url on buffer {}", buffer.buffer_id()))
+                .ok_or_else(|| exception!(format!("missing url on buffer {}", buffer.buffer_id())))
         })?;
 
         let mut pulled_diagnostics = FxHashMap::default();
@@ -2197,7 +2232,7 @@ impl LspCommand for GetDocumentColor {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::DocumentColorParams> {
+    ) -> Result<lsp_types::DocumentColorParams, Exception> {
         Ok(lsp_types::DocumentColorParams {
             text_document: make_text_document_identifier(path)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -2212,7 +2247,7 @@ impl LspCommand for GetDocumentColor {
         _: Entity<Buffer>,
         _: LanguageServerId,
         _: AsyncApp,
-    ) -> Result<Self::Response> {
+    ) -> Result<Self::Response, Exception> {
         Ok(message
             .into_iter()
             .map(|color| DocumentColor {
@@ -2249,7 +2284,7 @@ impl LspCommand for GetFoldingRanges {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::FoldingRangeParams> {
+    ) -> Result<lsp_types::FoldingRangeParams, Exception> {
         Ok(lsp_types::FoldingRangeParams {
             text_document: make_text_document_identifier(path)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -2264,7 +2299,7 @@ impl LspCommand for GetFoldingRanges {
         buffer: Entity<Buffer>,
         _: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Self::Response> {
+    ) -> Result<Self::Response, Exception> {
         let snapshot = buffer.read_with(&cx, |buffer, _| buffer.snapshot());
         let max_point = snapshot.max_point_utf16();
         Ok(message
@@ -2309,7 +2344,7 @@ impl LspCommand for GetDocumentLinks {
         _: &Buffer,
         _: &Arc<LanguageServer>,
         _: &App,
-    ) -> Result<lsp_types::DocumentLinkParams> {
+    ) -> Result<lsp_types::DocumentLinkParams, Exception> {
         Ok(lsp_types::DocumentLinkParams {
             text_document: make_text_document_identifier(path)?,
             work_done_progress_params: lsp_types::WorkDoneProgressParams::default(),
@@ -2324,7 +2359,7 @@ impl LspCommand for GetDocumentLinks {
         buffer: Entity<Buffer>,
         _: LanguageServerId,
         cx: AsyncApp,
-    ) -> Result<Self::Response> {
+    ) -> Result<Self::Response, Exception> {
         let snapshot = buffer.read_with(&cx, |buffer, _| buffer.snapshot());
         Ok(message
             .unwrap_or_default()

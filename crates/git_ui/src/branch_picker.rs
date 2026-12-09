@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 use actions::menu;
 use editor::Editor;
+use exception::Exception;
 use fuzzy::StringMatchCandidate;
 use git::repository::Branch;
 use git::repository::delete_branch_flag;
@@ -668,7 +669,7 @@ fn unmerged_branch_force_delete_prompt(branch_name: &str) -> String {
 
 // Git only reports these cases via localized stderr, so this best-effort check
 // may miss some locales and fall back to the raw error toast.
-fn force_delete_prompt_for_branch_delete_error(error: &anyhow::Error, branch_name: &str) -> Option<String> {
+fn force_delete_prompt_for_branch_delete_error(error: &Exception, branch_name: &str) -> Option<String> {
     let normalized_error_message = error.to_string().to_lowercase();
     BRANCH_DELETE_FORCE_DELETE_PROMPTS
         .iter()
@@ -918,9 +919,9 @@ impl BranchListDelegate {
                 Ok(()) => (Ok(()), force),
                 Err(error) => {
                     if is_remote {
-                        log::error!("Failed to delete remote branch: {error}");
+                        log::error!("Failed to delete remote branch: {error:#}");
                     } else {
-                        log::error!("Failed to delete branch: {error}");
+                        log::error!("Failed to delete branch: {error:#}");
                     }
 
                     let force_delete_prompt =
@@ -938,7 +939,7 @@ impl BranchListDelegate {
                         let retry = repo.update(cx, |repo, _| repo.delete_branch(is_remote, branch_name, true)).await?;
 
                         if let Err(error) = &retry {
-                            log::error!("Failed to force delete branch: {error}");
+                            log::error!("Failed to force delete branch: {error:#}");
                         }
                         (retry, true)
                     } else {
@@ -980,7 +981,7 @@ impl BranchListDelegate {
                 cx.notify();
             })?;
 
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach();
     }
@@ -1239,7 +1240,7 @@ impl PickerDelegate for BranchListDelegate {
                 cx.spawn(async move |_, cx| {
                     repo.update(cx, |repo, _| repo.change_branch(branch.name().to_owned())).await??;
 
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 })
                 .detach_and_prompt_err("Failed to change branch", window, cx, |_| None);
             }

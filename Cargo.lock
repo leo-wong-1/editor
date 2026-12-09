@@ -13,8 +13,8 @@ dependencies = [
 name = "activity_indicator"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "editor",
+ "exception",
  "gpui",
  "icons",
  "language",
@@ -115,12 +115,6 @@ dependencies = [
  "once_cell_polyfill",
  "windows-sys 0.101.0",
 ]
-
-[[package]]
-name = "anyhow"
-version = "1.0.105"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app_paths"
@@ -502,9 +496,9 @@ dependencies = [
 name = "diagnostics"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async_macos",
  "editor",
+ "exception",
  "gpui",
  "icons",
  "language",
@@ -552,7 +546,6 @@ version = "2.28.0"
 dependencies = [
  "actions",
  "activity_indicator",
- "anyhow",
  "app_paths",
  "async_macos",
  "clap",
@@ -560,6 +553,7 @@ dependencies = [
  "control",
  "diagnostics",
  "editor",
+ "exception",
  "finder",
  "fs",
  "futures",
@@ -610,13 +604,13 @@ version = "0.1.0"
 dependencies = [
  "actions",
  "aho-corasick",
- "anyhow",
  "async_macos",
  "base64 0.23.1",
  "buffer_diff",
  "clock",
  "convert_case",
  "emojis",
+ "exception",
  "file_icons",
  "futures",
  "fuzzy",
@@ -739,9 +733,6 @@ dependencies = [
 [[package]]
 name = "exception"
 version = "0.1.0"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "fancy-regex"
@@ -779,10 +770,10 @@ checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
 name = "file_content"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async_macos",
  "chardetng",
  "encoding_rs",
+ "exception",
 ]
 
 [[package]]
@@ -836,8 +827,8 @@ name = "finder"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "editor",
+ "exception",
  "file_icons",
  "futures",
  "fuzzy",
@@ -937,7 +928,6 @@ dependencies = [
 name = "fs"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "app_paths",
  "async-channel",
  "async_macos",
@@ -1085,9 +1075,9 @@ dependencies = [
 name = "git"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-channel",
  "async_macos",
+ "exception",
  "file_content",
  "futures",
  "gpui",
@@ -1100,7 +1090,6 @@ dependencies = [
  "smallvec",
  "sum_tree",
  "text",
- "thiserror",
  "time",
 ]
 
@@ -1109,12 +1098,12 @@ name = "git_ui"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "async-channel",
  "async_macos",
  "buffer_diff",
  "clock",
  "editor",
+ "exception",
  "file_icons",
  "futures",
  "fuzzy",
@@ -1154,9 +1143,9 @@ name = "git_ui_core"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "buffer_diff",
  "editor",
+ "exception",
  "fs",
  "futures",
  "fuzzy",
@@ -1215,10 +1204,10 @@ dependencies = [
 name = "gpui"
 version = "0.2.2"
 dependencies = [
- "anyhow",
  "async-task",
  "bitflags",
  "etagere",
+ "exception",
  "futures",
  "gpui_macros",
  "image",
@@ -1240,7 +1229,6 @@ dependencies = [
  "smol_str",
  "sum_tree",
  "taffy",
- "thiserror",
  "usvg",
 ]
 
@@ -1248,12 +1236,12 @@ dependencies = [
 name = "gpui_macos"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-task",
  "block2",
  "cbindgen",
  "dispatch2",
  "etagere",
+ "exception",
  "futures",
  "gpui",
  "image",
@@ -1502,8 +1490,8 @@ name = "image_viewer"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "editor",
+ "exception",
  "file_icons",
  "git",
  "gpui",
@@ -1595,10 +1583,10 @@ dependencies = [
 name = "language"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "async_macos",
  "clock",
+ "exception",
  "file_content",
  "fs",
  "futures",
@@ -1631,7 +1619,6 @@ dependencies = [
 name = "language_selector"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "editor",
  "file_icons",
  "fuzzy",
@@ -1666,8 +1653,8 @@ dependencies = [
 name = "language_tools"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "editor",
+ "exception",
  "gpui",
  "icons",
  "language",
@@ -1691,9 +1678,9 @@ dependencies = [
 name = "languages"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "async_macos",
+ "exception",
  "fs",
  "futures",
  "gpui",
@@ -1817,9 +1804,9 @@ dependencies = [
 name = "lsp"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async-channel",
  "async_macos",
+ "exception",
  "futures",
  "gpui",
  "log",
@@ -1853,8 +1840,8 @@ dependencies = [
 name = "lsp_locations"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "editor",
+ "exception",
  "file_icons",
  "fuzzy",
  "gpui",
@@ -1958,8 +1945,8 @@ name = "markdown_preview"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "editor",
+ "exception",
  "gpui",
  "icons",
  "language",
@@ -2042,7 +2029,6 @@ dependencies = [
 name = "multi_buffer"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async_macos",
  "buffer_diff",
  "clock",
@@ -2271,10 +2257,10 @@ name = "outline_panel"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "async-channel",
  "buffer_diff",
  "editor",
+ "exception",
  "file_icons",
  "fuzzy",
  "git",
@@ -2354,7 +2340,7 @@ dependencies = [
 name = "path"
 version = "0.1.0"
 dependencies = [
- "anyhow",
+ "exception",
  "globset",
  "regex",
  "serde",
@@ -2389,8 +2375,8 @@ name = "picker"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "editor",
+ "exception",
  "gpui",
  "icons",
  "language",
@@ -2488,7 +2474,6 @@ name = "project"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
- "anyhow",
  "app_paths",
  "async-channel",
  "async-lock",
@@ -2496,6 +2481,7 @@ dependencies = [
  "buffer_diff",
  "clock",
  "encoding_rs",
+ "exception",
  "fancy-regex",
  "file_content",
  "fs",
@@ -2535,7 +2521,6 @@ name = "project_panel"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "editor",
  "exception",
  "file_icons",
@@ -2791,10 +2776,10 @@ name = "search"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "async_macos",
  "bitflags",
  "editor",
+ "exception",
  "file_icons",
  "futures",
  "gpui",
@@ -2880,8 +2865,8 @@ dependencies = [
 name = "shell"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "async_macos",
+ "exception",
  "libc",
  "log",
  "path",
@@ -3164,9 +3149,9 @@ name = "terminal"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
- "anyhow",
  "async-channel",
  "async_macos",
+ "exception",
  "futures",
  "gpui",
  "libc",
@@ -3180,7 +3165,6 @@ dependencies = [
  "sysinfo",
  "task",
  "theme",
- "thiserror",
  "url",
  "util",
  "vte",
@@ -3201,8 +3185,8 @@ name = "terminal_view"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "editor",
+ "exception",
  "futures",
  "gpui",
  "icons",
@@ -3225,8 +3209,8 @@ dependencies = [
 name = "text"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "clock",
+ "exception",
  "log",
  "parking_lot 0.13.0",
  "regex",
@@ -3251,26 +3235,6 @@ dependencies = [
  "gpui_macos",
  "theme",
  "ui",
-]
-
-[[package]]
-name = "thiserror"
-version = "2.0.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
-dependencies = [
- "thiserror-impl",
-]
-
-[[package]]
-name = "thiserror-impl"
-version = "2.0.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -3932,9 +3896,9 @@ name = "workspace"
 version = "0.1.0"
 dependencies = [
  "actions",
- "anyhow",
  "app_paths",
  "async_macos",
+ "exception",
  "fs",
  "futures",
  "gpui",
@@ -3963,10 +3927,10 @@ dependencies = [
 name = "worktree"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "app_paths",
  "async-channel",
  "async_macos",
+ "exception",
  "file_content",
  "fs",
  "futures",

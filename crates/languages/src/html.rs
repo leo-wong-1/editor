@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_trait::async_trait;
+use exception::Exception;
 use gpui::AsyncApp;
 use language::LanguageName;
 use language::LspAdapter;
@@ -45,7 +45,7 @@ impl LspAdapter for HtmlLspAdapter {
         self: Arc<Self>,
         _: &Arc<LspAdapterDelegate>,
         _: &mut AsyncApp,
-    ) -> Result<Option<serde_json::Value>> {
+    ) -> Result<Option<serde_json::Value>, Exception> {
         Ok(Some(json!({
             "provideFormatter": true
         })))

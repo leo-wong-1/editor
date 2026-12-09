@@ -1,5 +1,5 @@
-use anyhow::Result;
 use buffer_diff::BufferDiff;
+use exception::Exception;
 use futures::FutureExt as _;
 use futures::future::LocalBoxFuture;
 use git::RepoPath;
@@ -203,7 +203,7 @@ impl DiffBufferList {
         self.tree_diff_base_task.as_ref().is_some_and(|task| !task.is_ready())
     }
 
-    async fn reload_tree_diff(this: WeakEntity<Self>, cx: &mut AsyncApp) -> Result<()> {
+    async fn reload_tree_diff(this: WeakEntity<Self>, cx: &mut AsyncApp) -> Result<(), Exception> {
         let tasks = this.update(cx, |this, cx| {
             let DiffBase::Merge { base_ref } = this.diff_base.clone() else {
                 return None;
@@ -329,7 +329,7 @@ impl DiffBufferList {
         repo: Entity<Repository>,
         git_store: Entity<GitStore>,
         cx: &Context<Self>,
-    ) -> LocalBoxFuture<'static, Result<LoadedDiffBuffer>> {
+    ) -> LocalBoxFuture<'static, Result<LoadedDiffBuffer, Exception>> {
         let mut cx = cx.to_async();
         async move {
             let cx = &mut cx;
@@ -427,5 +427,5 @@ pub struct DiffBuffer {
     pub repo_path: RepoPath,
     pub file_status: FileStatus,
     /// Not started until polled, so the consumer controls load concurrency.
-    pub load: LocalBoxFuture<'static, Result<LoadedDiffBuffer>>,
+    pub load: LocalBoxFuture<'static, Result<LoadedDiffBuffer, Exception>>,
 }

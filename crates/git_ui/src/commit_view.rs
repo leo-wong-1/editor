@@ -5,8 +5,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::yield_now;
 use buffer_diff::BufferDiff;
 use editor::Addon;
@@ -20,6 +18,8 @@ use editor::SplittableEditor;
 use editor::actions::GoToHunk;
 use editor::actions::GoToPreviousHunk;
 use editor::scroll::Autoscroll;
+use exception::Exception;
+use exception::exception;
 use futures::StreamExt as _;
 use futures::channel::oneshot;
 use futures::stream;
@@ -168,7 +168,7 @@ pub(crate) struct CommitView {
     file_waiters: Vec<(RepoPath, oneshot::Sender<()>)>,
     /// Scrolls to the selected file once it is built: see `follow_selection`.
     follow_selection_task: Option<Task<()>>,
-    _load_diff_task: Task<Result<()>>,
+    _load_diff_task: Task<Result<(), Exception>>,
     _details_subscription: Subscription,
 }
 
@@ -216,7 +216,7 @@ pub(crate) fn fetch_unshallow(
     workspace: WeakEntity<Workspace>,
     window: &mut Window,
     cx: &mut App,
-) -> Task<Result<()>> {
+) -> Task<Result<(), Exception>> {
     if repository.read(cx).unshallow_state() != UnshallowState::Idle {
         return Task::ready(Ok(()));
     }
@@ -225,7 +225,7 @@ pub(crate) fn fetch_unshallow(
     window.spawn(cx, async move |cx| {
         let result = match fetch.await {
             Ok(result) => result,
-            Err(canceled) => Err(anyhow::Error::from(canceled)),
+            Err(canceled) => Err(canceled.into()),
         };
         cx.update(|window, cx| {
             window.refresh();
@@ -244,7 +244,7 @@ pub(crate) fn fetch_unshallow(
                 }
                 Err(error) => {
                     show_error_toast(workspace, "fetch --unshallow", &error, cx);
-                    Err(anyhow::anyhow!("git fetch --unshallow failed"))
+                    Err(exception!("git fetch --unshallow failed"))
                 }
             }
         })?
@@ -331,8 +331,8 @@ pub(crate) fn open_commit_file(
 ) {
     window
         .spawn(cx, async move |cx| {
-            let result: Result<()> = async {
-                let workspace = workspace.upgrade().context("workspace dropped")?;
+            let result: Result<(), Exception> = async {
+                let workspace = workspace.upgrade().ok_or_else(|| exception!("workspace dropped"))?;
                 let activated = workspace.update_in(cx, |workspace, window, cx| {
                     workspace.set_mode(WorkspaceMode::GitHistory, window, cx);
                     activate_commit_file_tab(workspace, &repository, &sha, &repo_path, file_diff, window, cx)
@@ -879,7 +879,7 @@ impl CommitView {
                     })?;
                 }
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             this.update(cx, |this, _| {
@@ -967,7 +967,7 @@ impl CommitView {
                                     let file_filter = file_filter.clone();
                                     window
                                         .spawn(cx, async move |cx| {
-                                            let result: Result<()> = async {
+                                            let result: Result<(), Exception> = async {
                                             fetch.await?;
                                             cx.update(|window, cx| {
                                                 Self::open_with_options(
@@ -1269,7 +1269,7 @@ impl CommitView {
             async move |repository, sha, stash, commit_view, workspace, cx| {
                 let result = repository.update(cx, |repo, cx| {
                     if !stash_matches_index(sha, stash, repo) {
-                        return Err(anyhow::anyhow!("Stash has changed, not applying"));
+                        return Err(exception!("Stash has changed, not applying"));
                     }
                     Ok(repo.stash_apply(Some(stash), cx))
                 });
@@ -1282,7 +1282,7 @@ impl CommitView {
                     }
                 }
                 Self::close_commit_view(commit_view, workspace, cx).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             },
         );
     }
@@ -1296,7 +1296,7 @@ impl CommitView {
             async move |repository, sha, stash, commit_view, workspace, cx| {
                 let result = repository.update(cx, |repo, cx| {
                     if !stash_matches_index(sha, stash, repo) {
-                        return Err(anyhow::anyhow!("Stash has changed, pop aborted"));
+                        return Err(exception!("Stash has changed, pop aborted"));
                     }
                     Ok(repo.stash_pop(Some(stash), cx))
                 });
@@ -1309,7 +1309,7 @@ impl CommitView {
                     }
                 }
                 Self::close_commit_view(commit_view, workspace, cx).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             },
         );
     }
@@ -1323,7 +1323,7 @@ impl CommitView {
             async move |repository, sha, stash, commit_view, workspace, cx| {
                 let result = repository.update(cx, |repo, cx| {
                     if !stash_matches_index(sha, stash, repo) {
-                        return Err(anyhow::anyhow!("Stash has changed, drop aborted"));
+                        return Err(exception!("Stash has changed, drop aborted"));
                     }
                     Ok(repo.stash_drop(Some(stash), cx))
                 });
@@ -1336,7 +1336,7 @@ impl CommitView {
                     }
                 }
                 Self::close_commit_view(commit_view, workspace, cx).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             },
         );
     }
@@ -1355,7 +1355,7 @@ impl CommitView {
                 Entity<CommitView>,
                 WeakEntity<Workspace>,
                 &mut AsyncWindowContext,
-            ) -> Result<()>
+            ) -> Result<(), Exception>
             + 'static,
     {
         let Some(commit_view) =
@@ -1380,7 +1380,7 @@ impl CommitView {
         window
             .spawn(cx, async move |cx| {
                 if answer.await != Ok(0) {
-                    return anyhow::Ok(());
+                    return Ok::<_, Exception>(());
                 }
 
                 let Some(workspace) = workspace_weak.upgrade() else {
@@ -1394,7 +1394,7 @@ impl CommitView {
                 };
 
                 callback(repo, &sha, stash, commit_view_entity, workspace_weak, cx).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })
             .detach_and_notify_err(workspace.weak_handle(), window, cx);
     }
@@ -1403,7 +1403,7 @@ impl CommitView {
         commit_view: Entity<CommitView>,
         workspace: WeakEntity<Workspace>,
         cx: &mut AsyncWindowContext,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         workspace
             .update_in(cx, |workspace, window, cx| {
                 let commit_view_id = commit_view.entity_id();
@@ -1416,7 +1416,7 @@ impl CommitView {
                 pane.update(cx, |pane, cx| pane.close_item_by_id(commit_view_id, SaveIntent::Skip, window, cx))
             })?
             .await?;
-        anyhow::Ok(())
+        Ok::<_, Exception>(())
     }
 }
 
@@ -1476,7 +1476,7 @@ async fn load_commit_file(
     project: &Entity<Project>,
     language_registry: &Arc<LanguageRegistry>,
     mut cx: AsyncWindowContext,
-) -> Result<LoadedCommitFile> {
+) -> Result<LoadedCommitFile, Exception> {
     let is_binary = file.is_binary;
     let new_text =
         if is_binary { "(binary file not shown)".to_owned() } else { file.new_text.clone().unwrap_or_default() };
@@ -1484,7 +1484,7 @@ async fn load_commit_file(
     let (worktree_id, repository_id) = repository.read_with(&cx, |repository, cx| {
         (worktree_id_for_repo_path(repository, project.read(cx), &file.path, cx), repository.id)
     });
-    let worktree_id = worktree_id.context("project has no worktrees")?;
+    let worktree_id = worktree_id.ok_or_else(|| exception!("project has no worktrees"))?;
     let file_name = file.path.file_name().map_or_else(|| file.path.display().to_owned(), ToOwned::to_owned);
     let short_sha = sha.get(0..git::SHORT_SHA_LENGTH).unwrap_or(sha);
     let blob = Arc::new(GitBlob {
@@ -1557,7 +1557,7 @@ pub(crate) async fn build_buffer(
     blob: Arc<dyn File>,
     language_registry: &Arc<LanguageRegistry>,
     cx: &mut AsyncWindowContext,
-) -> Result<Entity<Buffer>> {
+) -> Result<Entity<Buffer>, Exception> {
     let line_ending = LineEnding::detect(&text);
     LineEnding::normalize(&mut text);
     let text = Rope::from(text);
@@ -1577,7 +1577,7 @@ async fn build_buffer_diff(
     buffer: &Entity<Buffer>,
     language_registry: &Arc<LanguageRegistry>,
     cx: &mut AsyncWindowContext,
-) -> Result<Entity<BufferDiff>> {
+) -> Result<Entity<BufferDiff>, Exception> {
     if let Some(old_text) = &mut old_text {
         LineEnding::normalize(old_text);
     }

@@ -8,7 +8,7 @@ doctest = false
 path = "src/text.rs"
 
 [dependencies]
-anyhow.workspace = true
+exception.workspace = true
 clock.workspace = true
 log.workspace = true
 parking_lot.workspace = true

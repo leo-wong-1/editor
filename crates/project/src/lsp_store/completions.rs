@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::vec;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::future::join_all;
 use futures::select_biased;
@@ -286,27 +286,24 @@ impl LspStore {
         position: PointUtf16,
         context: CompletionContext,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<CompletionResponse>>> {
-        {
-            let local = &self.local;
-            let snapshot = buffer.read(cx).snapshot();
-            let language = snapshot.language().cloned();
+    ) -> Task<Result<Vec<CompletionResponse>, Exception>> {
+        let local = &self.local;
+        let snapshot = buffer.read(cx).snapshot();
+        let language = snapshot.language().cloned();
 
-            let request = GetCompletions { position, context: context.clone() };
-            let server_ids: Vec<_> = buffer.update(cx, |buffer, cx| {
-                local
-                    .language_servers_for_buffer(buffer, cx)
-                    .filter(|(adapter, server)| {
-                        lsp_command_allowed_for_buffer(local, &request, buffer, adapter, server)
-                    })
-                    .map(|(_, server)| server.server_id())
-                    .collect()
-            });
+        let request = GetCompletions { position, context: context.clone() };
+        let server_ids: Vec<_> = buffer.update(cx, |buffer, cx| {
+            local
+                .language_servers_for_buffer(buffer, cx)
+                .filter(|(adapter, server)| lsp_command_allowed_for_buffer(local, &request, buffer, adapter, server))
+                .map(|(_, server)| server.server_id())
+                .collect()
+        });
 
-            let buffer = buffer.clone();
-            let lsp_timeout = COMPLETIONS.lsp_fetch_timeout_ms;
-            let lsp_timeout = (lsp_timeout > 0).then(|| Duration::from_millis(lsp_timeout));
-            cx.spawn(async move |this,  cx| {
+        let buffer = buffer.clone();
+        let lsp_timeout = COMPLETIONS.lsp_fetch_timeout_ms;
+        let lsp_timeout = (lsp_timeout > 0).then(|| Duration::from_millis(lsp_timeout));
+        cx.spawn(async move |this,  cx| {
                 let mut tasks = Vec::with_capacity(server_ids.len());
                 this.update(cx, |lsp_store, cx| {
                     for server_id in server_ids {
@@ -347,7 +344,7 @@ impl LspStore {
                         ).fuse();
                         let new_task = cx.background_spawn(async move {
                             select_biased! {
-                                response = lsp_request => anyhow::Ok(Some(response?)),
+                                response = lsp_request => Ok::<_, Exception>(Some(response?)),
                                 timeout_happened = timeout => {
                                     if timeout_happened {
                                         log::warn!("Fetching completions from server {server_id} timed out, timeout ms: {}", COMPLETIONS.lsp_fetch_timeout_ms);
@@ -382,7 +379,6 @@ impl LspStore {
 
                 Ok(responses.into_iter().flatten().collect())
             })
-        }
     }
 
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
@@ -392,7 +388,7 @@ impl LspStore {
         completion_indices: Vec<usize>,
         completions: Rc<RefCell<Box<[Completion]>>>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<bool>> {
+    ) -> Task<Result<bool, Exception>> {
         let buffer_snapshot = buffer.read(cx).snapshot();
         let resolvable_servers = completion_indices
             .iter()
@@ -476,7 +472,7 @@ impl LspStore {
         completion_index: usize,
         request_timeout: Duration,
         can_resolve: bool,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let server_id = server.server_id();
         if !can_resolve {
             return Ok(());
@@ -489,10 +485,11 @@ impl LspStore {
                     if *resolved {
                         return Ok(());
                     }
-                    anyhow::ensure!(
-                        server_id == *completion_server_id,
-                        "server_id mismatch, querying completion resolve for {server_id} but completion server id is {completion_server_id}"
-                    );
+                    if !(server_id == *completion_server_id) {
+                        return Err(exception!(format!(
+                            "server_id mismatch, querying completion resolve for {server_id} but completion server id is {completion_server_id}"
+                        )));
+                    }
                     server.request::<ResolveCompletionItem>(*lsp_completion.clone(), request_timeout)
                 }
                 CompletionSource::BufferWord { .. } | CompletionSource::Custom => {
@@ -500,7 +497,8 @@ impl LspStore {
                 }
             }
         };
-        let resolved_completion = request.await.into_response().context("resolve completion")?;
+        let resolved_completion =
+            request.await.into_response().map_err(|error| exception!("resolve completion", source = error))?;
 
         let mut completions = completions.borrow_mut();
         let completion = &mut completions[completion_index];
@@ -510,10 +508,11 @@ impl LspStore {
             if *resolved {
                 return Ok(());
             }
-            anyhow::ensure!(
-                server_id == *completion_server_id,
-                "server_id mismatch, applying completion resolve for {server_id} but completion server id is {completion_server_id}"
-            );
+            if !(server_id == *completion_server_id) {
+                return Err(exception!(format!(
+                    "server_id mismatch, applying completion resolve for {server_id} but completion server id is {completion_server_id}"
+                )));
+            }
             **lsp_completion = resolved_completion;
             *resolved = true;
 
@@ -540,7 +539,7 @@ impl LspStore {
         snapshot: &BufferSnapshot,
         completions: Rc<RefCell<Box<[Completion]>>>,
         completion_index: usize,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let completion_item = completions.borrow()[completion_index].source.lsp_completion(true).map(Cow::into_owned);
         if let Some(lsp_documentation) =
             completion_item.as_ref().and_then(|completion_item| completion_item.documentation.clone())
@@ -588,7 +587,7 @@ impl LspStore {
         push_to_history: bool,
         all_commit_ranges: Vec<Range<text::Anchor>>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Transaction>>> {
+    ) -> Task<Result<Option<Transaction>, Exception>> {
         let request_timeout = LSP_REQUEST_TIMEOUT;
 
         let Some(server_id) = completions.borrow()[completion_index].source.server_id() else {
@@ -616,7 +615,7 @@ impl LspStore {
                 can_resolve,
             )
             .await
-            .context("resolving completion")?;
+            .map_err(|error| exception!("resolving completion", source = error))?;
             let completion = completions.borrow()[completion_index].clone();
             let additional_text_edits = completion
                 .source

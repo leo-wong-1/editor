@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use exception::Exception;
 use gpui::SharedString;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +50,7 @@ impl WorkspaceError for String {
     }
 }
 
-impl WorkspaceError for anyhow::Error {
+impl WorkspaceError for Exception {
     fn primary_message(&self) -> SharedString {
         format!("{self}").into()
     }

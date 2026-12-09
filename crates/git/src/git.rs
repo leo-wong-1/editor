@@ -1,3 +1,5 @@
+use exception::Exception;
+use exception::exception;
 use serde::de;
 mod binary;
 pub mod blame;
@@ -273,7 +275,7 @@ impl Oid {
 }
 
 impl TryFrom<&str> for Oid {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         Oid::from_str(value)
@@ -281,23 +283,23 @@ impl TryFrom<&str> for Oid {
 }
 
 impl FromStr for Oid {
-    type Err = anyhow::Error;
+    type Err = Exception;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let format = match s.len() {
             1..=SHA1_HEX_LENGTH => OidFormat::Sha1,
             SHA256_HEX_LENGTH => OidFormat::Sha256,
             len => {
-                anyhow::bail!(
+                return Err(exception!(format!(
                     "invalid git oid hex length: expected 1..={SHA1_HEX_LENGTH} for SHA-1 or {SHA256_HEX_LENGTH} for SHA-256, got {len}"
-                );
+                )));
             }
         };
 
         let mut bytes = [0_u8; SHA256_BYTE_LENGTH];
         for (index, byte) in s.bytes().enumerate() {
             let digit = decode_hex_digit(byte)
-                .ok_or_else(|| anyhow::anyhow!("invalid hex digit at byte {index} for git oid"))?;
+                .ok_or_else(|| exception!(format!("invalid hex digit at byte {index} for git oid")))?;
             if index % 2 == 0 {
                 bytes[index / 2] = digit << 4;
             } else {

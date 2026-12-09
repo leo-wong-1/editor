@@ -1,4 +1,5 @@
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use gpui::FluentBuilder as _;
 use gpui::IntoElement as _;
 use ui::ButtonCommon as _;
@@ -39,7 +40,6 @@ use super::ProjectTransaction;
 use super::Range;
 use super::Rc;
 use super::ResolvedTasks;
-use super::Result;
 use super::RunnableTaskStatus;
 use super::Task;
 use super::Tooltip;
@@ -186,7 +186,7 @@ impl Editor {
         action: &ConfirmCodeAction,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         if self.read_only(cx) {
             return None;
         }
@@ -412,11 +412,14 @@ impl CodeActionProvider for Entity<Project> {
         range: Range<text::Anchor>,
         _window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Vec<CodeAction>>> {
+    ) -> Task<Result<Vec<CodeAction>, Exception>> {
         self.update(cx, |project, cx| {
             let code_actions = project.code_actions(buffer, range, None, cx);
             cx.background_spawn(async move {
-                let code_actions = code_actions.await.context("code action fetch")?.unwrap_or_default();
+                let code_actions = code_actions
+                    .await
+                    .map_err(|error| exception!("code action fetch", source = error))?
+                    .unwrap_or_default();
                 Ok(code_actions)
             })
         })
@@ -429,7 +432,7 @@ impl CodeActionProvider for Entity<Project> {
         push_to_history: bool,
         _window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         self.update(cx, |project, cx| project.apply_code_action(buffer_handle, action, push_to_history, cx))
     }
 }

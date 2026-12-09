@@ -4,8 +4,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::ClipboardEntry as GpuiClipboardEntry;
 use gpui::ClipboardItem;
@@ -35,8 +35,8 @@ use super::ProjectPanel;
 use crate::undo::Change;
 
 enum EntryTransferTask {
-    Rename { task: Task<Result<CreatedEntry>>, from: ProjectPath, to: ProjectPath },
-    Copy { task: Task<Result<Option<Entry>>>, destination: ProjectPath },
+    Rename { task: Task<Result<CreatedEntry, Exception>>, from: ProjectPath, to: ProjectPath },
+    Copy { task: Task<Result<Option<Entry>, Exception>>, destination: ProjectPath },
 }
 
 impl ProjectPanel {
@@ -193,7 +193,8 @@ impl ProjectPanel {
                     (worktree.id(), worktree.copy_external_entries(&target_directory, paths, cx))
                 });
 
-                let opened_entries: Vec<_> = task.await.with_context(|| "failed to copy external paths")?;
+                let opened_entries: Vec<_> =
+                    task.await.map_err(|error| exception!("failed to copy external paths", source = error))?;
                 this.update_in(cx, |this, window, cx| {
                     let did_open = open_file_after_drop && !opened_entries.is_empty();
                     if did_open {
@@ -290,7 +291,7 @@ impl ProjectPanel {
         let workspace = self.workspace.clone();
 
         cx.spawn_in(window, async move |project_panel, cx| {
-            let result: Result<()> = async {
+            let result: Result<(), Exception> = async {
                 let mut last_succeed = None;
                 let mut changes = Vec::new();
 
@@ -344,7 +345,7 @@ impl ProjectPanel {
                         .ok();
                 }
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {

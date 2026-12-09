@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -64,7 +64,7 @@ impl TerminalModeDelegate for TerminalModeTerminals {
         focus: bool,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let project = workspace.project().clone();
         let working_directory =
             existing_directory(working_directory).or_else(|| default_working_directory(workspace, cx));

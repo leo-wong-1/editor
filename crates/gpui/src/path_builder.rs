@@ -1,5 +1,5 @@
-use anyhow::Error;
 use etagere::euclid::Point2D;
+use exception::Exception;
 use lyon::algorithms::measure::PathMeasurements;
 use lyon::algorithms::measure::SampleType;
 use lyon::geom::Angle;
@@ -148,7 +148,7 @@ impl PathBuilder {
 
     /// Builds into a [`Path`].
     #[inline]
-    pub fn build(self) -> Result<Path<Pixels>, Error> {
+    pub fn build(self) -> Result<Path<Pixels>, Exception> {
         let path = if let Some(transform) = self.transform {
             self.raw.build().transformed(&transform)
         } else {
@@ -161,7 +161,7 @@ impl PathBuilder {
         }
     }
 
-    fn tessellate_fill(path: &path::Path, options: FillOptions) -> Result<Path<Pixels>, Error> {
+    fn tessellate_fill(path: &path::Path, options: FillOptions) -> Result<Path<Pixels>, Exception> {
         // Will contain the result of the tessellation.
         let mut buf: VertexBuffers<math::Point, u16> = VertexBuffers::new();
         let mut tessellator = FillTessellator::new();
@@ -180,7 +180,7 @@ impl PathBuilder {
         dash_array: Option<Vec<Pixels>>,
         path: &path::Path,
         options: &StrokeOptions,
-    ) -> Result<Path<Pixels>, Error> {
+    ) -> Result<Path<Pixels>, Exception> {
         let path = if let Some(dash_array) = dash_array {
             let measurements = PathMeasurements::from_path(path, 0.01);
             let mut sampler = measurements.create_sampler(path, SampleType::Normalized);

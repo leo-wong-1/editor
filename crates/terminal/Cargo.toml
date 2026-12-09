@@ -10,8 +10,8 @@ path = "src/terminal.rs"
 [dependencies]
 async_macos.workspace = true
 alacritty_terminal = { git = "https://github.com/alacritty/alacritty", rev = "aa5d942f46c40184a3f214830ff5f7989f4733a1" }
-anyhow.workspace = true
 async-channel.workspace = true
+exception.workspace = true
 futures.workspace = true
 gpui.workspace = true
 libc.workspace = true
@@ -24,7 +24,6 @@ serde.workspace = true
 sysinfo.workspace = true
 task.workspace = true
 theme.workspace = true
-thiserror.workspace = true
 url.workspace = true
 shell.workspace = true
 util.workspace = true

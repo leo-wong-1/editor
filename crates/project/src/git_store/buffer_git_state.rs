@@ -2,11 +2,11 @@ use std::mem;
 use std::ops::Range;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::yield_now;
 use buffer_diff::BufferDiff;
 use buffer_diff::DiffOperations;
+use exception::Exception;
+use exception::exception;
 use futures::channel::oneshot;
 use gpui::App;
 use gpui::AppContext as _;
@@ -32,8 +32,8 @@ pub(super) struct BufferGitState {
     pub(super) uncommitted_diff: Option<WeakEntity<BufferDiff>>,
     pub(super) oid_diffs: FxHashMap<Option<git::Oid>, WeakEntity<BufferDiff>>,
     pub(super) conflict_set: Option<WeakEntity<ConflictSet>>,
-    recalculate_diff_task: Option<Task<Result<()>>>,
-    reparse_conflict_markers_task: Option<Task<Result<()>>>,
+    recalculate_diff_task: Option<Task<Result<(), Exception>>>,
+    reparse_conflict_markers_task: Option<Task<Result<(), Exception>>>,
     pub(super) language: Option<Arc<Language>>,
     pub(super) language_registry: Option<Arc<LanguageRegistry>>,
     conflict_updated_futures: Vec<oneshot::Sender<()>>,
@@ -100,12 +100,13 @@ impl DiffOperations for GitDiffOperations {
     ) {
         let result = self.project.update(cx, |project, cx| match self.kind {
             DiffKind::Unstaged => {
-                let buffer = buffer.context("unstaged diff has no worktree buffer")?;
+                let buffer = buffer.ok_or_else(|| exception!("unstaged diff has no worktree buffer"))?;
                 project.stage_hunks(buffer, diff, &buffer_ranges, cx)
             }
             DiffKind::Uncommitted => {
-                let buffer = buffer.context("uncommitted diff has no worktree buffer")?;
-                let secondary_diff = diff.read(cx).secondary_diff().context("diff has no unstaged secondary")?;
+                let buffer = buffer.ok_or_else(|| exception!("uncommitted diff has no worktree buffer"))?;
+                let secondary_diff =
+                    diff.read(cx).secondary_diff().ok_or_else(|| exception!("diff has no unstaged secondary"))?;
                 project.stage_hunks(buffer, secondary_diff, &buffer_ranges, cx)
             }
             DiffKind::SinceOid(..) => Ok(()),
@@ -124,7 +125,7 @@ impl DiffOperations for GitDiffOperations {
     ) {
         let result = self.project.update(cx, |project, cx| match self.kind {
             DiffKind::Uncommitted => {
-                let buffer = buffer.context("uncommitted diff has no worktree buffer")?;
+                let buffer = buffer.ok_or_else(|| exception!("uncommitted diff has no worktree buffer"))?;
                 project.unstage_uncommitted_hunks(buffer, diff, &buffer_ranges, cx)
             }
             DiffKind::Unstaged | DiffKind::SinceOid(..) => Ok(()),

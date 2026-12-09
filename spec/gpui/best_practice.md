@@ -391,7 +391,7 @@ impl AsyncView {
                 cx.notify();
             })?;
 
-            Ok::<_, anyhow::Error>(())
+            Ok::<_, Exception>(())
         }).detach();
     }
 }

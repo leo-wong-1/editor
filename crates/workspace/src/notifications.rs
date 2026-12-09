@@ -8,7 +8,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use actions::menu;
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use gpui::AnyView;
 use gpui::App;
 use gpui::AppContext as _;
@@ -284,13 +285,16 @@ impl LanguageServerPrompt {
         let result = async move {
             let potential_future = this.update(cx, |this, _| this.request.take().map(|request| request.respond(ix)));
 
-            potential_future.context("Response already sent")?.await.context("Stream already closed")?;
+            potential_future
+                .ok_or_else(|| exception!("Response already sent"))?
+                .await
+                .ok_or_else(|| exception!("Stream already closed"))?;
 
             this.update(cx, |this, cx| {
                 this.dismiss_notification(cx);
             });
 
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         }
         .await;
         if let Err(error) = result {
@@ -1018,7 +1022,7 @@ pub trait DetachAndPromptErr<R>: Sized {
         msg: &str,
         window: &Window,
         cx: &App,
-        f: impl FnOnce(&anyhow::Error) -> Option<String> + 'static,
+        f: impl FnOnce(&Exception) -> Option<String> + 'static,
     ) -> Task<Option<R>>;
 
     fn detach_and_prompt_err(
@@ -1026,13 +1030,13 @@ pub trait DetachAndPromptErr<R>: Sized {
         msg: &str,
         window: &Window,
         cx: &App,
-        f: impl FnOnce(&anyhow::Error) -> Option<String> + 'static,
+        f: impl FnOnce(&Exception) -> Option<String> + 'static,
     ) {
         self.prompt_err(msg, window, cx, f).detach();
     }
 }
 
-impl<R> DetachAndPromptErr<R> for Task<anyhow::Result<R>>
+impl<R> DetachAndPromptErr<R> for Task<Result<R, Exception>>
 where
     R: 'static,
 {
@@ -1041,7 +1045,7 @@ where
         msg: &str,
         window: &Window,
         cx: &App,
-        f: impl FnOnce(&anyhow::Error) -> Option<String> + 'static,
+        f: impl FnOnce(&Exception) -> Option<String> + 'static,
     ) -> Task<Option<R>> {
         let msg = msg.to_owned();
         window.spawn(cx, async move |cx| {

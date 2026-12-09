@@ -2,6 +2,7 @@ use actions::search::ToggleCaseSensitive;
 use actions::search::ToggleIncludeIgnored;
 use bitflags::bitflags;
 pub use buffer_search::BufferSearchBar;
+use exception::Exception;
 use gpui::Action;
 use gpui::App;
 use gpui::ClickEvent;
@@ -204,7 +205,7 @@ impl SearchOptions {
         files_to_exclude: PathMatcher,
         match_full_paths: bool,
         buffers: Option<Vec<Entity<language::Buffer>>>,
-    ) -> anyhow::Result<SearchQuery> {
+    ) -> Result<SearchQuery, Exception> {
         if self.contains(SearchOptions::REGEX) {
             SearchQuery::regex(
                 query,

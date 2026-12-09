@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -170,7 +170,12 @@ impl Editor {
         Arc::default()
     }
 
-    fn load_project_words(&mut self, worktree_id: WorktreeId, open: Task<Result<Entity<Buffer>>>, cx: &Context<Self>) {
+    fn load_project_words(
+        &mut self,
+        worktree_id: WorktreeId,
+        open: Task<Result<Entity<Buffer>, Exception>>,
+        cx: &Context<Self>,
+    ) {
         let load = cx.spawn(async move |editor, cx| {
             let buffer = match open.await {
                 Ok(buffer) => buffer,
@@ -211,7 +216,12 @@ impl Editor {
         }
     }
 
-    fn add_project_word(&self, worktree_id: WorktreeId, word: String, cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn add_project_word(
+        &self,
+        worktree_id: WorktreeId,
+        word: String,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         let Some(project) = self.project.clone() else {
             return Task::ready(Ok(()));
         };
@@ -226,7 +236,7 @@ impl Editor {
             project
                 .update(cx, |project, cx| project.save_buffer(buffer.clone(), cx))
                 .await
-                .with_context(|| format!("saving {PROJECT_WORDS_FILE}"))?;
+                .map_err(|error| exception!(format!("saving {PROJECT_WORDS_FILE}"), source = error))?;
             editor.update(cx, |editor, cx| {
                 let loaded =
                     editor.spell_check.as_ref().is_some_and(|state| state.project_words.contains_key(&worktree_id));
@@ -243,7 +253,11 @@ fn words_path() -> &'static RelPath {
     RelPath::from_unix_str(PROJECT_WORDS_FILE).expect("valid relative path")
 }
 
-fn open_words_buffer(project: &Entity<Project>, worktree_id: WorktreeId, cx: &mut App) -> Task<Result<Entity<Buffer>>> {
+fn open_words_buffer(
+    project: &Entity<Project>,
+    worktree_id: WorktreeId,
+    cx: &mut App,
+) -> Task<Result<Entity<Buffer>, Exception>> {
     project.update(cx, |project, cx| project.open_buffer(ProjectPath { worktree_id, path: words_path().into() }, cx))
 }
 
@@ -364,7 +378,7 @@ impl CodeActionProvider for SpellCheckActions {
         range: Range<text::Anchor>,
         _window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Vec<CodeAction>>> {
+    ) -> Task<Result<Vec<CodeAction>, Exception>> {
         let snapshot = buffer.read(cx).snapshot();
         let range = range.to_offset(&snapshot);
         let Some(word_range) = self
@@ -409,7 +423,7 @@ impl CodeActionProvider for SpellCheckActions {
         _push_to_history: bool,
         _window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         let LspAction::Action(lsp_action) = &action.lsp_action else {
             return Task::ready(Ok(ProjectTransaction::default()));
         };

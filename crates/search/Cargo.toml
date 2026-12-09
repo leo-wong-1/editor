@@ -8,13 +8,13 @@ doctest = false
 path = "src/search.rs"
 
 [dependencies]
+exception.workspace = true
 path.workspace = true
 sum_tree.workspace = true
 rope.workspace = true
 icons.workspace = true
 actions.workspace = true
 async_macos.workspace = true
-anyhow.workspace = true
 bitflags.workspace = true
 editor.workspace = true
 file_icons.workspace = true

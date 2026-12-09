@@ -1,12 +1,11 @@
 // Trimmed from the `ignore` crate's gitignore module (MIT, Andrew Gallant); `spec/git.md` lists the rules.
-
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 use std::path::PathBuf;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use globset::Candidate;
 use globset::GlobBuilder;
 use globset::GlobSet;
@@ -40,7 +39,7 @@ pub(crate) struct Gitignore {
 
 impl Gitignore {
     /// Paths are matched relative to `root`, the directory the rules apply to.
-    pub(crate) fn new(root: &Path, contents: &str) -> Result<Self> {
+    pub(crate) fn new(root: &Path, contents: &str) -> Result<Self, Exception> {
         let root = strip_prefix(Path::new("./"), root).unwrap_or(root).to_path_buf();
         let mut builder = GlobSetBuilder::new();
         let mut globs = Vec::new();
@@ -51,7 +50,7 @@ impl Gitignore {
                 .backslash_escape(true)
                 .allow_unclosed_class(true)
                 .build()
-                .with_context(|| format!("invalid gitignore glob {line:?}"))?;
+                .map_err(|error| exception!(format!("invalid gitignore glob {line:?}"), source = error))?;
             builder.add(parsed);
             globs.push(glob);
         }

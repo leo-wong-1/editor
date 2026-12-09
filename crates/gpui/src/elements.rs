@@ -33,7 +33,6 @@ pub use div::ScrollHandle;
 pub use div::Stateful;
 pub use div::StatefulInteractiveElement;
 pub use div::div;
-pub use image_cache::ImageCacheError;
 pub use image_cache::RetainAllImageCache;
 pub use img::ImageSource;
 pub use img::Img;

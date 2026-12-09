@@ -3,7 +3,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncWindowContext;
@@ -101,7 +102,7 @@ pub(crate) fn go_to_related_tests(
 
     let project = project.clone();
     cx.spawn_in(window, async move |editor, cx| {
-        let result: anyhow::Result<()> = async {
+        let result: Result<(), Exception> = async {
             let location_links = {
                 let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
                 let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
@@ -115,7 +116,7 @@ pub(crate) fn go_to_related_tests(
                         )
                     })
                     .await
-                    .context("related tests")?
+                    .map_err(|error| exception!("related tests", source = error))?
             };
 
             if location_links.is_empty() {
@@ -137,7 +138,7 @@ pub(crate) fn go_to_related_tests(
                     )
                 })?
                 .await?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         }
         .await;
         if let Err(error) = result {
@@ -167,7 +168,7 @@ pub(crate) fn expand_macro_recursively(
     };
     let project = project.clone();
     cx.spawn_in(window, async move |_editor, cx| {
-        let result: anyhow::Result<()> = async {
+        let result: Result<(), Exception> = async {
             let macro_expansion = {
                 let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
                 let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
@@ -181,7 +182,7 @@ pub(crate) fn expand_macro_recursively(
                         )
                     })
                     .await
-                    .context("expand macro")?
+                    .map_err(|error| exception!("expand macro", source = error))?
             };
 
             if macro_expansion.is_empty() {
@@ -272,7 +273,7 @@ fn view_text<R>(
     };
     let project = project.clone();
     cx.spawn_in(window, async move |_editor, cx| {
-        let result: anyhow::Result<()> = async {
+        let result: Result<(), Exception> = async {
             let (position, symbol) = buffer.read_with(cx, |buffer, _| {
                 let snapshot = buffer.snapshot();
                 (
@@ -290,7 +291,7 @@ fn view_text<R>(
                     )
                 })
                 .await
-                .context(R::METHOD)?;
+                .map_err(|error| exception!(R::METHOD, source = error))?;
 
             let (title, text) = to_view(response, &symbol);
             if text.is_empty() {
@@ -343,7 +344,7 @@ async fn open_read_only(
     text: String,
     language: Option<Arc<Language>>,
     cx: &mut AsyncWindowContext,
-) -> anyhow::Result<()> {
+) -> Result<(), Exception> {
     let buffer = project.update(cx, |project, cx| project.create_buffer(language, false, cx)).await?;
     workspace.update_in(cx, |workspace, window, cx| {
         buffer.update(cx, |buffer, cx| {
@@ -415,7 +416,7 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
 
     let project = project.clone();
     cx.spawn_in(window, async move |_editor, cx| {
-        let result: anyhow::Result<()> = async {
+        let result: Result<(), Exception> = async {
             let docs_urls = {
                 let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
                 let position = trigger_anchor.to_point_utf16(&buffer_snapshot);
@@ -429,7 +430,7 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
                         )
                     })
                     .await
-                    .context("open docs")?
+                    .map_err(|error| exception!("open docs", source = error))?
             };
 
             if docs_urls.is_empty() {
@@ -454,7 +455,7 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
                     cx.open_url(&url);
                 }
             });
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         }
         .await;
         if let Err(error) = result {

@@ -3,9 +3,9 @@ use std::ops::Deref;
 use std::ops::DerefMut;
 use std::ptr::NonNull;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use etagere::BucketedAtlasAllocator;
+use exception::Exception;
+use exception::exception;
 use gpui::AtlasBackend;
 use gpui::AtlasKey;
 use gpui::AtlasState;
@@ -67,8 +67,8 @@ impl PlatformAtlas for MetalAtlas {
     fn get_or_insert_with<'a>(
         &self,
         key: AtlasKey,
-        build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
-    ) -> Result<Option<AtlasTile>> {
+        build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>, Exception>,
+    ) -> Result<Option<AtlasTile>, Exception> {
         self.0.lock().get_or_insert_with(key, build)
     }
 
@@ -78,9 +78,15 @@ impl PlatformAtlas for MetalAtlas {
 }
 
 impl AtlasBackend for MetalAtlasTextures {
-    fn insert(&mut self, kind: AtlasTextureKind, size: Size<DevicePixels>, bytes: &[u8]) -> Result<AtlasTile> {
-        let tile = self.allocate(size, kind).context("failed to allocate")?;
-        let texture = self.texture(tile.texture_id).context("allocated tile refers to a missing texture")?;
+    fn insert(
+        &mut self,
+        kind: AtlasTextureKind,
+        size: Size<DevicePixels>,
+        bytes: &[u8],
+    ) -> Result<AtlasTile, Exception> {
+        let tile = self.allocate(size, kind).ok_or_else(|| exception!("failed to allocate"))?;
+        let texture =
+            self.texture(tile.texture_id).ok_or_else(|| exception!("allocated tile refers to a missing texture"))?;
         texture.upload(tile.bounds, bytes);
         Ok(tile)
     }

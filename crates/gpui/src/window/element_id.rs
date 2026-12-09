@@ -8,6 +8,8 @@ use std::ops;
 use std::path;
 use std::sync::Arc;
 
+use exception::Exception;
+use exception::exception;
 use smallvec::SmallVec;
 
 use super::FocusHandle;
@@ -112,10 +114,10 @@ impl Display for ElementId {
 }
 
 impl TryInto<SharedString> for ElementId {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
-    fn try_into(self) -> anyhow::Result<SharedString> {
-        if let ElementId::Name(name) = self { Ok(name) } else { anyhow::bail!("element id is not string") }
+    fn try_into(self) -> Result<SharedString, Exception> {
+        if let ElementId::Name(name) = self { Ok(name) } else { Err(exception!("element id is not string")) }
     }
 }
 

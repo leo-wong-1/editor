@@ -3,8 +3,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_macos::command;
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
 use futures::future::Shared;
 use gpui::EntityId;
@@ -76,7 +77,7 @@ impl LspAdapterDelegate {
         which::which_in(command, env.get("PATH"), dir).ok()
     }
 
-    pub async fn try_exec(&self, command: LanguageServerBinary) -> Result<()> {
+    pub async fn try_exec(&self, command: LanguageServerBinary) -> Result<(), Exception> {
         let output = command::new_command(&command.path)
             .args(command.arguments)
             .envs(command.env.unwrap_or_default())
@@ -84,13 +85,14 @@ impl LspAdapterDelegate {
             .output()
             .await?;
 
-        anyhow::ensure!(
-            output.status.success(),
-            "{}, stdout: {:?}, stderr: {:?}",
-            output.status,
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        if !(output.status.success()) {
+            return Err(exception!(format!(
+                "{}, stdout: {:?}, stderr: {:?}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
         Ok(())
     }
 }

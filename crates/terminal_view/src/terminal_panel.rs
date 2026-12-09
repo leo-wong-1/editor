@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use futures::channel::oneshot;
 use futures::future::join_all;
 use gpui::Action as _;
@@ -140,7 +140,7 @@ impl TerminalPanel {
         }
     }
 
-    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> Result<Entity<Self>> {
+    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> Result<Entity<Self>, Exception> {
         let terminal_panel =
             workspace.update_in(cx, |workspace, window, cx| cx.new(|cx| TerminalPanel::new(workspace, window, cx)))?;
 
@@ -357,7 +357,7 @@ impl TerminalPanel {
         task: &SpawnInTerminal,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<WeakEntity<Terminal>>> {
+    ) -> Task<Result<WeakEntity<Terminal>, Exception>> {
         let task = task.clone();
 
         let mut terminals_for_task = self.terminals_for_task(&task.full_label, cx);
@@ -451,7 +451,7 @@ impl TerminalPanel {
         task: SpawnInTerminal,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<WeakEntity<Terminal>>> {
+    ) -> Task<Result<WeakEntity<Terminal>, Exception>> {
         let workspace = self.workspace.clone();
         self.spawn_pending_terminal(window, cx, async move |terminal_panel, cx| {
             let project = workspace.read_with(cx, |workspace, _| workspace.project().clone())?;
@@ -489,7 +489,7 @@ impl TerminalPanel {
         cwd: Option<PathBuf>,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<WeakEntity<Terminal>>> {
+    ) -> Task<Result<WeakEntity<Terminal>, Exception>> {
         let workspace = self.workspace.clone();
         self.spawn_pending_terminal(window, cx, async move |terminal_panel, cx| {
             let project = workspace.read_with(cx, |workspace, _| workspace.project().clone())?;
@@ -540,9 +540,12 @@ impl TerminalPanel {
         &mut self,
         window: &Window,
         cx: &mut Context<Self>,
-        create_terminal: impl AsyncFnOnce(WeakEntity<Self>, &mut AsyncWindowContext) -> Result<WeakEntity<Terminal>>
+        create_terminal: impl AsyncFnOnce(
+            WeakEntity<Self>,
+            &mut AsyncWindowContext,
+        ) -> Result<WeakEntity<Terminal>, Exception>
         + 'static,
-    ) -> Task<Result<WeakEntity<Terminal>>> {
+    ) -> Task<Result<WeakEntity<Terminal>, Exception>> {
         self.pending_terminals_to_add += 1;
         cx.notify();
         let decrement_when_cancelled = defer({
@@ -576,7 +579,7 @@ impl TerminalPanel {
         terminal_to_replace: Entity<TerminalView>,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<WeakEntity<Terminal>>> {
+    ) -> Task<Result<WeakEntity<Terminal>, Exception>> {
         let task_workspace = self.workspace.clone();
         cx.spawn_in(window, async move |terminal_panel, cx| {
             let project = terminal_panel
@@ -1018,7 +1021,12 @@ impl Panel for TerminalPanel {
 struct TerminalProvider(Entity<TerminalPanel>);
 
 impl workspace::TerminalProvider for TerminalProvider {
-    fn spawn(&self, task: SpawnInTerminal, window: &mut Window, cx: &mut App) -> Task<Option<Result<ExitStatus>>> {
+    fn spawn(
+        &self,
+        task: SpawnInTerminal,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Task<Option<Result<ExitStatus, Exception>>> {
         let terminal_panel = self.0.clone();
         window.spawn(cx, async move |cx| {
             let terminal = terminal_panel

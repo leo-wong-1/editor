@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::AppContext as _;
@@ -21,7 +22,7 @@ use crate::lsp_store::lsp_command::LspFoldingRange;
 use crate::lsp_store::missing_servers_to_query;
 use crate::lsp_store::next_lsp_fetch_id;
 
-type FoldingRangeTask = Shared<Task<Result<Vec<LspFoldingRange>, Arc<anyhow::Error>>>>;
+type FoldingRangeTask = Shared<Task<Result<Vec<LspFoldingRange>, Arc<Exception>>>>;
 
 #[derive(Debug, Default)]
 pub(super) struct FoldingRangeData {
@@ -115,7 +116,7 @@ impl LspStore {
                         })
                         .map_err(Arc::new)?
                         .await
-                        .context("fetching folding ranges")
+                        .map_err(|error| exception!("fetching folding ranges", source = error))
                         .map_err(Arc::new);
 
                     let fetched = match fetched {
@@ -152,11 +153,9 @@ impl LspStore {
                                 }
                             }
                             let snapshot = buffer.read(cx).snapshot();
-                            {
-                                let mut ranges = folding.ranges.values().flatten().cloned().collect::<Vec<_>>();
-                                ranges.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
-                                ranges
-                            }
+                            let mut ranges = folding.ranges.values().flatten().cloned().collect::<Vec<_>>();
+                            ranges.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                            ranges
                         })
                         .map_err(Arc::new)
                 }
@@ -179,7 +178,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, Vec<LspFoldingRange>>>>> {
+    ) -> Task<Result<Option<FxHashMap<LanguageServerId, Vec<LspFoldingRange>>>, Exception>> {
         let folding_task = self.request_filtered_lsp_locally(buffer, &GetFoldingRanges, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(folding_task.await.into_iter().collect())) })
     }

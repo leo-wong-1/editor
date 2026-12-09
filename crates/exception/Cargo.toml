@@ -7,8 +7,5 @@ edition.workspace = true
 doctest = false
 path = "src/exception.rs"
 
-[dependencies]
-serde = { workspace = true, features = ["derive"] }
-
 [lints]
 workspace = true

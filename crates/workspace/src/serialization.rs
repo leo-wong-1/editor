@@ -2,8 +2,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::AppContext;
 use gpui::AsyncApp;
@@ -82,7 +82,9 @@ impl Workspace {
 
         let write = persistence::write_workspace_state(&self.project, &root, json, cx);
         cx.background_spawn(async move {
-            if let Err(error) = write.await.with_context(|| format!("saving workspace state for {root:?}")) {
+            if let Err(error) =
+                write.await.map_err(|error| exception!(format!("saving workspace state for {root:?}"), source = error))
+            {
                 log::error!("{error:#}");
             }
         })
@@ -105,7 +107,7 @@ impl Workspace {
         paths_to_open: Vec<Option<ProjectPath>>,
         window: &Window,
         cx: &Context<Workspace>,
-    ) -> Task<Result<Vec<Option<Box<dyn ItemHandle>>>>> {
+    ) -> Task<Result<Vec<Option<Box<dyn ItemHandle>>>, Exception>> {
         cx.spawn_in(window, async move |workspace, cx| {
             let recent_navigation_history = serialized_workspace.recent_navigation_history.clone();
             let terminal_layout = serialized_workspace.terminal.clone();
@@ -216,7 +218,7 @@ pub(super) fn open_items(
     mut project_paths_to_open: Vec<(PathBuf, Option<ProjectPath>)>,
     window: &Window,
     cx: &Context<Workspace>,
-) -> impl 'static + Future<Output = Result<Vec<Option<Result<Box<dyn ItemHandle>>>>>> + use<> {
+) -> impl 'static + Future<Output = Result<Vec<Option<Result<Box<dyn ItemHandle>, Exception>>>, Exception>> + use<> {
     let restored_items = serialized_workspace.map(|serialized_workspace| {
         Workspace::load_workspace(
             serialized_workspace,
@@ -305,7 +307,7 @@ pub async fn last_opened_workspace_location(fs: &fs::Fs, cx: &AsyncApp) -> Optio
 pub async fn restore_workspace(
     session_workspace: SessionWorkspace,
     cx: &mut AsyncApp,
-) -> Result<WindowHandle<Workspace>> {
+) -> Result<WindowHandle<Workspace>, Exception> {
     let window_handle = cx
         .update(|cx| {
             Workspace::new_local(
@@ -412,7 +414,12 @@ fn collect_flush_tasks(workspace_windows: &[WindowHandle<Workspace>], cx: &mut i
             .update(cx, |workspace, window, cx| {
                 flush_tasks.push(workspace.flush_serialization(window, cx));
             })
-            .with_context(|| format!("flushing pending serialization for window {:?}", window.window_id()))
+            .map_err(|error| {
+                exception!(
+                    format!("flushing pending serialization for window {:?}", window.window_id()),
+                    source = error
+                )
+            })
         {
             log::error!("{error:#}");
         }

@@ -4,35 +4,7 @@ use std::fmt::Debug;
 use std::fmt::Display;
 use std::fmt::Formatter;
 use std::fmt::Write as _;
-
-use serde::Deserialize;
-use serde::Serialize;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum Severity {
-    #[serde(rename = "INFO")]
-    Info = 1,
-    #[serde(rename = "WARN")]
-    Warn = 2,
-    #[serde(rename = "ERROR")]
-    Error = 3,
-}
-
-impl Severity {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Info => "INFO",
-            Self::Warn => "WARN",
-            Self::Error => "ERROR",
-        }
-    }
-}
-
-impl Display for Severity {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
+use std::panic::Location;
 
 /// Declare each code once as a `const`, in the `error_code` module of its crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,11 +22,11 @@ impl Display for ErrorCode {
     }
 }
 
+#[derive(Clone)]
 pub struct Exception {
-    pub severity: Severity,
     pub code: Option<ErrorCode>,
     pub message: String,
-    pub location: Option<&'static str>,
+    pub location: Option<&'static Location<'static>>,
     pub source: Option<Box<Exception>>,
 }
 
@@ -67,7 +39,7 @@ impl Exception {
             if index > 0 {
                 trace.push('\n');
             }
-            write!(trace, "{index}: {} ", exception.severity).expect("writing to a String cannot fail");
+            write!(trace, "{index}: ").expect("writing to a String cannot fail");
             if let Some(code) = exception.code {
                 write!(trace, "[{code}] ").expect("writing to a String cannot fail");
             }
@@ -82,55 +54,68 @@ impl Exception {
     }
 }
 
+/// The backtrace, as `unwrap` and `expect` print it.
 impl Debug for Exception {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        Display::fmt(self, f)
+        f.write_str(&self.backtrace())
     }
 }
 
+/// `{}` is the message of every cause, one per line, for the user; `{:#}` is the backtrace, for the log.
 impl Display for Exception {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{}\n{}", self.message, self.backtrace())
+        if f.alternate() {
+            return f.write_str(&self.backtrace());
+        }
+        f.write_str(&self.message)?;
+        let mut current = self.source.as_deref();
+        while let Some(exception) = current {
+            write!(f, "\n{}", exception.message)?;
+            current = exception.source.as_deref();
+        }
+        Ok(())
     }
 }
 
 #[macro_export]
 macro_rules! exception {
-    ($message:expr $(, severity = $severity:expr)? $(, code = $code:expr)? $(, source = $source:expr)? $(,)?) => {{
+    ($message:expr $(, code = $code:expr)? $(, source = $source:expr)? $(,)?) => {{
         #[allow(unused_mut)]
         let mut result = $crate::Exception {
-            severity: $crate::Severity::Error,
             code: ::core::option::Option::None,
             message: ::core::convert::Into::into($message),
-            location: ::core::option::Option::Some(concat!(file!(), ":", line!())),
+            location: ::core::option::Option::Some(::core::panic::Location::caller()),
             source: ::core::option::Option::None,
         };
-        $( result.severity = $severity; )?
         $( result.code = ::core::option::Option::Some($code); )?
-        $( result.source = ::core::option::Option::Some(::std::boxed::Box::new(::core::convert::Into::into($source))); )?
+        $(
+            let mut source: $crate::Exception = ::core::convert::Into::into($source);
+            // a std error converted here was not raised here, this frame already has the location
+            if source.location == result.location {
+                source.location = ::core::option::Option::None;
+            }
+            // inherit the cause's code, so callers only ever compare the top level `code`
+            result.code = result.code.or(source.code);
+            result.source = ::core::option::Option::Some(::std::boxed::Box::new(source));
+        )?
         result
     }};
 }
 
 fn source(error: Option<&(dyn Error + 'static)>) -> Option<Box<Exception>> {
     error.map(|error| {
-        Box::new(Exception {
-            severity: Severity::Error,
-            code: None,
-            message: error.to_string(),
-            location: None,
-            source: source(error.source()),
-        })
+        Box::new(Exception { code: None, message: error.to_string(), location: None, source: source(error.source()) })
     })
 }
 
 impl<T: Error + 'static> From<T> for Exception {
+    /// The location is where `?` converted the error.
+    #[track_caller]
     fn from(error: T) -> Self {
         Self {
-            severity: Severity::Error,
             code: None,
             message: error.to_string(),
-            location: None,
+            location: Some(Location::caller()),
             source: source(error.source()),
         }
     }
@@ -144,12 +129,12 @@ mod tests {
 
     #[test]
     fn macro_sets_location_and_options() {
-        let exception = exception!("bad", severity = Severity::Warn, code = ErrorCode::new("E1"));
-        let location = format!("{}:{}", file!(), line!() - 1);
+        let exception = exception!("bad", code = ErrorCode::new("E1"));
+        let line = line!() - 1;
+        let location = exception.location.unwrap();
         assert_eq!(exception.message, "bad");
-        assert_eq!(exception.severity, Severity::Warn);
         assert_eq!(exception.code, Some(ErrorCode::new("E1")));
-        assert_eq!(exception.location, Some(location.as_str()));
+        assert_eq!((location.file(), location.line()), (file!(), line));
     }
 
     #[test]
@@ -181,60 +166,69 @@ mod tests {
     }
 
     #[test]
+    fn question_mark_records_its_location() {
+        fn read() -> Result<(), Exception> {
+            let result: Result<(), io::Error> = Err(io::Error::other("denied"));
+            result?;
+            Ok(())
+        }
+        let line = line!() - 3;
+        let exception = read().unwrap_err();
+        let location = exception.location.unwrap();
+        assert_eq!(exception.message, "denied");
+        assert_eq!((location.file(), location.line()), (file!(), line));
+    }
+
+    #[test]
+    fn macro_keeps_location_of_exception_source() {
+        let inner = exception!("inner");
+        let location = inner.location;
+        let outer = exception!("outer", source = inner);
+        assert_eq!(outer.source.unwrap().location, location);
+    }
+
+    #[test]
     fn backtrace_with_single() {
-        let exception = Exception {
-            severity: Severity::Error,
-            code: Some(ErrorCode::new("E001")),
-            message: "bad input".to_owned(),
-            location: Some("src/foo.rs:10"),
-            source: None,
-        };
-        assert_eq!(exception.backtrace(), "0: ERROR [E001] bad input at src/foo.rs:10");
+        let exception = exception!("bad input", code = ErrorCode::new("E001"));
+        let location = exception.location.unwrap();
+        assert_eq!(exception.backtrace(), format!("0: [E001] bad input at {location}"));
     }
 
     #[test]
     fn backtrace_with_nested_error() {
-        let root = Exception {
-            severity: Severity::Error,
-            code: None,
-            message: "root cause".to_owned(),
-            location: Some("src/root.rs:1"),
-            source: None,
-        };
-        let middle = Exception {
-            severity: Severity::Error,
-            code: Some(ErrorCode::new("MID")),
-            message: "middle".to_owned(),
-            location: None,
-            source: Some(Box::new(root)),
-        };
-        let top = Exception {
-            severity: Severity::Warn,
-            code: Some(ErrorCode::new("TOP")),
-            message: "top".to_owned(),
-            location: Some("src/top.rs:5"),
-            source: Some(Box::new(middle)),
-        };
+        let middle = exception!("middle", code = ErrorCode::new("MID"), source = io::Error::other("root cause"));
+        let middle_location = middle.location.unwrap();
+        let top = exception!("top", code = ErrorCode::new("TOP"), source = middle);
+        let top_location = top.location.unwrap();
         assert_eq!(
             top.backtrace(),
-            "0: WARN [TOP] top at src/top.rs:5\n1: ERROR [MID] middle\n2: ERROR root cause at src/root.rs:1"
+            format!("0: [TOP] top at {top_location}\n1: [MID] middle at {middle_location}\n2: root cause")
         );
     }
 
     #[test]
-    fn display_is_message_then_backtrace() {
-        let exception = exception!("top");
-        let line = line!() - 1;
-        let expected = format!("top\n0: ERROR top at {}:{line}", file!());
-        assert_eq!(format!("{exception}"), expected);
-        assert_eq!(format!("{exception:?}"), expected);
+    fn display_is_messages_and_alternate_is_backtrace() {
+        let exception = exception!("top", source = io::Error::other("cause"));
+        let backtrace = format!("0: top at {}\n1: cause", exception.location.unwrap());
+        assert_eq!(format!("{exception}"), "top\ncause");
+        assert_eq!(format!("{exception:#}"), backtrace);
+        assert_eq!(format!("{exception:?}"), backtrace);
     }
 
     #[test]
-    fn compare_severity() {
-        assert!(Severity::Info < Severity::Warn);
-        assert!(Severity::Warn < Severity::Error);
-        assert_eq!(Severity::Warn.to_string(), "WARN");
+    fn macro_inherits_source_code() {
+        let inner_code = ErrorCode::new("E1");
+        let outer = exception!("outer", source = exception!("inner", code = inner_code));
+        assert_eq!(outer.code, Some(inner_code));
+        let top = exception!("top", source = outer);
+        assert_eq!(top.code, Some(inner_code));
+
+        let outer_code = ErrorCode::new("E2");
+        let outer = exception!("outer", code = outer_code, source = exception!("inner", code = inner_code));
+        assert_eq!(outer.code, Some(outer_code));
+
+        let outer = exception!("outer", source = io::Error::other("denied"));
+        assert_eq!(outer.code, None);
     }
 
     #[test]

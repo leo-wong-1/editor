@@ -10,11 +10,12 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::ptr;
 
-use anyhow::Context as _;
 use async_channel::Sender;
 use dispatch2::DispatchQueue;
 use dispatch2::DispatchQueueAttr;
 use dispatch2::DispatchRetained;
+use exception::Exception;
+use exception::exception;
 use objc2_core_foundation::CFArray;
 use objc2_core_foundation::CFString;
 
@@ -137,9 +138,10 @@ unsafe impl Sync for Stream {}
 impl Stream {
     /// Watches `path` recursively, sending events to `tx`. Event paths are
     /// reported under `path` as given, even where it traverses symlinks.
-    pub(crate) fn new(path: &Path, tx: Sender<Event>) -> anyhow::Result<Self> {
+    pub(crate) fn new(path: &Path, tx: Sender<Event>) -> Result<Self, Exception> {
         let canonical = std::fs::canonicalize(path)?;
-        let cf_path = CFString::from_str(canonical.to_str().context("watch path is not valid UTF-8")?);
+        let cf_path =
+            CFString::from_str(canonical.to_str().ok_or_else(|| exception!("watch path is not valid UTF-8"))?);
         let paths = CFArray::from_retained_objects(&[cf_path]);
         let context = Box::into_raw(Box::new(StreamContext { requested: path.to_path_buf(), canonical, tx }));
         let stream_context = FSEventStreamContext {
@@ -178,7 +180,7 @@ impl Stream {
         let Some(stream) = started else {
             // SAFETY: no stream refers to `context` any more.
             drop(unsafe { Box::from_raw(context) });
-            anyhow::bail!("failed to start FSEvents stream for {path:?}");
+            return Err(exception!(format!("failed to start FSEvents stream for {path:?}")));
         };
         Ok(Self { raw: stream, queue, context })
     }

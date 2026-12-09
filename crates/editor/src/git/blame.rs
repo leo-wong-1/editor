@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::future;
 use git::Oid;
 use git::RepoPath;
@@ -104,11 +104,11 @@ pub struct GitBlame {
     project: Entity<Project>,
     multi_buffer: WeakEntity<MultiBuffer>,
     buffers: FxHashMap<BufferId, GitBlameBuffer>,
-    task: Task<Result<()>>,
+    task: Task<Result<(), Exception>>,
     focused: bool,
     changed_while_blurred: bool,
     user_triggered: bool,
-    regenerate_on_edit_task: Task<Result<()>>,
+    regenerate_on_edit_task: Task<Result<(), Exception>>,
     kind: GitBlameKind,
 }
 
@@ -515,8 +515,8 @@ impl GitBlame {
                     buffers
                         .iter()
                         .map(|buffer| {
-                            let buffer = buffer.upgrade().context("buffer was dropped")?;
-                            let project = project.upgrade().context("project was dropped")?;
+                            let buffer = buffer.upgrade().ok_or_else(|| exception!("buffer was dropped"))?;
+                            let project = project.upgrade().ok_or_else(|| exception!("project was dropped"))?;
                             let id = buffer.read(cx).buffer_id();
                             let snapshot = buffer.read(cx).snapshot();
                             let buffer_edits = buffer.update(cx, |buffer, _| buffer.subscribe());
@@ -532,7 +532,7 @@ impl GitBlame {
 
                             Ok(async move { (id, snapshot, buffer_edits, blame_buffer.await) })
                         })
-                        .collect::<Result<Vec<_>>>()
+                        .collect::<Result<Vec<_>, Exception>>()
                 })?;
                 let (results, errors) = cx
                     .background_spawn({

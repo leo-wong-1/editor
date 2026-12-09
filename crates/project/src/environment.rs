@@ -2,7 +2,8 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -142,10 +143,10 @@ async fn load_directory_shell_environment(
     shell: Shell,
     abs_path: Arc<Path>,
     tx: mpsc::UnboundedSender<String>,
-) -> anyhow::Result<FxHashMap<String, String>> {
+) -> Result<FxHashMap<String, String>, Exception> {
     let (shell, args) = shell.program_and_args();
-    shell_env::capture(shell.clone(), args, abs_path).await.with_context(|| {
+    shell_env::capture(shell.clone(), args, abs_path).await.map_err(|error| {
         tx.unbounded_send("Failed to load environment variables".into()).ok();
-        format!("capturing shell environment with {shell:?}")
+        exception!(format!("capturing shell environment with {shell:?}"), source = error)
     })
 }

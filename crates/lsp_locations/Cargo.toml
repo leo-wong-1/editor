@@ -8,7 +8,7 @@ doctest = false
 path = "src/lsp_locations.rs"
 
 [dependencies]
-anyhow.workspace = true
+exception.workspace = true
 editor.workspace = true
 file_icons.workspace = true
 fuzzy.workspace = true

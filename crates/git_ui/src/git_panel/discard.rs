@@ -1,3 +1,5 @@
+use exception::Exception;
+use exception::exception;
 use futures::future;
 use git::DeleteUntrackedFiles;
 use git::RepoPath;
@@ -80,7 +82,7 @@ impl GitPanel {
         for receiver in receivers {
             let workspace = self.workspace.clone();
             cx.spawn(async move |_, cx| {
-                let result: anyhow::Result<()> = async {
+                let result: Result<(), Exception> = async {
                     if let Err(error) = receiver.await?
                         && let Some(workspace) = workspace.upgrade()
                     {
@@ -88,7 +90,7 @@ impl GitPanel {
                             show_error_toast(workspace, "add to .gitignore", &error, cx);
                         });
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {
@@ -124,7 +126,7 @@ impl GitPanel {
         for receiver in receivers {
             let workspace = self.workspace.clone();
             cx.spawn(async move |_, cx| {
-                let result: anyhow::Result<()> = async {
+                let result: Result<(), Exception> = async {
                     if let Err(error) = receiver.await?
                         && let Some(workspace) = workspace.upgrade()
                     {
@@ -132,7 +134,7 @@ impl GitPanel {
                             show_error_toast(workspace, "add to .git/info/exclude", &error, cx);
                         });
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {
@@ -390,10 +392,12 @@ impl GitPanel {
             this.update(cx, |this, cx| this.change_file_stage(false, to_unstage, cx))?;
 
             let results = future::join_all(tasks).await;
-            let errors: Vec<anyhow::Error> = results.into_iter().filter_map(Result::err).collect();
+            let errors: Vec<Exception> = results.into_iter().filter_map(Result::err).collect();
             let failed_count = errors.len();
             if let Some(first_error) = errors.into_iter().next() {
-                return Err(anyhow::anyhow!("Failed to delete {failed_count} of {total_count} files: {first_error:#}"));
+                return Err(exception!(format!(
+                    "Failed to delete {failed_count} of {total_count} files: {first_error:#}"
+                )));
             }
             Ok(())
         })

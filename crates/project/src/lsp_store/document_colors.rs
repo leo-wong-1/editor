@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::AppContext as _;
@@ -26,7 +27,7 @@ pub struct DocumentColors {
     pub colors: FxHashSet<DocumentColor>,
 }
 
-pub(super) type DocumentColorTask = Shared<Task<Result<DocumentColors, Arc<anyhow::Error>>>>;
+pub(super) type DocumentColorTask = Shared<Task<Result<DocumentColors, Arc<Exception>>>>;
 
 #[derive(Debug, Default)]
 pub(super) struct DocumentColorData {
@@ -114,7 +115,7 @@ impl LspStore {
                             lsp_store.fetch_document_colors_for_buffer(&buffer, servers_to_query.as_ref(), cx)
                         })?
                         .await
-                        .context("fetching document colors")
+                        .map_err(|error| exception!("fetching document colors", source = error))
                         .map_err(Arc::new);
                     let fetched_colors = match fetched_colors {
                         Ok(fetched_colors) => {
@@ -176,7 +177,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, FxHashSet<DocumentColor>>>>> {
+    ) -> Task<Result<Option<FxHashMap<LanguageServerId, FxHashSet<DocumentColor>>>, Exception>> {
         let document_colors_task = self.request_filtered_lsp_locally(buffer, &GetDocumentColor, for_servers, cx);
         cx.background_spawn(async move {
             Ok(Some(

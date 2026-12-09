@@ -19,8 +19,8 @@ use std::ops::Range;
 use std::ops::Sub;
 use std::ops::SubAssign;
 
-use anyhow::Context as _;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use refineable::Refineable;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1180,10 +1180,14 @@ impl<'a> Sum<&'a Pixels> for Pixels {
 }
 
 impl TryFrom<&'_ str> for Pixels {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
-        value.strip_suffix("px").context("expected 'px' suffix").and_then(|number| Ok(number.parse()?)).map(Self)
+        value
+            .strip_suffix("px")
+            .ok_or_else(|| exception!("expected 'px' suffix"))
+            .and_then(|number| Ok(number.parse()?))
+            .map(Self)
     }
 }
 
@@ -1552,10 +1556,14 @@ impl Debug for Rems {
 }
 
 impl TryFrom<&'_ str> for Rems {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
-        value.strip_suffix("rem").context("expected 'rem' suffix").and_then(|number| Ok(number.parse()?)).map(Self)
+        value
+            .strip_suffix("rem")
+            .ok_or_else(|| exception!("expected 'rem' suffix"))
+            .and_then(|number| Ok(number.parse()?))
+            .map(Self)
     }
 }
 
@@ -1639,7 +1647,7 @@ impl Debug for AbsoluteLength {
 const EXPECTED_ABSOLUTE_LENGTH: &str = "number with 'px' or 'rem' suffix";
 
 impl TryFrom<&'_ str> for AbsoluteLength {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
         if let Ok(pixels) = Pixels::try_from(value) {
@@ -1647,7 +1655,7 @@ impl TryFrom<&'_ str> for AbsoluteLength {
         } else if let Ok(rems) = Rems::try_from(value) {
             Ok(Self::Rems(rems))
         } else {
-            Err(anyhow!("invalid AbsoluteLength '{value}', expected {EXPECTED_ABSOLUTE_LENGTH}"))
+            Err(exception!(format!("invalid AbsoluteLength '{value}', expected {EXPECTED_ABSOLUTE_LENGTH}")))
         }
     }
 }
@@ -1732,18 +1740,21 @@ impl Display for DefiniteLength {
 const EXPECTED_DEFINITE_LENGTH: &str = "expected number with 'px', 'rem', or '%' suffix";
 
 impl TryFrom<&'_ str> for DefiniteLength {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
         if let Some(percentage) = value.strip_suffix('%') {
-            let fraction: f32 = percentage
-                .parse::<f32>()
-                .with_context(|| format!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}"))?;
+            let fraction: f32 = percentage.parse::<f32>().map_err(|error| {
+                exception!(
+                    format!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}"),
+                    source = error
+                )
+            })?;
             Ok(DefiniteLength::Fraction(fraction / 100.0))
         } else if let Ok(absolute_length) = value.try_into() {
             Ok(DefiniteLength::Absolute(absolute_length))
         } else {
-            Err(anyhow!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}"))
+            Err(exception!(format!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}")))
         }
     }
 }
@@ -1828,7 +1839,7 @@ impl Display for Length {
 const EXPECTED_LENGTH: &str = "expected 'auto' or number with 'px', 'rem', or '%' suffix";
 
 impl TryFrom<&'_ str> for Length {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
         if value == "auto" {
@@ -1836,7 +1847,7 @@ impl TryFrom<&'_ str> for Length {
         } else if let Ok(definite_length) = value.try_into() {
             Ok(Length::Definite(definite_length))
         } else {
-            Err(anyhow!("invalid Length '{value}', expected {EXPECTED_LENGTH}"))
+            Err(exception!(format!("invalid Length '{value}', expected {EXPECTED_LENGTH}")))
         }
     }
 }

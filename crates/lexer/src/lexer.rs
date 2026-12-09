@@ -401,9 +401,9 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(error.message, "grammar `Bad`");
-        let stack = error.to_string();
-        assert!(stack.contains("\n1: ERROR mode `main`, rule 2 at crates/lexer/"), "{stack}");
-        assert!(stack.contains("\n2: ERROR unknown mode `nope` at crates/lexer/"), "{stack}");
+        let stack = format!("{error:#}");
+        assert!(stack.contains("\n1: mode `main`, rule 2 at crates/lexer/"), "{stack}");
+        assert!(stack.contains("\n2: unknown mode `nope` at crates/lexer/"), "{stack}");
     }
 
     fn lexed<'a, 'b>(grammar: &'b Grammar, source: &'a str) -> Vec<(&'a str, &'b str)> {

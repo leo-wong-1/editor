@@ -8,7 +8,6 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
 use buffer_diff::BufferDiff;
 use editor::DiffViewStyle;
 use editor::Editor;
@@ -16,6 +15,7 @@ use editor::EditorEvent;
 use editor::HiddenUnstagedDiffHunkRenderer;
 use editor::SplittableEditor;
 use editor::actions::DiffClipboardWithSelectionData;
+use exception::Exception;
 use futures::FutureExt as _;
 use futures::select_biased;
 use gpui::App;
@@ -54,7 +54,7 @@ pub(crate) struct TextDiffView {
     title: SharedString,
     path: Option<SharedString>,
     buffer_changes_tx: watch::Sender<()>,
-    _recalculate_diff_task: Task<Result<()>>,
+    _recalculate_diff_task: Task<Result<(), Exception>>,
 }
 
 const RECALCULATE_DIFF_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -65,7 +65,7 @@ impl TextDiffView {
         workspace: &Workspace,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<Task<Result<Entity<Self>>>> {
+    ) -> Option<Task<Result<Entity<Self>, Exception>>> {
         let source_editor = diff_data.editor.clone();
 
         let selection_data = source_editor.update(cx, |editor, cx| {
@@ -387,7 +387,7 @@ impl Item for TextDiffView {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         // Delegate saving to the editor, which manages the new buffer
         self.diff_editor.update(cx, |editor, cx| editor.save(options, project, window, cx))
     }

@@ -8,11 +8,11 @@ use std::str;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
-use anyhow::Result;
 use async_macos::command::Stdio;
 use async_macos::command::new_command;
 use async_macos::fs;
 use async_trait::async_trait;
+use exception::Exception;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncApp;
@@ -184,7 +184,7 @@ impl LspAdapter for RustLspAdapter {
                 })
                 .await;
             if let Err(err) = result {
-                log::debug!("failed to run rust-analyzer after detecting it in PATH: binary: {path:?}: {err}");
+                log::debug!("failed to run rust-analyzer after detecting it in PATH: binary: {path:?}: {err:#}");
                 return None;
             }
 
@@ -205,7 +205,7 @@ impl LspAdapter for RustLspAdapter {
         self: Arc<Self>,
         delegate: &Arc<LspAdapterDelegate>,
         _: &mut AsyncApp,
-    ) -> Result<Option<serde_json::Value>> {
+    ) -> Result<Option<serde_json::Value>, Exception> {
         let clippy_configs = existing_clippy_configs(delegate.worktree_root_path()).await;
         Ok(Some(initialization_options(&clippy_configs)))
     }
@@ -473,7 +473,11 @@ impl LspAdapter for RustLspAdapter {
         ))
     }
 
-    fn prepare_initialize_params(&self, mut original: InitializeParams, _: &App) -> Result<InitializeParams> {
+    fn prepare_initialize_params(
+        &self,
+        mut original: InitializeParams,
+        _: &App,
+    ) -> Result<InitializeParams, Exception> {
         // `rust-analyzer.runSingle` is deliberately not advertised, so the server sends no
         // "Run" / "Run Test" code lenses: gutter runnables already cover them.
         let commands = [

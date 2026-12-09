@@ -1,8 +1,6 @@
 use std::cell::LazyCell;
 use std::collections::BTreeSet;
-use std::io;
 use std::io::Cursor;
-use std::io::ErrorKind;
 use std::io::Read as _;
 use std::io::Seek as _;
 use std::mem;
@@ -13,12 +11,13 @@ use std::pin::pin;
 use std::str;
 use std::sync::Arc;
 
-use anyhow::Context as _;
 use async_channel::Receiver;
 use async_channel::Sender;
 use async_channel::bounded;
 use async_channel::unbounded;
 use encoding_rs::Encoding;
+use exception::Exception;
+use exception::exception;
 use file_content::ByteContent;
 use file_content::DecodingReader;
 use file_content::FILE_ANALYSIS_BYTES;
@@ -362,7 +361,7 @@ impl Search {
                         })
                         .await;
                 }
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
         }
@@ -430,7 +429,7 @@ impl Search {
             for (_, entryless_buffer) in entryless_file_buffers {
                 find_all_matches_tx.send((entryless_buffer, MatchPositionHint::default())).await?;
             }
-            Result::<_, anyhow::Error>::Ok(())
+            Result::<_, Exception>::Ok(())
         }
         .await;
     }
@@ -451,7 +450,7 @@ impl Search {
                     .await?;
                 results.send(rx).await?;
             }
-            Result::<_, anyhow::Error>::Ok(())
+            Result::<_, Exception>::Ok(())
         }
         .await;
     }
@@ -483,7 +482,7 @@ impl Search {
                     break;
                 }
             }
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         }
         .await;
     }
@@ -631,12 +630,12 @@ impl RequestHandler<'_> {
     async fn handle_find_first_match(&self, entry: MatchingEntry) {
         async move {
             let abs_path = entry.worktree_root.join(entry.path.path.as_std_path());
-            let fs = self.fs.context("no filesystem for an open-buffers-only search")?;
+            let fs = self.fs.ok_or_else(|| exception!("no filesystem for an open-buffers-only search"))?;
             let mut file = match fs.open_sync(&abs_path) {
                 Ok(file) => file,
                 Err(error) => {
                     log::error!("{error:#}");
-                    return anyhow::Ok(());
+                    return Ok::<_, Exception>(());
                 }
             };
 
@@ -656,11 +655,7 @@ impl RequestHandler<'_> {
             let first_match = if is_plain_utf8 {
                 match self.query.detect(&mut Cursor::new(file_start).chain(&mut file)).await {
                     Ok(line_hint) => line_hint,
-                    Err(error)
-                        if error
-                            .downcast_ref::<io::Error>()
-                            .is_some_and(|error| error.kind() == ErrorKind::InvalidData) =>
-                    {
+                    Err(error) if error.code == Some(crate::error_code::INVALID_UTF8) => {
                         self.detect_in_decoded_file(&mut file, encoding).await?
                     }
                     Err(error) => return Err(error),
@@ -683,7 +678,7 @@ impl RequestHandler<'_> {
         &self,
         file: &mut std::fs::File,
         encoding: Option<&'static Encoding>,
-    ) -> anyhow::Result<Option<MatchPositionHint>> {
+    ) -> Result<Option<MatchPositionHint>, Exception> {
         file.rewind()?;
         let encoding = if let Some(encoding) = encoding {
             encoding
@@ -734,7 +729,7 @@ impl RequestHandler<'_> {
                     .await?;
             }
 
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         }
         .await;
     }

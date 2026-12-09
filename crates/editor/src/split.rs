@@ -6,6 +6,7 @@ use std::sync::Arc;
 use buffer_diff::BufferDiff;
 use buffer_diff::BufferDiffSnapshot;
 use buffer_diff::DiffHunkStatus;
+use exception::Exception;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
@@ -1130,7 +1131,7 @@ impl Item for SplittableEditor {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Task<anyhow::Result<()>> {
+    ) -> gpui::Task<Result<(), Exception>> {
         self.rhs_editor.update(cx, |editor, cx| editor.save(options, project, window, cx))
     }
 
@@ -1140,7 +1141,7 @@ impl Item for SplittableEditor {
         path: project::ProjectPath,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Task<anyhow::Result<()>> {
+    ) -> gpui::Task<Result<(), Exception>> {
         self.rhs_editor.update(cx, |editor, cx| editor.save_as(project, path, window, cx))
     }
 
@@ -1149,7 +1150,7 @@ impl Item for SplittableEditor {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Task<anyhow::Result<()>> {
+    ) -> gpui::Task<Result<(), Exception>> {
         self.rhs_editor.update(cx, |editor, cx| editor.reload(project, window, cx))
     }
 

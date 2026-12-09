@@ -7,9 +7,8 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -404,7 +403,7 @@ impl LocalLspStore {
         new_diagnostics: Vec<DiagnosticEntry<Unclipped<PointUtf16>>>,
         reused_diagnostics: Vec<DiagnosticEntry<Unclipped<PointUtf16>>>,
         cx: &mut Context<LspStore>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         fn compare_diagnostics(a: &Diagnostic, b: &Diagnostic) -> Ordering {
             Ordering::Equal
                 .then_with(|| b.is_primary.cmp(&a.is_primary))
@@ -501,7 +500,7 @@ impl LspStore {
         local.background_diagnostics_worker.clone()
     }
 
-    fn refresh_next_buffer(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<()>>> {
+    fn refresh_next_buffer(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<(), Exception>>> {
         let buffer_store = self.buffer_store.clone();
         let local = &mut self.local;
         while let Some(buffer_id) = local.buffers_to_refresh_queue.pop_front() {
@@ -532,7 +531,7 @@ impl LspStore {
         &self,
         buffer: Entity<Buffer>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LspPullDiagnostics>>>> {
+    ) -> Task<Result<Option<Vec<LspPullDiagnostics>>, Exception>> {
         let buffer_id = buffer.read(cx).buffer_id();
 
         let servers = buffer.update(cx, |buffer, cx| {
@@ -614,7 +613,11 @@ impl LspStore {
         }
     }
 
-    pub fn pull_diagnostics_for_buffer(&mut self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn pull_diagnostics_for_buffer(
+        &mut self,
+        buffer: Entity<Buffer>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         let mut diagnostics_task = self.pull_diagnostics(buffer.clone(), cx);
         cx.spawn(async move |lsp_store, cx| {
             let mut retriggers_left = DOCUMENT_DIAGNOSTICS_RETRIGGER_LIMIT;
@@ -628,7 +631,7 @@ impl LspStore {
                             lsp_store.update(cx, |lsp_store, cx| lsp_store.pull_diagnostics(buffer.clone(), cx))?;
                     }
                     Err(error) if should_log_lsp_response_error(&error) => {
-                        return Err(error).context("pulling diagnostics");
+                        return Err(error).map_err(|error| exception!("pulling diagnostics", source = error));
                     }
                     Ok(None) | Err(_) => return Ok(()),
                 }
@@ -818,7 +821,7 @@ impl LspStore {
             .collect::<Vec<_>>();
         if let Err(error) = self
             .merge_diagnostic_entries(diagnostic_updates, retain_diagnostic, cx)
-            .context("clearing path diagnostics")
+            .map_err(|error| exception!("clearing path diagnostics", source = error))
         {
             log::error!("{error:#}");
         }
@@ -829,7 +832,7 @@ impl LspStore {
         diagnostic_updates: Vec<DocumentDiagnosticsUpdate<'_, DocumentDiagnostics>>,
         merge: impl Fn(&lsp_types::Uri, &Diagnostic, &App) -> bool + Clone,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let mut updated_diagnostics_paths = FxHashMap::default();
         for mut update in diagnostic_updates {
             let abs_path = &update.diagnostics.document_abs_path;
@@ -843,7 +846,7 @@ impl LspStore {
             let project_path = ProjectPath { worktree_id, path: relative_path };
 
             let document_uri = lsp_types::Uri::from_file_path(abs_path)
-                .map_err(|()| anyhow!("Failed to convert buffer path {abs_path:?} to lsp Uri"))?;
+                .map_err(|()| exception!(format!("Failed to convert buffer path {abs_path:?} to lsp Uri")))?;
             if let Some(buffer_handle) = self.buffer_store.read(cx).get_by_path(&project_path) {
                 let snapshot = buffer_handle.read(cx).snapshot();
                 let buffer = buffer_handle.read(cx);
@@ -1028,7 +1031,7 @@ impl LspStore {
         lsp_diagnostics: Vec<DocumentDiagnosticsUpdate<lsp_types::PublishDiagnosticsParams>>,
         merge: impl Fn(&lsp_types::Uri, &Diagnostic, &App) -> bool + Clone,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let updates = lsp_diagnostics
             .into_iter()
             .filter_map(|update| {
@@ -1411,7 +1414,7 @@ impl LspStore {
         server_id: LanguageServerId,
         cleared_registration_id: &SharedString,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let mut affected_abs_paths: FxHashSet<PathBuf> = FxHashSet::default();
 
         self.buffer_store.update(cx, |buffer_store, cx| {

@@ -3,7 +3,7 @@
 
 use std::any::TypeId;
 
-use anyhow::Result;
+use exception::Exception;
 use image::RgbaImage;
 use rustc_hash::FxHashMap;
 
@@ -110,7 +110,7 @@ impl Window {
     }
 
     /// Render the last frame to an image at device resolution.
-    pub fn capture_image(&self) -> Result<RgbaImage> {
+    pub fn capture_image(&self) -> Result<RgbaImage, Exception> {
         self.platform_window.render_to_image(&self.rendered_frame.scene)
     }
 

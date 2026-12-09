@@ -1,6 +1,7 @@
 use std::slice;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
 use multi_buffer::MultiBufferOffset;
@@ -46,7 +47,6 @@ use super::Point;
 use super::Range;
 use super::RangeExt as _;
 use super::RedoSelection;
-use super::Result;
 use super::ScrollCursorBottom;
 use super::ScrollCursorTop;
 use super::SelectAll;
@@ -271,7 +271,7 @@ impl Editor {
         _action: &SelectAllMatches,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let display_map = self.display_snapshot(cx);
 
         self.select_next_match_internal(&display_map, false, None, window, cx)?;
@@ -287,7 +287,8 @@ impl Editor {
             select_next_state.query.stream_find_iter(buffer.bytes_in_range(MultiBufferOffset(0)..buffer.len()));
 
         for query_match in query_matches {
-            let query_match = query_match.context("query match for select all action")?; // can only fail due to I/O
+            let query_match =
+                query_match.map_err(|error| exception!("query match for select all action", source = error))?; // can only fail due to I/O
             let offset_range = if reversed {
                 MultiBufferOffset(query_match.end())..MultiBufferOffset(query_match.start())
             } else {
@@ -328,7 +329,7 @@ impl Editor {
         action: &SelectNext,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let display_map = self.display_snapshot(cx);
         self.select_next_match_internal(&display_map, action.replace_newest, Some(Autoscroll::newest()), window, cx)
     }
@@ -338,7 +339,7 @@ impl Editor {
         action: &SelectPrevious,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let display_map = self.display_snapshot(cx);
         let buffer = display_map.buffer_snapshot();
         let mut selections = self.selections.all::<MultiBufferOffset>(&display_map);
@@ -348,11 +349,11 @@ impl Editor {
                 let first_selection = selections
                     .iter()
                     .min_by_key(|selection| selection.id)
-                    .context("missing selection for select previous action")?;
+                    .ok_or_else(|| exception!("missing selection for select previous action"))?;
                 let last_selection = selections
                     .iter()
                     .max_by_key(|selection| selection.id)
-                    .context("missing selection for select previous action")?;
+                    .ok_or_else(|| exception!("missing selection for select previous action"))?;
                 let mut next_selected_range = None;
                 // Iterating backwards, the oldest match is the furthest in the buffer.
                 let bytes_before_last_selection =
@@ -363,7 +364,8 @@ impl Editor {
                     .map(|result| (last_selection.start, result))
                     .chain(query.stream_find_iter(bytes_after_first_selection).map(|result| (buffer.len(), result)));
                 for (end_offset, query_match) in query_matches {
-                    let query_match = query_match.context("query match for select previous action")?;
+                    let query_match = query_match
+                        .map_err(|error| exception!("query match for select previous action", source = error))?;
                     let offset_range = end_offset - query_match.end()..end_offset - query_match.start();
 
                     if !select_prev_state.wordwise
@@ -463,7 +465,7 @@ impl Editor {
         _: &FindNextMatch,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let selections = self.selections.disjoint_anchors_arc();
         match selections.first() {
             Some(first) if selections.len() >= 2 => {
@@ -481,7 +483,7 @@ impl Editor {
         _: &FindPreviousMatch,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let selections = self.selections.disjoint_anchors_arc();
         match selections.last() {
             Some(last) if selections.len() >= 2 => {
@@ -1887,7 +1889,7 @@ impl Editor {
         autoscroll: Option<Autoscroll>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let buffer = display_map.buffer_snapshot();
         let mut selections = self.selections.all::<MultiBufferOffset>(display_map);
         if let Some(mut select_next_state) = self.select_next_state.take() {
@@ -1896,11 +1898,11 @@ impl Editor {
                 let first_selection = selections
                     .iter()
                     .min_by_key(|selection| selection.id)
-                    .context("missing selection for select next action")?;
+                    .ok_or_else(|| exception!("missing selection for select next action"))?;
                 let last_selection = selections
                     .iter()
                     .max_by_key(|selection| selection.id)
-                    .context("missing selection for select next action")?;
+                    .ok_or_else(|| exception!("missing selection for select next action"))?;
                 let mut next_selected_range = None;
 
                 let bytes_after_last_selection = buffer.bytes_in_range(last_selection.end..buffer.len());
@@ -1915,7 +1917,8 @@ impl Editor {
                     );
 
                 for (start_offset, query_match) in query_matches {
-                    let query_match = query_match.context("query match for select next action")?;
+                    let query_match = query_match
+                        .map_err(|error| exception!("query match for select next action", source = error))?;
                     let offset_range = start_offset + query_match.start()..start_offset + query_match.end();
 
                     if select_next_state.wordwise

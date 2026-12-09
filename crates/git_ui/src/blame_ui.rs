@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use anyhow::Context as _;
 use editor::BlameRenderer;
 use editor::Editor;
 use editor::GitBlame;
+use exception::exception;
 use git::Oid;
 use git::RepoPath;
 use git::blame::BlameEntry;
@@ -254,7 +254,7 @@ fn open_buffer_blame_at_revision(
                         worktree_id_for_repo_path(repository.read(cx), project, &path, cx),
                     )
                 })?;
-                let worktree_id = worktree_id.context("project has no worktrees")?;
+                let worktree_id = worktree_id.ok_or_else(|| exception!("project has no worktrees"))?;
 
                 let file_name = path.file_name().map_or_else(|| path.display().to_owned(), ToOwned::to_owned);
                 let display_name = format!("{file_name} @ {}", revision.display_short());

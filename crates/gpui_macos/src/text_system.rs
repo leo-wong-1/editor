@@ -7,7 +7,8 @@ use std::ptr::NonNull;
 use std::slice;
 use std::sync::OnceLock;
 
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use gpui::Bounds;
 use gpui::DevicePixels;
 use gpui::Font;
@@ -21,7 +22,6 @@ use gpui::LineLayout;
 use gpui::Pixels;
 use gpui::PlatformTextSystem;
 use gpui::RenderGlyphParams;
-use gpui::Result;
 use gpui::Rgba;
 use gpui::SUBPIXEL_VARIANTS_X;
 use gpui::ShapedGlyph;
@@ -116,7 +116,7 @@ impl Default for AppleTextSystem {
 }
 
 impl PlatformTextSystem for AppleTextSystem {
-    fn font_id(&self, font: &Font) -> Result<FontId> {
+    fn font_id(&self, font: &Font) -> Result<FontId, Exception> {
         let lock = self.0.upgradable_read();
         if let Some(font_id) = lock.font_selections.get(font) {
             Ok(*font_id)
@@ -136,10 +136,10 @@ impl PlatformTextSystem for AppleTextSystem {
                 .iter()
                 .map(|font_id| font::properties(&lock.fonts[font_id.0]))
                 .collect::<Option<SmallVec<[_; 4]>>>()
-                .ok_or_else(|| anyhow!("font in family {:?} has no traits", font.family))?;
+                .ok_or_else(|| exception!(format!("font in family {:?} has no traits", font.family)))?;
 
             let ix = font::find_best_match(&candidate_properties, font.style, font.weight)
-                .ok_or_else(|| anyhow!("no font in family {:?}", font.family))?;
+                .ok_or_else(|| exception!(format!("no font in family {:?}", font.family)))?;
 
             let font_id = candidates[ix];
             lock.font_selections.insert(font.clone(), font_id);
@@ -151,7 +151,7 @@ impl PlatformTextSystem for AppleTextSystem {
         font::metrics(&self.0.read().fonts[font_id.0])
     }
 
-    fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>> {
+    fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>, Exception> {
         Ok(self.0.read().advance(font_id, glyph_id))
     }
 
@@ -159,7 +159,7 @@ impl PlatformTextSystem for AppleTextSystem {
         self.0.read().glyph_for_char(font_id, ch)
     }
 
-    fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
+    fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>, Exception> {
         Ok(self.0.read().raster_bounds(params))
     }
 
@@ -167,7 +167,7 @@ impl PlatformTextSystem for AppleTextSystem {
         &self,
         glyph_id: &RenderGlyphParams,
         raster_bounds: Bounds<DevicePixels>,
-    ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
+    ) -> Result<(Size<DevicePixels>, Vec<u8>), Exception> {
         self.0.read().rasterize_glyph(glyph_id, raster_bounds)
     }
 
@@ -204,7 +204,7 @@ fn font_smoothing_allowed_by_user() -> bool {
 }
 
 impl AppleTextSystemState {
-    fn load_family(&mut self, name: &str, features: &FontFeatures) -> Result<SmallVec<[FontId; 4]>> {
+    fn load_family(&mut self, name: &str, features: &FontFeatures) -> Result<SmallVec<[FontId; 4]>, Exception> {
         let name = gpui::font_name_with_fallbacks(name, ".AppleSystemUIFont");
 
         let mut font_ids = SmallVec::new();
@@ -292,9 +292,9 @@ impl AppleTextSystemState {
         &self,
         params: &RenderGlyphParams,
         glyph_bounds: Bounds<DevicePixels>,
-    ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
+    ) -> Result<(Size<DevicePixels>, Vec<u8>), Exception> {
         if glyph_bounds.size.width.0 == 0 || glyph_bounds.size.height.0 == 0 {
-            anyhow::bail!("glyph bounds are empty");
+            return Err(exception!("glyph bounds are empty"));
         }
         // Add an extra pixel when the subpixel variant isn't zero to make room for anti-aliasing.
         let mut bitmap_size = glyph_bounds.size;
@@ -327,7 +327,7 @@ impl AppleTextSystemState {
                 alpha_info.0,
             )
         }
-        .ok_or_else(|| anyhow!("failed to create a glyph bitmap context"))?;
+        .ok_or_else(|| exception!("failed to create a glyph bitmap context"))?;
 
         // Move the origin to bottom left and account for scaling, this
         // makes drawing text consistent with `font::raster_bounds`.

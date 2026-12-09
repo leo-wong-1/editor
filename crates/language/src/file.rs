@@ -2,7 +2,7 @@ use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use fs::MTime;
 use gpui::App;
 use gpui::Task;
@@ -102,7 +102,7 @@ pub trait LocalFile: File {
     fn abs_path(&self, cx: &App) -> PathBuf;
 
     /// Loads the file's contents from disk.
-    fn load_bytes(&self, cx: &App) -> Task<Result<Vec<u8>>>;
+    fn load_bytes(&self, cx: &App) -> Task<Result<Vec<u8>, Exception>>;
 }
 
 #[cfg(test)]

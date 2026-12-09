@@ -8,7 +8,7 @@ doctest = false
 path = "src/language_tools.rs"
 
 [dependencies]
-anyhow.workspace = true
+exception.workspace = true
 editor.workspace = true
 gpui.workspace = true
 icons.workspace = true

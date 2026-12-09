@@ -2,6 +2,7 @@ use std::fmt;
 use std::fmt::Formatter;
 use std::hash::Hash;
 use std::iter;
+
 mod anchor;
 mod locator;
 mod patch;
@@ -27,8 +28,9 @@ use std::time::Instant;
 pub use anchor::Anchor;
 pub use anchor::AnchorRangeExt;
 pub use anchor::OffsetRangeExt;
-use anyhow::Context as _;
 use clock::Lamport;
+use exception::Exception;
+use exception::exception;
 use locator::Locator;
 pub use patch::Patch;
 use regex::Regex;
@@ -89,8 +91,8 @@ impl From<NonZeroU64> for BufferId {
 
 impl BufferId {
     /// Returns Err if `id` is outside of BufferId domain.
-    pub fn new(id: u64) -> anyhow::Result<Self> {
-        let id = NonZeroU64::new(id).context("Buffer id cannot be 0.")?;
+    pub fn new(id: u64) -> Result<Self, Exception> {
+        let id = NonZeroU64::new(id).ok_or_else(|| exception!("Buffer id cannot be 0."))?;
         Ok(Self(id))
     }
 

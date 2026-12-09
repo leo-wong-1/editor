@@ -5,13 +5,13 @@ use std::ops::Deref;
 use std::ptr;
 use std::ptr::NonNull;
 
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use gpui::Bounds;
 use gpui::DevicePixels;
 use gpui::FontMetrics;
 use gpui::FontStyle;
 use gpui::FontWeight;
-use gpui::Result;
 use gpui::Size;
 use gpui::point;
 use gpui::size;
@@ -68,7 +68,7 @@ pub(crate) struct FontProperties {
     stretch: f32,
 }
 
-pub(crate) fn family_fonts(family_name: &str) -> Result<Vec<CFRetained<CTFont>>> {
+pub(crate) fn family_fonts(family_name: &str) -> Result<Vec<CFRetained<CTFont>>, Exception> {
     let family_name = CFString::from_str(family_name);
     let attributes: CFRetained<CFDictionary<CFString, CFType>> =
         CFDictionary::from_slices(&[unsafe { kCTFontFamilyNameAttribute }], &[family_name.as_ref()]);
@@ -81,7 +81,7 @@ pub(crate) fn family_fonts(family_name: &str) -> Result<Vec<CFRetained<CTFont>>>
             .map(|descriptor| unsafe { CTFont::with_font_descriptor(&descriptor, LOAD_POINT_SIZE, ptr::null()) })
             .collect()
     });
-    if fonts.is_empty() { Err(anyhow!("no font family named {family_name:?}")) } else { Ok(fonts) }
+    if fonts.is_empty() { Err(exception!(format!("no font family named {family_name:?}"))) } else { Ok(fonts) }
 }
 
 fn matching_descriptors(collection: &CTFontCollection) -> Option<CFRetained<CFArray<CTFontDescriptor>>> {

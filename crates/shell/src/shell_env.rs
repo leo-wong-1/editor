@@ -7,16 +7,16 @@ use std::path::Path;
 use std::process;
 use std::ptr;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::command::Command;
+use exception::Exception;
+use exception::exception;
 use rustc_hash::FxHashMap;
 use serde::Deserialize as _;
 
 use crate::ShellKind;
 use crate::get_system_shell;
 
-fn parse_env_map_from_noisy_output(output: &str) -> Result<FxHashMap<String, String>> {
+fn parse_env_map_from_noisy_output(output: &str) -> Result<FxHashMap<String, String>, Exception> {
     for (position, _) in output.match_indices('{') {
         let candidate = &output[position..];
         let mut deserializer = serde_json::Deserializer::from_str(candidate);
@@ -24,7 +24,7 @@ fn parse_env_map_from_noisy_output(output: &str) -> Result<FxHashMap<String, Str
             return Ok(env_map);
         }
     }
-    anyhow::bail!("Failed to find JSON in shell output: {output}")
+    Err(exception!(format!("Failed to find JSON in shell output: {output}")))
 }
 
 #[expect(clippy::print_stdout, clippy::print_stderr, reason = "CLI output")]
@@ -37,9 +37,7 @@ pub fn print_env() {
     println!("{json}");
 }
 
-pub async fn load_login_shell_environment() -> Result<()> {
-    use anyhow::Context as _;
-
+pub async fn load_login_shell_environment() -> Result<(), Exception> {
     if let Err(error) = load_shell_from_passwd() {
         log::error!("{error:#}");
     }
@@ -48,7 +46,7 @@ pub async fn load_login_shell_environment() -> Result<()> {
     // shell spawned there would have it.
     for (name, value) in capture(get_system_shell(), &[], path::home_dir())
         .await
-        .with_context(|| format!("capturing environment with {:?}", get_system_shell()))?
+        .map_err(|error| exception!(format!("capturing environment with {:?}", get_system_shell()), source = error))?
     {
         // The capture shell increments SHLVL; propagating it would make spawned terminals
         // start at 2 instead of 1.
@@ -69,7 +67,7 @@ pub async fn load_login_shell_environment() -> Result<()> {
     Ok(())
 }
 
-fn load_shell_from_passwd() -> Result<()> {
+fn load_shell_from_passwd() -> Result<(), Exception> {
     let buflen = match unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) } {
         n if n < 0 => 1024,
         n => n as usize,
@@ -81,18 +79,22 @@ fn load_shell_from_passwd() -> Result<()> {
 
     let uid = unsafe { libc::getuid() };
     let status = unsafe { libc::getpwuid_r(uid, pwd.as_mut_ptr(), buffer.as_mut_ptr(), buflen, &raw mut result) };
-    anyhow::ensure!(!result.is_null(), "passwd entry for uid {uid} not found");
+    if !(!result.is_null()) {
+        return Err(exception!(format!("passwd entry for uid {uid} not found")));
+    }
 
     // SAFETY: If `getpwuid_r` doesn't error, we have the entry here.
     let entry = unsafe { pwd.assume_init() };
 
-    anyhow::ensure!(status == 0, "call to getpwuid_r failed. uid: {uid}, status: {status}");
-    anyhow::ensure!(
-        entry.pw_uid == uid,
-        "passwd entry has different uid ({}) than getuid ({}) returned",
-        entry.pw_uid,
-        uid,
-    );
+    if !(status == 0) {
+        return Err(exception!(format!("call to getpwuid_r failed. uid: {uid}, status: {status}")));
+    }
+    if !(entry.pw_uid == uid) {
+        return Err(exception!(format!(
+            "passwd entry has different uid ({}) than getuid ({}) returned",
+            entry.pw_uid, uid
+        )));
+    }
 
     let shell = unsafe { CStr::from_ptr(entry.pw_shell).to_str().expect("shell path is utf-8") };
     let should_set_shell =
@@ -109,10 +111,14 @@ fn load_shell_from_passwd() -> Result<()> {
 }
 
 /// Returns a shell escaped path for the current ed executable.
-fn get_shell_safe_ed_path(shell_kind: ShellKind) -> Result<String> {
-    let ed_path = env::current_exe().context("Failed to determine current ed executable path.")?;
-    let ed_path = ed_path.to_str().context("ed executable path contains invalid UTF-8")?;
-    shell_kind.try_quote(ed_path).map(String::from).context("Failed to shell-escape ed executable path.")
+fn get_shell_safe_ed_path(shell_kind: ShellKind) -> Result<String, Exception> {
+    let ed_path = env::current_exe()
+        .map_err(|error| exception!("Failed to determine current ed executable path.", source = error))?;
+    let ed_path = ed_path.to_str().ok_or_else(|| exception!("ed executable path contains invalid UTF-8"))?;
+    shell_kind
+        .try_quote(ed_path)
+        .map(String::from)
+        .ok_or_else(|| exception!("Failed to shell-escape ed executable path."))
 }
 
 /// Capture all environment variables from the login shell in the given directory.
@@ -120,7 +126,7 @@ pub async fn capture(
     shell_path: impl AsRef<Path>,
     args: &[String],
     directory: impl AsRef<Path>,
-) -> Result<FxHashMap<String, String>> {
+) -> Result<FxHashMap<String, String>, Exception> {
     return capture_unix(shell_path.as_ref(), args, directory.as_ref()).await;
 }
 
@@ -131,7 +137,7 @@ fn parse_env_output(
     status: process::ExitStatus,
     successful_capture_warning: impl FnOnce() -> String,
     failed_capture_error: impl FnOnce() -> String,
-) -> Result<FxHashMap<String, String>> {
+) -> Result<FxHashMap<String, String>, Exception> {
     match parse_env_map_from_noisy_output(env_output) {
         Ok(env_map) => {
             if !status.success() {
@@ -141,18 +147,24 @@ fn parse_env_output(
         }
         Err(parse_error) => {
             if !status.success() {
-                anyhow::bail!(
+                return Err(exception!(format!(
                     "{}. Failed to deserialize environment variables from json: {parse_error}. output: {env_output}",
-                    failed_capture_error(),
-                );
+                    failed_capture_error()
+                )));
             }
 
-            anyhow::bail!("Failed to deserialize environment variables from json: {parse_error}. output: {env_output}");
+            Err(exception!(format!(
+                "Failed to deserialize environment variables from json: {parse_error}. output: {env_output}"
+            )))
         }
     }
 }
 
-async fn capture_unix(shell_path: &Path, args: &[String], directory: &Path) -> Result<FxHashMap<String, String>> {
+async fn capture_unix(
+    shell_path: &Path,
+    args: &[String],
+    directory: &Path,
+) -> Result<FxHashMap<String, String>, Exception> {
     // Some shells (zsh, old bash) can't use fds above 2 in interactive mode, so use stdin.
     // See: https://github.com/zed-industries/zed/pull/32136#issuecomment-2999645482
     const FD_STDIN: RawFd = 0;
@@ -173,7 +185,7 @@ async fn capture_unix(shell_path: &Path, args: &[String], directory: &Path) -> R
     // Prefix with "./" if the path starts with "-" to prevent cd from interpreting it as a flag
     let dir_str = directory.to_string_lossy();
     let dir_str = if dir_str.starts_with('-') { format!("./{dir_str}").into() } else { dir_str };
-    let quoted_dir = shell_kind.try_quote(&dir_str).context("unexpected null in directory name")?;
+    let quoted_dir = shell_kind.try_quote(&dir_str).ok_or_else(|| exception!("unexpected null in directory name"))?;
 
     // cd into the directory, triggering directory specific side-effects (asdf, direnv, etc)
     util::write_str!(command_string, "cd {};", quoted_dir);
@@ -207,7 +219,10 @@ async fn capture_unix(shell_path: &Path, args: &[String], directory: &Path) -> R
     )
 }
 
-async fn spawn_and_read_fd(command: process::Command, child_fd: RawFd) -> Result<(Vec<u8>, process::Output)> {
+async fn spawn_and_read_fd(
+    command: process::Command,
+    child_fd: RawFd,
+) -> Result<(Vec<u8>, process::Output), Exception> {
     use std::io::Read as _;
     use std::process::Stdio;
 
@@ -217,7 +232,7 @@ async fn spawn_and_read_fd(command: process::Command, child_fd: RawFd) -> Result
     let (stdin, stdout) = match child_fd {
         0 => (Stdio::from(writer), Stdio::piped()),
         1 => (Stdio::null(), Stdio::from(writer)),
-        _ => anyhow::bail!("unsupported fd {child_fd} for reading the shell env"),
+        _ => return Err(exception!(format!("unsupported fd {child_fd} for reading the shell env"))),
     };
 
     // The `Command` (and its copy of the writer) drops at the end of this statement, so

@@ -3,9 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::vec;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncApp;
@@ -43,7 +42,7 @@ impl LocalLspStore {
         kind: CodeActionKind,
         push_to_history: bool,
         cx: &mut AsyncApp,
-    ) -> Result<ProjectTransaction> {
+    ) -> Result<ProjectTransaction, Exception> {
         // Do not allow multiple concurrent code actions requests for the
         // same buffer.
         lsp_store.update(cx, |this, cx| {
@@ -105,7 +104,7 @@ impl LocalLspStore {
         action: &mut CodeAction,
         can_resolve: bool,
         request_timeout: Duration,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         match &mut action.lsp_action {
             LspAction::Action(lsp_action) => {
                 if !action.resolved
@@ -129,7 +128,7 @@ impl LocalLspStore {
         }
 
         action.resolved = true;
-        anyhow::Ok(())
+        Ok::<_, Exception>(())
     }
 
     pub(super) async fn get_server_code_actions_from_action_kinds(
@@ -138,7 +137,7 @@ impl LocalLspStore {
         code_action_kinds: Vec<CodeActionKind>,
         buffer: &Entity<Buffer>,
         cx: &mut AsyncApp,
-    ) -> Result<Vec<CodeAction>> {
+    ) -> Result<Vec<CodeAction>, Exception> {
         let actions = lsp_store
             .update(cx, move |this, cx| {
                 let request = GetCodeActions {
@@ -160,7 +159,7 @@ impl LocalLspStore {
         push_to_history: bool,
         project_transaction: &mut ProjectTransaction,
         cx: &mut AsyncApp,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let request_timeout = LSP_REQUEST_TIMEOUT;
         let server_id = language_server.server_id();
         let can_resolve_actions = lsp_store.update(cx, |lsp_store, cx| {
@@ -176,7 +175,7 @@ impl LocalLspStore {
         for mut action in actions {
             Self::try_resolve_code_action(language_server, &mut action, can_resolve_actions, request_timeout)
                 .await
-                .context("resolving a formatting code action")?;
+                .map_err(|error| exception!("resolving a formatting code action", source = error))?;
 
             if let Some(edit) = action.lsp_action.edit() {
                 if edit.changes.is_none() && edit.document_changes.is_none() {
@@ -184,7 +183,7 @@ impl LocalLspStore {
                 }
 
                 let new = Self::deserialize_workspace_edit(
-                    lsp_store.upgrade().context("project dropped")?,
+                    lsp_store.upgrade().ok_or_else(|| exception!("project dropped"))?,
                     edit.clone(),
                     push_to_history,
                     Arc::clone(language_server),
@@ -226,7 +225,7 @@ impl LocalLspStore {
                 )
                 .await
                 .into_response()
-                .context("execute command")?;
+                .map_err(|error| exception!("execute command", source = error))?;
 
             lsp_store.update(cx, |this, _| {
                 project_transaction.0.extend(
@@ -293,7 +292,7 @@ impl LspStore {
         mut action: CodeAction,
         push_to_history: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         let can_resolve = self.can_resolve_lsp_action_for_buffer(&buffer_handle, &action, cx);
         let Some((_, lang_server, request_timeout)) = buffer_handle.update(cx, |buffer, cx| {
             let request_timeout = LSP_REQUEST_TIMEOUT;
@@ -306,12 +305,12 @@ impl LspStore {
         cx.spawn(async move |this, cx| {
             LocalLspStore::try_resolve_code_action(&lang_server, &mut action, can_resolve, request_timeout)
                 .await
-                .context("resolving a code action")?;
+                .map_err(|error| exception!("resolving a code action", source = error))?;
             if let Some(edit) = action.lsp_action.edit()
                 && (edit.changes.is_some() || edit.document_changes.is_some())
             {
                 let transaction = LocalLspStore::deserialize_workspace_edit(
-                    this.upgrade().context("no app present")?,
+                    this.upgrade().ok_or_else(|| exception!("no app present"))?,
                     edit.clone(),
                     push_to_history,
                     Arc::clone(&lang_server),
@@ -362,7 +361,7 @@ impl LspStore {
                 )
                 .await
                 .into_response()
-                .context("execute command")?;
+                .map_err(|error| exception!("execute command", source = error))?;
 
             this.update(cx, |this, _| {
                 this.local.last_workspace_edits_by_language_server.remove(&lang_server.server_id()).unwrap_or_default()
@@ -376,14 +375,14 @@ impl LspStore {
         command: String,
         arguments: Vec<serde_json::Value>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<serde_json::Value>>> {
+    ) -> Task<Result<Option<serde_json::Value>, Exception>> {
         let Some(server) = self.language_server_for_id(server_id) else {
-            return Task::ready(Err(anyhow!("language server {server_id} not found")));
+            return Task::ready(Err(exception!(format!("language server {server_id} not found"))));
         };
         let available_commands =
             server.capabilities().execute_command_provider.as_ref().map_or_default(|options| options.commands.clone());
         if !available_commands.contains(&command) {
-            return Task::ready(Err(anyhow!("command {command} is not advertised by the language server")));
+            return Task::ready(Err(exception!(format!("command {command} is not advertised by the language server"))));
         }
         let request_timeout = LSP_REQUEST_TIMEOUT;
         cx.background_spawn(async move {
@@ -407,24 +406,17 @@ impl LspStore {
         kind: CodeActionKind,
         push_to_history: bool,
         cx: &Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
-        {
-            cx.spawn(async move |lsp_store, cx| {
-                let buffers = buffers.into_iter().collect::<Vec<_>>();
-                let result = LocalLspStore::execute_code_action_kind_locally(
-                    lsp_store.clone(),
-                    buffers,
-                    kind,
-                    push_to_history,
-                    cx,
-                )
-                .await;
-                lsp_store.update(cx, |lsp_store, _| {
-                    lsp_store.update_last_formatting_failure(&result);
-                })?;
-                result
-            })
-        }
+    ) -> Task<Result<ProjectTransaction, Exception>> {
+        cx.spawn(async move |lsp_store, cx| {
+            let buffers = buffers.into_iter().collect::<Vec<_>>();
+            let result =
+                LocalLspStore::execute_code_action_kind_locally(lsp_store.clone(), buffers, kind, push_to_history, cx)
+                    .await;
+            lsp_store.update(cx, |lsp_store, _| {
+                lsp_store.update_last_formatting_failure(&result);
+            })?;
+            result
+        })
     }
 
     pub(crate) fn code_actions(
@@ -433,7 +425,7 @@ impl LspStore {
         range: Range<Anchor>,
         kinds: Option<Vec<CodeActionKind>>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<CodeAction>>>> {
+    ) -> Task<Result<Option<Vec<CodeAction>>, Exception>> {
         let all_actions_task = self.request_multiple_lsp_locally(buffer, &GetCodeActions { range, kinds }, cx);
         cx.background_spawn(async move {
             Ok(Some(all_actions_task.await.into_iter().flat_map(|(_, actions)| actions).collect()))

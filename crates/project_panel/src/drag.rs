@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use gpui::Context;
 use gpui::CursorStyle;
 use gpui::Entity;
@@ -52,7 +52,7 @@ impl ProjectPanel {
         destination_entry: ProjectEntryId,
         destination_is_file: bool,
         cx: &mut Context<Self>,
-    ) -> Option<(ProjectPath, Task<Result<CreatedEntry>>)> {
+    ) -> Option<(ProjectPath, Task<Result<CreatedEntry, Exception>>)> {
         if entry_to_move == destination_entry {
             return None;
         }
@@ -205,7 +205,7 @@ impl ProjectPanel {
                         log::error!("{error:#}");
                     }
 
-                    Ok::<(), anyhow::Error>(())
+                    Ok::<(), Exception>(())
                 })
                 .detach();
                 Some(())

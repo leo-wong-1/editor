@@ -1,10 +1,9 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::result;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use futures::future::Shared;
 use gpui::App;
 use gpui::Context;
@@ -54,6 +53,7 @@ pub trait SemanticsProvider {
 
     fn invalidate_inlay_hints(&self, for_buffers: &FxHashSet<BufferId>, cx: &mut App);
 
+    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     fn inlay_hints(
         &self,
         invalidate: InvalidationStrategy,
@@ -61,14 +61,14 @@ pub trait SemanticsProvider {
         ranges: Vec<Range<text::Anchor>>,
         known_chunks: Option<(clock::Global, FxHashSet<Range<BufferRow>>)>,
         cx: &mut App,
-    ) -> Option<FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints>>>>;
+    ) -> Option<FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints, Exception>>>>;
 
     #[allow(clippy::type_complexity)]
     fn semantic_tokens(
         &self,
         buffer: Entity<Buffer>,
         cx: &mut App,
-    ) -> Option<Shared<Task<result::Result<BufferSemanticTokens, Arc<anyhow::Error>>>>>;
+    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>>;
 
     fn supports_inlay_hints(&self, buffer: &Entity<Buffer>, cx: &mut App) -> bool;
 
@@ -81,7 +81,7 @@ pub trait SemanticsProvider {
         buffer: &Entity<Buffer>,
         position: text::Anchor,
         cx: &mut App,
-    ) -> Option<Task<Result<Vec<DocumentHighlight>>>>;
+    ) -> Option<Task<Result<Vec<DocumentHighlight>, Exception>>>;
 
     fn definitions(
         &self,
@@ -89,21 +89,21 @@ pub trait SemanticsProvider {
         position: text::Anchor,
         kind: GotoDefinitionKind,
         cx: &mut App,
-    ) -> Option<Task<Result<Option<Vec<LocationLink>>>>>;
+    ) -> Option<Task<Result<Option<Vec<LocationLink>>, Exception>>>;
 
     fn references(
         &self,
         buffer: &Entity<Buffer>,
         position: text::Anchor,
         cx: &mut App,
-    ) -> Option<Task<Result<Option<Vec<Location>>>>>;
+    ) -> Option<Task<Result<Option<Vec<Location>>, Exception>>>;
 
     fn range_for_rename(
         &self,
         buffer: &Entity<Buffer>,
         position: text::Anchor,
         cx: &mut App,
-    ) -> Task<Result<Option<RenameTarget>>>;
+    ) -> Task<Result<Option<RenameTarget>, Exception>>;
 
     fn perform_rename(
         &self,
@@ -112,7 +112,7 @@ pub trait SemanticsProvider {
         new_name: String,
         language_server_id: Option<LanguageServerId>,
         cx: &mut App,
-    ) -> Option<Task<Result<ProjectTransaction>>>;
+    ) -> Option<Task<Result<ProjectTransaction, Exception>>>;
 }
 
 impl SemanticsProvider for WeakEntity<Project> {
@@ -130,7 +130,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         buffer: &Entity<Buffer>,
         position: text::Anchor,
         cx: &mut App,
-    ) -> Option<Task<Result<Vec<DocumentHighlight>>>> {
+    ) -> Option<Task<Result<Vec<DocumentHighlight>, Exception>>> {
         self.update(cx, |project, cx| project.document_highlights(buffer, position, cx)).ok()
     }
 
@@ -140,7 +140,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         position: text::Anchor,
         kind: GotoDefinitionKind,
         cx: &mut App,
-    ) -> Option<Task<Result<Option<Vec<LocationLink>>>>> {
+    ) -> Option<Task<Result<Option<Vec<LocationLink>>, Exception>>> {
         self.update(cx, |project, cx| match kind {
             GotoDefinitionKind::Symbol => project.definitions(buffer, position, cx),
             GotoDefinitionKind::Declaration => project.declarations(buffer, position, cx),
@@ -155,7 +155,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         buffer: &Entity<Buffer>,
         position: text::Anchor,
         cx: &mut App,
-    ) -> Option<Task<Result<Option<Vec<Location>>>>> {
+    ) -> Option<Task<Result<Option<Vec<Location>>, Exception>>> {
         self.update(cx, |project, cx| project.references(buffer, position, cx)).ok()
     }
 
@@ -206,7 +206,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         ranges: Vec<Range<text::Anchor>>,
         known_chunks: Option<(clock::Global, FxHashSet<Range<BufferRow>>)>,
         cx: &mut App,
-    ) -> Option<FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints>>>> {
+    ) -> Option<FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints, Exception>>>> {
         self.update(cx, |project, cx| {
             project
                 .lsp_store()
@@ -219,7 +219,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         &self,
         buffer: Entity<Buffer>,
         cx: &mut App,
-    ) -> Option<Shared<Task<result::Result<BufferSemanticTokens, Arc<anyhow::Error>>>>> {
+    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>> {
         self.update(cx, |this, cx| this.lsp_store().update(cx, |lsp_store, cx| lsp_store.semantic_tokens(buffer, cx)))
             .ok()
     }
@@ -229,7 +229,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         buffer: &Entity<Buffer>,
         position: text::Anchor,
         cx: &mut App,
-    ) -> Task<Result<Option<RenameTarget>>> {
+    ) -> Task<Result<Option<RenameTarget>, Exception>> {
         let Some(this) = self.upgrade() else {
             return Task::ready(Ok(None));
         };
@@ -269,7 +269,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         new_name: String,
         language_server_id: Option<LanguageServerId>,
         cx: &mut App,
-    ) -> Option<Task<Result<ProjectTransaction>>> {
+    ) -> Option<Task<Result<ProjectTransaction, Exception>>> {
         self.update(cx, |project, cx| {
             project.perform_rename(buffer.clone(), position, new_name, language_server_id, cx)
         })
@@ -285,7 +285,7 @@ pub(crate) trait CompletionProvider {
         trigger: CompletionContext,
         window: &mut Window,
         cx: &mut Context<Editor>,
-    ) -> Task<Result<Vec<CompletionResponse>>>;
+    ) -> Task<Result<Vec<CompletionResponse>, Exception>>;
 
     fn resolve_completions(
         &self,
@@ -293,7 +293,7 @@ pub(crate) trait CompletionProvider {
         _completion_indices: Vec<usize>,
         _completions: Rc<RefCell<Box<[Completion]>>>,
         _cx: &mut Context<Editor>,
-    ) -> Task<Result<bool>> {
+    ) -> Task<Result<bool, Exception>> {
         Task::ready(Ok(false))
     }
 
@@ -305,7 +305,7 @@ pub(crate) trait CompletionProvider {
         _push_to_history: bool,
         _all_commit_ranges: Vec<Range<text::Anchor>>,
         _cx: &mut Context<Editor>,
-    ) -> Task<Result<Option<text::Transaction>>> {
+    ) -> Task<Result<Option<text::Transaction>, Exception>> {
         Task::ready(Ok(None))
     }
 
@@ -330,7 +330,7 @@ pub(crate) trait CodeActionProvider {
         range: Range<text::Anchor>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Vec<CodeAction>>>;
+    ) -> Task<Result<Vec<CodeAction>, Exception>>;
 
     fn apply_code_action(
         &self,
@@ -339,5 +339,5 @@ pub(crate) trait CodeActionProvider {
         push_to_history: bool,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<ProjectTransaction>>;
+    ) -> Task<Result<ProjectTransaction, Exception>>;
 }

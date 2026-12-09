@@ -2,11 +2,16 @@ use std::fmt::Debug;
 use std::fs;
 use std::fs::File;
 use std::path;
-use std::result;
 use std::sync::Weak;
 use std::thread::Builder;
 
 use futures::channel::oneshot;
+pub mod error_code {
+    use exception::ErrorCode;
+
+    pub const NOT_FOUND: ErrorCode = ErrorCode::new("NOT_FOUND");
+    pub const ALREADY_EXISTS: ErrorCode = ErrorCode::new("ALREADY_EXISTS");
+}
 mod fs_watcher;
 mod fsevents;
 
@@ -24,13 +29,9 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU8;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::SystemTime;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::command::new_command;
 use async_macos::unblock;
 use exception::Exception;
@@ -50,12 +51,11 @@ use rope::Rope;
 use serde::Deserialize;
 use serde::Serialize;
 use slotmap::SlotMap;
-use tempfile::TempDir;
 use text::LineEnding;
 
 pub trait Watcher: Send + Sync {
-    fn add(&self, path: &Path) -> Result<()>;
-    fn remove(&self, path: &Path) -> Result<()>;
+    fn add(&self, path: &Path) -> Result<(), Exception>;
+    fn remove(&self, path: &Path) -> Result<(), Exception>;
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -145,11 +145,10 @@ pub struct Fs {
     executor: BackgroundExecutor,
     native_watcher: Arc<fs_watcher::OsWatcher>,
     trash: Arc<Mutex<SlotMap<TrashId, trash::TrashItem>>>,
-    is_case_sensitive: AtomicU8,
 }
 
 /// Current path of an open file, following renames and moves since it was opened.
-pub fn file_current_path(file: &File) -> Result<PathBuf> {
+pub fn file_current_path(file: &File) -> Result<PathBuf, Exception> {
     use std::ffi::CStr;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
@@ -158,11 +157,15 @@ pub fn file_current_path(file: &File) -> Result<PathBuf> {
     let mut path_buf = MaybeUninit::<[u8; libc::PATH_MAX as usize]>::uninit();
 
     let result = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETPATH, path_buf.as_mut_ptr()) };
-    anyhow::ensure!(result != -1, "fcntl returned -1");
+    if !(result != -1) {
+        return Err(exception!("fcntl returned -1"));
+    }
 
     // SAFETY: `fcntl` will initialize the path buffer.
     let c_str = unsafe { CStr::from_ptr(path_buf.as_ptr().cast()) };
-    anyhow::ensure!(!c_str.is_empty(), "Could find a path for the file handle");
+    if !(!c_str.is_empty()) {
+        return Err(exception!("Could find a path for the file handle"));
+    }
     let path = PathBuf::from(OsStr::from_bytes(c_str.to_bytes()));
     Ok(path)
 }
@@ -181,10 +184,19 @@ fn path_to_c_string(path: &Path) -> io::Result<CString> {
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, format!("{err}: {}", path.display())))
 }
 
+/// Tags the io kinds callers tell apart with an [`error_code`].
+fn io_exception(message: String, error: io::Error) -> Exception {
+    match error.kind() {
+        io::ErrorKind::NotFound => exception!(message, code = error_code::NOT_FOUND, source = error),
+        io::ErrorKind::AlreadyExists => exception!(message, code = error_code::ALREADY_EXISTS, source = error),
+        _ => exception!(message, source = error),
+    }
+}
+
 // std::fs::ReadDir panics in Drop when closedir(2) fails (EBADF from FSEventStream, ENXIO/ETIMEDOUT on
 // exotic filesystems), so use rustix's ReadDir which doesn't.
 
-fn read_dir_entries(path: PathBuf) -> Result<impl Send + Iterator<Item = Result<PathBuf>>> {
+fn read_dir_entries(path: PathBuf) -> Result<impl Send + Iterator<Item = Result<PathBuf, Exception>>, Exception> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
 
@@ -193,16 +205,15 @@ fn read_dir_entries(path: PathBuf) -> Result<impl Send + Iterator<Item = Result<
     use rustix::fs::OFlags;
 
     let directory_fd = rustix::fs::open(&path, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())
-        .with_context(|| format!("failed to open directory {path:?}"))?;
-    let directory = Dir::new(directory_fd).with_context(|| format!("failed to read directory {path:?}"))?;
+        .map_err(|error| exception!(format!("failed to open directory {path:?}"), source = error))?;
+    let directory = Dir::new(directory_fd)
+        .map_err(|error| exception!(format!("failed to read directory {path:?}"), source = error))?;
 
     Ok(directory.filter_map(move |entry| {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                return Some(Err(
-                    anyhow::Error::new(error).context(format!("failed to read directory entry in {path:?}"))
-                ));
+                return Some(Err(exception!(format!("failed to read directory entry in {path:?}"), source = error)));
             }
         };
         let name = entry.file_name().to_bytes();
@@ -220,7 +231,6 @@ impl Fs {
             native_watcher: fs_watcher::OsWatcher::new(executor.clone()),
             executor,
             trash: Arc::new(Mutex::new(SlotMap::with_key())),
-            is_case_sensitive: AtomicU8::default(),
         })
     }
 
@@ -234,11 +244,13 @@ impl Fs {
         cx.set_global(GlobalFs(fs));
     }
 
-    pub async fn create_dir(&self, path: &Path) -> Result<()> {
-        Ok(async_macos::fs::create_dir_all(path).await?)
+    pub async fn create_dir(&self, path: &Path) -> Result<(), Exception> {
+        async_macos::fs::create_dir_all(path)
+            .await
+            .map_err(|error| io_exception(format!("could not create directory {path:?}"), error))
     }
 
-    pub async fn create_file(&self, path: &Path, options: CreateOptions) -> Result<()> {
+    pub async fn create_file(&self, path: &Path, options: CreateOptions) -> Result<(), Exception> {
         let mut open_options = fs::OpenOptions::new();
         open_options.write(true).create(true);
         if options.overwrite {
@@ -247,59 +259,60 @@ impl Fs {
             open_options.create_new(true);
         }
         let path = path.to_owned();
-        unblock(move || open_options.open(&path).with_context(|| format!("Failed to create file at {path:?}"))).await?;
+        unblock(move || {
+            open_options.open(&path).map_err(|error| io_exception(format!("Failed to create file at {path:?}"), error))
+        })
+        .await?;
         Ok(())
     }
 
-    async fn copy_file(&self, source: &Path, target: &Path, options: CopyOptions) -> Result<()> {
+    async fn copy_file(&self, source: &Path, target: &Path, options: CopyOptions) -> Result<(), Exception> {
         if !options.overwrite && async_macos::fs::metadata(target).await.is_ok() {
             if options.ignore_if_exists {
                 return Ok(());
             }
-            anyhow::bail!("{target:?} already exists");
+            return Err(exception!(format!("{target:?} already exists")));
         }
 
         async_macos::fs::copy(source, target).await?;
         Ok(())
     }
 
-    pub async fn rename(&self, source: &Path, target: &Path, options: RenameOptions) -> Result<()> {
+    pub async fn rename(&self, source: &Path, target: &Path, options: RenameOptions) -> Result<(), Exception> {
         if options.create_parents
             && let Some(parent) = target.parent()
         {
             self.create_dir(parent).await?;
         }
 
+        let rename_failed = |error| io_exception(format!("could not rename {source:?} to {target:?}"), error);
         if options.overwrite {
-            async_macos::fs::rename(source, target).await?;
-            return Ok(());
+            return async_macos::fs::rename(source, target).await.map_err(rename_failed);
         }
 
         let use_metadata_fallback = {
-            {
-                let source = source.to_path_buf();
-                let target = target.to_path_buf();
-                match self.executor.spawn(async move { rename_without_replace(&source, &target) }).await {
-                    Ok(()) => return Ok(()),
-                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                        if options.ignore_if_exists {
-                            return Ok(());
-                        }
-                        return Err(error.into());
+            let source = source.to_path_buf();
+            let target = target.to_path_buf();
+            match self.executor.spawn(async move { rename_without_replace(&source, &target) }).await {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    if options.ignore_if_exists {
+                        return Ok(());
                     }
-                    Err(error)
-                        if error.raw_os_error().is_some_and(|code| {
-                            code == libc::ENOSYS
-                                || code == libc::ENOTSUP
-                                || code == libc::EOPNOTSUPP
-                                || code == libc::EINVAL
-                        }) =>
-                    {
-                        // No atomic no-overwrite rename, e.g. EINVAL from FUSE without RENAME_NOREPLACE.
-                        true
-                    }
-                    Err(error) => return Err(error.into()),
+                    return Err(rename_failed(error));
                 }
+                Err(error)
+                    if error.raw_os_error().is_some_and(|code| {
+                        code == libc::ENOSYS
+                            || code == libc::ENOTSUP
+                            || code == libc::EOPNOTSUPP
+                            || code == libc::EINVAL
+                    }) =>
+                {
+                    // No atomic no-overwrite rename, e.g. EINVAL from FUSE without RENAME_NOREPLACE.
+                    true
+                }
+                Err(error) => return Err(rename_failed(error)),
             }
         };
 
@@ -307,14 +320,13 @@ impl Fs {
             if options.ignore_if_exists {
                 return Ok(());
             }
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{target:?} already exists")).into());
+            return Err(exception!(format!("{target:?} already exists"), code = error_code::ALREADY_EXISTS));
         }
 
-        async_macos::fs::rename(source, target).await?;
-        Ok(())
+        async_macos::fs::rename(source, target).await.map_err(rename_failed)
     }
 
-    pub async fn remove_dir(&self, path: &Path, options: RemoveOptions) -> Result<()> {
+    pub async fn remove_dir(&self, path: &Path, options: RemoveOptions) -> Result<(), Exception> {
         let result = if options.recursive {
             async_macos::fs::remove_dir_all(path).await
         } else {
@@ -327,7 +339,7 @@ impl Fs {
         }
     }
 
-    pub async fn remove_file(&self, path: &Path, options: RemoveOptions) -> Result<()> {
+    pub async fn remove_file(&self, path: &Path, options: RemoveOptions) -> Result<(), Exception> {
         match async_macos::fs::remove_file(path).await {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == io::ErrorKind::NotFound && options.ignore_if_not_exists => Ok(()),
@@ -335,81 +347,87 @@ impl Fs {
         }
     }
 
-    pub async fn trash(&self, path: &Path, _options: RemoveOptions) -> Result<TrashId> {
+    pub async fn trash(&self, path: &Path, _options: RemoveOptions) -> Result<TrashId, Exception> {
         // Trash resolves relative paths against the process cwd, not the worktree; `absolute` (not
         // `canonicalize`) keeps symlinks so trashing a link doesn't trash its target.
-        let path = path::absolute(path).context("Could not make the path absolute")?;
+        let path =
+            path::absolute(path).map_err(|error| exception!("Could not make the path absolute", source = error))?;
 
         let item = unblock(move || trash::delete_with_info(path))
             .await
-            .map_err(anyhow::Error::msg)
-            .context("Could not trash file or dir")?;
+            .map_err(|error| exception!("Could not trash file or dir", source = error))?;
 
         Ok(self.trash.lock().insert(item))
     }
 
-    pub fn open_sync(&self, path: &Path) -> Result<File> {
-        Ok(File::open(path)?)
+    pub fn open_sync(&self, path: &Path) -> Result<File, Exception> {
+        File::open(path).map_err(|error| io_exception(format!("could not open {}", path.display()), error))
     }
 
-    pub async fn load(&self, path: &Path) -> Result<String> {
+    pub async fn load(&self, path: &Path) -> Result<String, Exception> {
         let path = path.to_path_buf();
         self.executor
             .spawn(async move {
-                fs::read_to_string(&path).with_context(|| format!("Failed to read file {}", path.display()))
+                fs::read_to_string(&path)
+                    .map_err(|error| io_exception(format!("Failed to read file {}", path.display()), error))
             })
             .await
     }
 
     /// Like [`Self::load`], but fails on anything other than a regular file. For reads that hold shared
     /// state, where opening a FIFO would block until a writer shows up.
-    pub async fn load_regular_file(&self, path: &Path) -> Result<String> {
+    pub async fn load_regular_file(&self, path: &Path) -> Result<String, Exception> {
         let path = path.to_path_buf();
         self.executor.spawn(async move { read_regular_file(&path) }).await
     }
 
-    pub async fn load_bytes(&self, path: &Path) -> Result<Vec<u8>> {
+    pub async fn load_bytes(&self, path: &Path) -> Result<Vec<u8>, Exception> {
         let path = path.to_path_buf();
         let bytes = self.executor.spawn(async move { fs::read(path) }).await?;
         Ok(bytes)
     }
 
-    pub async fn atomic_write(&self, path: PathBuf, data: String) -> Result<()> {
+    pub async fn atomic_write(&self, path: PathBuf, data: String) -> Result<(), Exception> {
         unblock(move || {
             // Temp file next to the destination avoids cross-device link errors on persist.
             let mut tmp_file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(app_paths::temp_dir()))?;
             tmp_file.write_all(data.as_bytes())?;
             tmp_file.persist(path)?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .await?;
 
         Ok(())
     }
 
-    pub async fn save(&self, path: &Path, text: &Rope, line_ending: LineEnding) -> Result<()> {
+    pub async fn save(&self, path: &Path, text: &Rope, line_ending: LineEnding) -> Result<(), Exception> {
         let buffer_size = text.summary().len.min(10 * 1024);
         if let Some(path) = path.parent() {
-            self.create_dir(path).await.with_context(|| format!("Failed to create directory at {path:?}"))?;
+            self.create_dir(path)
+                .await
+                .map_err(|error| exception!(format!("Failed to create directory at {path:?}"), source = error))?;
         }
         let path = path.to_owned();
         let text = text.clone();
         unblock(move || {
-            let file = File::create(&path).with_context(|| format!("Failed to create file at {path:?}"))?;
+            let file = File::create(&path)
+                .map_err(|error| exception!(format!("Failed to create file at {path:?}"), source = error))?;
             let mut writer = io::BufWriter::with_capacity(buffer_size, file);
             for chunk in text::chunks_with_line_ending(&text, line_ending) {
                 writer.write_all(chunk.as_bytes())?;
             }
             writer.flush()?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .await?;
         Ok(())
     }
 
-    pub async fn write(&self, path: &Path, content: &[u8]) -> Result<()> {
+    pub async fn write(&self, path: &Path, content: &[u8]) -> Result<(), Exception> {
         if let Some(path) = path.parent() {
-            self.create_dir(path).await.with_context(|| format!("Failed to create directory at {path:?}"))?;
+            self.create_dir(path)
+                .await
+                .map_err(|error| exception!(format!("Failed to create directory at {path:?}"), source = error))?;
         }
         let path = path.to_owned();
         let contents = content.to_owned();
@@ -421,13 +439,13 @@ impl Fs {
             .await
     }
 
-    pub async fn canonicalize(&self, path: &Path) -> Result<PathBuf> {
+    pub async fn canonicalize(&self, path: &Path) -> Result<PathBuf, Exception> {
         let path = path.to_owned();
         self.executor
             .spawn(async move {
                 let result = fs::canonicalize(&path);
 
-                result.with_context(|| format!("canonicalizing {path:?}"))
+                result.map_err(|error| exception!(format!("canonicalizing {path:?}"), source = error))
             })
             .await
     }
@@ -442,14 +460,14 @@ impl Fs {
         self.executor.spawn(async move { fs::metadata(path).is_ok_and(|metadata| metadata.is_dir()) }).await
     }
 
-    pub async fn metadata(&self, path: &Path) -> Result<Option<Metadata>> {
+    pub async fn metadata(&self, path: &Path) -> Result<Option<Metadata>, Exception> {
         let path_buf = path.to_owned();
         let symlink_metadata = match self.executor.spawn(async move { fs::symlink_metadata(&path_buf) }).await {
             Ok(metadata) => metadata,
             Err(err) => {
                 return match err.kind() {
                     io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Ok(None),
-                    _ => Err(anyhow::Error::new(err)),
+                    _ => Err(exception!(format!("could not read metadata of {path:?}"), source = err)),
                 };
             }
         };
@@ -463,7 +481,7 @@ impl Fs {
                 Err(err) => {
                     if err.kind() != io::ErrorKind::NotFound {
                         // TODO: Also FilesystemLoop when that's stable
-                        log::warn!("Failed to read symlink target metadata for path {path:?}: {err}");
+                        log::warn!("Failed to read symlink target metadata for path {path:?}: {err:#}");
                     }
                     // Broken or recursive symlink (or one into an unreadable dir): return the link's own metadata.
                     symlink_metadata
@@ -491,13 +509,16 @@ impl Fs {
         }))
     }
 
-    pub async fn read_link(&self, path: &Path) -> Result<PathBuf> {
+    pub async fn read_link(&self, path: &Path) -> Result<PathBuf, Exception> {
         let path = path.to_owned();
         let path = self.executor.spawn(async move { fs::read_link(&path) }).await?;
         Ok(path)
     }
 
-    pub async fn read_dir(&self, path: &Path) -> Result<Pin<Box<dyn Send + Stream<Item = Result<PathBuf>>>>> {
+    pub async fn read_dir(
+        &self,
+        path: &Path,
+    ) -> Result<Pin<Box<dyn Send + Stream<Item = Result<PathBuf, Exception>>>>, Exception> {
         let path = path.to_owned();
         let entries = self.executor.spawn(async move { read_dir_entries(path) }).await?;
         Ok(Box::pin(iter(entries)))
@@ -507,7 +528,8 @@ impl Fs {
         fs::symlink_metadata(path).is_ok()
     }
 
-    fn is_path_case_sensitive(&self, path: &Path) -> bool {
+    /// Asks the volume backing `path`, so each worktree follows its own volume.
+    pub fn is_case_sensitive(&self, path: &Path) -> bool {
         !fs_watcher::case_insensitive_path(path)
     }
 
@@ -520,7 +542,11 @@ impl Fs {
         fs_watcher::watch(this, Arc::clone(&self.native_watcher), self.executor.clone(), path, latency).await
     }
 
-    pub fn open_repo(&self, dotgit_path: &Path, git_binary_path: Option<&Path>) -> Result<Arc<dyn GitRepository>> {
+    pub fn open_repo(
+        &self,
+        dotgit_path: &Path,
+        git_binary_path: Option<&Path>,
+    ) -> Result<Arc<dyn GitRepository>, Exception> {
         Ok(Arc::new(RealGitRepository::new(
             dotgit_path,
             git_binary_path.map(Path::to_path_buf),
@@ -529,7 +555,7 @@ impl Fs {
     }
 
     /// Returns stdout on success, stderr as the error otherwise.
-    pub async fn git_config(&self, abs_work_directory: &Path, args: Vec<String>) -> Result<String> {
+    pub async fn git_config(&self, abs_work_directory: &Path, args: Vec<String>) -> Result<String, Exception> {
         let output = new_command("git")
             .current_dir(abs_work_directory)
             .args(std::iter::once(String::from("config")).chain(args))
@@ -538,65 +564,17 @@ impl Fs {
 
         if !output.status.success() {
             let err = String::from_utf8(output.stderr)?;
-            anyhow::bail!(err);
+            return Err(exception!(err));
         }
 
         String::from_utf8(output.stdout).map_err(Into::into)
-    }
-
-    /// Probes by creating two files differing only in case in a temp dir.
-    pub async fn is_case_sensitive(&self) -> bool {
-        const UNINITIALIZED: u8 = 0;
-        const CASE_SENSITIVE: u8 = 1;
-        const NOT_CASE_SENSITIVE: u8 = 2;
-
-        // Note we could CAS here, but really, if we race we do this work twice at worst which isn't a big deal.
-        let load = self.is_case_sensitive.load(Ordering::Acquire);
-        if load != UNINITIALIZED {
-            return load == CASE_SENSITIVE;
-        }
-        let temp_dir = self.executor.spawn(async { TempDir::new() });
-        let res = async {
-            let temp_dir = temp_dir.await?;
-            let test_file_1 = temp_dir.path().join("case_sensitivity_test.tmp");
-            let test_file_2 = temp_dir.path().join("CASE_SENSITIVITY_TEST.TMP");
-
-            let create_opts = CreateOptions { overwrite: false, ignore_if_exists: false };
-
-            // Create file1
-            self.create_file(&test_file_1, create_opts).await?;
-
-            // Now check whether it's possible to create file2
-            let case_sensitive = match self.create_file(&test_file_2, create_opts).await {
-                Ok(()) => Ok(true),
-                Err(e) => {
-                    if let Some(io_error) = e.downcast_ref::<io::Error>() {
-                        if io_error.kind() == io::ErrorKind::AlreadyExists { Ok(false) } else { Err(e) }
-                    } else {
-                        Err(e)
-                    }
-                }
-            };
-
-            temp_dir.close()?;
-            case_sensitive
-        }
-        .await
-        .unwrap_or_else(|e| {
-            log::error!(
-                "Failed to determine whether filesystem is case sensitive (falling back to true) due to error: {e:#}"
-            );
-            true
-        });
-        self.is_case_sensitive.store(if res { CASE_SENSITIVE } else { NOT_CASE_SENSITIVE }, Ordering::Release);
-        res
     }
 
     pub fn original_path_for_trash_id(&self, trash_id: TrashId) -> Option<PathBuf> {
         self.trash.lock().get(trash_id).map(trash::TrashItem::original_path)
     }
 
-    pub async fn restore(&self, trash_id: TrashId) -> result::Result<PathBuf, Exception> {
+    pub async fn restore(&self, trash_id: TrashId) -> Result<PathBuf, Exception> {
         // Unreachable in theory (undo consumes Change::Trashed); an error so duplicate messages don't crash.
         let item =
             self.trash.lock().get(trash_id).cloned().ok_or_else(|| exception!("the item was already restored"))?;
@@ -617,7 +595,12 @@ impl Fs {
     }
 }
 
-pub async fn copy_recursive<'a>(fs: &'a Fs, source: &'a Path, target: &'a Path, options: CopyOptions) -> Result<()> {
+pub async fn copy_recursive<'a>(
+    fs: &'a Fs,
+    source: &'a Path,
+    target: &'a Path,
+    options: CopyOptions,
+) -> Result<(), Exception> {
     for (item, is_dir) in read_dir_items(fs, source).await? {
         let Ok(item_relative_path) = item.strip_prefix(source) else {
             continue;
@@ -629,7 +612,7 @@ pub async fn copy_recursive<'a>(fs: &'a Fs, source: &'a Path, target: &'a Path, 
                 if options.ignore_if_exists {
                     continue;
                 }
-                anyhow::bail!("{target_item:?} already exists");
+                return Err(exception!(format!("{target_item:?} already exists")));
             }
             fs.remove_dir(&target_item, RemoveOptions { recursive: true, ignore_if_not_exists: true }).await.ok();
             fs.create_dir(&target_item).await?;
@@ -641,17 +624,22 @@ pub async fn copy_recursive<'a>(fs: &'a Fs, source: &'a Path, target: &'a Path, 
 }
 
 /// Returns (path, is_dir) for every entry, recursively.
-async fn read_dir_items<'a>(fs: &'a Fs, source: &'a Path) -> Result<Vec<(PathBuf, bool)>> {
+async fn read_dir_items<'a>(fs: &'a Fs, source: &'a Path) -> Result<Vec<(PathBuf, bool)>, Exception> {
     let mut items = Vec::new();
     read_recursive(fs, source, &mut items).await?;
     Ok(items)
 }
 
-fn read_recursive<'a>(fs: &'a Fs, source: &'a Path, output: &'a mut Vec<(PathBuf, bool)>) -> BoxFuture<'a, Result<()>> {
+fn read_recursive<'a>(
+    fs: &'a Fs,
+    source: &'a Path,
+    output: &'a mut Vec<(PathBuf, bool)>,
+) -> BoxFuture<'a, Result<(), Exception>> {
     use futures::future::FutureExt as _;
 
     async move {
-        let metadata = fs.metadata(source).await?.with_context(|| format!("path does not exist: {source:?}"))?;
+        let metadata =
+            fs.metadata(source).await?.ok_or_else(|| exception!(format!("path does not exist: {source:?}")))?;
 
         if metadata.is_dir {
             output.push((source.to_path_buf(), true));
@@ -669,14 +657,30 @@ fn read_recursive<'a>(fs: &'a Fs, source: &'a Path, output: &'a mut Vec<(PathBuf
     .boxed()
 }
 
-fn read_regular_file(path: &Path) -> Result<String> {
-    anyhow::ensure!(fs::metadata(path).is_ok_and(|metadata| metadata.is_file()), "{path:?} is not a file");
-    fs::read_to_string(path).with_context(|| format!("Failed to read file {}", path.display()))
+fn read_regular_file(path: &Path) -> Result<String, Exception> {
+    if !(fs::metadata(path).is_ok_and(|metadata| metadata.is_file())) {
+        return Err(exception!(format!("{path:?} is not a file")));
+    }
+    fs::read_to_string(path)
+        .map_err(|error| exception!(format!("Failed to read file {}", path.display()), source = error))
 }
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::*;
+
+    #[test]
+    fn io_exception_codes_the_kinds_callers_check() {
+        let code = |kind| io_exception("op".to_owned(), io::Error::from(kind)).code;
+        assert_eq!(code(io::ErrorKind::NotFound), Some(error_code::NOT_FOUND));
+        assert_eq!(code(io::ErrorKind::AlreadyExists), Some(error_code::ALREADY_EXISTS));
+        assert_eq!(code(io::ErrorKind::PermissionDenied), None);
+        let error = io_exception("op".to_owned(), io::Error::from(io::ErrorKind::NotFound));
+        assert_eq!(error.message, "op");
+        assert!(error.source.is_some());
+    }
 
     #[test]
     fn read_regular_file_rejects_fifos() {

@@ -1,9 +1,8 @@
-use std::result;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::AppContext as _;
@@ -33,7 +32,7 @@ pub struct CodeLensActionId(u64);
 
 pub(crate) type CodeLensActions = FxHashMap<CodeLensActionId, CodeAction>;
 
-type CodeLensTask = Shared<Task<result::Result<Option<CodeLensActions>, Arc<anyhow::Error>>>>;
+type CodeLensTask = Shared<Task<Result<Option<CodeLensActions>, Arc<Exception>>>>;
 
 pub(crate) type CodeLensResolveTask = Shared<Task<Option<(CodeLensActionId, CodeAction)>>>;
 
@@ -93,12 +92,12 @@ impl LspStore {
         &mut self,
         buffer: &Entity<Buffer>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<CodeLensActions>>> {
+    ) -> Task<Result<Option<CodeLensActions>, Exception>> {
         let buffer_id = buffer.read(cx).buffer_id();
         let fetch_task = self.fetch_code_lenses(buffer, cx);
 
         cx.spawn(async move |lsp_store, cx| {
-            fetch_task.await.map_err(|e| anyhow::anyhow!("code lens fetch failed: {e:#}"))?;
+            fetch_task.await.map_err(|e| exception!("code lens fetch failed", source = Arc::unwrap_or_clone(e)))?;
 
             let actions = lsp_store.read_with(cx, |lsp_store, _| {
                 lsp_store
@@ -156,7 +155,7 @@ impl LspStore {
                         })
                         .map_err(Arc::new)?
                         .await
-                        .context("fetching code lens")
+                        .map_err(|error| exception!("fetching code lens", source = error))
                         .map_err(Arc::new);
                     let fetched_lens = match fetched_lens {
                         Ok(fetched_lens) => fetched_lens,
@@ -225,7 +224,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<FxHashMap<LanguageServerId, Vec<CodeAction>>>>> {
+    ) -> Task<Result<Option<FxHashMap<LanguageServerId, Vec<CodeAction>>>, Exception>> {
         let code_lens_actions_task = self.request_filtered_lsp_locally(buffer, &GetCodeLens, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(code_lens_actions_task.await.into_iter().collect())) })
     }

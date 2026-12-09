@@ -3,6 +3,7 @@ use std::ops::DerefMut;
 use std::ops::Range;
 use std::sync::Arc;
 
+use exception::Exception;
 use smallvec::SmallVec;
 
 // lint: expect(module_cycle)
@@ -13,7 +14,6 @@ use crate::Hsla;
 use crate::LineLayout;
 use crate::Pixels;
 use crate::Point;
-use crate::Result;
 use crate::SharedString;
 // lint: expect(module_cycle)
 use crate::StrikethroughStyle;
@@ -110,7 +110,7 @@ impl ShapedLine {
         window: &mut Window,
         // lint: expect(module_cycle)
         cx: &mut App,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         self.paint_with_underline_handler(
             origin,
             line_height,
@@ -183,7 +183,7 @@ impl ShapedLine {
         cx: &mut App,
         // lint: expect(module_cycle)
         mut paint_underline: impl FnMut(Range<usize>, Point<Pixels>, Pixels, &UnderlineStyle, &mut Window),
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         // lint: expect(module_cycle)
         if cx.ui_snapshots_enabled() {
             // lint: expect(module_cycle)
@@ -218,7 +218,7 @@ impl ShapedLine {
         window: &mut Window,
         // lint: expect(module_cycle)
         cx: &mut App,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         paint_line_background(
             origin,
             &self.layout,
@@ -276,7 +276,7 @@ impl WrappedLine {
         window: &mut Window,
         // lint: expect(module_cycle)
         cx: &App,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let align_width = match bounds {
             Some(bounds) => Some(bounds.size.width),
             None => self.layout.wrap_width,
@@ -324,7 +324,7 @@ impl WrappedLine {
         window: &mut Window,
         // lint: expect(module_cycle)
         cx: &App,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let align_width = match bounds {
             Some(bounds) => Some(bounds.size.width),
             None => self.layout.wrap_width,
@@ -361,7 +361,7 @@ fn paint_line(
     cx: &App,
     // lint: expect(module_cycle)
     paint_underline: &mut dyn FnMut(Range<usize>, Point<Pixels>, Pixels, &UnderlineStyle, &mut Window),
-) -> Result<()> {
+) -> Result<(), Exception> {
     let line_bounds = line_paint_bounds(origin, layout, line_height, align, align_width, wrap_boundaries);
     // lint: expect(module_cycle)
     window.paint_layer(line_bounds, |window| {
@@ -613,7 +613,7 @@ fn paint_line_background(
     window: &mut Window,
     // lint: expect(module_cycle)
     cx: &App,
-) -> Result<()> {
+) -> Result<(), Exception> {
     // Painting backgrounds walks every glyph and opens a layer, so skip it when there's nothing to paint.
     if !has_background(decoration_runs) {
         return Ok(());

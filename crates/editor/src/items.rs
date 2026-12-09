@@ -10,9 +10,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use file_icons::FileIcons;
 use futures::channel::oneshot;
 use git::status::GitSummary;
@@ -325,7 +324,7 @@ impl Item for Editor {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if self.read_only(cx) {
             return Task::ready(Ok(()));
         }
@@ -368,13 +367,18 @@ impl Item for Editor {
         path: ProjectPath,
         _: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let buffer = self.buffer().read(cx).as_singleton().expect("cannot call save_as on an excerpt list");
 
         project.update(cx, |project, cx| project.save_buffer_as(buffer, path, cx))
     }
 
-    fn reload(&mut self, project: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload(
+        &mut self,
+        project: Entity<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         let buffer = self.buffer().clone();
         let buffers = self.buffer.read(cx).all_buffers();
         let reload_buffers = project.update(cx, |project, cx| project.reload_buffers(buffers, true, cx));
@@ -461,10 +465,12 @@ impl SerializableItem for Editor {
         state: serde_json::Value,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         let serialized_editor = match serde_json::from_value::<SerializedEditor>(state) {
             Ok(serialized_editor) => serialized_editor,
-            Err(error) => return Task::ready(Err(anyhow!(error).context("deserializing editor state"))),
+            Err(error) => {
+                return Task::ready(Err(exception!("deserializing editor state", source = error)));
+            }
         };
 
         let abs_path = serialized_editor.abs_path;
@@ -476,12 +482,14 @@ impl SerializableItem for Editor {
 
         window.spawn(cx, async move |cx| {
             let buffer = match opened_buffer {
-                Some(opened_buffer) => opened_buffer.await.context("Failed to open path in project")?.1,
+                Some(opened_buffer) => {
+                    opened_buffer.await.map_err(|error| exception!("Failed to open path in project", source = error))?.1
+                }
                 // Not in a worktree: open the buffer directly since `open_abs_path()` would also add it to a pane.
                 None => project
                     .update(cx, |project, cx| project.open_local_buffer(&abs_path, cx))
                     .await
-                    .with_context(|| format!("Failed to open buffer for {abs_path:?}"))?,
+                    .map_err(|error| exception!(format!("Failed to open buffer for {abs_path:?}"), source = error))?,
             };
 
             cx.update(|window, cx| cx.new(|cx| Editor::for_buffer(buffer, Some(project), window, cx)))
@@ -578,7 +586,7 @@ impl ProjectItem for Editor {
 
     fn for_broken_project_item(
         abs_path: &Path,
-        e: &anyhow::Error,
+        e: &Exception,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<InvalidItemView> {
@@ -1039,7 +1047,7 @@ pub async fn open_resolved_target(
     workspace: &WeakEntity<Workspace>,
     open_target: &OpenTarget,
     cx: &mut AsyncWindowContext,
-) -> Result<bool> {
+) -> Result<bool, Exception> {
     let path_to_open = open_target.path();
     let mut opened_items = workspace
         .update_in(cx, |workspace, window, cx| {
@@ -1051,7 +1059,7 @@ pub async fn open_resolved_target(
                 cx,
             )
         })
-        .context("workspace update")?
+        .map_err(|error| exception!("workspace update", source = error))?
         .await;
     if opened_items.len() != 1 {
         log::error!("Received {} items for one path {path_to_open:?}", opened_items.len());
@@ -1064,7 +1072,8 @@ pub async fn open_resolved_target(
         let Some(opened_item) = opened_item else {
             return Ok(false);
         };
-        let opened_item = opened_item.with_context(|| format!("opening {:?}", path_to_open.path))?;
+        let opened_item =
+            opened_item.map_err(|error| exception!(format!("opening {:?}", path_to_open.path), source = error))?;
         if let Some(row) = path_to_open.row
             && let Some(editor) = opened_item.downcast::<Editor>()
         {

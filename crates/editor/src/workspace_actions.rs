@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::actions::editor::RevealInFileManager;
-use anyhow::Result;
+use exception::Exception;
 use gpui::Action as _;
 use gpui::App;
 use gpui::AppContext as _;
@@ -87,7 +87,7 @@ impl Editor {
         workspace: &Workspace,
         window: &Window,
         cx: &mut Context<Workspace>,
-    ) -> Task<Result<Entity<Editor>>> {
+    ) -> Task<Result<Entity<Editor>, Exception>> {
         let project = workspace.project().clone();
         let create = project.update(cx, |project, cx| project.create_buffer(None, true, cx));
 
@@ -147,7 +147,7 @@ impl Editor {
                     cx,
                 );
             })?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach_and_prompt_err("Failed to create buffer", window, cx, |_| None);
     }
@@ -202,7 +202,7 @@ impl Editor {
         transaction: ProjectTransaction,
         title: String,
         cx: &mut AsyncWindowContext,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let mut entries = transaction.0.into_iter().collect::<Vec<_>>();
         cx.update(|_, cx| {
             entries.sort_unstable_by_key(|(buffer, _)| buffer.read(cx).file().map(|f| Arc::clone(f.path())));

@@ -8,9 +8,9 @@ doctest = false
 path = "src/editor.rs"
 
 [dependencies]
+exception.workspace = true
 actions.workspace = true
 aho-corasick.workspace = true
-anyhow.workspace = true
 async_macos.workspace = true
 base64.workspace = true
 buffer_diff.workspace = true

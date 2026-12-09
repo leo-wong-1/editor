@@ -4,11 +4,11 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use anyhow::Context as _;
-
 mod paths;
 pub mod rel_path;
 
+use exception::Exception;
+use exception::exception;
 pub use paths::FILE_ROW_COLUMN_DELIMITER;
 pub use paths::NormalizeError;
 pub use paths::PathExt;
@@ -40,19 +40,19 @@ pub fn join(left: impl AsRef<Path>, right: impl AsRef<Path>) -> Option<String> {
 }
 
 /// Like [`join`], then lexically [`normalize`]s the result.
-pub fn join_path(left: impl AsRef<Path>, right: impl AsRef<Path>) -> anyhow::Result<PathBuf> {
+pub fn join_path(left: impl AsRef<Path>, right: impl AsRef<Path>) -> Result<PathBuf, Exception> {
     Ok(PathBuf::from(normalize(&join_checked(left.as_ref(), right.as_ref())?)))
 }
 
 /// Like [`join`], but errors instead of returning `None`, and keeps `.`/`..`.
-pub fn join_path_preserving_components(left: impl AsRef<Path>, right: impl AsRef<Path>) -> anyhow::Result<PathBuf> {
+pub fn join_path_preserving_components(left: impl AsRef<Path>, right: impl AsRef<Path>) -> Result<PathBuf, Exception> {
     Ok(PathBuf::from(join_checked(left.as_ref(), right.as_ref())?))
 }
 
-fn join_checked(left: &Path, right: &Path) -> anyhow::Result<String> {
-    left.to_str().context("Path contains invalid UTF-8")?;
-    right.to_str().context("Path contains invalid UTF-8")?;
-    join(left, right).with_context(|| format!("Path must be relative: {right:?}"))
+fn join_checked(left: &Path, right: &Path) -> Result<String, Exception> {
+    left.to_str().ok_or_else(|| exception!("Path contains invalid UTF-8"))?;
+    right.to_str().ok_or_else(|| exception!("Path contains invalid UTF-8"))?;
+    join(left, right).ok_or_else(|| exception!(format!("Path must be relative: {right:?}")))
 }
 
 /// Lexically resolves `.`, `..` and repeated separators in a `/`-separated

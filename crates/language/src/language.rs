@@ -3,6 +3,7 @@
 use std::fmt;
 use std::fmt::Formatter;
 use std::hash::Hasher;
+
 mod buffer;
 mod char_classifier;
 mod code_label;
@@ -34,7 +35,6 @@ use std::str;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
-use anyhow::Result;
 use async_trait::async_trait;
 pub use buffer::AutoIndentExclusion;
 pub use buffer::AutoindentMode;
@@ -67,6 +67,8 @@ pub use diagnostic::RelatedInformation;
 pub use diagnostic::RelatedLocation;
 pub use diagnostic_set::DiagnosticEntry;
 pub use diagnostic_set::DiagnosticEntryRef;
+use exception::Exception;
+use exception::exception;
 pub use file::DiskState;
 pub use file::File;
 pub use file::LocalFile;
@@ -252,7 +254,11 @@ impl CachedLspAdapter {
         self.adapter.name()
     }
 
-    pub async fn find_binary(&self, delegate: &Arc<LspAdapterDelegate>, cx: &AsyncApp) -> Result<LanguageServerBinary> {
+    pub async fn find_binary(
+        &self,
+        delegate: &Arc<LspAdapterDelegate>,
+        cx: &AsyncApp,
+    ) -> Result<LanguageServerBinary, Exception> {
         self.adapter.find_binary(delegate, cx).await
     }
 
@@ -276,7 +282,7 @@ impl CachedLspAdapter {
         &self,
         completion_items: &[lsp_types::CompletionItem],
         language: &Arc<Language>,
-    ) -> Result<Vec<Option<CodeLabel>>> {
+    ) -> Result<Vec<Option<CodeLabel>>, Exception> {
         Arc::clone(&self.adapter).labels_for_completions(completion_items, language).await
     }
 
@@ -284,7 +290,7 @@ impl CachedLspAdapter {
         &self,
         symbols: &[Symbol],
         language: &Arc<Language>,
-    ) -> Result<Vec<Option<CodeLabel>>> {
+    ) -> Result<Vec<Option<CodeLabel>>, Exception> {
         Arc::clone(&self.adapter).labels_for_symbols(symbols, language).await
     }
 
@@ -297,18 +303,13 @@ impl CachedLspAdapter {
     }
 }
 
-/// Error from [`LspAdapter::find_binary`] when the server's binary isn't installed.
-/// Reported as [`BinaryStatus::NotInstalled`] instead of a failure.
-#[derive(Debug)]
-pub struct ServerNotInstalled(pub String);
+pub mod error_code {
+    use exception::ErrorCode;
 
-impl fmt::Display for ServerNotInstalled {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
+    /// [`super::LspAdapter::find_binary`] found no binary; reported as `BinaryStatus::NotInstalled`
+    /// instead of a failure.
+    pub const SERVER_NOT_INSTALLED: ErrorCode = ErrorCode::new("SERVER_NOT_INSTALLED");
 }
-
-impl std::error::Error for ServerNotInstalled {}
 
 // async_trait marks its boxed futures `#[must_use]`
 #[allow(clippy::double_must_use)]
@@ -333,14 +334,20 @@ pub trait LspAdapter: 'static + Send + Sync {
 
     /// Finds the binary to start the server with. Adapters override this instead of
     /// [`Self::check_if_user_installed`] to explain why the server can't start.
-    async fn find_binary(&self, delegate: &Arc<LspAdapterDelegate>, cx: &AsyncApp) -> Result<LanguageServerBinary> {
+    async fn find_binary(
+        &self,
+        delegate: &Arc<LspAdapterDelegate>,
+        cx: &AsyncApp,
+    ) -> Result<LanguageServerBinary, Exception> {
         self.check_if_user_installed(delegate, cx).await.ok_or_else(|| {
-            ServerNotInstalled(format!(
-                "language server {} is not installed: `{}` was not found on your PATH",
-                self.name(),
-                self.binary_name(),
-            ))
-            .into()
+            exception!(
+                format!(
+                    "language server {} is not installed: `{}` was not found on your PATH",
+                    self.name(),
+                    self.binary_name(),
+                ),
+                code = error_code::SERVER_NOT_INSTALLED
+            )
         })
     }
 
@@ -363,7 +370,7 @@ pub trait LspAdapter: 'static + Send + Sync {
         self: Arc<Self>,
         completions: &[lsp_types::CompletionItem],
         language: &Arc<Language>,
-    ) -> Result<Vec<Option<CodeLabel>>> {
+    ) -> Result<Vec<Option<CodeLabel>>, Exception> {
         let mut labels = Vec::new();
         for (ix, completion) in completions.iter().enumerate() {
             let label = self.label_for_completion(completion, language).await;
@@ -383,7 +390,7 @@ pub trait LspAdapter: 'static + Send + Sync {
         self: Arc<Self>,
         symbols: &[Symbol],
         language: &Arc<Language>,
-    ) -> Result<Vec<Option<CodeLabel>>> {
+    ) -> Result<Vec<Option<CodeLabel>>, Exception> {
         let mut labels = Vec::new();
         for (ix, symbol) in symbols.iter().enumerate() {
             let label = self.label_for_symbol(symbol, language).await;
@@ -404,7 +411,7 @@ pub trait LspAdapter: 'static + Send + Sync {
         self: Arc<Self>,
         _: &Arc<LspAdapterDelegate>,
         _cx: &mut AsyncApp,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<Value>, Exception> {
         Ok(None)
     }
 
@@ -413,7 +420,7 @@ pub trait LspAdapter: 'static + Send + Sync {
         _: &Arc<LspAdapterDelegate>,
         _: Option<Uri>,
         _cx: &mut AsyncApp,
-    ) -> Result<Value> {
+    ) -> Result<Value, Exception> {
         Ok(serde_json::json!({}))
     }
 
@@ -421,7 +428,7 @@ pub trait LspAdapter: 'static + Send + Sync {
         self: Arc<Self>,
         _target_language_server_id: LanguageServerName,
         _: &Arc<LspAdapterDelegate>,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<Value>, Exception> {
         Ok(None)
     }
 
@@ -430,7 +437,7 @@ pub trait LspAdapter: 'static + Send + Sync {
         _target_language_server_id: LanguageServerName,
         _: &Arc<LspAdapterDelegate>,
         _cx: &mut AsyncApp,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<Value>, Exception> {
         Ok(None)
     }
 
@@ -452,7 +459,7 @@ pub trait LspAdapter: 'static + Send + Sync {
     }
 
     /// Support custom initialize params.
-    fn prepare_initialize_params(&self, original: InitializeParams, _: &App) -> Result<InitializeParams> {
+    fn prepare_initialize_params(&self, original: InitializeParams, _: &App) -> Result<InitializeParams, Exception> {
         Ok(original)
     }
 
@@ -749,13 +756,13 @@ pub const fn point_from_lsp(point: lsp_types::Position) -> Unclipped<PointUtf16>
     Unclipped(PointUtf16::new(point.line, point.character))
 }
 
-pub fn range_to_lsp(range: Range<PointUtf16>) -> Result<lsp_types::Range> {
-    anyhow::ensure!(
-        range.start <= range.end,
-        "Inverted range provided to an LSP request: {:?}-{:?}",
-        range.start,
-        range.end
-    );
+pub fn range_to_lsp(range: Range<PointUtf16>) -> Result<lsp_types::Range, Exception> {
+    if !(range.start <= range.end) {
+        return Err(exception!(format!(
+            "Inverted range provided to an LSP request: {:?}-{:?}",
+            range.start, range.end
+        )));
+    }
     Ok(lsp_types::Range { start: point_to_lsp(range.start), end: point_to_lsp(range.end) })
 }
 
@@ -773,7 +780,6 @@ pub fn range_from_lsp(range: lsp_types::Range) -> Range<Unclipped<PointUtf16>> {
 mod tests {
     use std::sync::Arc;
 
-    use anyhow::Context as _;
     use lexer::Class;
 
     use super::BracketPair;
@@ -782,7 +788,6 @@ mod tests {
     use super::LanguageConfig;
     use super::LanguageConfigOverride;
     use super::LanguageName;
-    use super::ServerNotInstalled;
     use super::build_highlight_map;
     use super::highlight_id_for_name;
     use super::highlight_map::CaptureId;
@@ -851,14 +856,5 @@ mod tests {
         assert!(!plain.has_grammar());
         assert_eq!(plain.highlight_text(source, 0..source.len()).count(), 0);
         assert_eq!(highlight_id_for_name("no_such_capture"), None);
-    }
-
-    #[test]
-    fn server_not_installed_is_recognized_through_anyhow() {
-        let error = anyhow::Error::from(ServerNotInstalled("`terraform-ls` was not found".into()));
-        assert_eq!(error.to_string(), "`terraform-ls` was not found");
-        assert!(error.is::<ServerNotInstalled>());
-        assert!(Err::<(), _>(error).context("starting").unwrap_err().is::<ServerNotInstalled>());
-        assert!(!anyhow::anyhow!("spawn failed").is::<ServerNotInstalled>());
     }
 }

@@ -8,7 +8,6 @@ doctest = false
 path = "src/multi_buffer.rs"
 
 [dependencies]
-anyhow.workspace = true
 async_macos.workspace = true
 buffer_diff.workspace = true
 clock.workspace = true

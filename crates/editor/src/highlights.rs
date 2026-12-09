@@ -258,11 +258,9 @@ impl Editor {
                             .filter_map(|match_range| {
                                 let match_start = buffer_snapshot.anchor_after(search_range.start + match_range.start);
                                 let match_end = buffer_snapshot.anchor_before(search_range.start + match_range.end);
-                                {
-                                    let range = multi_buffer_snapshot.anchor_in_buffer(match_start)?
-                                        ..multi_buffer_snapshot.anchor_in_buffer(match_end)?;
-                                    Some(range).filter(|match_anchor_range| match_anchor_range != &query_range)
-                                }
+                                let range = multi_buffer_snapshot.anchor_in_buffer(match_start)?
+                                    ..multi_buffer_snapshot.anchor_in_buffer(match_end)?;
+                                Some(range).filter(|match_anchor_range| match_anchor_range != &query_range)
                             }),
                     );
                 }

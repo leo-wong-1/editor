@@ -9,8 +9,7 @@ use std::vec;
 
 use ::path::SanitizedPath;
 use ::path::rel_path::RelPath;
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::exception;
 use fs::Fs;
 use fs::PathEvent;
 use fs::PathEventKind;
@@ -511,7 +510,7 @@ impl LspStore {
                                 )
                                 .await
                                 .into_response()
-                                .context("will rename files");
+                                .map_err(|error| exception!("will rename files", source = error));
                             let edit = match edit {
                                 Ok(edit) => edit?,
                                 Err(error) => {

@@ -2,7 +2,8 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::AppContext as _;
@@ -32,7 +33,7 @@ pub struct DocumentLinkId(u64);
 
 pub type BufferDocumentLinks = FxHashMap<LanguageServerId, FxHashMap<DocumentLinkId, LspDocumentLink>>;
 
-type DocumentLinksTask = Shared<Task<Result<Option<BufferDocumentLinks>, Arc<anyhow::Error>>>>;
+type DocumentLinksTask = Shared<Task<Result<Option<BufferDocumentLinks>, Arc<Exception>>>>;
 
 pub(super) type DocumentLinkResolveTask = Shared<Task<Option<(DocumentLinkId, LspDocumentLink)>>>;
 
@@ -130,7 +131,7 @@ impl LspStore {
                         })
                         .map_err(Arc::new)?
                         .await
-                        .context("fetching document links")
+                        .map_err(|error| exception!("fetching document links", source = error))
                         .map_err(Arc::new);
 
                     let fetched = match fetched {
@@ -210,7 +211,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         for_servers: Option<&FxHashSet<LanguageServerId>>,
         cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<Option<FxHashMap<LanguageServerId, Vec<LspDocumentLink>>>>> {
+    ) -> Task<Result<Option<FxHashMap<LanguageServerId, Vec<LspDocumentLink>>>, Exception>> {
         let links_task = self.request_filtered_lsp_locally(buffer, &GetDocumentLinks, for_servers, cx);
         cx.background_spawn(async move { Ok(Some(links_task.await.into_iter().collect())) })
     }

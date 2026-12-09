@@ -4,13 +4,13 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::result;
 use std::sync::Arc;
 
-use anyhow::Result;
 use editor::GotoDefinitionKind;
 use editor::RenameTarget;
 use editor::SemanticsProvider;
+use exception::Exception;
+use exception::exception;
 use futures::future::Shared;
 use git::RepoPath;
 use gpui::App;
@@ -91,7 +91,11 @@ impl RevisionSemanticsProvider {
 
     /// Opens the current file at `live_path` and registers it with its
     /// language servers, once.
-    fn open_live_buffer(&self, live_path: Option<ProjectPath>, cx: &mut App) -> Option<Task<Result<Entity<Buffer>>>> {
+    fn open_live_buffer(
+        &self,
+        live_path: Option<ProjectPath>,
+        cx: &mut App,
+    ) -> Option<Task<Result<Entity<Buffer>, Exception>>> {
         let live_path = live_path?;
         if let Some(live_buffer) = self.live_buffers.borrow().get(&live_path) {
             return Some(Task::ready(Ok(live_buffer.buffer.clone())));
@@ -147,11 +151,11 @@ fn exact_symbol_matches(symbols: Vec<Symbol>, name: &str, live_path: Option<&Pro
 /// The spot in the current file at `point` of the revision, with its row,
 /// when the revision's line there is unchanged.
 async fn live_position(
-    live_buffer: Task<Result<Entity<Buffer>>>,
+    live_buffer: Task<Result<Entity<Buffer>, Exception>>,
     revision: &BufferSnapshot,
     point: Point,
     cx: &AsyncApp,
-) -> Result<Option<(Entity<Buffer>, Anchor, u32)>> {
+) -> Result<Option<(Entity<Buffer>, Anchor, u32)>, Exception> {
     let live_buffer = live_buffer.await?;
     let live = live_buffer.read_with(cx, |buffer, _| buffer.snapshot());
     let revision_text = revision.text();
@@ -168,13 +172,13 @@ async fn live_position(
 /// is unchanged, with their origins moved back onto the revision.
 async fn definitions_at_live_line(
     project: WeakEntity<Project>,
-    live_buffer: Task<Result<Entity<Buffer>>>,
+    live_buffer: Task<Result<Entity<Buffer>, Exception>>,
     revision_buffer: Entity<Buffer>,
     revision: BufferSnapshot,
     point: Point,
     kind: GotoDefinitionKind,
     cx: &AsyncApp,
-) -> Result<Option<Vec<LocationLink>>> {
+) -> Result<Option<Vec<LocationLink>>, Exception> {
     let Some((live_buffer, live_anchor, live_row)) = live_position(live_buffer, &revision, point, cx).await? else {
         return Ok(None);
     };
@@ -208,11 +212,11 @@ async fn definitions_at_live_line(
 /// is unchanged.
 async fn references_at_live_line(
     project: WeakEntity<Project>,
-    live_buffer: Task<Result<Entity<Buffer>>>,
+    live_buffer: Task<Result<Entity<Buffer>, Exception>>,
     revision: BufferSnapshot,
     point: Point,
     cx: &AsyncApp,
-) -> Result<Option<Vec<Location>>> {
+) -> Result<Option<Vec<Location>>, Exception> {
     let Some((live_buffer, live_anchor, _)) = live_position(live_buffer, &revision, point, cx).await? else {
         return Ok(None);
     };
@@ -231,13 +235,13 @@ async fn references_by_name(
     revision: BufferSnapshot,
     point: Point,
     cx: &mut AsyncApp,
-) -> Result<Option<Vec<Location>>> {
+) -> Result<Option<Vec<Location>>, Exception> {
     let links = definitions_by_name(project.clone(), live_path, revision_buffer, revision, point, cx).await?;
     let Some([link]) = links.as_deref() else {
         return Ok(None);
     };
     let target = link.target.clone();
-    let project = project.upgrade().ok_or_else(|| anyhow::anyhow!("project dropped"))?;
+    let project = project.upgrade().ok_or_else(|| exception!("project dropped"))?;
     // The symbol's file may not be open, and language servers only answer for
     // files they were told about.
     let _lsp_handle =
@@ -254,13 +258,13 @@ async fn definitions_by_name(
     revision: BufferSnapshot,
     point: Point,
     cx: &mut AsyncApp,
-) -> Result<Option<Vec<LocationLink>>> {
+) -> Result<Option<Vec<LocationLink>>, Exception> {
     let (word_range, word_kind) = revision.surrounding_word(point.to_offset(&revision), None);
     if word_kind != Some(CharKind::Word) {
         return Ok(None);
     }
     let name: String = revision.text_for_range(word_range.clone()).collect();
-    let project = project.upgrade().ok_or_else(|| anyhow::anyhow!("project dropped"))?;
+    let project = project.upgrade().ok_or_else(|| exception!("project dropped"))?;
     let symbols = project.update(cx, |project, cx| project.symbols(&name, cx)).await?;
     let mut matches = exact_symbol_matches(symbols, &name, live_path.as_ref());
     if matches.is_empty() {
@@ -322,7 +326,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         ranges: Vec<Range<Anchor>>,
         known_chunks: Option<(clock::Global, FxHashSet<Range<BufferRow>>)>,
         cx: &mut App,
-    ) -> Option<FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints>>>> {
+    ) -> Option<FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints, Exception>>>> {
         self.project.inlay_hints(invalidate, buffer, ranges, known_chunks, cx)
     }
 
@@ -330,7 +334,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         &self,
         buffer: Entity<Buffer>,
         cx: &mut App,
-    ) -> Option<Shared<Task<result::Result<BufferSemanticTokens, Arc<anyhow::Error>>>>> {
+    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>> {
         self.project.semantic_tokens(buffer, cx)
     }
 
@@ -351,7 +355,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         buffer: &Entity<Buffer>,
         position: Anchor,
         cx: &mut App,
-    ) -> Option<Task<Result<Vec<DocumentHighlight>>>> {
+    ) -> Option<Task<Result<Vec<DocumentHighlight>, Exception>>> {
         self.project.document_highlights(buffer, position, cx)
     }
 
@@ -361,7 +365,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         position: Anchor,
         kind: GotoDefinitionKind,
         cx: &mut App,
-    ) -> Option<Task<Result<Option<Vec<LocationLink>>>>> {
+    ) -> Option<Task<Result<Option<Vec<LocationLink>>, Exception>>> {
         let revision = buffer.read(cx).snapshot();
         let point = position.to_point(&revision);
         let live_path = self.live_path(buffer, cx);
@@ -403,7 +407,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         buffer: &Entity<Buffer>,
         position: Anchor,
         cx: &mut App,
-    ) -> Option<Task<Result<Option<Vec<Location>>>>> {
+    ) -> Option<Task<Result<Option<Vec<Location>>, Exception>>> {
         let revision = buffer.read(cx).snapshot();
         let point = position.to_point(&revision);
         let live_path = self.live_path(buffer, cx);
@@ -433,7 +437,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         buffer: &Entity<Buffer>,
         position: Anchor,
         cx: &mut App,
-    ) -> Task<Result<Option<RenameTarget>>> {
+    ) -> Task<Result<Option<RenameTarget>, Exception>> {
         self.project.range_for_rename(buffer, position, cx)
     }
 
@@ -444,7 +448,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         new_name: String,
         language_server_id: Option<LanguageServerId>,
         cx: &mut App,
-    ) -> Option<Task<Result<ProjectTransaction>>> {
+    ) -> Option<Task<Result<ProjectTransaction, Exception>>> {
         self.project.perform_rename(buffer, position, new_name, language_server_id, cx)
     }
 }

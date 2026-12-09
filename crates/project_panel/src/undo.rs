@@ -2,18 +2,13 @@
 //! place, so the cycle can repeat; the cursor separates past entries from future ones.
 
 //! List of "tainted files" that the user may not operate on.
-
 use std::collections::VecDeque;
-use std::io;
-use std::io::ErrorKind;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 use exception::Exception;
+use exception::exception;
 use fs::TrashId;
 use futures::channel::mpsc;
 use gpui::App;
@@ -58,7 +53,7 @@ enum Operation {
 
 impl Operation {
     /// `Ok(None)` when the user cancelled, e.g. trashing a file with unsaved edits.
-    async fn execute(self, undo_manager: &Inner, cx: &mut AsyncApp) -> Result<Option<Change>> {
+    async fn execute(self, undo_manager: &Inner, cx: &mut AsyncApp) -> Result<Option<Change>, Exception> {
         let change = match self {
             Operation::Trash(project_path) => {
                 let Some(trash_id) = undo_manager.trash(&project_path, cx).await? else {
@@ -96,7 +91,7 @@ impl Operation {
 
     /// Skips confirmation, so a batch that trashes several files asks the user
     /// only once.
-    async fn execute_confirmed(self, undo_manager: &Inner, cx: &mut AsyncApp) -> Result<Change> {
+    async fn execute_confirmed(self, undo_manager: &Inner, cx: &mut AsyncApp) -> Result<Change, Exception> {
         let change = match self {
             Operation::Trash(project_path) => {
                 let trash_id = undo_manager.trash_without_confirmation(&project_path, cx).await?;
@@ -208,16 +203,20 @@ impl UndoManager {
         this
     }
 
-    pub(crate) fn undo(&mut self) -> Result<()> {
-        self.tx.try_send(UndoMessage::Undo).context("Undo and redo task can not keep up")
+    pub(crate) fn undo(&mut self) -> Result<(), Exception> {
+        self.tx
+            .try_send(UndoMessage::Undo)
+            .map_err(|error| exception!("Undo and redo task can not keep up", source = error))
     }
-    pub(crate) fn redo(&mut self) -> Result<()> {
-        self.tx.try_send(UndoMessage::Redo).context("Undo and redo task can not keep up")
+    pub(crate) fn redo(&mut self) -> Result<(), Exception> {
+        self.tx
+            .try_send(UndoMessage::Redo)
+            .map_err(|error| exception!("Undo and redo task can not keep up", source = error))
     }
-    pub(crate) fn record(&mut self, changes: impl IntoIterator<Item = Change>) -> Result<()> {
+    pub(crate) fn record(&mut self, changes: impl IntoIterator<Item = Change>) -> Result<(), Exception> {
         self.tx
             .try_send(UndoMessage::Changed(changes.into_iter().collect()))
-            .context("Undo and redo task can not keep up")
+            .map_err(|error| exception!("Undo and redo task can not keep up", source = error))
     }
     /// just for the UI, an undo may still fail if there are concurrent file
     /// operations happening.
@@ -252,9 +251,8 @@ pub(crate) fn project_path_display(project: &Project, project_path: &ProjectPath
     project.short_full_path_for_project_path(project_path, cx).unwrap_or_else(|| project_path.path.display().to_owned())
 }
 
-pub(crate) fn already_exists_error(err: &anyhow::Error) -> bool {
-    err.chain()
-        .any(|cause| cause.downcast_ref::<io::Error>().is_some_and(|io_err| io_err.kind() == ErrorKind::AlreadyExists))
+pub(crate) fn already_exists_error(err: &Exception) -> bool {
+    err.code == Some(fs::error_code::ALREADY_EXISTS)
 }
 
 impl Inner {
@@ -322,7 +320,7 @@ impl Inner {
         self.cursor < self.history.len()
     }
 
-    async fn undo(&mut self, cx: &mut AsyncApp) -> Result<()> {
+    async fn undo(&mut self, cx: &mut AsyncApp) -> Result<(), Exception> {
         if !self.can_undo() {
             return Ok(());
         }
@@ -347,7 +345,7 @@ impl Inner {
         Ok(())
     }
 
-    async fn redo(&mut self, cx: &mut AsyncApp) -> Result<()> {
+    async fn redo(&mut self, cx: &mut AsyncApp) -> Result<(), Exception> {
         if !self.can_redo() {
             return Ok(());
         }
@@ -391,9 +389,9 @@ impl Inner {
         self.history.push_back(change);
     }
 
-    async fn rename(&self, from: &ProjectPath, to: &ProjectPath, cx: &mut AsyncApp) -> Result<CreatedEntry> {
+    async fn rename(&self, from: &ProjectPath, to: &ProjectPath, cx: &mut AsyncApp) -> Result<CreatedEntry, Exception> {
         let Some(workspace) = self.workspace.upgrade() else {
-            return Err(anyhow!("Failed to obtain workspace."));
+            return Err(exception!("Failed to obtain workspace."));
         };
 
         let (from_name, to_name) = workspace.update(cx, |workspace, cx| {
@@ -405,12 +403,12 @@ impl Inner {
         // Rename also moves, so it is a rename only when both paths share a parent.
         let operation = if from.path.parent() == to.path.parent() { "rename" } else { "move" };
 
-        let res: Result<Task<Result<CreatedEntry>>> = workspace.update(cx, |workspace, cx| {
+        let res: Result<Task<Result<CreatedEntry, Exception>>, Exception> = workspace.update(cx, |workspace, cx| {
             workspace.project().update(cx, |project, cx| {
                 let entry_id = project
                     .entry_for_path(from, cx)
                     .map(|entry| entry.id)
-                    .with_context(|| format!("Failed to {operation} `{from_name}`. It no longer exists."))?;
+                    .ok_or_else(|| exception!(format!("Failed to {operation} `{from_name}`. It no longer exists.")))?;
 
                 Ok(project.rename_entry(entry_id, to.clone(), cx))
             })
@@ -418,7 +416,9 @@ impl Inner {
 
         res?.await.map_err(|err| {
             if already_exists_error(&err) {
-                anyhow!("Failed to {operation} `{from_name}` to `{to_name}`. A file or folder already exists there.")
+                exception!(format!(
+                    "Failed to {operation} `{from_name}` to `{to_name}`. A file or folder already exists there."
+                ))
             } else {
                 err
             }
@@ -427,9 +427,9 @@ impl Inner {
 
     /// Creates an empty directory at `path`, doing nothing if it already
     /// exists.
-    async fn create_dir(&self, path: &ProjectPath, cx: &mut AsyncApp) -> Result<()> {
+    async fn create_dir(&self, path: &ProjectPath, cx: &mut AsyncApp) -> Result<(), Exception> {
         let Some(workspace) = self.workspace.upgrade() else {
-            return Err(anyhow!("Failed to obtain workspace."));
+            return Err(exception!("Failed to obtain workspace."));
         };
 
         let task = workspace.update(cx, |workspace, cx| {
@@ -450,9 +450,9 @@ impl Inner {
 
     /// Removes the directory at `path`, but only if it still exists and is
     /// empty; otherwise it is left in place.
-    async fn remove_dir(&self, path: &ProjectPath, cx: &mut AsyncApp) -> Result<()> {
+    async fn remove_dir(&self, path: &ProjectPath, cx: &mut AsyncApp) -> Result<(), Exception> {
         let Some(workspace) = self.workspace.upgrade() else {
-            return Err(anyhow!("Failed to obtain workspace."));
+            return Err(exception!("Failed to obtain workspace."));
         };
 
         let task = workspace.update(cx, |workspace, cx| {
@@ -481,9 +481,9 @@ impl Inner {
 
     /// The prompt lets the user save or discard unsaved changes. `Ok(None)` if the
     /// user cancels.
-    async fn trash(&self, project_path: &ProjectPath, cx: &mut AsyncApp) -> Result<Option<TrashId>> {
+    async fn trash(&self, project_path: &ProjectPath, cx: &mut AsyncApp) -> Result<Option<TrashId>, Exception> {
         let Some(workspace) = self.workspace.upgrade() else {
-            return Err(anyhow!("Failed to obtain workspace."));
+            return Err(exception!("Failed to obtain workspace."));
         };
 
         let name = workspace.update(cx, |workspace, cx| {
@@ -501,9 +501,13 @@ impl Inner {
 
     /// Same as [`Self::trash`] but proceeds without confirming if the user
     /// wishes to trash the file.
-    async fn trash_without_confirmation(&self, project_path: &ProjectPath, cx: &mut AsyncApp) -> Result<TrashId> {
+    async fn trash_without_confirmation(
+        &self,
+        project_path: &ProjectPath,
+        cx: &mut AsyncApp,
+    ) -> Result<TrashId, Exception> {
         let Some(workspace) = self.workspace.upgrade() else {
-            return Err(anyhow!("Failed to obtain workspace."));
+            return Err(exception!("Failed to obtain workspace."));
         };
 
         let name = workspace.update(cx, |workspace, cx| {
@@ -517,21 +521,26 @@ impl Inner {
                 let entry_id = project
                     .entry_for_path(project_path, cx)
                     .map(|entry| entry.id)
-                    .with_context(|| format!("Failed to trash `{name}`. It no longer exists."))?;
+                    .ok_or_else(|| exception!(format!("Failed to trash `{name}`. It no longer exists.")))?;
 
-                project.trash_entry(entry_id, cx).with_context(|| format!("Failed to trash `{name}`."))
+                project.trash_entry(entry_id, cx).ok_or_else(|| exception!(format!("Failed to trash `{name}`.")))
             })
         })?;
 
         match task.await {
             Ok(trash_id) => Ok(trash_id),
-            Err(err) => Err(err).context(format!("Failed to trash `{name}`.")),
+            Err(err) => Err(err).map_err(|error| exception!(format!("Failed to trash `{name}`."), source = error)),
         }
     }
 
-    async fn restore(&self, worktree_id: WorktreeId, trash_id: TrashId, cx: &mut AsyncApp) -> Result<ProjectPath> {
+    async fn restore(
+        &self,
+        worktree_id: WorktreeId,
+        trash_id: TrashId,
+        cx: &mut AsyncApp,
+    ) -> Result<ProjectPath, Exception> {
         let Some(workspace) = self.workspace.upgrade() else {
-            return Err(anyhow!("Failed to obtain workspace."));
+            return Err(exception!("Failed to obtain workspace."));
         };
 
         let name = workspace
@@ -588,7 +597,12 @@ impl Inner {
     }
 
     /// With unsaved changes the prompt asks whether to save or discard them.
-    async fn confirm_trash(&self, project_path: &ProjectPath, name: &str, cx: &mut AsyncApp) -> Result<bool> {
+    async fn confirm_trash(
+        &self,
+        project_path: &ProjectPath,
+        name: &str,
+        cx: &mut AsyncApp,
+    ) -> Result<bool, Exception> {
         let open_item = self.workspace.update(cx, |workspace, cx| {
             workspace.panes().iter().find_map(|pane| {
                 pane.read(cx).items().find_map(|item| {
@@ -608,7 +622,7 @@ impl Inner {
         Pane::save_item(project, pane, item.as_ref(), SaveIntent::Close, &mut async_window_cx).await
     }
 
-    async fn confirm_batch_trash(&self, trash_paths: Vec<&ProjectPath>, cx: &mut AsyncApp) -> Result<bool> {
+    async fn confirm_batch_trash(&self, trash_paths: Vec<&ProjectPath>, cx: &mut AsyncApp) -> Result<bool, Exception> {
         let (names, dirty_buffers) = self.workspace.update(cx, |workspace, cx| {
             let project = workspace.project().read(cx);
             let dirty_buffers =
@@ -624,7 +638,7 @@ impl Inner {
         self.trash_prompt(&names, dirty_buffers, cx).await
     }
 
-    async fn trash_prompt<S>(&self, names: &[S], dirty_buffers: usize, cx: &mut AsyncApp) -> Result<bool>
+    async fn trash_prompt<S>(&self, names: &[S], dirty_buffers: usize, cx: &mut AsyncApp) -> Result<bool, Exception>
     where
         S: AsRef<str>,
     {
@@ -640,48 +654,40 @@ impl Inner {
     }
 }
 
-// The trash's exception reaches here wrapped in anyhow by `Worktree::restore_entry`.
-fn restore_error(error: &anyhow::Error, name: &str) -> anyhow::Error {
-    match error.downcast_ref::<Exception>().and_then(|error| error.code) {
-        Some(trash::error_code::RESTORE_COLLISION) => {
-            anyhow!("Failed to restore `{name}`. Something already exists at its original location.")
-        }
-        _ => anyhow!("Failed to restore `{name}`. It may have been permanently deleted."),
+fn restore_error(error: &Exception, name: &str) -> Exception {
+    if error.code == Some(trash::error_code::RESTORE_COLLISION) {
+        exception!(format!("Failed to restore `{name}`. Something already exists at its original location."))
+    } else {
+        exception!(format!("Failed to restore `{name}`. It may have been permanently deleted."))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-
-    use anyhow::Context as _;
+    use exception::exception;
 
     use super::already_exists_error;
     use super::restore_error;
 
     #[test]
     fn restore_error_tells_collision_from_other_failures() {
-        let collision = exception::exception!("taken", code = trash::error_code::RESTORE_COLLISION);
-        let error = anyhow::Error::msg(collision).context("restore");
+        let collision = exception!("taken", code = trash::error_code::RESTORE_COLLISION);
+        let error = exception!("restore", source = collision);
         assert_eq!(
-            restore_error(&error, "a").to_string(),
+            restore_error(&error, "a").message,
             "Failed to restore `a`. Something already exists at its original location."
         );
-        let error = anyhow::Error::msg(exception::exception!("gone"));
         assert_eq!(
-            restore_error(&error, "a").to_string(),
+            restore_error(&exception!("gone"), "a").message,
             "Failed to restore `a`. It may have been permanently deleted."
         );
     }
 
     #[test]
-    fn already_exists_error_finds_io_error_in_chain() {
-        let exists = io::Error::from(io::ErrorKind::AlreadyExists);
-        let wrapped = Err::<(), _>(exists).context("renaming").unwrap_err();
-        assert!(already_exists_error(&wrapped));
-
-        let missing = anyhow::Error::from(io::Error::from(io::ErrorKind::NotFound));
-        assert!(!already_exists_error(&missing));
-        assert!(!already_exists_error(&anyhow::anyhow!("already exists")));
+    fn already_exists_error_finds_code_in_stack() {
+        let exists = exception!("exists", code = fs::error_code::ALREADY_EXISTS);
+        assert!(already_exists_error(&exception!("renaming", source = exists)));
+        assert!(!already_exists_error(&exception!("missing", code = fs::error_code::NOT_FOUND)));
+        assert!(!already_exists_error(&exception!("already exists")));
     }
 }

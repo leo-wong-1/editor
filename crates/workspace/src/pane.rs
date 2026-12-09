@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 use actions::command_palette::Toggle;
 use actions::editor::RevealInFileManager;
 use actions::menu;
-use anyhow::Result;
+use exception::Exception;
 use gpui::Action;
 use gpui::ActionTable;
 use gpui::AnyElement;
@@ -189,7 +189,7 @@ pub enum SaveIntent {
 pub(crate) async fn confirm_close_running_items(
     items: &[Box<dyn ItemHandle>],
     cx: &mut AsyncWindowContext,
-) -> Result<bool> {
+) -> Result<bool, Exception> {
     if items.is_empty() {
         return Ok(true);
     }
@@ -1363,7 +1363,7 @@ impl Pane {
         action: &CloseActiveItem,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if self.items.is_empty() {
             window.dispatch_action(Box::new(CloseWindow), cx);
 
@@ -1412,7 +1412,7 @@ impl Pane {
         save_intent: SaveIntent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.close_items(window, cx, save_intent, &move |view_id| view_id == item_id_to_close)
     }
 
@@ -1423,7 +1423,7 @@ impl Pane {
         close_pinned: bool,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let pinned_item_ids = self.pinned_item_ids();
         let matching_item_ids: Vec<_> = self
             .items()
@@ -1441,7 +1441,7 @@ impl Pane {
         target_item_id: Option<EntityId>,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if self.items.is_empty() {
             return Task::ready(Ok(()));
         }
@@ -1465,7 +1465,7 @@ impl Pane {
         action: &CloseMultibufferItems,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if self.items.is_empty() {
             return Task::ready(Ok(()));
         }
@@ -1483,7 +1483,7 @@ impl Pane {
         action: &CloseAllItems,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if self.items.is_empty() {
             return Task::ready(Ok(()));
         }
@@ -1549,7 +1549,7 @@ impl Pane {
         cx: &Context<Pane>,
         mut save_intent: SaveIntent,
         should_close: &dyn Fn(EntityId) -> bool,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         // Find the items to close.
         let mut items_to_close = Vec::new();
         for item in &self.items {
@@ -1773,7 +1773,7 @@ impl Pane {
         item: &dyn ItemHandle,
         save_intent: SaveIntent,
         cx: &mut AsyncWindowContext,
-    ) -> Result<bool> {
+    ) -> Result<bool, Exception> {
         const CONFLICT_MESSAGE: &str =
             "This file has changed on disk since you started editing it. Do you want to overwrite it?";
 
@@ -1975,7 +1975,7 @@ impl Pane {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if item.can_autosave(cx) {
             item.save(SaveOptions { format: true, autosave: true }, project, window, cx)
         } else {

@@ -2,9 +2,8 @@ use std::any::TypeId;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use gpui::AnyEntity;
 use gpui::AnyView;
 use gpui::App;
@@ -35,7 +34,7 @@ type BuildProjectItemForPathFn = fn(
     &ProjectPath,
     &mut Window,
     &mut App,
-) -> Option<Task<Result<(Option<ProjectEntryId>, WorkspaceItemBuilder)>>>;
+) -> Option<Task<Result<(Option<ProjectEntryId>, WorkspaceItemBuilder), Exception>>>;
 
 #[derive(Clone, Default)]
 pub(super) struct ProjectItemRegistry {
@@ -56,10 +55,13 @@ impl ProjectItemRegistry {
             let project_item = <T::Item as project::ProjectItem>::try_open(project, &project_path, cx)?;
             let project = project.clone();
             Some(window.spawn(cx, async move |cx| {
-                match project_item.await.with_context(|| {
-                    format!(
-                        "opening project path {:?}",
-                        entry_abs_path.as_deref().unwrap_or(project_path.path.as_std_path())
+                match project_item.await.map_err(|error| {
+                    exception!(
+                        format!(
+                            "opening project path {:?}",
+                            entry_abs_path.as_deref().unwrap_or(project_path.path.as_std_path())
+                        ),
+                        source = error
                     )
                 }) {
                     Ok(project_item) => {
@@ -99,14 +101,14 @@ impl ProjectItemRegistry {
         path: &ProjectPath,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<(Option<ProjectEntryId>, WorkspaceItemBuilder)>> {
+    ) -> Task<Result<(Option<ProjectEntryId>, WorkspaceItemBuilder), Exception>> {
         let Some(open_project_item) = self
             .build_project_item_for_path_fns
             .iter()
             .rev()
             .find_map(|open_project_item| open_project_item(project, path, window, cx))
         else {
-            return Task::ready(Err(anyhow!("cannot open file {:?}", path.path)));
+            return Task::ready(Err(exception!(format!("cannot open file {:?}", path.path))));
         };
         open_project_item
     }
@@ -131,7 +133,7 @@ struct SerializableItemDescriptor {
         serde_json::Value,
         &mut Window,
         &mut Context<Pane>,
-    ) -> Task<Result<Box<dyn ItemHandle>>>,
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>>,
     view_to_serializable_item: fn(AnyView) -> Box<dyn SerializableItemHandle>,
 }
 
@@ -151,9 +153,9 @@ impl SerializableItemRegistry {
         state: serde_json::Value,
         window: &mut Window,
         cx: &mut Context<Pane>,
-    ) -> Task<Result<Box<dyn ItemHandle>>> {
+    ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         let Some(descriptor) = Self::descriptor(item_kind, cx) else {
-            return Task::ready(Err(anyhow!("cannot deserialize {item_kind}, descriptor not found")));
+            return Task::ready(Err(exception!(format!("cannot deserialize {item_kind}, descriptor not found"))));
         };
 
         (descriptor.deserialize)(project, workspace, state, window, cx)

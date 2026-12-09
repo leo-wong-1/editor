@@ -4,7 +4,7 @@ use std::iter;
 use std::ops::Range;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use rope::PointUtf16;
 use serde::Serialize;
 use sum_tree::Bias;
@@ -98,7 +98,7 @@ pub struct Summary {
 impl DiagnosticEntry<PointUtf16> {
     /// Context for an LSP codeAction request; related information in the same file is reported
     /// against `uri`.
-    pub fn to_lsp_diagnostic_stub(&self, uri: &lsp_types::Uri) -> Result<lsp_types::Diagnostic> {
+    pub fn to_lsp_diagnostic_stub(&self, uri: &lsp_types::Uri) -> Result<lsp_types::Diagnostic, Exception> {
         let range = range_to_lsp(self.range.clone())?;
 
         let related_information = if let Some(information) = &self.related_information {

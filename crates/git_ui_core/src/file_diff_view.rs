@@ -7,13 +7,13 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
 use buffer_diff::BufferDiff;
 use editor::DiffViewStyle;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::HiddenUnstagedDiffHunkRenderer;
 use editor::SplittableEditor;
+use exception::Exception;
 use futures::FutureExt as _;
 use futures::select_biased;
 use gpui::App;
@@ -51,7 +51,7 @@ pub struct FileDiffView {
     old_buffer: Entity<Buffer>,
     new_buffer: Entity<Buffer>,
     buffer_changes_tx: watch::Sender<()>,
-    _recalculate_diff_task: Task<Result<()>>,
+    _recalculate_diff_task: Task<Result<(), Exception>>,
 }
 
 const RECALCULATE_DIFF_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -64,7 +64,7 @@ impl FileDiffView {
         workspace: WeakEntity<Workspace>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
             let project = workspace.update(cx, |workspace, _| workspace.project().clone())?;
             let old_buffer = project.update(cx, |project, cx| project.open_local_buffer(&old_path, cx)).await?;
@@ -204,7 +204,7 @@ pub async fn build_buffer_diff(
     old_buffer: &Entity<Buffer>,
     new_buffer: &Entity<Buffer>,
     cx: &mut AsyncApp,
-) -> Result<Entity<BufferDiff>> {
+) -> Result<Entity<BufferDiff>, Exception> {
     let old_buffer_snapshot = old_buffer.read_with(cx, |buffer, _| buffer.snapshot());
     let new_buffer_snapshot = new_buffer.read_with(cx, |buffer, _| buffer.snapshot());
     let language_registry = new_buffer.read_with(cx, |buffer, _| buffer.language_registry());
@@ -328,7 +328,7 @@ impl Item for FileDiffView {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.editor.save(options, project, window, cx)
     }
 }

@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use language::BracketPair;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
@@ -60,7 +61,6 @@ use super::Pixels;
 use super::Point;
 use super::Range;
 use super::Regex;
-use super::Result;
 use super::RewrapOptions;
 use super::RowExt as _;
 use super::ScrollOffset;
@@ -78,7 +78,6 @@ use super::UTF16Selection;
 use super::UnderlineStyle;
 use super::UnwrapSyntaxNode;
 use super::Window;
-use super::bail;
 use super::cmp;
 use super::jsx_tag_auto_close;
 use super::movement;
@@ -1650,7 +1649,7 @@ impl Editor {
         action: &InsertSnippet,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let insertion_ranges = self
             .selections
             .all::<MultiBufferOffset>(&self.display_snapshot(cx))
@@ -1660,19 +1659,19 @@ impl Editor {
 
         let snippet = if let Some(snippet_body) = &action.snippet {
             if action.language.is_none() && action.name.is_none() {
-                Snippet::parse(snippet_body).map_err(anyhow::Error::msg)?
+                Snippet::parse(snippet_body)?
             } else {
-                bail!("`snippet` is mutually exclusive with `language` and `name`")
+                return Err(exception!("`snippet` is mutually exclusive with `language` and `name`"));
             }
         } else if let Some(name) = &action.name {
             let snippet = snippet::snippets_for(action.language.as_deref())
                 .into_iter()
                 .find(|snippet| snippet.name == *name)
-                .context("snippet not found")?;
-            Snippet::parse(&snippet.body).map_err(anyhow::Error::msg)?
+                .ok_or_else(|| exception!("snippet not found"))?;
+            Snippet::parse(&snippet.body)?
         } else {
             // todo(andrew): open modal to select snippet
-            bail!("`name` or `snippet` is required")
+            return Err(exception!("`name` or `snippet` is required"));
         };
 
         self.insert_snippet(&insertion_ranges, &snippet, window, cx);

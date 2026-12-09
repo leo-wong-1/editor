@@ -8,7 +8,6 @@ doctest = false
 path = "src/language_selector.rs"
 
 [dependencies]
-anyhow.workspace = true
 editor.workspace = true
 file_icons.workspace = true
 fuzzy.workspace = true

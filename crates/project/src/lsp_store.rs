@@ -3,6 +3,8 @@
 use std::fmt;
 use std::fmt::Display;
 
+use exception::Exception;
+use exception::exception;
 use lsp_types::notification::DidChangeTextDocument;
 use lsp_types::notification::DidSaveTextDocument;
 use lsp_types::request::Request;
@@ -43,9 +45,6 @@ use std::time::Duration;
 use std::time::Instant;
 use std::vec;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 use capabilities::applicable_lsp_command_capabilities_for_buffer;
 use capabilities::completion_trigger_characters_for_buffer;
 use capabilities::document_selector_context_for_language;
@@ -521,25 +520,23 @@ impl LocalLspStore {
                 let server_id = server_node.server_id_or_init(|disposition| {
                     let path = &disposition.path;
 
+                    let workspace_folder = workspace_folder_uri(worktree.read(cx), &path.path);
+
+                    let server_id = self.get_or_insert_language_server(
+                        &worktree,
+                        Arc::clone(&delegate),
+                        disposition,
+                        &language_name,
+                        start_mode,
+                        cx,
+                    )?;
+
+                    if let Some(state) = self.language_servers.get(&server_id)
+                        && let Some(workspace_folder) = workspace_folder
                     {
-                        let workspace_folder = workspace_folder_uri(worktree.read(cx), &path.path);
-
-                        let server_id = self.get_or_insert_language_server(
-                            &worktree,
-                            Arc::clone(&delegate),
-                            disposition,
-                            &language_name,
-                            start_mode,
-                            cx,
-                        )?;
-
-                        if let Some(state) = self.language_servers.get(&server_id)
-                            && let Some(workspace_folder) = workspace_folder
-                        {
-                            state.add_workspace_folder(workspace_folder);
-                        }
-                        Some(server_id)
+                        state.add_workspace_folder(workspace_folder);
                     }
+                    Some(server_id)
                 })?;
                 let server_state = self.language_servers.get(&server_id)?;
                 if let LanguageServerState::Running { server, adapter, .. } = server_state {
@@ -704,7 +701,7 @@ impl LocalLspStore {
         server_id: LanguageServerId,
         version: Option<i32>,
         cx: &App,
-    ) -> Result<TextBufferSnapshot> {
+    ) -> Result<TextBufferSnapshot, Exception> {
         const OLD_VERSIONS_TO_RETAIN: i32 = 10;
 
         if let Some(version) = version {
@@ -715,15 +712,17 @@ impl LocalLspStore {
                 if version == 0 {
                     return Ok(buffer.read(cx).text_snapshot());
                 }
-                anyhow::bail!("no snapshots found for buffer {buffer_id} and server {server_id}");
+                return Err(exception!(format!("no snapshots found for buffer {buffer_id} and server {server_id}")));
             };
 
             let found_snapshot = snapshots
                 .binary_search_by_key(&version, |e| e.version)
                 .map(|ix| snapshots[ix].snapshot.clone())
                 .ok()
-                .with_context(|| {
-                    format!("snapshot not found for buffer {buffer_id} server {server_id} at version {version}")
+                .ok_or_else(|| {
+                    exception!(format!(
+                        "snapshot not found for buffer {buffer_id} server {server_id} at version {version}"
+                    ))
                 })?;
 
             snapshots.retain(|snapshot| snapshot.version + OLD_VERSIONS_TO_RETAIN >= version);
@@ -837,14 +836,14 @@ pub struct LspStore {
     pub(crate) languages: Arc<LanguageRegistry>,
     pub language_server_statuses: BTreeMap<LanguageServerId, LanguageServerStatus>,
     active_entry: Option<ProjectEntryId>,
-    _maintain_workspace_config: Task<Result<()>>,
+    _maintain_workspace_config: Task<Result<(), Exception>>,
     workspace_config_refresh: watch::Sender<()>,
     diagnostic_summaries:
         FxHashMap<WorktreeId, FxHashMap<Arc<RelPath>, FxHashMap<LanguageServerId, DiagnosticSummary>>>,
     pub lsp_server_capabilities: FxHashMap<LanguageServerId, lsp_types::ServerCapabilities>,
     semantic_token_config: SemanticTokenConfig,
     lsp_data: FxHashMap<BufferId, BufferLspData>,
-    buffer_reload_tasks: FxHashMap<BufferId, Task<Result<()>>>,
+    buffer_reload_tasks: FxHashMap<BufferId, Task<Result<(), Exception>>>,
     disk_change_flycheck_tasks: FxHashMap<LanguageServerId, Task<()>>,
     next_hint_id: Arc<AtomicUsize>,
 }
@@ -1027,20 +1026,23 @@ impl SymbolLocation {
 
 /// A server answering with its own error is working (terraform-ls reports "no definition" that way);
 /// log only unanswered requests (timeout, dead connection, malformed) and protocol errors.
-fn should_log_lsp_request_error(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<lsp::ResponseError>().is_none_or(lsp::ResponseError::is_protocol_error)
+fn should_log_lsp_request_error(error: &Exception) -> bool {
+    use lsp::error_code::CANCELLED_RETRIGGER;
+    use lsp::error_code::REQUEST_DENIED;
+    use lsp::error_code::RESPONSE_ERROR;
+    ![RESPONSE_ERROR, REQUEST_DENIED, CANCELLED_RETRIGGER].into_iter().any(|code| error.code == Some(code))
 }
 
-fn should_log_lsp_response_error(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<lsp::ResponseError>().is_none_or(|response_error| !response_error.is_request_denied())
+fn should_log_lsp_response_error(error: &Exception) -> bool {
+    error.code != Some(lsp::error_code::REQUEST_DENIED) && error.code != Some(lsp::error_code::CANCELLED_RETRIGGER)
 }
 
-fn lsp_pull_cancelled_with_retrigger(error: &anyhow::Error) -> bool {
-    error.downcast_ref::<lsp::ResponseError>().is_some_and(lsp::ResponseError::should_retrigger)
+fn lsp_pull_cancelled_with_retrigger(error: &Exception) -> bool {
+    error.code == Some(lsp::error_code::CANCELLED_RETRIGGER)
 }
 
 impl LspStore {
-    fn update_last_formatting_failure<T>(&mut self, formatting_result: &Result<T>) {
+    fn update_last_formatting_failure<T>(&mut self, formatting_result: &Result<T, Exception>) {
         match &formatting_result {
             Ok(_) => self.last_formatting_failure = None,
             Err(error) => {
@@ -1159,17 +1161,15 @@ impl LspStore {
                 }
 
                 self.detect_language_for_buffer(buffer, cx);
-                {
-                    let local = &mut self.local;
-                    local.initialize_buffer(buffer, cx);
-                    if local.registered_buffers.contains_key(&buffer_id) {
-                        local.register_buffer_with_language_servers(
-                            buffer,
-                            &FxHashSet::default(),
-                            LanguageServerStartMode::Automatic,
-                            cx,
-                        );
-                    }
+                let local = &mut self.local;
+                local.initialize_buffer(buffer, cx);
+                if local.registered_buffers.contains_key(&buffer_id) {
+                    local.register_buffer_with_language_servers(
+                        buffer,
+                        &FxHashSet::default(),
+                        LanguageServerStartMode::Automatic,
+                        cx,
+                    );
                 }
             }
             BufferStoreEvent::Dropped(_) => {}
@@ -1234,10 +1234,8 @@ impl LspStore {
         .detach();
 
         self.detect_language_for_buffer(buffer, cx);
-        {
-            let local = &mut self.local;
-            local.initialize_buffer(buffer, cx);
-        }
+        let local = &mut self.local;
+        local.initialize_buffer(buffer, cx);
     }
 
     fn on_buffer_reloaded(&mut self, buffer: Entity<Buffer>, cx: &mut Context<Self>) {
@@ -1439,7 +1437,7 @@ impl LspStore {
         server: LanguageServerToQuery,
         request: R,
         cx: &mut Context<Self>,
-    ) -> Task<Result<R::Response>>
+    ) -> Task<Result<R::Response, Exception>>
     where
         R: LspCommand,
         <R::LspRequest as Request>::Result: Send,
@@ -1494,7 +1492,10 @@ impl LspStore {
         let lsp_params = match request.to_lsp(&file.abs_path(cx), buffer.read(cx), &language_server, cx) {
             Ok(lsp_params) => lsp_params,
             Err(err) => {
-                let err = err.context(format!("{} via {} failed", request.display_name(), language_server.name()));
+                let err = exception!(
+                    format!("{} via {} failed", request.display_name(), language_server.name()),
+                    source = err
+                );
                 log::warn!("{err:#}");
                 return Task::ready(Err(err));
             }
@@ -1548,7 +1549,10 @@ impl LspStore {
             let result = lsp_request.await.into_response();
 
             let response = result.map_err(|err| {
-                let err = err.context(format!("{} via {} failed", request.display_name(), language_server.name()));
+                let err = exception!(
+                    format!("{} via {} failed", request.display_name(), language_server.name()),
+                    source = err
+                );
                 if should_log_lsp_request_error(&err) {
                     log::warn!("{err:#}");
                 }
@@ -1558,7 +1562,7 @@ impl LspStore {
             request
                 .response_from_lsp(
                     response,
-                    this.upgrade().context("no app context")?,
+                    this.upgrade().ok_or_else(|| exception!("no app context"))?,
                     buffer,
                     language_server.server_id(),
                     cx.clone(),
@@ -1622,7 +1626,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         position: Anchor,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<Range<Anchor>>>> {
+    ) -> Task<Result<Vec<Range<Anchor>>, Exception>> {
         let local = &self.local;
         let Some(server_id) = buffer
             .update(cx, |buffer, cx| {
@@ -1645,7 +1649,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         position: PointUtf16,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let definitions_task = self.request_multiple_lsp_locally(buffer, &GetDefinitions { position }, cx);
         let symbol_query = self.definition_symbol_query(buffer, position, cx);
         let buffer = buffer.clone();
@@ -1674,7 +1678,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         position: PointUtf16,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let declarations_task = self.request_multiple_lsp_locally(buffer, &GetDeclarations { position }, cx);
         cx.background_spawn(async move {
             let mut declarations: Vec<_> =
@@ -1689,7 +1693,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         position: PointUtf16,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let type_definitions_task = self.request_multiple_lsp_locally(buffer, &GetTypeDefinitions { position }, cx);
         cx.background_spawn(async move {
             let mut type_definitions: Vec<_> =
@@ -1704,7 +1708,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         position: PointUtf16,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let implementations_task = self.request_multiple_lsp_locally(buffer, &GetImplementations { position }, cx);
         cx.background_spawn(async move {
             let mut implementations: Vec<_> =
@@ -1719,7 +1723,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         position: PointUtf16,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<Location>>>> {
+    ) -> Task<Result<Option<Vec<Location>>, Exception>> {
         let references_task = self.request_multiple_lsp_locally(buffer, &GetReferences { position }, cx);
         cx.background_spawn(async move {
             let mut references: Vec<_> =
@@ -1761,7 +1765,7 @@ impl LspStore {
         ranges: &[Range<Anchor>],
         known_chunks: Option<(Global, FxHashSet<Range<BufferRow>>)>,
         cx: &mut Context<Self>,
-    ) -> FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints>>> {
+    ) -> FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints, Exception>>> {
         let next_hint_id = Arc::clone(&self.next_hint_id);
         let capability_probe = InlayHints { range: Anchor::min_max_range_for_buffer(buffer.read(cx).buffer_id()) };
         let current_servers = self.language_server_ids_for_request(&buffer, &capability_probe, cx);
@@ -1891,7 +1895,7 @@ impl LspStore {
                 let task = match chunk_fetch {
                     ChunkFetch::Cached(hints) => Task::ready(Ok(hints)),
                     ChunkFetch::Running(hints_fetch) => {
-                        cx.spawn(async move |_, _| hints_fetch.await.map_err(|e| anyhow!("{e:#}")))
+                        cx.spawn(async move |_, _| hints_fetch.await.map_err(Arc::unwrap_or_clone))
                     }
                 };
                 (row_range, task)
@@ -1905,7 +1909,7 @@ impl LspStore {
         buffer: &Entity<Buffer>,
         range: Range<Anchor>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<FxHashMap<LanguageServerId, Vec<InlayHint>>>> {
+    ) -> Task<Result<FxHashMap<LanguageServerId, Vec<InlayHint>>, Exception>> {
         let request = InlayHints { range: range.clone() };
         let inlay_hints_task = self.request_filtered_lsp_locally(buffer, &request, for_servers, cx);
         let buffer = buffer.clone();
@@ -1943,167 +1947,163 @@ impl LspStore {
         })
     }
 
-    pub(crate) fn symbols(&self, query: &str, cx: &Context<Self>) -> Task<Result<Vec<Symbol>>> {
+    pub(crate) fn symbols(&self, query: &str, cx: &Context<Self>) -> Task<Result<Vec<Symbol>, Exception>> {
+        struct WorkspaceSymbolsResult {
+            server_id: LanguageServerId,
+            lsp_adapter: Arc<CachedLspAdapter>,
+            worktree: WeakEntity<Worktree>,
+            lsp_symbols: Vec<(String, language::SymbolKind, lsp_types::Location, Option<String>)>,
+        }
+
         let language_registry = Arc::clone(&self.languages);
 
-        {
-            struct WorkspaceSymbolsResult {
-                server_id: LanguageServerId,
-                lsp_adapter: Arc<CachedLspAdapter>,
-                worktree: WeakEntity<Worktree>,
-                lsp_symbols: Vec<(String, language::SymbolKind, lsp_types::Location, Option<String>)>,
+        let local = &self.local;
+
+        let mut requests = Vec::new();
+        let mut requested_servers = BTreeSet::new();
+        let request_timeout = LSP_REQUEST_TIMEOUT;
+
+        for (seed, state) in &local.language_server_ids {
+            let Some(worktree_handle) = self.worktree_store.read(cx).worktree_for_id(seed.worktree_id, cx) else {
+                continue;
+            };
+
+            let worktree = worktree_handle.read(cx);
+            if !worktree.is_visible() {
+                continue;
             }
 
-            let local = &self.local;
+            if !requested_servers.insert(state.id) {
+                continue;
+            }
 
-            let mut requests = Vec::new();
-            let mut requested_servers = BTreeSet::new();
-            let request_timeout = LSP_REQUEST_TIMEOUT;
+            let (lsp_adapter, server) = match local.language_servers.get(&state.id) {
+                Some(LanguageServerState::Running { adapter, server, .. }) => (Arc::clone(adapter), server),
 
-            for (seed, state) in &local.language_server_ids {
-                let Some(worktree_handle) = self.worktree_store.read(cx).worktree_for_id(seed.worktree_id, cx) else {
-                    continue;
-                };
+                _ => continue,
+            };
 
-                let worktree = worktree_handle.read(cx);
-                if !worktree.is_visible() {
-                    continue;
-                }
+            let supports_workspace_symbol_request = match server.capabilities().workspace_symbol_provider {
+                Some(OneOf::Left(supported)) => supported,
+                Some(OneOf::Right(_)) => true,
+                None => false,
+            };
 
-                if !requested_servers.insert(state.id) {
-                    continue;
-                }
+            if !supports_workspace_symbol_request {
+                continue;
+            }
 
-                let (lsp_adapter, server) = match local.language_servers.get(&state.id) {
-                    Some(LanguageServerState::Running { adapter, server, .. }) => (Arc::clone(adapter), server),
-
-                    _ => continue,
-                };
-
-                let supports_workspace_symbol_request = match server.capabilities().workspace_symbol_provider {
-                    Some(OneOf::Left(supported)) => supported,
-                    Some(OneOf::Right(_)) => true,
-                    None => false,
-                };
-
-                if !supports_workspace_symbol_request {
-                    continue;
-                }
-
-                let worktree_handle = worktree_handle.clone();
-                let server_id = server.server_id();
-                requests.push(
-                    server
-                        .request::<WorkspaceSymbolRequest>(
-                            lsp_types::WorkspaceSymbolParams { query: query.to_owned(), ..Default::default() },
-                            request_timeout,
-                        )
-                        .map(move |response| {
-                            let response = match response.into_response().context("workspace symbols request") {
-                                Ok(response) => response,
-                                Err(error) => {
-                                    log::error!("{error:#}");
-                                    None
-                                }
-                            };
-                            let lsp_symbols = response.map_or_default(|symbol_response| match symbol_response {
-                                lsp_types::WorkspaceSymbolResponse::Flat(flat_responses) => flat_responses
-                                    .into_iter()
-                                    .map(|lsp_symbol| {
-                                        (
-                                            lsp_symbol.name,
-                                            lsp_to_symbol_kind(lsp_symbol.kind),
-                                            lsp_symbol.location,
-                                            lsp_symbol.container_name,
-                                        )
-                                    })
-                                    .collect::<Vec<_>>(),
-                                lsp_types::WorkspaceSymbolResponse::Nested(nested_responses) => nested_responses
-                                    .into_iter()
-                                    .filter_map(|lsp_symbol| {
-                                        let location = match lsp_symbol.location {
-                                            OneOf::Left(location) => location,
-                                            OneOf::Right(_) => {
-                                                log::error!(
-                                                    "Unexpected: client capabilities \
+            let worktree_handle = worktree_handle.clone();
+            let server_id = server.server_id();
+            requests.push(
+                server
+                    .request::<WorkspaceSymbolRequest>(
+                        lsp_types::WorkspaceSymbolParams { query: query.to_owned(), ..Default::default() },
+                        request_timeout,
+                    )
+                    .map(move |response| {
+                        let response = match response
+                            .into_response()
+                            .map_err(|error| exception!("workspace symbols request", source = error))
+                        {
+                            Ok(response) => response,
+                            Err(error) => {
+                                log::error!("{error:#}");
+                                None
+                            }
+                        };
+                        let lsp_symbols = response.map_or_default(|symbol_response| match symbol_response {
+                            lsp_types::WorkspaceSymbolResponse::Flat(flat_responses) => flat_responses
+                                .into_iter()
+                                .map(|lsp_symbol| {
+                                    (
+                                        lsp_symbol.name,
+                                        lsp_to_symbol_kind(lsp_symbol.kind),
+                                        lsp_symbol.location,
+                                        lsp_symbol.container_name,
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                            lsp_types::WorkspaceSymbolResponse::Nested(nested_responses) => nested_responses
+                                .into_iter()
+                                .filter_map(|lsp_symbol| {
+                                    let location = match lsp_symbol.location {
+                                        OneOf::Left(location) => location,
+                                        OneOf::Right(_) => {
+                                            log::error!(
+                                                "Unexpected: client capabilities \
                                                             forbid symbol resolutions in \
                                                             workspace.symbol.resolveSupport"
-                                                );
-                                                return None;
-                                            }
-                                        };
-                                        Some((
-                                            lsp_symbol.name,
-                                            lsp_to_symbol_kind(lsp_symbol.kind),
-                                            location,
-                                            lsp_symbol.container_name,
-                                        ))
-                                    })
-                                    .collect::<Vec<_>>(),
-                            });
+                                            );
+                                            return None;
+                                        }
+                                    };
+                                    Some((
+                                        lsp_symbol.name,
+                                        lsp_to_symbol_kind(lsp_symbol.kind),
+                                        location,
+                                        lsp_symbol.container_name,
+                                    ))
+                                })
+                                .collect::<Vec<_>>(),
+                        });
 
-                            WorkspaceSymbolsResult {
-                                server_id,
-                                lsp_adapter,
-                                worktree: worktree_handle.downgrade(),
-                                lsp_symbols,
-                            }
-                        }),
-                );
+                        WorkspaceSymbolsResult {
+                            server_id,
+                            lsp_adapter,
+                            worktree: worktree_handle.downgrade(),
+                            lsp_symbols,
+                        }
+                    }),
+            );
+        }
+
+        cx.spawn(async move |this, cx| {
+            let responses = join_all(requests).await;
+            let Some(this) = this.upgrade() else {
+                return Ok(Vec::new());
+            };
+
+            let mut symbols = Vec::new();
+            for result in responses {
+                let core_symbols = this.update(cx, |this, cx| {
+                    result
+                        .lsp_symbols
+                        .into_iter()
+                        .filter_map(|(symbol_name, symbol_kind, symbol_location, container_name)| {
+                            let abs_path = symbol_location.uri.to_file_path().ok()?;
+                            let source_worktree = result.worktree.upgrade()?;
+                            let source_worktree_id = source_worktree.read(cx).id();
+
+                            let path = if let Some((tree, rel_path)) =
+                                this.worktree_store.read(cx).find_worktree(&abs_path, cx)
+                            {
+                                let worktree_id = tree.read(cx).id();
+                                SymbolLocation::InProject(ProjectPath { worktree_id, path: rel_path })
+                            } else {
+                                SymbolLocation::OutsideProject { abs_path: abs_path.into() }
+                            };
+
+                            Some(CoreSymbol {
+                                source_language_server_id: result.server_id,
+                                language_server_name: result.lsp_adapter.name.clone(),
+                                source_worktree_id,
+                                path,
+                                kind: symbol_kind,
+                                name: collapse_newlines(&symbol_name, "↵ "),
+                                range: range_from_lsp(symbol_location.range),
+                                container_name: container_name.map(|c| collapse_newlines(&c, "↵ ")),
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                });
+
+                populate_labels_for_symbols(core_symbols, &language_registry, Some(result.lsp_adapter), &mut symbols)
+                    .await;
             }
 
-            cx.spawn(async move |this, cx| {
-                let responses = join_all(requests).await;
-                let Some(this) = this.upgrade() else {
-                    return Ok(Vec::new());
-                };
-
-                let mut symbols = Vec::new();
-                for result in responses {
-                    let core_symbols = this.update(cx, |this, cx| {
-                        result
-                            .lsp_symbols
-                            .into_iter()
-                            .filter_map(|(symbol_name, symbol_kind, symbol_location, container_name)| {
-                                let abs_path = symbol_location.uri.to_file_path().ok()?;
-                                let source_worktree = result.worktree.upgrade()?;
-                                let source_worktree_id = source_worktree.read(cx).id();
-
-                                let path = if let Some((tree, rel_path)) =
-                                    this.worktree_store.read(cx).find_worktree(&abs_path, cx)
-                                {
-                                    let worktree_id = tree.read(cx).id();
-                                    SymbolLocation::InProject(ProjectPath { worktree_id, path: rel_path })
-                                } else {
-                                    SymbolLocation::OutsideProject { abs_path: abs_path.into() }
-                                };
-
-                                Some(CoreSymbol {
-                                    source_language_server_id: result.server_id,
-                                    language_server_name: result.lsp_adapter.name.clone(),
-                                    source_worktree_id,
-                                    path,
-                                    kind: symbol_kind,
-                                    name: collapse_newlines(&symbol_name, "↵ "),
-                                    range: range_from_lsp(symbol_location.range),
-                                    container_name: container_name.map(|c| collapse_newlines(&c, "↵ ")),
-                                })
-                            })
-                            .collect::<Vec<_>>()
-                    });
-
-                    populate_labels_for_symbols(
-                        core_symbols,
-                        &language_registry,
-                        Some(result.lsp_adapter),
-                        &mut symbols,
-                    )
-                    .await;
-                }
-
-                Ok(symbols)
-            })
-        }
+            Ok(symbols)
+        })
     }
 
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
@@ -2117,7 +2117,7 @@ impl LspStore {
         let abs_path = file.abs_path(cx);
         let uri = match Uri::from_file_path(&abs_path)
             .ok()
-            .with_context(|| format!("Failed to convert path to URI: {}", abs_path.display()))
+            .ok_or_else(|| exception!(format!("Failed to convert path to URI: {}", abs_path.display())))
         {
             Ok(uri) => uri,
             Err(error) => {
@@ -2279,44 +2279,44 @@ impl LspStore {
 
     fn remove_worktree(&mut self, id_to_remove: WorktreeId, cx: &mut Context<Self>) {
         self.diagnostic_summaries.remove(&id_to_remove);
-        {
-            let local = &mut self.local;
-            let to_remove = local.remove_worktree(id_to_remove, cx);
-            for server in to_remove {
-                self.language_server_statuses.remove(&server);
-                self.cleanup_lsp_data(server);
-            }
+        let local = &mut self.local;
+        let to_remove = local.remove_worktree(id_to_remove, cx);
+        for server in to_remove {
+            self.language_server_statuses.remove(&server);
+            self.cleanup_lsp_data(server);
         }
     }
 
-    pub(crate) fn open_buffer_for_symbol(&self, symbol: &Symbol, cx: &Context<Self>) -> Task<Result<Entity<Buffer>>> {
-        {
-            let local = &self.local;
-            let is_valid = local.language_server_ids.iter().any(|(seed, state)| {
-                seed.worktree_id == symbol.source_worktree_id
-                    && state.id == symbol.source_language_server_id
-                    && symbol.language_server_name == seed.name
-            });
-            if !is_valid {
-                return Task::ready(Err(anyhow!("language server for worktree and language not found")));
-            }
-
-            let symbol_abs_path = match &symbol.path {
-                SymbolLocation::InProject(project_path) => {
-                    self.worktree_store.read(cx).absolutize(project_path, cx).context("no such worktree")
-                }
-                SymbolLocation::OutsideProject { abs_path } => Ok(abs_path.to_path_buf()),
-            };
-            let symbol_abs_path = match symbol_abs_path {
-                Ok(abs_path) => abs_path,
-                Err(err) => return Task::ready(Err(err)),
-            };
-            let Ok(symbol_uri) = Uri::from_file_path(symbol_abs_path) else {
-                return Task::ready(Err(anyhow!("invalid symbol path")));
-            };
-
-            self.open_local_buffer_via_lsp(symbol_uri, symbol.source_language_server_id, cx)
+    pub(crate) fn open_buffer_for_symbol(
+        &self,
+        symbol: &Symbol,
+        cx: &Context<Self>,
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
+        let local = &self.local;
+        let is_valid = local.language_server_ids.iter().any(|(seed, state)| {
+            seed.worktree_id == symbol.source_worktree_id
+                && state.id == symbol.source_language_server_id
+                && symbol.language_server_name == seed.name
+        });
+        if !is_valid {
+            return Task::ready(Err(exception!("language server for worktree and language not found")));
         }
+
+        let symbol_abs_path = match &symbol.path {
+            SymbolLocation::InProject(project_path) => {
+                self.worktree_store.read(cx).absolutize(project_path, cx).ok_or_else(|| exception!("no such worktree"))
+            }
+            SymbolLocation::OutsideProject { abs_path } => Ok(abs_path.to_path_buf()),
+        };
+        let symbol_abs_path = match symbol_abs_path {
+            Ok(abs_path) => abs_path,
+            Err(err) => return Task::ready(Err(err)),
+        };
+        let Ok(symbol_uri) = Uri::from_file_path(symbol_abs_path) else {
+            return Task::ready(Err(exception!("invalid symbol path")));
+        };
+
+        self.open_local_buffer_via_lsp(symbol_uri, symbol.source_language_server_id, cx)
     }
 
     pub(crate) fn open_local_buffer_via_lsp(
@@ -2324,9 +2324,9 @@ impl LspStore {
         abs_path: Uri,
         language_server_id: LanguageServerId,
         cx: &Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         cx.spawn(async move |lsp_store, cx| {
-            let abs_path = abs_path.to_file_path().map_err(|()| anyhow!("can't convert URI to path"))?;
+            let abs_path = abs_path.to_file_path().map_err(|()| exception!("can't convert URI to path"))?;
             let worktree = find_worktree_for_lsp_path(&lsp_store, &abs_path, cx).await?;
             let (worktree, relative_path) = if let Some((worktree, relative_path)) = worktree {
                 (worktree, relative_path)
@@ -2455,11 +2455,9 @@ impl LspStore {
     }
 
     fn should_forward_untagged_binary_status(&self, server_name: &LanguageServerName) -> bool {
-        {
-            let local = &self.local;
-            local.language_server_ids.keys().any(|seed| &seed.name == server_name)
-                || self.language_server_statuses.values().any(|status| &status.name == server_name)
-        }
+        let local = &self.local;
+        local.language_server_ids.keys().any(|seed| &seed.name == server_name)
+            || self.language_server_statuses.values().any(|status| &status.name == server_name)
     }
 
     pub fn language_server_for_id(&self, id: LanguageServerId) -> Option<Arc<LanguageServer>> {
@@ -2491,13 +2489,11 @@ impl LspStore {
         for lsp_data in self.lsp_data.values_mut() {
             lsp_data.remove_server_data(for_server);
         }
-        {
-            let local = &mut self.local;
-            local.buffer_pull_diagnostics_result_ids.remove(&for_server);
-            local.workspace_pull_diagnostics_result_ids.remove(&for_server);
-            for buffer_servers in local.buffers_opened_in_servers.values_mut() {
-                buffer_servers.remove(&for_server);
-            }
+        let local = &mut self.local;
+        local.buffer_pull_diagnostics_result_ids.remove(&for_server);
+        local.workspace_pull_diagnostics_result_ids.remove(&for_server);
+        for buffer_servers in local.buffers_opened_in_servers.values_mut() {
+            buffer_servers.remove(&for_server);
         }
     }
 
@@ -2526,7 +2522,7 @@ async fn find_worktree_for_lsp_path(
     lsp_store: &WeakEntity<LspStore>,
     abs_path: &Path,
     cx: &AsyncApp,
-) -> Result<Option<(Entity<Worktree>, Arc<RelPath>)>> {
+) -> Result<Option<(Entity<Worktree>, Arc<RelPath>)>, Exception> {
     let (fs, worktree) = lsp_store.read_with(cx, |lsp_store, cx| {
         (Some(Arc::clone(&lsp_store.local.fs)), lsp_store.worktree_store.read(cx).find_worktree(abs_path, cx))
     })?;
@@ -2577,7 +2573,7 @@ async fn normalize_lsp_relative_path(
     abs_path: &Path,
     relative_path: Arc<RelPath>,
     cx: &AsyncApp,
-) -> Result<Arc<RelPath>> {
+) -> Result<Arc<RelPath>, Exception> {
     let Some((fs, snapshot, worktree_root)) = worktree.read_with(cx, |worktree, _| {
         if worktree.fs_is_case_sensitive() {
             return None;
@@ -2899,7 +2895,10 @@ mod tests {
     #[test]
     fn only_unanswered_or_rejected_lsp_requests_are_logged() {
         let response = |code: i64| {
-            anyhow::Error::new(lsp::ResponseError::new(code.into(), "message")).context("Get definition failed")
+            exception!(
+                "Get definition failed",
+                source = lsp::ResponseError::new(code.into(), "message").into_exception()
+            )
         };
         // terraform-ls "no reference origin found", internal error, content modified
         for code in [-32098, -32603, -32801] {
@@ -2909,6 +2908,6 @@ mod tests {
         for code in [-32601, -32602] {
             assert!(should_log_lsp_request_error(&response(code)), "{code}");
         }
-        assert!(should_log_lsp_request_error(&anyhow::anyhow!("request timed out")));
+        assert!(should_log_lsp_request_error(&exception!("request timed out")));
     }
 }

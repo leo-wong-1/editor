@@ -4,7 +4,8 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use smallvec::SmallVec;
 
 use crate::App;
@@ -523,19 +524,19 @@ impl TextLayout {
 
     /// Paints run backgrounds without glyphs so callers can paint highlights in between; follow with
     /// [`Self::paint_foreground`].
-    pub fn paint_background(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
+    pub fn paint_background(&self, window: &mut Window, cx: &mut App) -> Result<(), Exception> {
         self.paint_lines(TextPaintPass::Background, window, cx)
     }
 
     /// Paints the glyphs and decorations of the text without the run backgrounds.
-    pub fn paint_foreground(&self, window: &mut Window, cx: &mut App) -> anyhow::Result<()> {
+    pub fn paint_foreground(&self, window: &mut Window, cx: &mut App) -> Result<(), Exception> {
         self.paint_lines(TextPaintPass::Foreground, window, cx)
     }
 
-    fn paint_lines(&self, pass: TextPaintPass, window: &mut Window, cx: &App) -> anyhow::Result<()> {
+    fn paint_lines(&self, pass: TextPaintPass, window: &mut Window, cx: &App) -> Result<(), Exception> {
         let element_state = self.0.borrow();
-        let element_state = element_state.as_ref().context("measurement has not been performed")?;
-        let bounds = element_state.bounds.context("prepaint has not been performed")?;
+        let element_state = element_state.as_ref().ok_or_else(|| exception!("measurement has not been performed"))?;
+        let bounds = element_state.bounds.ok_or_else(|| exception!("prepaint has not been performed"))?;
 
         let line_height = element_state.line_height;
         let mut line_origin = bounds.origin;

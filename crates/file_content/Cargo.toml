@@ -8,7 +8,7 @@ doctest = false
 path = "src/file_content.rs"
 
 [dependencies]
-anyhow.workspace = true
+exception.workspace = true
 async_macos.workspace = true
 chardetng = "1.0"
 encoding_rs.workspace = true

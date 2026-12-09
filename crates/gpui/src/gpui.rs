@@ -56,7 +56,6 @@ pub(crate) use action::is_no_action;
 pub(crate) use action::is_unbind;
 pub use action_table::ActionTable;
 pub(crate) use action_table::DispatchActionTable;
-pub use anyhow::Result;
 pub(crate) use app::AnyDrag;
 pub use app::AnyEntity;
 pub(crate) use app::AnyTooltip;
@@ -117,7 +116,6 @@ pub use elements::Deferred;
 pub use elements::Div;
 pub use elements::DivFrameState;
 pub use elements::DragMoveEvent;
-pub use elements::ImageCacheError;
 pub use elements::ImageSource;
 pub use elements::Img;
 pub use elements::InteractiveElement;
@@ -153,6 +151,7 @@ pub use elements::list;
 pub use elements::pulsating_between;
 pub use elements::svg;
 pub use elements::uniform_list;
+use exception::Exception;
 pub use executor::BackgroundExecutor;
 pub use executor::ForegroundExecutor;
 pub use executor::Priority;
@@ -458,7 +457,7 @@ pub trait AppContext {
         T: 'static;
 
     /// Update a window for the given handle.
-    fn update_window<T, F>(&mut self, window: AnyWindowHandle, f: F) -> Result<T>
+    fn update_window<T, F>(&mut self, window: AnyWindowHandle, f: F) -> Result<T, Exception>
     where
         F: FnOnce(AnyView, &mut Window, &mut App) -> T;
 
@@ -467,7 +466,11 @@ pub trait AppContext {
     fn with_window<R>(&mut self, entity_id: EntityId, f: impl FnOnce(&mut Window, &mut App) -> R) -> Option<R>;
 
     /// Read a window off of the application context.
-    fn read_window<T, R>(&self, window: &WindowHandle<T>, read: impl FnOnce(Entity<T>, &App) -> R) -> Result<R>
+    fn read_window<T, R>(
+        &self,
+        window: &WindowHandle<T>,
+        read: impl FnOnce(Entity<T>, &App) -> R,
+    ) -> Result<R, Exception>
     where
         T: 'static;
 

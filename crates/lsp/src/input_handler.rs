@@ -1,8 +1,8 @@
 use std::str;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::AsyncBufReadExt as _;
 use futures::AsyncRead;
 use futures::AsyncReadExt as _;
@@ -33,11 +33,11 @@ const INCOMING_MESSAGE_QUEUE_CAPACITY: usize = 128;
 
 /// Handler for stdout of language server.
 pub(crate) struct LspStdoutHandler {
-    pub(super) loop_handle: Task<Result<()>>,
+    pub(super) loop_handle: Task<Result<(), Exception>>,
     pub(super) incoming_messages: Receiver<NotificationOrRequest>,
 }
 
-async fn read_headers<Stdout>(reader: &mut BufReader<Stdout>, buffer: &mut Vec<u8>) -> Result<()>
+async fn read_headers<Stdout>(reader: &mut BufReader<Stdout>, buffer: &mut Vec<u8>) -> Result<(), Exception>
 where
     Stdout: AsyncRead + Unpin + Send + 'static,
 {
@@ -49,7 +49,7 @@ where
         }
 
         if reader.read_until(b'\n', buffer).await? == 0 {
-            anyhow::bail!("cannot read LSP message headers");
+            return Err(exception!("cannot read LSP message headers"));
         }
     }
 }
@@ -74,7 +74,7 @@ impl LspStdoutHandler {
         mut notifications_sender: Sender<NotificationOrRequest>,
         response_handlers: Arc<Mutex<Option<FxHashMap<RequestId, ResponseHandler>>>>,
         io_handlers: Arc<Mutex<FxHashMap<i32, IoHandler>>>,
-    ) -> Result<()>
+    ) -> Result<(), Exception>
     where
         Input: AsyncRead + Unpin + Send + 'static,
     {
@@ -93,7 +93,7 @@ impl LspStdoutHandler {
                 .split('\n')
                 .find(|line| line.starts_with(CONTENT_LEN_HEADER))
                 .and_then(|line| line.strip_prefix(CONTENT_LEN_HEADER))
-                .with_context(|| format!("invalid LSP message header {headers:?}"))?
+                .ok_or_else(|| exception!(format!("invalid LSP message header {headers:?}")))?
                 .trim_end()
                 .parse()?;
 

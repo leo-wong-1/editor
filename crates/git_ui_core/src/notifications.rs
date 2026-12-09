@@ -1,4 +1,5 @@
 use editor::Editor;
+use exception::Exception;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -80,12 +81,7 @@ fn git_error_toast_title(action: &str, message: &str) -> (String, bool) {
     }
 }
 
-pub fn show_error_toast(
-    workspace: Entity<Workspace>,
-    action: impl Into<SharedString>,
-    e: &anyhow::Error,
-    cx: &mut App,
-) {
+pub fn show_error_toast(workspace: Entity<Workspace>, action: impl Into<SharedString>, e: &Exception, cx: &mut App) {
     let action = action.into();
     let message = e.to_string().trim().to_owned();
     cx.defer(move |cx| {

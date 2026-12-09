@@ -2,7 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use gpui::AnyView;
 use gpui::AnyWeakView;
 use gpui::App;
@@ -120,7 +121,7 @@ impl PaneGroup {
 
     /// Like Vim's ctrl-w shift-[hjkl]. Ok(true) if moved, Ok(false) if found but not moved, Err if
     /// not found.
-    pub fn move_to_border(&mut self, active_pane: &Entity<Pane>, direction: SplitDirection) -> Result<bool> {
+    pub fn move_to_border(&mut self, active_pane: &Entity<Pane>, direction: SplitDirection) -> Result<bool, Exception> {
         if let Some(pane) = self.find_pane_at_border(direction)
             && pane == active_pane
         {
@@ -156,7 +157,7 @@ impl PaneGroup {
     }
 
     /// Ok(true) if removed, Ok(false) if found but not removed, Err if not found.
-    pub fn remove(&mut self, pane: &Entity<Pane>) -> Result<bool> {
+    pub fn remove(&mut self, pane: &Entity<Pane>) -> Result<bool, Exception> {
         match &mut self.root {
             Member::Pane(_) => Ok(false),
             Member::Axis(axis) => {
@@ -490,7 +491,7 @@ impl PaneAxis {
         }
     }
 
-    fn remove(&mut self, pane_to_remove: &Entity<Pane>) -> Result<Option<Member>> {
+    fn remove(&mut self, pane_to_remove: &Entity<Pane>) -> Result<Option<Member>, Exception> {
         let mut found_pane = false;
         let mut remove_member = None;
         for (idx, member) in self.members.iter_mut().enumerate() {
@@ -528,7 +529,7 @@ impl PaneAxis {
                 Ok(None)
             }
         } else {
-            anyhow::bail!("Pane not found");
+            Err(exception!("Pane not found"))
         }
     }
 

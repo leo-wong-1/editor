@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_trait::async_trait;
+use exception::Exception;
 use fs::Fs;
 use gpui::App;
 use gpui::AppContext as _;
@@ -162,7 +162,7 @@ impl LspAdapter for JsonLspAdapter {
         self: Arc<Self>,
         _: &Arc<LspAdapterDelegate>,
         _: &mut AsyncApp,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<Value>, Exception> {
         Ok(Some(json!({
             "provideFormatter": true
         })))
@@ -173,7 +173,7 @@ impl LspAdapter for JsonLspAdapter {
         _: &Arc<LspAdapterDelegate>,
         _: Option<Uri>,
         cx: &mut AsyncApp,
-    ) -> Result<Value> {
+    ) -> Result<Value, Exception> {
         Ok(cx.update(|cx| {
             let schemas = schema_associations(&jsonc_globs(&LanguageRegistry::global(cx), cx));
 

@@ -2,6 +2,7 @@ use std::ops::Range;
 use std::str::FromStr as _;
 use std::sync::LazyLock;
 
+use exception::Exception;
 use gpui::App;
 use gpui::AsyncWindowContext;
 use gpui::Context;
@@ -527,7 +528,7 @@ pub(crate) fn show_link_definition(
                 }
             })?;
 
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         }
         .await;
         match result {

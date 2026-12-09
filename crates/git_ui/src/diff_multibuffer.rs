@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_macos::yield_now;
 use buffer_diff::BufferDiff;
 use editor::DiffViewStyle;
@@ -11,6 +10,7 @@ use editor::EditorEvent;
 use editor::SelectionEffects;
 use editor::SplittableEditor;
 use editor::scroll::Autoscroll;
+use exception::Exception;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::stream;
@@ -97,7 +97,7 @@ pub(crate) struct DiffMultibuffer {
     focus_handle: FocusHandle,
     pending_scroll: Option<PathKey>,
     empty_label: SharedString,
-    task: Task<Result<()>>,
+    task: Task<Result<(), Exception>>,
     // Held, not detached: a global rarely changes, so a detached observer would outlive closed views
     _view_options_subscription: Subscription,
 }
@@ -452,7 +452,7 @@ impl DiffMultibuffer {
         self.register_buffer(repo_path, path_key, file_status, buffer, diff, conflict_set, window, cx);
     }
 
-    async fn refresh(this: WeakEntity<Self>, cx: &mut AsyncWindowContext) -> Result<()> {
+    async fn refresh(this: WeakEntity<Self>, cx: &mut AsyncWindowContext) -> Result<(), Exception> {
         let entries = this.update(cx, |this, cx| {
             let (repo, buffers_to_load) = this.branch_diff.update(cx, |branch_diff, cx| {
                 let load_buffers = branch_diff.load_buffers(cx);
@@ -607,7 +607,7 @@ impl DiffMultibuffer {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.editor.update(cx, |editor, cx| {
             editor.rhs_editor().update(cx, |primary_editor, cx| primary_editor.save(options, project, window, cx))
         })
@@ -618,7 +618,7 @@ impl DiffMultibuffer {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.editor.update(cx, |editor, cx| {
             editor.rhs_editor().update(cx, |primary_editor, cx| primary_editor.reload(project, window, cx))
         })

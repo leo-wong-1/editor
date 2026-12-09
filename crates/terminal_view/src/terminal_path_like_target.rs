@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use anyhow::Result;
 use editor::items::open_resolved_target;
+use exception::Exception;
 use gpui::Context;
 use gpui::Task;
 use gpui::WeakEntity;
@@ -81,7 +81,7 @@ fn possibly_open_target(
     path_like_target: &PathLikeTarget,
     window: &Window,
     cx: &Context<TerminalView>,
-) -> Task<Result<Option<OpenTarget>>> {
+) -> Task<Result<Option<OpenTarget>, Exception>> {
     if terminal_view.hover.is_none() {
         return Task::ready(Ok(None));
     }
@@ -90,15 +90,13 @@ fn possibly_open_target(
     cx.spawn_in(window, async move |terminal_view, cx| {
         let Some(open_target) = terminal_view
             .update(cx, |_, cx| {
-                {
-                    resolve_open_target(
-                        &workspace,
-                        PathMatching::Heuristic,
-                        &path_like_target.maybe_path,
-                        path_like_target.working_directory.as_deref(),
-                        cx,
-                    )
-                }
+                resolve_open_target(
+                    &workspace,
+                    PathMatching::Heuristic,
+                    &path_like_target.maybe_path,
+                    path_like_target.working_directory.as_deref(),
+                    cx,
+                )
             })?
             .await
         else {

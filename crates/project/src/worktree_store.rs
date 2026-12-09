@@ -1,5 +1,3 @@
-use std::io;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,9 +5,8 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
 use fs::copy_recursive;
 use futures::FutureExt as _;
@@ -70,7 +67,7 @@ pub struct WorktreeStore {
     shown_libraries: FxHashSet<WorktreeId>,
     scanning_enabled: bool,
     #[allow(clippy::type_complexity)]
-    loading_worktrees: FxHashMap<Arc<SanitizedPath>, Shared<Task<Result<Entity<Worktree>, Arc<anyhow::Error>>>>>,
+    loading_worktrees: FxHashMap<Arc<SanitizedPath>, Shared<Task<Result<Entity<Worktree>, Arc<Exception>>>>>,
     initial_scan_complete: (watch::Sender<bool>, watch::Receiver<bool>),
     fs: Arc<Fs>,
 }
@@ -142,7 +139,7 @@ impl WorktreeStore {
                 this.update_initial_scan_state(cx);
             })
             .ok();
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach();
     }
@@ -205,12 +202,13 @@ impl WorktreeStore {
         Some(worktree.read(cx).absolutize(&project_path.path))
     }
 
+    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     pub(crate) fn find_or_create_worktree(
         &mut self,
         abs_path: impl AsRef<Path>,
         visible: bool,
         cx: &Context<Self>,
-    ) -> Task<Result<(Entity<Worktree>, Arc<RelPath>)>> {
+    ) -> Task<Result<(Entity<Worktree>, Arc<RelPath>), Exception>> {
         let abs_path = abs_path.as_ref();
         if let Some((tree, relative_path)) = self.find_worktree(abs_path, cx) {
             Task::ready(Ok((tree, relative_path)))
@@ -226,7 +224,7 @@ impl WorktreeStore {
                         .ok()
                         .and_then(|path| RelPath::new(path).ok())
                         .map(|path| path.into_arc())
-                        .context("path is outside of the created worktree")
+                        .ok_or_else(|| exception!("path is outside of the created worktree"))
                 })?;
                 Ok((worktree, relative_path))
             })
@@ -254,33 +252,29 @@ impl WorktreeStore {
         entry_id: ProjectEntryId,
         new_project_path: ProjectPath,
         cx: &Context<Self>,
-    ) -> Task<Result<Option<Entry>>> {
+    ) -> Task<Result<Option<Entry>, Exception>> {
         let Some(old_worktree) = self.worktree_for_entry(entry_id, cx) else {
-            return Task::ready(Err(anyhow!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree")));
         };
         let Some(old_entry) = old_worktree.read(cx).entry_for_id(entry_id) else {
-            return Task::ready(Err(anyhow!("no such entry")));
+            return Task::ready(Err(exception!("no such entry")));
         };
         let Some(new_worktree) = self.worktree_for_id(new_project_path.worktree_id, cx) else {
-            return Task::ready(Err(anyhow!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree")));
         };
 
-        {
-            {
-                let fs = &self.fs;
-                let old_abs_path = old_worktree.read(cx).absolutize(&old_entry.path);
-                let new_abs_path = new_worktree.read(cx).absolutize(&new_project_path.path);
-                let fs = Arc::clone(fs);
-                let copy = cx.background_spawn(async move {
-                    copy_recursive(fs.as_ref(), &old_abs_path, &new_abs_path, fs::CopyOptions::default()).await
-                });
+        let fs = &self.fs;
+        let old_abs_path = old_worktree.read(cx).absolutize(&old_entry.path);
+        let new_abs_path = new_worktree.read(cx).absolutize(&new_project_path.path);
+        let fs = Arc::clone(fs);
+        let copy = cx.background_spawn(async move {
+            copy_recursive(fs.as_ref(), &old_abs_path, &new_abs_path, fs::CopyOptions::default()).await
+        });
 
-                cx.spawn(async move |_, cx| {
-                    copy.await?;
-                    new_worktree.update(cx, |this, cx| this.refresh_entry(new_project_path.path, None, cx)).await
-                })
-            }
-        }
+        cx.spawn(async move |_, cx| {
+            copy.await?;
+            new_worktree.update(cx, |this, cx| this.refresh_entry(new_project_path.path, None, cx)).await
+        })
     }
 
     pub(crate) fn rename_entry(
@@ -288,91 +282,85 @@ impl WorktreeStore {
         entry_id: ProjectEntryId,
         new_project_path: ProjectPath,
         cx: &Context<Self>,
-    ) -> Task<Result<CreatedEntry>> {
+    ) -> Task<Result<CreatedEntry, Exception>> {
         let Some(old_worktree) = self.worktree_for_entry(entry_id, cx) else {
-            return Task::ready(Err(anyhow!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree")));
         };
         let Some(old_entry) = old_worktree.read(cx).entry_for_id(entry_id).cloned() else {
-            return Task::ready(Err(anyhow!("no such entry")));
+            return Task::ready(Err(exception!("no such entry")));
         };
         let Some(new_worktree) = self.worktree_for_id(new_project_path.worktree_id, cx) else {
-            return Task::ready(Err(anyhow!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree")));
         };
 
-        {
-            {
-                let fs = &self.fs;
-                let abs_old_path = old_worktree.read(cx).absolutize(&old_entry.path);
-                let new_worktree_ref = new_worktree.read(cx);
-                let is_root_entry = new_worktree_ref.root_entry().is_some_and(|e| e.id == entry_id);
-                let abs_new_path = if is_root_entry {
-                    let abs_path = new_worktree_ref.abs_path();
-                    let Some(root_parent_path) = abs_path.parent() else {
-                        return Task::ready(Err(anyhow!("no parent for path {abs_path:?}")));
-                    };
-                    root_parent_path.join(new_project_path.path.as_std_path())
-                } else {
-                    new_worktree_ref.absolutize(&new_project_path.path)
-                };
+        let fs = &self.fs;
+        let abs_old_path = old_worktree.read(cx).absolutize(&old_entry.path);
+        let new_worktree_ref = new_worktree.read(cx);
+        let is_root_entry = new_worktree_ref.root_entry().is_some_and(|e| e.id == entry_id);
+        let abs_new_path = if is_root_entry {
+            let abs_path = new_worktree_ref.abs_path();
+            let Some(root_parent_path) = abs_path.parent() else {
+                return Task::ready(Err(exception!(format!("no parent for path {abs_path:?}"))));
+            };
+            root_parent_path.join(new_project_path.path.as_std_path())
+        } else {
+            new_worktree_ref.absolutize(&new_project_path.path)
+        };
 
-                let fs = Arc::clone(fs);
-                let case_sensitive = new_worktree.read(cx).fs_is_case_sensitive();
+        let fs = Arc::clone(fs);
+        let case_sensitive = new_worktree.read(cx).fs_is_case_sensitive();
 
-                let do_rename = async move |fs: &Fs, old_path: &Path, new_path: &Path, overwrite| {
-                    fs.rename(old_path, new_path, fs::RenameOptions { overwrite, ..fs::RenameOptions::default() })
-                        .await
-                        .with_context(|| format!("renaming {old_path:?} into {new_path:?}"))
-                };
+        let do_rename = async move |fs: &Fs, old_path: &Path, new_path: &Path, overwrite| {
+            fs.rename(old_path, new_path, fs::RenameOptions { overwrite, ..fs::RenameOptions::default() })
+                .await
+                .map_err(|error| exception!(format!("renaming {old_path:?} into {new_path:?}"), source = error))
+        };
 
-                let rename = cx.background_spawn({
-                    let abs_new_path = abs_new_path.clone();
-                    async move {
-                        // Case-only rename on a case-insensitive FS must overwrite, or it fails with
-                        // file-already-exists.
-                        let overwrite = !case_sensitive
-                            && abs_old_path != abs_new_path
-                            && abs_old_path.to_str().map(str::to_lowercase)
-                                == abs_new_path.to_str().map(str::to_lowercase);
+        let rename = cx.background_spawn({
+            let abs_new_path = abs_new_path.clone();
+            async move {
+                // Case-only rename on a case-insensitive FS must overwrite, or it fails with
+                // file-already-exists.
+                let overwrite = !case_sensitive
+                    && abs_old_path != abs_new_path
+                    && abs_old_path.to_str().map(str::to_lowercase) == abs_new_path.to_str().map(str::to_lowercase);
 
-                        // The directory we're renaming into might not exist yet
-                        if let Err(e) = do_rename(fs.as_ref(), &abs_old_path, &abs_new_path, overwrite).await {
-                            if let Some(err) = e.downcast_ref::<io::Error>()
-                                && err.kind() == ErrorKind::NotFound
-                                && let Some(parent) = abs_new_path.parent()
-                            {
-                                fs.create_dir(parent)
-                                    .await
-                                    .with_context(|| format!("creating parent directory {parent:?}"))?;
-                                return do_rename(fs.as_ref(), &abs_old_path, &abs_new_path, overwrite).await;
-                            }
-                            return Err(e);
-                        }
-                        Ok(())
+                // The directory we're renaming into might not exist yet
+                if let Err(e) = do_rename(fs.as_ref(), &abs_old_path, &abs_new_path, overwrite).await {
+                    if e.code == Some(fs::error_code::NOT_FOUND)
+                        && let Some(parent) = abs_new_path.parent()
+                    {
+                        fs.create_dir(parent).await.map_err(|error| {
+                            exception!(format!("creating parent directory {parent:?}"), source = error)
+                        })?;
+                        return do_rename(fs.as_ref(), &abs_old_path, &abs_new_path, overwrite).await;
                     }
-                });
-
-                cx.spawn(async move |_, cx| {
-                    rename.await?;
-                    Ok(new_worktree
-                        .update(cx, |this, cx| {
-                            if is_root_entry {
-                                // Update eagerly; the watcher's `RootUpdated` would do it with a noticeable delay.
-                                this.update_abs_path_and_refresh(SanitizedPath::new_arc(&abs_new_path), cx);
-                                Task::ready(Ok(this.root_entry().cloned()))
-                            } else {
-                                // First refresh the parent directory (in case it was newly created)
-                                if let Some(parent) = new_project_path.path.parent() {
-                                    drop(this.refresh_entries_for_paths(vec![parent.into()]));
-                                }
-                                // Then refresh the new path
-                                this.refresh_entry(Arc::clone(&new_project_path.path), Some(&old_entry.path), cx)
-                            }
-                        })
-                        .await?
-                        .map_or_else(|| CreatedEntry::Excluded { abs_path: abs_new_path }, CreatedEntry::Included))
-                })
+                    return Err(e);
+                }
+                Ok(())
             }
-        }
+        });
+
+        cx.spawn(async move |_, cx| {
+            rename.await?;
+            Ok(new_worktree
+                .update(cx, |this, cx| {
+                    if is_root_entry {
+                        // Update eagerly; the watcher's `RootUpdated` would do it with a noticeable delay.
+                        this.update_abs_path_and_refresh(SanitizedPath::new_arc(&abs_new_path), cx);
+                        Task::ready(Ok(this.root_entry().cloned()))
+                    } else {
+                        // First refresh the parent directory (in case it was newly created)
+                        if let Some(parent) = new_project_path.path.parent() {
+                            drop(this.refresh_entries_for_paths(vec![parent.into()]));
+                        }
+                        // Then refresh the new path
+                        this.refresh_entry(Arc::clone(&new_project_path.path), Some(&old_entry.path), cx)
+                    }
+                })
+                .await?
+                .map_or_else(|| CreatedEntry::Excluded { abs_path: abs_new_path }, CreatedEntry::Included))
+        })
     }
 
     pub(crate) fn create_worktree(
@@ -380,7 +368,7 @@ impl WorktreeStore {
         abs_path: impl AsRef<Path>,
         visible: bool,
         cx: &Context<Self>,
-    ) -> Task<Result<Entity<Worktree>>> {
+    ) -> Task<Result<Entity<Worktree>, Exception>> {
         // Anything inside a library joins its library worktree, even if visible; opening the library root
         // itself still makes a normal project root.
         let library =
@@ -433,7 +421,7 @@ impl WorktreeStore {
             }
         }
         let task = self.loading_worktrees[&abs_path].clone();
-        cx.background_spawn(async move { task.await.map_err(|error| anyhow!("{error:#}")) })
+        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
     }
 
     fn create_local_worktree(
@@ -443,7 +431,7 @@ impl WorktreeStore {
         visible: bool,
         library_name: Option<Arc<str>>,
         cx: &Context<Self>,
-    ) -> Task<Result<Entity<Worktree>, Arc<anyhow::Error>>> {
+    ) -> Task<Result<Entity<Worktree>, Arc<Exception>>> {
         let next_entry_id = Arc::clone(&self.next_entry_id);
         let scanning_enabled = self.scanning_enabled;
 
@@ -556,7 +544,7 @@ impl WorktreeStore {
         source: WorktreeId,
         destination: WorktreeId,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         if source == destination {
             return Ok(());
         }
@@ -580,8 +568,9 @@ impl WorktreeStore {
             }
         }
 
-        let source_index = source_index.with_context(|| format!("Missing worktree for id {source}"))?;
-        let destination_index = destination_index.with_context(|| format!("Missing worktree for id {destination}"))?;
+        let source_index = source_index.ok_or_else(|| exception!(format!("Missing worktree for id {source}")))?;
+        let destination_index =
+            destination_index.ok_or_else(|| exception!(format!("Missing worktree for id {destination}")))?;
 
         if source_index == destination_index {
             return Ok(());
@@ -596,7 +585,7 @@ impl WorktreeStore {
 
     /// Rescans every worktree and reloads its git state, picking up changes the
     /// file watcher never reported.
-    pub fn rescan_worktrees(&self, cx: &App) -> Task<Result<()>> {
+    pub fn rescan_worktrees(&self, cx: &App) -> Task<Result<(), Exception>> {
         let scans = self.worktrees().map(|worktree| worktree.read(cx).rescan()).collect::<Vec<_>>();
         cx.background_spawn(async move {
             future::join_all(scans).await;

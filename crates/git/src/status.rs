@@ -4,8 +4,8 @@ use std::ops::Sub;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use gpui::SharedString;
 use path::rel_path::RelPath;
 use rustc_hash::FxHashMap;
@@ -105,7 +105,7 @@ impl FileStatus {
 
     /// Codes per https://git-scm.com/docs/git-status#_output, with ' ' instead of ''
     /// for no change.
-    fn from_bytes(bytes: [u8; 2]) -> Result<Self> {
+    fn from_bytes(bytes: [u8; 2]) -> Result<Self, Exception> {
         let status = match bytes {
             [b'?', b'?'] => FileStatus::Untracked,
             [b'!', b'!'] => FileStatus::Ignored,
@@ -203,7 +203,7 @@ impl FileStatus {
 }
 
 impl StatusCode {
-    fn from_byte(byte: u8) -> Result<Self> {
+    fn from_byte(byte: u8) -> Result<Self, Exception> {
         match byte {
             b'M' => Ok(StatusCode::Modified),
             b'T' => Ok(StatusCode::TypeChanged),
@@ -212,7 +212,7 @@ impl StatusCode {
             b'R' => Ok(StatusCode::Renamed),
             b'C' => Ok(StatusCode::Copied),
             b' ' => Ok(StatusCode::Unmodified),
-            _ => anyhow::bail!("Invalid status code: {byte}"),
+            _ => Err(exception!(format!("Invalid status code: {byte}"))),
         }
     }
 
@@ -229,12 +229,12 @@ impl StatusCode {
 }
 
 impl UnmergedStatusCode {
-    fn from_byte(byte: u8) -> Result<Self> {
+    fn from_byte(byte: u8) -> Result<Self, Exception> {
         match byte {
             b'A' => Ok(UnmergedStatusCode::Added),
             b'D' => Ok(UnmergedStatusCode::Deleted),
             b'U' => Ok(UnmergedStatusCode::Updated),
-            _ => anyhow::bail!("Invalid unmerged status code: {byte}"),
+            _ => Err(exception!(format!("Invalid unmerged status code: {byte}"))),
         }
     }
 }
@@ -360,9 +360,9 @@ pub struct GitStatus {
 }
 
 impl FromStr for GitStatus {
-    type Err = anyhow::Error;
+    type Err = Exception;
 
-    fn from_str(s: &str) -> Result<Self> {
+    fn from_str(s: &str) -> Result<Self, Exception> {
         let mut entries = s
             .split('\0')
             .filter_map(|entry| {
@@ -445,21 +445,21 @@ pub enum TreeDiffStatus {
 }
 
 impl FromStr for TreeDiff {
-    type Err = anyhow::Error;
+    type Err = Exception;
 
-    fn from_str(s: &str) -> Result<Self> {
+    fn from_str(s: &str) -> Result<Self, Exception> {
         let mut fields = s.split('\0');
         let mut parsed = FxHashMap::default();
         while let Some((status, path)) = fields.next().zip(fields.next()) {
             let path = RepoPath::from_rel_path(RelPath::from_unix_str(path)?);
 
             let mut fields = status.split(' ').skip(2);
-            let old_sha = fields.next().ok_or_else(|| anyhow!("expected to find old_sha"))?.to_owned().parse()?;
-            let _new_sha = fields.next().ok_or_else(|| anyhow!("expected to find new_sha"))?;
+            let old_sha = fields.next().ok_or_else(|| exception!("expected to find old_sha"))?.to_owned().parse()?;
+            let _new_sha = fields.next().ok_or_else(|| exception!("expected to find new_sha"))?;
             let status = fields
                 .next()
                 .and_then(|s| if s.len() == 1 { s.as_bytes().first() } else { None })
-                .ok_or_else(|| anyhow!("expected to find status"))?;
+                .ok_or_else(|| exception!("expected to find status"))?;
 
             let result = match StatusCode::from_byte(*status)? {
                 StatusCode::Modified => TreeDiffStatus::Modified { old: old_sha },

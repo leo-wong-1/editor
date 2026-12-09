@@ -3,7 +3,6 @@ use std::any::type_name;
 use std::fmt;
 use std::ops::Range;
 
-use anyhow::Result;
 use refineable::Refineable as _;
 use rustc_hash::FxHashSet;
 

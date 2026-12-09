@@ -2,8 +2,6 @@ use std::any::Any;
 use std::any::TypeId;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use buffer_diff::DiffHunkSecondaryStatus;
 use editor::DefaultDiffHunkRenderer;
 use editor::Editor;
@@ -11,6 +9,8 @@ use editor::EditorEvent;
 use editor::SplittableEditor;
 use editor::actions::GoToHunk;
 use editor::actions::GoToPreviousHunk;
+use exception::Exception;
+use exception::exception;
 use git as git_actions;
 use git::Commit;
 use git::StageAll;
@@ -352,7 +352,7 @@ impl Item for ProjectDiff {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.diff.update(cx, |diff, cx| diff.save(options, project, window, cx))
     }
 
@@ -362,11 +362,16 @@ impl Item for ProjectDiff {
         _: ProjectPath,
         _window: &mut Window,
         _: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         unreachable!()
     }
 
-    fn reload(&mut self, project: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload(
+        &mut self,
+        project: Entity<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         self.diff.update(cx, |diff, cx| diff.reload(project, window, cx))
     }
 
@@ -411,14 +416,14 @@ impl SerializableItem for ProjectDiff {
         _state: serde_json::Value,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
             cx.update(|window, cx| {
                 let git_store = project.read(cx).git_store().clone();
                 let branch_diff =
                     cx.new(|cx| diff_buffer_list::DiffBufferList::new(DiffBase::Head, git_store, None, cx));
-                let workspace = workspace.upgrade().context("workspace gone")?;
-                anyhow::Ok(cx.new(|cx| ProjectDiff::new_impl(branch_diff, project, workspace, window, cx)))
+                let workspace = workspace.upgrade().ok_or_else(|| exception!("workspace gone"))?;
+                Ok::<_, Exception>(cx.new(|cx| ProjectDiff::new_impl(branch_diff, project, workspace, window, cx)))
             })?
         })
     }

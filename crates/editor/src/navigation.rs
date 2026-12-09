@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::iter;
 
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
 use multi_buffer::EXCERPT_CONTEXT_LINES;
@@ -90,7 +91,6 @@ use super::Pane;
 use super::Point;
 use super::Range;
 use super::RangeExt as _;
-use super::Result;
 use super::Reverse;
 use super::SaveLocation;
 use super::ScrollOffset;
@@ -918,7 +918,7 @@ impl Editor {
         _: &GoToDefinition,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Navigated>> {
+    ) -> Task<Result<Navigated, Exception>> {
         let definition = self.go_to_definition_of_kind(GotoDefinitionKind::Symbol, window, cx);
         cx.spawn_in(window, async move |editor, cx| {
             if definition.await? == Navigated::Yes {
@@ -934,7 +934,7 @@ impl Editor {
         &self,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Navigated>> {
+    ) -> Task<Result<Navigated, Exception>> {
         let declaration = self.go_to_definition_of_kind(GotoDefinitionKind::Declaration, window, cx);
         cx.spawn_in(window, async move |editor, cx| {
             match declaration.await {
@@ -956,7 +956,7 @@ impl Editor {
         _: &GoToImplementation,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Navigated>> {
+    ) -> Task<Result<Navigated, Exception>> {
         self.go_to_definition_of_kind(GotoDefinitionKind::Implementation, window, cx)
     }
 
@@ -965,7 +965,7 @@ impl Editor {
         _: &GoToTypeDefinition,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Navigated>> {
+    ) -> Task<Result<Navigated, Exception>> {
         self.go_to_definition_of_kind(GotoDefinitionKind::Type, window, cx)
     }
 
@@ -1000,7 +1000,7 @@ impl Editor {
                 })?;
             }
 
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         });
 
         url_finder.detach();
@@ -1036,7 +1036,7 @@ impl Editor {
 
                 file_target.navigate_item_to_position(&*item, cx);
             }
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach();
     }
@@ -1047,13 +1047,13 @@ impl Editor {
         count: usize,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         let selection = self.selections.newest_anchor();
         let head = selection.head();
 
         let (buffer, text_head) = self.semantics_position(head, cx)?;
         let references = self.semantics_provider.clone()?.references(&buffer, text_head, cx)?;
-        Some(cx.spawn_in(window, async move |editor, cx| -> Result<()> {
+        Some(cx.spawn_in(window, async move |editor, cx| -> Result<(), Exception> {
             let Some(locations) = references.await? else {
                 return Ok(());
             };
@@ -1130,7 +1130,7 @@ impl Editor {
         &mut self,
         kind: GotoDefinitionKind,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<Vec<Location>>>> {
+    ) -> Option<Task<Result<Vec<Location>, Exception>>> {
         let provider = self.semantics_provider.clone()?;
         let head = self.definition_query_offset(cx);
         let (buffer, head) = self.semantics_position(head, cx)?;
@@ -1149,7 +1149,10 @@ impl Editor {
     }
 
     /// Unlike [`Self::find_all_references`], doesn't group results or open UI.
-    pub fn find_all_references_locations(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<Vec<Location>>>> {
+    pub fn find_all_references_locations(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<Vec<Location>, Exception>>> {
         let provider = self.semantics_provider.clone()?;
         let selection = self.selections.newest_anchor();
         let multi_buffer = self.buffer.read(cx);
@@ -1168,7 +1171,7 @@ impl Editor {
         action: &FindAllReferences,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<Navigated>>> {
+    ) -> Option<Task<Result<Navigated, Exception>>> {
         let always_open_multibuffer = action.always_open_multibuffer;
         let selection = self.selections.newest_anchor();
         let multi_buffer = self.buffer.read(cx);
@@ -1208,7 +1211,7 @@ impl Editor {
             });
 
             let Some(locations) = references.await? else {
-                return anyhow::Ok(Navigated::No);
+                return Ok::<_, Exception>(Navigated::No);
             };
             let mut locations = cx.update(|_, cx| {
                 locations
@@ -1232,7 +1235,7 @@ impl Editor {
                     })
             })?;
             if locations.is_empty() {
-                return anyhow::Ok(Navigated::No);
+                return Ok::<_, Exception>(Navigated::No);
             }
             for ranges in locations.values_mut() {
                 ranges.sort_unstable_by_key(|range| (range.start, Reverse(range.end)));
@@ -1247,10 +1250,10 @@ impl Editor {
 
             if num_locations == 1 && !always_open_multibuffer {
                 let Some((target_buffer, target_ranges)) = locations.into_iter().next() else {
-                    return anyhow::Ok(Navigated::No);
+                    return Ok::<_, Exception>(Navigated::No);
                 };
                 let Some(target_range) = target_ranges.first().cloned() else {
-                    return anyhow::Ok(Navigated::No);
+                    return Ok::<_, Exception>(Navigated::No);
                 };
 
                 return editor.update_in(cx, |editor, window, cx| {
@@ -1427,7 +1430,7 @@ impl Editor {
         split: bool,
         window: &mut Window,
         cx: &mut Context<Editor>,
-    ) -> Task<Result<Navigated>> {
+    ) -> Task<Result<Navigated, Exception>> {
         // Separate out url and file links, we can only handle one of them at most or an arbitrary number of locations
         enum UrlOrFile {
             Url(String),
@@ -1437,7 +1440,7 @@ impl Editor {
         let definitions: Vec<_> = definitions
             .into_iter()
             .filter_map(|def| match def {
-                HoverLink::Text(link) => Some(Task::ready(anyhow::Ok(Some(link.target)))),
+                HoverLink::Text(link) => Some(Task::ready(Ok::<_, Exception>(Some(link.target)))),
                 HoverLink::LspLocation(lsp_location, server_id) => {
                     let computation = self.compute_target_location(lsp_location, server_id, window, cx);
                     Some(cx.background_spawn(computation))
@@ -1460,8 +1463,8 @@ impl Editor {
                 .await
                 .into_iter()
                 .filter_map(Result::transpose)
-                .collect::<Result<_>>()
-                .context("location tasks")?;
+                .collect::<Result<_, Exception>>()
+                .map_err(|error| exception!("location tasks", source = error))?;
             let mut locations = cx.update(|_, cx| {
                 locations
                     .into_iter()
@@ -1498,7 +1501,7 @@ impl Editor {
                             .join(", ");
                         if target.is_empty() { tab_kind.to_owned() } else { format!("{tab_kind} for {target}") }
                     })
-                    .context("buffer title")?;
+                    .map_err(|error| exception!("buffer title", source = error))?;
 
                 let Some(workspace) = workspace else {
                     return Ok(Navigated::No);
@@ -1531,7 +1534,7 @@ impl Editor {
                     })
                     .is_ok();
 
-                anyhow::Ok(Navigated::from_bool(opened))
+                Ok::<_, Exception>(Navigated::from_bool(opened))
             } else if num_locations == 0 {
                 // If there is one url or file, open it directly
                 match first_url_or_file {
@@ -1696,7 +1699,7 @@ impl Editor {
         }
     }
 
-    fn go_to_symbol_by_offset(&self, window: &Window, cx: &Context<Self>, offset: i8) -> Task<Result<()>> {
+    fn go_to_symbol_by_offset(&self, window: &Window, cx: &Context<Self>, offset: i8) -> Task<Result<(), Exception>> {
         // We don't care about multi-buffer symbols
         if !self.buffer.read(cx).is_singleton() {
             return Task::ready(Ok(()));
@@ -1704,7 +1707,7 @@ impl Editor {
 
         let cursor = self.selections.newest_anchor().head();
 
-        cx.spawn_in(window, async move |editor, wcx| -> Result<()> {
+        cx.spawn_in(window, async move |editor, wcx| -> Result<(), Exception> {
             let Ok(Some(buffer_id)) = editor.update(wcx, |ed, cx| {
                 let buffer = ed.buffer.read(cx).as_singleton()?;
                 Some(buffer.read(cx).buffer_id())
@@ -1792,7 +1795,7 @@ impl Editor {
         split: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Navigated>> {
+    ) -> Task<Result<Navigated, Exception>> {
         let origin = self.navigation_entry(self.selections.newest_anchor().head(), cx);
         let link = HoverLink::Text(LocationLink { origin: None, target: location });
         self.navigate_to_hover_links(None, vec![link], origin, split, window, cx)
@@ -1977,7 +1980,7 @@ impl Editor {
         kind: GotoDefinitionKind,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Navigated>> {
+    ) -> Task<Result<Navigated, Exception>> {
         let Some(provider) = self.semantics_provider.clone() else {
             return Task::ready(Ok(Navigated::No));
         };
@@ -2011,7 +2014,7 @@ impl Editor {
                     )
                 })?
                 .await?;
-            anyhow::Ok(navigated)
+            Ok::<_, Exception>(navigated)
         })
     }
 
@@ -2021,7 +2024,7 @@ impl Editor {
         server_id: LanguageServerId,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<Result<Option<Location>>> {
+    ) -> Task<Result<Option<Location>, Exception>> {
         let Some(project) = self.project.clone() else {
             return Task::ready(Ok(None));
         };
@@ -2033,7 +2036,8 @@ impl Editor {
                 })
             })?;
             let location = Some({
-                let target_buffer_handle = location_task.await.context("open local buffer")?;
+                let target_buffer_handle =
+                    location_task.await.map_err(|error| exception!("open local buffer", source = error))?;
                 let range = target_buffer_handle.read_with(cx, |target_buffer, _| {
                     let range = language::range_from_lsp(lsp_location.range);
                     let target_start = target_buffer.clip_point_utf16(range.start, Bias::Left);

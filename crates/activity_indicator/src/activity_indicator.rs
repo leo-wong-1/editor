@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use editor::Editor;
+use exception::Exception;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -196,7 +197,7 @@ impl ActivityIndicator {
                         );
                     })?;
 
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 })
                 .detach();
             }

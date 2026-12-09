@@ -7,9 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 
 /// Guaranteed relative, normalized, valid unicode, and stored `/`-delimited.
 #[repr(transparent)]
@@ -35,8 +34,8 @@ impl RelPath {
     /// Errors on absolute or non-unicode paths. Normalizes `.`, `..` and trailing separators,
     /// allocating only when reformatting is needed.
     #[track_caller]
-    pub fn new(path: &Path) -> Result<Cow<'_, Self>> {
-        let mut path = path.to_str().context("non utf-8 path")?;
+    pub fn new(path: &Path) -> Result<Cow<'_, Self>, Exception> {
+        let mut path = path.to_str().ok_or_else(|| exception!("non utf-8 path"))?;
 
         while let Some(rest) = path.strip_prefix("./") {
             path = rest;
@@ -48,7 +47,7 @@ impl RelPath {
         }
 
         if path.starts_with('/') {
-            return Err(anyhow!("absolute path not allowed: {path:?}"));
+            return Err(exception!(format!("absolute path not allowed: {path:?}")));
         }
 
         let mut result = Cow::Borrowed(Self::from_str(path));
@@ -60,7 +59,7 @@ impl RelPath {
                     "" | "." => {}
                     ".." => {
                         if !normalized.pop() {
-                            return Err(anyhow!("path is not relative: {result:?}"));
+                            return Err(exception!(format!("path is not relative: {result:?}")));
                         }
                     }
                     other => normalized.push(RelPath::from_str(other)),
@@ -74,11 +73,11 @@ impl RelPath {
 
     /// Errors unless the path is already normalized with '/' separators.
     #[track_caller]
-    pub fn from_unix_str<S: AsRef<Path> + ?Sized>(path: &S) -> Result<&Self> {
+    pub fn from_unix_str<S: AsRef<Path> + ?Sized>(path: &S) -> Result<&Self, Exception> {
         let path = path.as_ref();
         match Self::new(path)? {
             Cow::Borrowed(path) => Ok(path),
-            Cow::Owned(_) => Err(anyhow!("invalid relative path {path:?}")),
+            Cow::Owned(_) => Err(exception!(format!("invalid relative path {path:?}"))),
         }
     }
 
@@ -296,11 +295,10 @@ impl RelPathBuf {
         self.0.push_str(&path.0);
     }
 
-    pub fn push_component(&mut self, component: &str) -> Result<()> {
-        anyhow::ensure!(
-            !component.is_empty() && !component.contains('/') && component != "." && component != "..",
-            "invalid relative path component: {component:?}"
-        );
+    pub fn push_component(&mut self, component: &str) -> Result<(), Exception> {
+        if !(!component.is_empty() && !component.contains('/') && component != "." && component != "..") {
+            return Err(exception!(format!("invalid relative path component: {component:?}")));
+        }
 
         if !self.is_empty() {
             self.0.push('/');
@@ -385,17 +383,17 @@ impl From<&RelPath> for Arc<RelPath> {
 }
 
 impl<'a> TryFrom<&'a str> for &'a RelPath {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
-    fn try_from(s: &'a str) -> Result<Self> {
+    fn try_from(s: &'a str) -> Result<Self, Exception> {
         RelPath::from_unix_str(s)
     }
 }
 
 impl TryFrom<&str> for RelPathBuf {
-    type Error = anyhow::Error;
+    type Error = Exception;
 
-    fn try_from(s: &str) -> Result<Self> {
+    fn try_from(s: &str) -> Result<Self, Exception> {
         RelPath::new(Path::new(s)).map(Cow::into_owned)
     }
 }

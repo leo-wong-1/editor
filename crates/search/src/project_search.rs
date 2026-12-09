@@ -35,6 +35,7 @@ use editor::actions::SelectAll;
 use editor::actions::UnfoldAll;
 use editor::items::active_match_index;
 use editor::scroll::Autoscroll;
+use exception::Exception;
 use futures::StreamExt as _;
 use futures::stream::FuturesOrdered;
 use gpui::Action;
@@ -1099,7 +1100,7 @@ impl Item for ProjectSearchView {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.results_editor.update(cx, |editor, cx| editor.save(options, project, window, cx))
     }
 
@@ -1109,7 +1110,7 @@ impl Item for ProjectSearchView {
         _: ProjectPath,
         _window: &mut Window,
         _: &mut Context<Self>,
-    ) -> Task<anyhow::Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         unreachable!("save_as should not have been called")
     }
 
@@ -1118,7 +1119,7 @@ impl Item for ProjectSearchView {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<anyhow::Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.results_editor.update(cx, |editor, cx| editor.reload(project, window, cx))
     }
 
@@ -1629,7 +1630,7 @@ impl ProjectSearchView {
         mode: SearchMode,
         window: &Window,
         cx: &Context<Self>,
-    ) -> Task<anyhow::Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         let project = self.entity.read(cx).project.clone();
 
         let will_autosave = self.results_editor.can_autosave(cx);
@@ -1675,13 +1676,13 @@ impl ProjectSearchView {
                     this.search(mode, cx);
                 })?;
             }
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
     }
 
     /// Runs the current search again with the inputs as they are. Returns the save prompt's task
     /// when the results hold unsaved edits.
-    fn refresh(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Task<anyhow::Result<()>>> {
+    fn refresh(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Task<Result<(), Exception>>> {
         match refresh_action(self.entity.read(cx).active_query.is_some(), self.is_dirty(cx)) {
             RefreshAction::Nothing => None,
             RefreshAction::PromptToSave => {
@@ -1821,45 +1822,41 @@ impl ProjectSearchView {
 
         let text = self.search_query_text(cx);
         let included_files = if self.filters_enabled {
-            {
-                match Self::parse_path_matches(&self.included_files_editor.read(cx).text(cx)) {
-                    Ok(included_files) => {
-                        let should_unmark_error = self.panels_with_errors.remove(&InputPanel::Include);
-                        if should_unmark_error.is_some() {
-                            cx.notify();
-                        }
-                        included_files
+            match Self::parse_path_matches(&self.included_files_editor.read(cx).text(cx)) {
+                Ok(included_files) => {
+                    let should_unmark_error = self.panels_with_errors.remove(&InputPanel::Include);
+                    if should_unmark_error.is_some() {
+                        cx.notify();
                     }
-                    Err(e) => {
-                        let should_mark_error = self.panels_with_errors.insert(InputPanel::Include, e.to_string());
-                        if should_mark_error.is_none() {
-                            cx.notify();
-                        }
-                        PathMatcher::default()
+                    included_files
+                }
+                Err(e) => {
+                    let should_mark_error = self.panels_with_errors.insert(InputPanel::Include, e.to_string());
+                    if should_mark_error.is_none() {
+                        cx.notify();
                     }
+                    PathMatcher::default()
                 }
             }
         } else {
             PathMatcher::default()
         };
         let excluded_files = if self.filters_enabled {
-            {
-                match Self::parse_path_matches(&self.excluded_files_editor.read(cx).text(cx)) {
-                    Ok(excluded_files) => {
-                        let should_unmark_error = self.panels_with_errors.remove(&InputPanel::Exclude);
-                        if should_unmark_error.is_some() {
-                            cx.notify();
-                        }
+            match Self::parse_path_matches(&self.excluded_files_editor.read(cx).text(cx)) {
+                Ok(excluded_files) => {
+                    let should_unmark_error = self.panels_with_errors.remove(&InputPanel::Exclude);
+                    if should_unmark_error.is_some() {
+                        cx.notify();
+                    }
 
-                        excluded_files
+                    excluded_files
+                }
+                Err(e) => {
+                    let should_mark_error = self.panels_with_errors.insert(InputPanel::Exclude, e.to_string());
+                    if should_mark_error.is_none() {
+                        cx.notify();
                     }
-                    Err(e) => {
-                        let should_mark_error = self.panels_with_errors.insert(InputPanel::Exclude, e.to_string());
-                        if should_mark_error.is_none() {
-                            cx.notify();
-                        }
-                        PathMatcher::default()
-                    }
+                    PathMatcher::default()
                 }
             }
         } else {
@@ -1920,7 +1917,7 @@ impl ProjectSearchView {
         (included, excluded)
     }
 
-    fn parse_path_matches(text: &str) -> anyhow::Result<PathMatcher> {
+    fn parse_path_matches(text: &str) -> Result<PathMatcher, Exception> {
         let queries = split_glob_patterns(text)
             .into_iter()
             .map(str::trim)
@@ -2364,7 +2361,7 @@ impl ProjectSearchBar {
             this.update(cx, |_, cx| {
                 cx.notify();
             })?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach();
         true
@@ -2430,7 +2427,7 @@ impl ProjectSearchBar {
             this.update(cx, |_, cx| {
                 cx.notify();
             })?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach();
         true

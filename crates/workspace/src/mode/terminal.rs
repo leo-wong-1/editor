@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use anyhow::Result;
+use exception::Exception;
 use gpui::Action as _;
 use gpui::App;
 use gpui::AppContext as _;
@@ -67,7 +67,7 @@ pub trait TerminalModeDelegate: 'static {
         focus: bool,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) -> Task<Result<()>>;
+    ) -> Task<Result<(), Exception>>;
 
     /// The current working directory of `item`, if it is a terminal.
     fn working_directory(&self, item: &dyn ItemHandle, cx: &App) -> Option<PathBuf>;

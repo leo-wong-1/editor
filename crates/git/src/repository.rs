@@ -12,13 +12,11 @@ use std::process::Output;
 use std::str::FromStr as _;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
-use anyhow::bail;
 use async_channel::Sender;
 use async_macos::command::Command;
 use async_macos::command::Stdio;
+use exception::Exception;
+use exception::exception;
 use file_content::ByteContent;
 use file_content::decode_byte_header;
 use futures::AsyncWriteExt as _;
@@ -46,7 +44,7 @@ use crate::RepoPath;
 use crate::SHA256_HEX_LENGTH;
 use crate::SHORT_SHA_LENGTH;
 use crate::binary::GitBinary;
-use crate::binary::GitBinaryCommandError;
+use crate::binary::command_error;
 use crate::blame::Blame;
 use crate::commit::CommitDiffObject;
 use crate::commit::CommitDiffObjectKind;
@@ -78,9 +76,9 @@ fn original_repo_path_from_common_dir(common_dir: &Path) -> Option<PathBuf> {
     if common_dir.file_name() == Some(OsStr::new(".git")) { common_dir.parent().map(Path::to_path_buf) } else { None }
 }
 
-fn normalize_git_metadata_path(path: &Path) -> Result<PathBuf> {
+fn normalize_git_metadata_path(path: &Path) -> Result<PathBuf, Exception> {
     path::normalize_lexically(path)
-        .map_err(|err| anyhow!("git metadata path escapes its filesystem root: {path:?}: {err}"))
+        .map_err(|err| exception!(format!("git metadata path escapes its filesystem root: {path:?}"), source = err))
 }
 
 /// Commit data needed for the git graph visualization.
@@ -120,7 +118,7 @@ impl InitialGraphCommitData {
 
 struct CommitDataRequest {
     sha: Oid,
-    response_tx: oneshot::Sender<Result<CommitData>>,
+    response_tx: oneshot::Sender<Result<CommitData, Exception>>,
 }
 
 pub struct CommitDataReader {
@@ -129,13 +127,13 @@ pub struct CommitDataReader {
 }
 
 impl CommitDataReader {
-    pub async fn read(&self, sha: Oid) -> Result<CommitData> {
+    pub async fn read(&self, sha: Oid) -> Result<CommitData, Exception> {
         let (response_tx, response_rx) = oneshot::channel();
         self.request_tx
             .send(CommitDataRequest { sha, response_tx })
             .await
-            .map_err(|err| anyhow!("commit data reader task closed: {err}"))?;
-        response_rx.await.map_err(|err| anyhow!("commit data reader task dropped response: {err}"))?
+            .map_err(|err| exception!("commit data reader task closed", source = err))?;
+        response_rx.await.map_err(|err| exception!("commit data reader task dropped response", source = err))?
     }
 }
 
@@ -446,14 +444,14 @@ async fn read_commit_blob<R: AsyncBufRead + Unpin>(
     stdout: &mut R,
     info_line: &mut String,
     newline: &mut [u8; 1],
-) -> Result<LoadedCommitObject> {
+) -> Result<LoadedCommitObject, Exception> {
     info_line.clear();
     stdout.read_line(info_line).await?;
 
     let len = info_line
         .trim_end()
         .parse()
-        .with_context(|| format!("invalid object size output from cat-file {info_line}"))?;
+        .map_err(|error| exception!(format!("invalid object size output from cat-file {info_line}"), source = error))?;
 
     let mut bytes = vec![0; len];
     stdout.read_exact(&mut bytes).await?;
@@ -468,7 +466,7 @@ async fn load_commit_object<R: AsyncBufRead + Unpin>(
     stdout: &mut R,
     info_line: &mut String,
     newline: &mut [u8; 1],
-) -> Result<Option<LoadedCommitObject>> {
+) -> Result<Option<LoadedCommitObject>, Exception> {
     match object {
         Some(object) if object.kind == CommitDiffObjectKind::Gitlink => Ok(Some(LoadedCommitObject {
             content: format!("Subproject commit {}\n", object.oid).into_bytes(),
@@ -479,15 +477,19 @@ async fn load_commit_object<R: AsyncBufRead + Unpin>(
     }
 }
 
-async fn read_shallow_file(shallow_file_path: &Path) -> Result<Option<String>> {
+async fn read_shallow_file(shallow_file_path: &Path) -> Result<Option<String>, Exception> {
     match async_macos::fs::read_to_string(shallow_file_path).await {
         Ok(contents) => Ok(Some(contents)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).context("reading shallow file"),
+        Err(error) => Err(error).map_err(|error| exception!("reading shallow file", source = error)),
     }
 }
 
-async fn is_shallow_boundary_commit(git: &GitBinary, shallow_file_path: &Path, commit: &str) -> Result<bool> {
+async fn is_shallow_boundary_commit(
+    git: &GitBinary,
+    shallow_file_path: &Path,
+    commit: &str,
+) -> Result<bool, Exception> {
     let Some(shallow_contents) = read_shallow_file(shallow_file_path).await? else {
         return Ok(false);
     };
@@ -495,7 +497,7 @@ async fn is_shallow_boundary_commit(git: &GitBinary, shallow_file_path: &Path, c
     let oid = git
         .run(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])
         .await
-        .context("resolving commit for shallow boundary check")?;
+        .map_err(|error| exception!("resolving commit for shallow boundary check", source = error))?;
     Ok(shallow_contents.lines().any(|line| line.trim() == oid.trim()))
 }
 
@@ -629,7 +631,7 @@ pub const fn delete_branch_flag(is_remote_tracking_ref: bool, force: bool) -> &'
 }
 
 pub trait GitRepository: Send + Sync {
-    fn load_blob_content(&self, oid: Oid) -> BoxFuture<'_, Result<Vec<u8>>>;
+    fn load_blob_content(&self, oid: Oid) -> BoxFuture<'_, Result<Vec<u8>, Exception>>;
 
     fn set_index_text(
         &self,
@@ -637,70 +639,83 @@ pub trait GitRepository: Send + Sync {
         content: Option<Vec<u8>>,
         env: Arc<FxHashMap<String, String>>,
         is_executable: bool,
-    ) -> BoxFuture<'_, Result<()>>;
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
     /// Returns the URL of all remotes.
     fn remote_urls(&self) -> BoxFuture<'_, FxHashMap<String, String>>;
 
     /// Resolve a list of refs to SHAs.
-    fn revparse_batch(&self, revs: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<String>>>>;
+    fn revparse_batch(&self, revs: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<String>>, Exception>>;
 
-    fn load_revisions(&self, revisions: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<Vec<u8>>>>>;
+    fn load_revisions(&self, revisions: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<Vec<u8>>>, Exception>>;
 
     fn merge_message(&self) -> BoxFuture<'_, Option<String>>;
 
-    fn status(&self, path_prefixes: &[RepoPath]) -> Task<Result<GitStatus>>;
-    fn diff_tree(&self, request: DiffTreeType) -> BoxFuture<'_, Result<TreeDiff>>;
+    fn status(&self, path_prefixes: &[RepoPath]) -> Task<Result<GitStatus, Exception>>;
+    fn diff_tree(&self, request: DiffTreeType) -> BoxFuture<'_, Result<TreeDiff, Exception>>;
 
-    fn stash_entries(&self) -> BoxFuture<'static, Result<GitStash>>;
+    fn stash_entries(&self) -> BoxFuture<'static, Result<GitStash, Exception>>;
 
-    fn check_access(&self) -> BoxFuture<'_, Result<GitAccess>> {
+    fn check_access(&self) -> BoxFuture<'_, Result<GitAccess, Exception>> {
         async move { Ok(GitAccess::Yes) }.boxed()
     }
 
-    fn branches(&self) -> BoxFuture<'_, Result<BranchesScanResult>>;
+    fn branches(&self) -> BoxFuture<'_, Result<BranchesScanResult, Exception>>;
 
-    fn change_branch(&self, name: String) -> BoxFuture<'_, Result<()>>;
-    fn create_branch(&self, name: String, base_branch: Option<String>) -> BoxFuture<'_, Result<()>>;
-    fn rename_branch(&self, branch: String, new_name: String) -> BoxFuture<'_, Result<()>>;
+    fn change_branch(&self, name: String) -> BoxFuture<'_, Result<(), Exception>>;
+    fn create_branch(&self, name: String, base_branch: Option<String>) -> BoxFuture<'_, Result<(), Exception>>;
+    fn rename_branch(&self, branch: String, new_name: String) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn delete_branch(&self, is_remote: bool, name: String, force: bool) -> BoxFuture<'_, Result<()>>;
+    fn delete_branch(&self, is_remote: bool, name: String, force: bool) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn worktrees(&self) -> BoxFuture<'_, Result<Vec<Worktree>>>;
+    fn worktrees(&self) -> BoxFuture<'_, Result<Vec<Worktree>, Exception>>;
 
-    fn create_worktree(&self, target: CreateWorktreeTarget, path: PathBuf) -> BoxFuture<'_, Result<()>>;
+    fn create_worktree(&self, target: CreateWorktreeTarget, path: PathBuf) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn remove_worktree(&self, path: PathBuf, force: bool) -> BoxFuture<'_, Result<()>>;
+    fn remove_worktree(&self, path: PathBuf, force: bool) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn reset(&self, commit: String, mode: ResetMode, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
+    fn reset(
+        &self,
+        commit: String,
+        mode: ResetMode,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
     fn checkout_files(
         &self,
         commit: String,
         paths: Vec<RepoPath>,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<()>>;
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn show(&self, commit: String) -> BoxFuture<'_, Result<CommitDetails>>;
+    fn show(&self, commit: String) -> BoxFuture<'_, Result<CommitDetails, Exception>>;
 
     fn load_commit(
         &self,
         commit: String,
         ignore_shallow_boundary: bool,
         cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<CommitDiff>>;
-    fn blame(&self, path: RepoPath, content: Rope, line_ending: LineEnding) -> BoxFuture<'_, Result<Blame>>;
+    ) -> BoxFuture<'_, Result<CommitDiff, Exception>>;
+    fn blame(&self, path: RepoPath, content: Rope, line_ending: LineEnding) -> BoxFuture<'_, Result<Blame, Exception>>;
 
-    fn blame_at_revision(&self, path: RepoPath, revision: Oid) -> BoxFuture<'_, Result<Blame>>;
+    fn blame_at_revision(&self, path: RepoPath, revision: Oid) -> BoxFuture<'_, Result<Blame, Exception>>;
 
     /// Returns the absolute path to the repository. For worktrees, this will be the path to the
     /// worktree's gitdir within the main repository (typically `.git/worktrees/<name>`).
     fn path(&self) -> PathBuf;
 
     /// Paths deleted from the worktree are removed from the index.
-    fn stage_paths(&self, paths: Vec<RepoPath>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
+    fn stage_paths(
+        &self,
+        paths: Vec<RepoPath>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>>;
     /// Staged paths absent from HEAD are removed from the index.
-    fn unstage_paths(&self, paths: Vec<RepoPath>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
+    fn unstage_paths(
+        &self,
+        paths: Vec<RepoPath>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
     fn commit(
         &self,
@@ -708,20 +723,32 @@ pub trait GitRepository: Send + Sync {
         name_and_email: Option<(SharedString, SharedString)>,
         options: CommitOptions,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<()>>;
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
     fn stash_paths(
         &self,
         paths: Vec<RepoPath>,
         message: Option<String>,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<()>>;
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn stash_pop(&self, index: Option<usize>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
+    fn stash_pop(
+        &self,
+        index: Option<usize>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn stash_apply(&self, index: Option<usize>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
+    fn stash_apply(
+        &self,
+        index: Option<usize>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn stash_drop(&self, index: Option<usize>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>>;
+    fn stash_drop(
+        &self,
+        index: Option<usize>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
     fn push(
         &self,
@@ -734,7 +761,7 @@ pub trait GitRepository: Send + Sync {
         // This method takes an AsyncApp to ensure it's invoked on the main thread,
         // otherwise git-credentials-manager won't work.
         cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>>;
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>>;
 
     fn pull(
         &self,
@@ -744,13 +771,13 @@ pub trait GitRepository: Send + Sync {
         // This method takes an AsyncApp to ensure it's invoked on the main thread,
         // otherwise git-credentials-manager won't work.
         cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>>;
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>>;
 
     fn rebase(
         &self,
         action: RebaseAction,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>>;
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>>;
 
     fn fetch(
         &self,
@@ -759,25 +786,25 @@ pub trait GitRepository: Send + Sync {
         // This method takes an AsyncApp to ensure it's invoked on the main thread,
         // otherwise git-credentials-manager won't work.
         cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>>;
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>>;
 
-    fn get_push_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>>>;
+    fn get_push_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>, Exception>>;
 
-    fn get_branch_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>>>;
+    fn get_branch_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>, Exception>>;
 
-    fn get_all_remotes(&self) -> BoxFuture<'_, Result<Vec<Remote>>>;
+    fn get_all_remotes(&self) -> BoxFuture<'_, Result<Vec<Remote>, Exception>>;
 
-    fn create_remote(&self, name: String, url: String) -> BoxFuture<'_, Result<()>>;
+    fn create_remote(&self, name: String, url: String) -> BoxFuture<'_, Result<(), Exception>>;
 
     /// returns a list of remote branches that contain HEAD.
-    fn check_for_pushed_commit(&self) -> BoxFuture<'_, Result<Vec<SharedString>>>;
+    fn check_for_pushed_commit(&self) -> BoxFuture<'_, Result<Vec<SharedString>, Exception>>;
 
     /// Line stats of the working tree against HEAD.
-    fn diff_stat(&self, path_prefixes: &[RepoPath]) -> BoxFuture<'static, Result<GitDiffStat>>;
+    fn diff_stat(&self, path_prefixes: &[RepoPath]) -> BoxFuture<'static, Result<GitDiffStat, Exception>>;
 
-    fn load_commit_template(&self) -> BoxFuture<'_, Result<Option<GitCommitTemplate>>>;
+    fn load_commit_template(&self) -> BoxFuture<'_, Result<Option<GitCommitTemplate>, Exception>>;
 
-    fn default_branch(&self, include_remote_name: bool) -> BoxFuture<'_, Result<Option<SharedString>>>;
+    fn default_branch(&self, include_remote_name: bool) -> BoxFuture<'_, Result<Option<SharedString>, Exception>>;
 
     /// Runs `git rev-list --parents` to get the commit graph structure.
     /// Returns commit SHAs and their parent SHAs for building the graph visualization.
@@ -786,20 +813,20 @@ pub trait GitRepository: Send + Sync {
         log_source: LogSource,
         log_order: LogOrder,
         request_tx: Sender<Vec<Arc<InitialGraphCommitData>>>,
-    ) -> BoxFuture<'_, Result<()>>;
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
     fn search_commits(
         &self,
         log_source: LogSource,
         search_args: SearchCommitArgs,
         request_tx: Sender<Oid>,
-    ) -> BoxFuture<'_, Result<()>>;
+    ) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn commit_data_reader(&self) -> Result<CommitDataReader>;
+    fn commit_data_reader(&self) -> Result<CommitDataReader, Exception>;
 
-    fn create_ref(&self, ref_name: String, commit: String) -> BoxFuture<'_, Result<()>>;
+    fn create_ref(&self, ref_name: String, commit: String) -> BoxFuture<'_, Result<(), Exception>>;
 
-    fn delete_ref(&self, ref_name: String) -> BoxFuture<'_, Result<()>>;
+    fn delete_ref(&self, ref_name: String) -> BoxFuture<'_, Result<(), Exception>>;
 }
 
 /// The flags of a `git push`. `tags` also pushes every local tag the remote
@@ -843,18 +870,25 @@ impl RefEdit {
 }
 
 impl RealGitRepository {
-    pub fn new(dotgit_path: &Path, git_binary_path: Option<PathBuf>, executor: BackgroundExecutor) -> Result<Self> {
-        let git_binary_path = git_binary_path.context("git not found on $PATH")?;
+    pub fn new(
+        dotgit_path: &Path,
+        git_binary_path: Option<PathBuf>,
+        executor: BackgroundExecutor,
+    ) -> Result<Self, Exception> {
+        let git_binary_path = git_binary_path.ok_or_else(|| exception!("git not found on $PATH"))?;
         log::info!("opening git repository at {dotgit_path:?} using git binary {git_binary_path:?}");
-        let dotgit_parent = dotgit_path.parent().context(".git has no parent")?;
+        let dotgit_parent = dotgit_path.parent().ok_or_else(|| exception!(".git has no parent"))?;
         let has_working_directory = dotgit_path.is_file() || dotgit_path.file_name() == Some(OsStr::new(".git"));
         let working_directory =
             if has_working_directory { Some(normalize_git_metadata_path(dotgit_parent)?) } else { None };
 
         let git_dir = if dotgit_path.is_file() {
-            let content = fs::read_to_string(dotgit_path).context("reading .git worktree file")?;
-            let path_str =
-                content.strip_prefix("gitdir: ").context("expected .git file to start with 'gitdir: '")?.trim();
+            let content = fs::read_to_string(dotgit_path)
+                .map_err(|error| exception!("reading .git worktree file", source = error))?;
+            let path_str = content
+                .strip_prefix("gitdir: ")
+                .ok_or_else(|| exception!("expected .git file to start with 'gitdir: '"))?
+                .trim();
             let resolved = PathBuf::from(path_str);
             let resolved = if resolved.is_absolute() { resolved } else { dotgit_parent.join(resolved) };
             normalize_git_metadata_path(&resolved)?
@@ -865,7 +899,8 @@ impl RealGitRepository {
         let common_dir = {
             let commondir_file = git_dir.join("commondir");
             if commondir_file.is_file() {
-                let content = fs::read_to_string(&commondir_file).context("reading commondir file")?;
+                let content = fs::read_to_string(&commondir_file)
+                    .map_err(|error| exception!("reading commondir file", source = error))?;
                 let path_str = content.trim();
                 let resolved = PathBuf::from(path_str);
                 let resolved = if resolved.is_absolute() { resolved } else { git_dir.join(resolved) };
@@ -878,15 +913,15 @@ impl RealGitRepository {
         Ok(Self { git_dir, common_dir, working_directory, git_binary_path, executor })
     }
 
-    fn working_directory(&self) -> Result<PathBuf> {
-        self.working_directory.clone().context("bare repositories do not have a working directory")
+    fn working_directory(&self) -> Result<PathBuf, Exception> {
+        self.working_directory.clone().ok_or_else(|| exception!("bare repositories do not have a working directory"))
     }
 
     fn command_directory(&self) -> PathBuf {
         self.working_directory.clone().unwrap_or_else(|| self.git_dir.clone())
     }
 
-    fn git_binary_in_worktree(&self) -> Result<GitBinary> {
+    fn git_binary_in_worktree(&self) -> Result<GitBinary, Exception> {
         Ok(GitBinary::new(self.git_binary_path.clone(), self.working_directory()?))
     }
 
@@ -894,7 +929,7 @@ impl RealGitRepository {
         GitBinary::new(self.git_binary_path.clone(), self.command_directory())
     }
 
-    fn edit_ref(&self, edit: RefEdit) -> BoxFuture<'_, Result<()>> {
+    fn edit_ref(&self, edit: RefEdit) -> BoxFuture<'_, Result<(), Exception>> {
         let git_binary = self.git_binary();
         self.executor
             .spawn(async move {
@@ -930,7 +965,7 @@ impl GitRepository for RealGitRepository {
         self.git_dir.clone()
     }
 
-    fn show(&self, commit: String) -> BoxFuture<'_, Result<CommitDetails>> {
+    fn show(&self, commit: String) -> BoxFuture<'_, Result<CommitDetails, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -949,7 +984,7 @@ impl GitRepository for RealGitRepository {
                 let output = std::str::from_utf8(&output.stdout)?;
                 let fields = output.split('\0').collect::<Vec<_>>();
                 if fields.len() != 6 {
-                    bail!("unexpected git-show output for {commit:?}: {output:?}")
+                    return Err(exception!(format!("unexpected git-show output for {commit:?}: {output:?}")));
                 }
                 let sha = fields[0].to_owned().into();
                 let message = fields[1].to_owned().into();
@@ -966,7 +1001,7 @@ impl GitRepository for RealGitRepository {
         commit: String,
         ignore_shallow_boundary: bool,
         cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<CommitDiff>> {
+    ) -> BoxFuture<'_, Result<CommitDiff, Exception>> {
         let git = self.git_binary();
         let shallow_file_path = self.common_dir.join("shallow");
         cx.background_spawn(async move {
@@ -983,12 +1018,10 @@ impl GitRepository for RealGitRepository {
                 .stderr(Stdio::piped())
                 .output()
                 .await
-                .context("starting git show process")?;
-            anyhow::ensure!(
-                show_output.status.success(),
-                "git show failed: {}",
-                String::from_utf8_lossy(&show_output.stderr)
-            );
+                .map_err(|error| exception!("starting git show process", source = error))?;
+            if !(show_output.status.success()) {
+                return Err(exception!(format!("git show failed: {}", String::from_utf8_lossy(&show_output.stderr))));
+            }
 
             let show_stdout = String::from_utf8_lossy(&show_output.stdout);
             let changes = parse_git_diff_raw(&show_stdout);
@@ -999,11 +1032,12 @@ impl GitRepository for RealGitRepository {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
-                .context("starting git cat-file process")?;
+                .map_err(|error| exception!("starting git cat-file process", source = error))?;
 
             let mut files = Vec::<CommitFile>::new();
-            let stdin = cat_file_process.stdin.take().context("git cat-file process has no stdin")?;
-            let stdout = cat_file_process.stdout.take().context("git cat-file process has no stdout")?;
+            let stdin = cat_file_process.stdin.take().ok_or_else(|| exception!("git cat-file process has no stdin"))?;
+            let stdout =
+                cat_file_process.stdout.take().ok_or_else(|| exception!("git cat-file process has no stdout"))?;
             let mut stdin = BufWriter::with_capacity(512, stdin);
             let mut stdout = BufReader::new(stdout);
             let mut info_line = String::new();
@@ -1049,7 +1083,12 @@ impl GitRepository for RealGitRepository {
         .boxed()
     }
 
-    fn reset(&self, commit: String, mode: ResetMode, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>> {
+    fn reset(
+        &self,
+        commit: String,
+        mode: ResetMode,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         async move {
             let git = git?;
@@ -1059,7 +1098,9 @@ impl GitRepository for RealGitRepository {
             };
 
             let output = git.build_command(&["reset", mode_flag, &commit]).envs(env.iter()).output().await?;
-            anyhow::ensure!(output.status.success(), "Failed to reset:\n{}", String::from_utf8_lossy(&output.stderr));
+            if !(output.status.success()) {
+                return Err(exception!(format!("Failed to reset:\n{}", String::from_utf8_lossy(&output.stderr))));
+            }
             Ok(())
         }
         .boxed()
@@ -1070,7 +1111,7 @@ impl GitRepository for RealGitRepository {
         commit: String,
         paths: Vec<RepoPath>,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<()>> {
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         async move {
             let git = git?;
@@ -1084,37 +1125,33 @@ impl GitRepository for RealGitRepository {
                 .args(paths.iter().map(|path| path.as_unix_str()))
                 .output()
                 .await?;
-            anyhow::ensure!(
-                output.status.success(),
-                "Failed to checkout files:\n{}",
-                String::from_utf8_lossy(&output.stderr),
-            );
+            if !(output.status.success()) {
+                return Err(exception!(format!(
+                    "Failed to checkout files:\n{}",
+                    String::from_utf8_lossy(&output.stderr)
+                )));
+            }
             Ok(())
         }
         .boxed()
     }
 
-    fn load_blob_content(&self, oid: Oid) -> BoxFuture<'_, Result<Vec<u8>>> {
+    fn load_blob_content(&self, oid: Oid) -> BoxFuture<'_, Result<Vec<u8>, Exception>> {
         let git_binary = self.git_binary();
         let oid_str = oid.to_string();
         self.executor
             .spawn(async move {
                 let mut command = git_binary.build_command(&["cat-file", "blob", &oid_str]);
                 let output = command.output().await?;
-                anyhow::ensure!(
-                    output.status.success(),
-                    GitBinaryCommandError {
-                        stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-                        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-                        status: output.status,
-                    }
-                );
+                if !output.status.success() {
+                    return Err(command_error(&output));
+                }
                 Ok(output.stdout)
             })
             .boxed()
     }
 
-    fn load_commit_template(&self) -> BoxFuture<'_, Result<Option<GitCommitTemplate>>> {
+    fn load_commit_template(&self) -> BoxFuture<'_, Result<Option<GitCommitTemplate>, Exception>> {
         let working_directory = self.working_directory();
         let git_binary = self.git_binary_in_worktree();
 
@@ -1122,11 +1159,10 @@ impl GitRepository for RealGitRepository {
             .spawn(async move {
                 let working_directory = working_directory?;
                 let git_binary = git_binary?;
-                let output = git_binary
-                    .build_command(&["config", "--get", "commit.template"])
-                    .output()
-                    .await
-                    .context("failed to run git config --get commit.template")?;
+                let output =
+                    git_binary.build_command(&["config", "--get", "commit.template"]).output().await.map_err(
+                        |error| exception!("failed to run git config --get commit.template", source = error),
+                    )?;
 
                 let raw_path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
                 if !output.status.success() || raw_path.is_empty() {
@@ -1166,7 +1202,7 @@ impl GitRepository for RealGitRepository {
         content: Option<Vec<u8>>,
         env: Arc<FxHashMap<String, String>>,
         is_executable: bool,
-    ) -> BoxFuture<'_, Result<()>> {
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -1180,19 +1216,14 @@ impl GitRepository for RealGitRepository {
                         .stdout(Stdio::piped())
                         .stderr(Stdio::piped())
                         .spawn()?;
-                    let mut stdin = child.stdin.take().context("hash-object has no stdin")?;
+                    let mut stdin = child.stdin.take().ok_or_else(|| exception!("hash-object has no stdin"))?;
                     stdin.write_all(&content).await?;
                     stdin.flush().await?;
                     drop(stdin);
                     let output = child.output().await?;
-                    anyhow::ensure!(
-                        output.status.success(),
-                        GitBinaryCommandError {
-                            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-                            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-                            status: output.status,
-                        }
-                    );
+                    if !output.status.success() {
+                        return Err(command_error(&output));
+                    }
                     let sha = str::from_utf8(&output.stdout)?.trim();
 
                     log::debug!("indexing SHA: {sha}, path {path:?}");
@@ -1204,11 +1235,12 @@ impl GitRepository for RealGitRepository {
                         .output()
                         .await?;
 
-                    anyhow::ensure!(
-                        output.status.success(),
-                        "Failed to stage:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
-                    );
+                    if !(output.status.success()) {
+                        return Err(exception!(format!(
+                            "Failed to stage:\n{}",
+                            String::from_utf8_lossy(&output.stderr)
+                        )));
+                    }
                 } else {
                     log::debug!("removing path {path:?} from the index");
                     let output = git
@@ -1217,11 +1249,12 @@ impl GitRepository for RealGitRepository {
                         .arg(path.as_unix_str())
                         .output()
                         .await?;
-                    anyhow::ensure!(
-                        output.status.success(),
-                        "Failed to unstage:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
-                    );
+                    if !(output.status.success()) {
+                        return Err(exception!(format!(
+                            "Failed to unstage:\n{}",
+                            String::from_utf8_lossy(&output.stderr)
+                        )));
+                    }
                 }
 
                 Ok(())
@@ -1242,7 +1275,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn revparse_batch(&self, revs: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<String>>>> {
+    fn revparse_batch(&self, revs: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<String>>, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -1253,7 +1286,7 @@ impl GitRepository for RealGitRepository {
                     .stderr(Stdio::piped())
                     .spawn()?;
 
-                let stdin = process.stdin.take().context("no stdin for git cat-file subprocess")?;
+                let stdin = process.stdin.take().ok_or_else(|| exception!("no stdin for git cat-file subprocess"))?;
                 let mut stdin = BufWriter::new(stdin);
                 for rev in &revs {
                     stdin.write_all(rev.as_bytes()).await?;
@@ -1271,7 +1304,7 @@ impl GitRepository for RealGitRepository {
 
                 if shas.len() != revs.len() {
                     // In an octopus merge, git cat-file still only outputs the first sha from MERGE_HEAD.
-                    bail!("unexpected number of shas")
+                    return Err(exception!("unexpected number of shas"));
                 }
 
                 Ok(shas)
@@ -1279,7 +1312,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn load_revisions(&self, revisions: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<Vec<u8>>>>> {
+    fn load_revisions(&self, revisions: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<Vec<u8>>>, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -1287,9 +1320,9 @@ impl GitRepository for RealGitRepository {
                     return Ok(Vec::new());
                 }
                 if let Some(revision) = revisions.iter().find(|revision| revision.contains('\n')) {
-                    anyhow::bail!(
+                    return Err(exception!(format!(
                         "revision spec {revision:?} contains a newline and cannot be passed to git cat-file --batch"
-                    );
+                    )));
                 }
 
                 // `git` blocks once an unread stderr pipe fills, for example with one ambiguity
@@ -1302,8 +1335,8 @@ impl GitRepository for RealGitRepository {
                     .kill_on_drop(true)
                     .spawn()?;
 
-                let mut stdin = BufWriter::new(process.stdin.take().context("no stdin")?);
-                let mut stdout = BufReader::new(process.stdout.take().context("no stdout")?);
+                let mut stdin = BufWriter::new(process.stdin.take().ok_or_else(|| exception!("no stdin"))?);
+                let mut stdout = BufReader::new(process.stdout.take().ok_or_else(|| exception!("no stdout"))?);
                 let mut newline = [0_u8; 1];
 
                 let mut header_bytes = Vec::new();
@@ -1323,8 +1356,9 @@ impl GitRepository for RealGitRepository {
                             results.push(None);
                         }
                         [_, object_type, size_str] => {
-                            let size: usize =
-                                size_str.parse().with_context(|| format!("invalid object size: {size_str}"))?;
+                            let size: usize = size_str.parse().map_err(|error| {
+                                exception!(format!("invalid object size: {size_str}"), source = error)
+                            })?;
 
                             let mut content = vec![0_u8; size];
                             stdout.read_exact(&mut content).await?;
@@ -1336,7 +1370,7 @@ impl GitRepository for RealGitRepository {
                                 results.push(None);
                             }
                         }
-                        _ => bail!("invalid cat-file header: {header_line}"),
+                        _ => return Err(exception!(format!("invalid cat-file header: {header_line}"))),
                     }
                 }
 
@@ -1352,7 +1386,7 @@ impl GitRepository for RealGitRepository {
         self.executor.spawn(async move { path.is_file().then(|| fs::read_to_string(&path).ok()).flatten() }).boxed()
     }
 
-    fn status(&self, path_prefixes: &[RepoPath]) -> Task<Result<GitStatus>> {
+    fn status(&self, path_prefixes: &[RepoPath]) -> Task<Result<GitStatus, Exception>> {
         let git = self.git_binary_in_worktree();
         let args = git_status_args(path_prefixes);
         log::debug!("Checking for git status in {path_prefixes:?}");
@@ -1364,12 +1398,12 @@ impl GitRepository for RealGitRepository {
                 stdout.parse()
             } else {
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                anyhow::bail!("git status failed: {stderr}");
+                Err(exception!(format!("git status failed: {stderr}")))
             }
         })
     }
 
-    fn check_access(&self) -> BoxFuture<'_, Result<GitAccess>> {
+    fn check_access(&self) -> BoxFuture<'_, Result<GitAccess, Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1377,16 +1411,12 @@ impl GitRepository for RealGitRepository {
                 if output.status.success() {
                     return Ok(GitAccess::Yes);
                 }
-                access_from_failed_rev_parse(GitBinaryCommandError {
-                    stdout: String::from_utf8_lossy(&output.stdout).to_string(),
-                    stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-                    status: output.status,
-                })
+                access_from_failed_rev_parse(&output)
             })
             .boxed()
     }
 
-    fn diff_tree(&self, request: DiffTreeType) -> BoxFuture<'_, Result<TreeDiff>> {
+    fn diff_tree(&self, request: DiffTreeType) -> BoxFuture<'_, Result<TreeDiff, Exception>> {
         let git = self.git_binary_in_worktree();
         let working_directory = self.working_directory.clone();
         let merge_base_ref = match &request {
@@ -1426,7 +1456,7 @@ impl GitRepository for RealGitRepository {
                 let output = git.build_command(&args).output().await?;
                 if !output.status.success() {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    anyhow::bail!("git diff-tree failed: {stderr}");
+                    return Err(exception!(format!("git diff-tree failed: {stderr}")));
                 }
 
                 let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1444,7 +1474,7 @@ impl GitRepository for RealGitRepository {
                 let status_output = git.build_command(&git_status_args(&[])).output().await?;
                 if !status_output.status.success() {
                     let stderr = String::from_utf8_lossy(&status_output.stderr);
-                    anyhow::bail!("git status failed: {stderr}");
+                    return Err(exception!(format!("git status failed: {stderr}")));
                 }
                 let status = String::from_utf8_lossy(&status_output.stdout).parse::<GitStatus>()?;
                 // Deleted per the diff but recreated on disk: `git diff` compares them against
@@ -1475,7 +1505,7 @@ impl GitRepository for RealGitRepository {
                     git.build_command(&["merge-base", merge_base_ref.as_ref(), "HEAD"]).output().await?;
                 if !merge_base_output.status.success() {
                     let stderr = String::from_utf8_lossy(&merge_base_output.stderr);
-                    anyhow::bail!("git merge-base failed: {stderr}");
+                    return Err(exception!(format!("git merge-base failed: {stderr}")));
                 }
                 let merge_base = String::from_utf8_lossy(&merge_base_output.stdout);
                 let merge_base = merge_base.trim();
@@ -1499,10 +1529,8 @@ impl GitRepository for RealGitRepository {
                     let current_mode = if metadata.file_type().is_symlink() {
                         "120000"
                     } else {
-                        {
-                            use std::os::unix::fs::PermissionsExt as _;
-                            if metadata.permissions().mode() & 0o111 == 0 { "100644" } else { "100755" }
-                        }
+                        use std::os::unix::fs::PermissionsExt as _;
+                        if metadata.permissions().mode() & 0o111 == 0 { "100644" } else { "100755" }
                     };
                     if current_mode != base_mode {
                         tree_diff.entries.insert(path.clone(), TreeDiffStatus::Modified { old });
@@ -1516,7 +1544,7 @@ impl GitRepository for RealGitRepository {
                             .stdin(Stdio::piped())
                             .stdout(Stdio::piped())
                             .spawn()?;
-                        let mut stdin = child.stdin.take().context("hash-object has no stdin")?;
+                        let mut stdin = child.stdin.take().ok_or_else(|| exception!("hash-object has no stdin"))?;
                         stdin.write_all(target.as_os_str().as_encoded_bytes()).await?;
                         stdin.flush().await?;
                         drop(stdin);
@@ -1546,7 +1574,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn stash_entries(&self) -> BoxFuture<'static, Result<GitStash>> {
+    fn stash_entries(&self) -> BoxFuture<'static, Result<GitStash, Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1560,13 +1588,13 @@ impl GitRepository for RealGitRepository {
                     stdout.parse()
                 } else {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    anyhow::bail!("git stash list failed: {stderr}");
+                    Err(exception!(format!("git stash list failed: {stderr}")))
                 }
             })
             .boxed()
     }
 
-    fn branches(&self) -> BoxFuture<'_, Result<BranchesScanResult>> {
+    fn branches(&self) -> BoxFuture<'_, Result<BranchesScanResult, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -1589,7 +1617,7 @@ impl GitRepository for RealGitRepository {
                     None
                 } else {
                     let error = format_branch_scan_error(&output);
-                    log::warn!("failed to get git branches with commit metadata: {error}");
+                    log::warn!("failed to get git branches with commit metadata: {error:#}");
                     Some(error.into())
                 };
 
@@ -1619,7 +1647,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn worktrees(&self) -> BoxFuture<'_, Result<Vec<Worktree>>> {
+    fn worktrees(&self) -> BoxFuture<'_, Result<Vec<Worktree>, Exception>> {
         let git = self.git_binary();
         let main_worktree_path = original_repo_path_from_common_dir(&self.common_dir);
         self.executor
@@ -1630,13 +1658,13 @@ impl GitRepository for RealGitRepository {
                     Ok(parse_worktrees_from_str(&stdout, main_worktree_path.as_deref()))
                 } else {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    anyhow::bail!("git worktree list failed: {stderr}");
+                    Err(exception!(format!("git worktree list failed: {stderr}")))
                 }
             })
             .boxed()
     }
 
-    fn create_worktree(&self, target: CreateWorktreeTarget, path: PathBuf) -> BoxFuture<'_, Result<()>> {
+    fn create_worktree(&self, target: CreateWorktreeTarget, path: PathBuf) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary();
         let mut args = vec![OsString::from("worktree"), OsString::from("add")];
 
@@ -1669,13 +1697,13 @@ impl GitRepository for RealGitRepository {
                     Ok(())
                 } else {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    anyhow::bail!("git worktree add failed: {stderr}");
+                    Err(exception!(format!("git worktree add failed: {stderr}")))
                 }
             })
             .boxed()
     }
 
-    fn remove_worktree(&self, path: PathBuf, force: bool) -> BoxFuture<'_, Result<()>> {
+    fn remove_worktree(&self, path: PathBuf, force: bool) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary();
 
         self.executor
@@ -1687,12 +1715,12 @@ impl GitRepository for RealGitRepository {
                 args.push("--".into());
                 args.push(path.as_os_str().into());
                 git.run(&args).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })
             .boxed()
     }
 
-    fn change_branch(&self, name: String) -> BoxFuture<'_, Result<()>> {
+    fn change_branch(&self, name: String) -> BoxFuture<'_, Result<(), Exception>> {
         let git_binary = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1700,7 +1728,7 @@ impl GitRepository for RealGitRepository {
                 let local_ref = format!("refs/heads/{name}");
                 if git_binary.run(&["show-ref", "--verify", "--quiet", &local_ref]).await.is_ok() {
                     git_binary.run(&["checkout", &name]).await?;
-                    return anyhow::Ok(());
+                    return Ok::<_, Exception>(());
                 }
 
                 let remote_ref = format!("refs/remotes/{name}");
@@ -1709,7 +1737,8 @@ impl GitRepository for RealGitRepository {
                         Ok(resolved) => resolved.strip_prefix("refs/remotes/").map(str::to_owned).unwrap_or(name),
                         Err(_) => name,
                     };
-                    let (_, branch_name) = name.split_once('/').context("Unexpected branch format")?;
+                    let (_, branch_name) =
+                        name.split_once('/').ok_or_else(|| exception!("Unexpected branch format"))?;
                     let local_branch_ref = format!("refs/heads/{branch_name}");
                     if git_binary.run(&["show-ref", "--verify", "--quiet", &local_branch_ref]).await.is_ok() {
                         git_binary.run(&["branch", "--set-upstream-to", &name, branch_name]).await?;
@@ -1718,15 +1747,15 @@ impl GitRepository for RealGitRepository {
                     }
 
                     git_binary.run(&["checkout", branch_name]).await?;
-                    return anyhow::Ok(());
+                    return Ok::<_, Exception>(());
                 }
 
-                anyhow::bail!("Branch '{name}' not found");
+                Err(exception!(format!("Branch '{name}' not found")))
             })
             .boxed()
     }
 
-    fn create_branch(&self, name: String, base_branch: Option<String>) -> BoxFuture<'_, Result<()>> {
+    fn create_branch(&self, name: String, base_branch: Option<String>) -> BoxFuture<'_, Result<(), Exception>> {
         let git_binary = self.git_binary_in_worktree();
 
         self.executor
@@ -1740,24 +1769,24 @@ impl GitRepository for RealGitRepository {
                 }
 
                 git_binary.run(&args).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })
             .boxed()
     }
 
-    fn rename_branch(&self, branch: String, new_name: String) -> BoxFuture<'_, Result<()>> {
+    fn rename_branch(&self, branch: String, new_name: String) -> BoxFuture<'_, Result<(), Exception>> {
         let git_binary = self.git_binary_in_worktree();
 
         self.executor
             .spawn(async move {
                 let git_binary = git_binary?;
                 git_binary.run(&["branch", "-m", &branch, &new_name]).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })
             .boxed()
     }
 
-    fn delete_branch(&self, is_remote: bool, name: String, force: bool) -> BoxFuture<'_, Result<()>> {
+    fn delete_branch(&self, is_remote: bool, name: String, force: bool) -> BoxFuture<'_, Result<(), Exception>> {
         let git_binary = self.git_binary_in_worktree();
 
         self.executor
@@ -1765,12 +1794,12 @@ impl GitRepository for RealGitRepository {
                 let git_binary = git_binary?;
                 let flag = delete_branch_flag(is_remote, force);
                 git_binary.run(&["branch", flag, &name]).await?;
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })
             .boxed()
     }
 
-    fn blame(&self, path: RepoPath, content: Rope, line_ending: LineEnding) -> BoxFuture<'_, Result<Blame>> {
+    fn blame(&self, path: RepoPath, content: Rope, line_ending: LineEnding) -> BoxFuture<'_, Result<Blame, Exception>> {
         let git = self.git_binary_in_worktree();
 
         self.executor
@@ -1781,7 +1810,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn blame_at_revision(&self, path: RepoPath, revision: Oid) -> BoxFuture<'_, Result<Blame>> {
+    fn blame_at_revision(&self, path: RepoPath, revision: Oid) -> BoxFuture<'_, Result<Blame, Exception>> {
         let git = self.git_binary_in_worktree();
 
         self.executor
@@ -1792,7 +1821,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn diff_stat(&self, path_prefixes: &[RepoPath]) -> BoxFuture<'static, Result<GitDiffStat>> {
+    fn diff_stat(&self, path_prefixes: &[RepoPath]) -> BoxFuture<'static, Result<GitDiffStat, Exception>> {
         let path_prefixes = path_prefixes.to_vec();
         let git_binary = self.git_binary_in_worktree();
 
@@ -1805,7 +1834,11 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn stage_paths(&self, paths: Vec<RepoPath>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>> {
+    fn stage_paths(
+        &self,
+        paths: Vec<RepoPath>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1817,18 +1850,23 @@ impl GitRepository for RealGitRepository {
                         .args(paths.iter().map(|p| p.as_unix_str()))
                         .output()
                         .await?;
-                    anyhow::ensure!(
-                        output.status.success(),
-                        "Failed to stage paths:\n{}",
-                        String::from_utf8_lossy(&output.stderr),
-                    );
+                    if !(output.status.success()) {
+                        return Err(exception!(format!(
+                            "Failed to stage paths:\n{}",
+                            String::from_utf8_lossy(&output.stderr)
+                        )));
+                    }
                 }
                 Ok(())
             })
             .boxed()
     }
 
-    fn unstage_paths(&self, paths: Vec<RepoPath>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>> {
+    fn unstage_paths(
+        &self,
+        paths: Vec<RepoPath>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
 
         self.executor
@@ -1842,11 +1880,12 @@ impl GitRepository for RealGitRepository {
                         .output()
                         .await?;
 
-                    anyhow::ensure!(
-                        output.status.success(),
-                        "Failed to unstage:\n{}",
-                        String::from_utf8_lossy(&output.stderr),
-                    );
+                    if !(output.status.success()) {
+                        return Err(exception!(format!(
+                            "Failed to unstage:\n{}",
+                            String::from_utf8_lossy(&output.stderr)
+                        )));
+                    }
                 }
                 Ok(())
             })
@@ -1858,7 +1897,7 @@ impl GitRepository for RealGitRepository {
         paths: Vec<RepoPath>,
         message: Option<String>,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<()>> {
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1875,17 +1914,19 @@ impl GitRepository for RealGitRepository {
                     .output()
                     .await?;
 
-                anyhow::ensure!(
-                    output.status.success(),
-                    "Failed to stash:\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
+                if !(output.status.success()) {
+                    return Err(exception!(format!("Failed to stash:\n{}", String::from_utf8_lossy(&output.stderr))));
+                }
                 Ok(())
             })
             .boxed()
     }
 
-    fn stash_pop(&self, index: Option<usize>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>> {
+    fn stash_pop(
+        &self,
+        index: Option<usize>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1896,17 +1937,22 @@ impl GitRepository for RealGitRepository {
                 }
                 let output = git.build_command(&args).envs(env.iter()).output().await?;
 
-                anyhow::ensure!(
-                    output.status.success(),
-                    "Failed to stash pop:\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
+                if !(output.status.success()) {
+                    return Err(exception!(format!(
+                        "Failed to stash pop:\n{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    )));
+                }
                 Ok(())
             })
             .boxed()
     }
 
-    fn stash_apply(&self, index: Option<usize>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>> {
+    fn stash_apply(
+        &self,
+        index: Option<usize>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1917,17 +1963,22 @@ impl GitRepository for RealGitRepository {
                 }
                 let output = git.build_command(&args).envs(env.iter()).output().await?;
 
-                anyhow::ensure!(
-                    output.status.success(),
-                    "Failed to apply stash:\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
+                if !(output.status.success()) {
+                    return Err(exception!(format!(
+                        "Failed to apply stash:\n{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    )));
+                }
                 Ok(())
             })
             .boxed()
     }
 
-    fn stash_drop(&self, index: Option<usize>, env: Arc<FxHashMap<String, String>>) -> BoxFuture<'_, Result<()>> {
+    fn stash_drop(
+        &self,
+        index: Option<usize>,
+        env: Arc<FxHashMap<String, String>>,
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -1938,11 +1989,12 @@ impl GitRepository for RealGitRepository {
                 }
                 let output = git.build_command(&args).envs(env.iter()).output().await?;
 
-                anyhow::ensure!(
-                    output.status.success(),
-                    "Failed to stash drop:\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
+                if !(output.status.success()) {
+                    return Err(exception!(format!(
+                        "Failed to stash drop:\n{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    )));
+                }
                 Ok(())
             })
             .boxed()
@@ -1954,7 +2006,7 @@ impl GitRepository for RealGitRepository {
         name_and_email: Option<(SharedString, SharedString)>,
         options: CommitOptions,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<()>> {
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary_in_worktree();
         async move {
             let git = git?;
@@ -1992,11 +2044,11 @@ impl GitRepository for RealGitRepository {
         .boxed()
     }
 
-    fn create_ref(&self, ref_name: String, commit: String) -> BoxFuture<'_, Result<()>> {
+    fn create_ref(&self, ref_name: String, commit: String) -> BoxFuture<'_, Result<(), Exception>> {
         self.edit_ref(RefEdit::Create { ref_name, commit })
     }
 
-    fn delete_ref(&self, ref_name: String) -> BoxFuture<'_, Result<()>> {
+    fn delete_ref(&self, ref_name: String) -> BoxFuture<'_, Result<(), Exception>> {
         self.edit_ref(RefEdit::Delete { ref_name })
     }
 
@@ -2009,7 +2061,7 @@ impl GitRepository for RealGitRepository {
         tags: bool,
         env: Arc<FxHashMap<String, String>>,
         _cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>> {
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>> {
         let working_directory = self.command_directory();
         let git_binary_path = self.git_binary_path.clone();
         async move {
@@ -2035,7 +2087,7 @@ impl GitRepository for RealGitRepository {
         remote_name: String,
         env: Arc<FxHashMap<String, String>>,
         _cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>> {
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>> {
         let working_directory = self.command_directory();
         let git_binary_path = self.git_binary_path.clone();
         async move {
@@ -2053,7 +2105,7 @@ impl GitRepository for RealGitRepository {
         &self,
         action: RebaseAction,
         env: Arc<FxHashMap<String, String>>,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>> {
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>> {
         let working_directory = self.command_directory();
         let git_binary_path = self.git_binary_path.clone();
         async move {
@@ -2072,7 +2124,7 @@ impl GitRepository for RealGitRepository {
         fetch_options: FetchOptions,
         env: Arc<FxHashMap<String, String>>,
         _cx: AsyncApp,
-    ) -> BoxFuture<'_, Result<RemoteCommandOutput>> {
+    ) -> BoxFuture<'_, Result<RemoteCommandOutput, Exception>> {
         let working_directory = self.command_directory();
         let remote_name = format!("{fetch_options}");
         let git_binary_path = self.git_binary_path.clone();
@@ -2086,7 +2138,7 @@ impl GitRepository for RealGitRepository {
         .boxed()
     }
 
-    fn get_push_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>>> {
+    fn get_push_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -2108,7 +2160,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn get_branch_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>>> {
+    fn get_branch_remote(&self, branch: String) -> BoxFuture<'_, Result<Option<Remote>, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -2124,17 +2176,18 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn get_all_remotes(&self) -> BoxFuture<'_, Result<Vec<Remote>>> {
+    fn get_all_remotes(&self) -> BoxFuture<'_, Result<Vec<Remote>, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
                 let output = git.build_command(&["remote", "-v"]).output().await?;
 
-                anyhow::ensure!(
-                    output.status.success(),
-                    "Failed to get all remotes:\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
+                if !(output.status.success()) {
+                    return Err(exception!(format!(
+                        "Failed to get all remotes:\n{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    )));
+                }
                 let remote_names: HashSet<Remote> = String::from_utf8_lossy(&output.stdout)
                     .lines()
                     .filter(|line| !line.is_empty())
@@ -2151,7 +2204,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn create_remote(&self, name: String, url: String) -> BoxFuture<'_, Result<()>> {
+    fn create_remote(&self, name: String, url: String) -> BoxFuture<'_, Result<(), Exception>> {
         let git_binary = self.git_binary();
         self.executor
             .spawn(async move {
@@ -2161,7 +2214,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn check_for_pushed_commit(&self) -> BoxFuture<'_, Result<Vec<SharedString>>> {
+    fn check_for_pushed_commit(&self) -> BoxFuture<'_, Result<Vec<SharedString>, Exception>> {
         let git = self.git_binary_in_worktree();
         self.executor
             .spawn(async move {
@@ -2183,7 +2236,7 @@ impl GitRepository for RealGitRepository {
             .boxed()
     }
 
-    fn default_branch(&self, include_remote_name: bool) -> BoxFuture<'_, Result<Option<SharedString>>> {
+    fn default_branch(&self, include_remote_name: bool) -> BoxFuture<'_, Result<Option<SharedString>, Exception>> {
         let git = self.git_binary();
         self.executor
             .spawn(async move {
@@ -2239,7 +2292,7 @@ impl GitRepository for RealGitRepository {
         log_source: LogSource,
         log_order: LogOrder,
         request_tx: Sender<Vec<Arc<InitialGraphCommitData>>>,
-    ) -> BoxFuture<'_, Result<()>> {
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary();
 
         async move {
@@ -2251,8 +2304,8 @@ impl GitRepository for RealGitRepository {
             command.stderr(Stdio::piped());
 
             let mut child = command.spawn()?;
-            let stdout = child.stdout.take().context("failed to get stdout")?;
-            let stderr = child.stderr.take().context("failed to get stderr")?;
+            let stdout = child.stdout.take().ok_or_else(|| exception!("failed to get stdout"))?;
+            let stderr = child.stderr.take().ok_or_else(|| exception!("failed to get stderr"))?;
             let mut reader = BufReader::new(stdout);
 
             let mut line_buffer = String::new();
@@ -2293,9 +2346,9 @@ impl GitRepository for RealGitRepository {
                 }
 
                 if stderr_output.is_empty() {
-                    anyhow::bail!("git log command failed with {status}");
+                    return Err(exception!(format!("git log command failed with {status}")));
                 }
-                anyhow::bail!("git log command failed with {status}: {stderr_output}");
+                return Err(exception!(format!("git log command failed with {status}: {stderr_output}")));
             }
             Ok(())
         }
@@ -2307,7 +2360,7 @@ impl GitRepository for RealGitRepository {
         log_source: LogSource,
         search_args: SearchCommitArgs,
         request_tx: Sender<Oid>,
-    ) -> BoxFuture<'_, Result<()>> {
+    ) -> BoxFuture<'_, Result<(), Exception>> {
         let git = self.git_binary();
 
         async move {
@@ -2328,7 +2381,7 @@ impl GitRepository for RealGitRepository {
             command.stderr(Stdio::null());
 
             let mut child = command.spawn()?;
-            let stdout = child.stdout.take().context("failed to get stdout")?;
+            let stdout = child.stdout.take().ok_or_else(|| exception!("failed to get stdout"))?;
             let mut reader = BufReader::new(stdout);
 
             let mut line_buffer = String::new();
@@ -2361,7 +2414,7 @@ impl GitRepository for RealGitRepository {
         .boxed()
     }
 
-    fn commit_data_reader(&self) -> Result<CommitDataReader> {
+    fn commit_data_reader(&self) -> Result<CommitDataReader, Exception> {
         let git_binary = self.git_binary();
 
         let (request_tx, request_rx) = async_channel::bounded::<CommitDataRequest>(64);
@@ -2376,7 +2429,10 @@ impl GitRepository for RealGitRepository {
     }
 }
 
-async fn run_commit_data_reader(git: GitBinary, request_rx: async_channel::Receiver<CommitDataRequest>) -> Result<()> {
+async fn run_commit_data_reader(
+    git: GitBinary,
+    request_rx: async_channel::Receiver<CommitDataRequest>,
+) -> Result<(), Exception> {
     const MAX_BATCH_SIZE: usize = 64;
 
     let mut process = git
@@ -2385,10 +2441,10 @@ async fn run_commit_data_reader(git: GitBinary, request_rx: async_channel::Recei
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .context("starting git cat-file --batch process")?;
+        .map_err(|error| exception!("starting git cat-file --batch process", source = error))?;
 
-    let mut stdin = BufWriter::new(process.stdin.take().context("no stdin")?);
-    let mut stdout = BufReader::new(process.stdout.take().context("no stdout")?);
+    let mut stdin = BufWriter::new(process.stdin.take().ok_or_else(|| exception!("no stdin"))?);
+    let mut stdout = BufReader::new(process.stdout.take().ok_or_else(|| exception!("no stdout"))?);
 
     while let Ok(first_request) = request_rx.recv().await {
         let mut pending_requests = vec![first_request];
@@ -2418,26 +2474,30 @@ async fn run_commit_data_reader(git: GitBinary, request_rx: async_channel::Recei
     Ok(())
 }
 
-async fn read_single_commit_response<R: AsyncBufRead + Unpin>(stdout: &mut R, sha: &Oid) -> Result<CommitData> {
+async fn read_single_commit_response<R: AsyncBufRead + Unpin>(
+    stdout: &mut R,
+    sha: &Oid,
+) -> Result<CommitData, Exception> {
     let mut header_bytes = Vec::new();
     stdout.read_until(b'\n', &mut header_bytes).await?;
     let header_line = String::from_utf8_lossy(&header_bytes);
 
     let parts: Vec<&str> = header_line.trim().split(' ').collect();
     if parts.len() < 3 {
-        bail!("invalid cat-file header: {header_line}");
+        return Err(exception!(format!("invalid cat-file header: {header_line}")));
     }
 
     let object_type = parts[1];
     if object_type == "missing" {
-        bail!("object not found: {sha}");
+        return Err(exception!(format!("object not found: {sha}")));
     }
 
     if object_type != "commit" {
-        bail!("expected commit object, got {object_type}");
+        return Err(exception!(format!("expected commit object, got {object_type}")));
     }
 
-    let size: usize = parts[2].parse().with_context(|| format!("invalid object size: {}", parts[2]))?;
+    let size: usize =
+        parts[2].parse().map_err(|error| exception!(format!("invalid object size: {}", parts[2]), source = error))?;
 
     let mut content = vec![0_u8; size];
     stdout.read_exact(&mut content).await?;
@@ -2495,7 +2555,7 @@ fn git_status_args(path_prefixes: &[RepoPath]) -> Vec<OsString> {
 /// a mid-rebase stop keeps track of them.
 const PULL_ARGS: &[&str] = &["pull", "--rebase", "--autostash"];
 
-async fn run_git_command(mut command: Command) -> Result<RemoteCommandOutput> {
+async fn run_git_command(mut command: Command) -> Result<RemoteCommandOutput, Exception> {
     // Override inherited prompt helpers as well as terminal input.
     command
         // An ssh `ControlPersist` master outlives the app in its coalition,
@@ -2508,7 +2568,9 @@ async fn run_git_command(mut command: Command) -> Result<RemoteCommandOutput> {
         .env("GCM_INTERACTIVE", "never")
         .stdin(Stdio::null());
     let output = command.output().await?;
-    anyhow::ensure!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    if !(output.status.success()) {
+        return Err(exception!(format!("{}", String::from_utf8_lossy(&output.stderr))));
+    }
     Ok(RemoteCommandOutput {
         stdout: String::from_utf8_lossy(&output.stdout).to_string(),
         stderr: String::from_utf8_lossy(&output.stderr).to_string(),
@@ -2576,13 +2638,13 @@ fn format_branch_scan_error(output: &Output) -> String {
     if stderr.is_empty() { format!("git for-each-ref exited with {}", output.status) } else { stderr }
 }
 
-fn parse_upstream_track(upstream_track: &str) -> Result<UpstreamTracking> {
+fn parse_upstream_track(upstream_track: &str) -> Result<UpstreamTracking, Exception> {
     if upstream_track.is_empty() {
         return Ok(UpstreamTracking::Tracked(UpstreamTrackingStatus { ahead: 0, behind: 0 }));
     }
 
-    let upstream_track = upstream_track.strip_prefix("[").context("missing [")?;
-    let upstream_track = upstream_track.strip_suffix("]").context("missing [")?;
+    let upstream_track = upstream_track.strip_prefix("[").ok_or_else(|| exception!("missing ["))?;
+    let upstream_track = upstream_track.strip_suffix("]").ok_or_else(|| exception!("missing ["))?;
     let mut ahead: u32 = 0;
     let mut behind: u32 = 0;
     for component in upstream_track.split(", ") {
@@ -2647,16 +2709,20 @@ pub enum GitAccess {
 
 /// Git translates the ownership message, but every version and translation keeps the
 /// `safe.directory` hint. Any other failure is a real error.
-fn access_from_failed_rev_parse(error: GitBinaryCommandError) -> Result<GitAccess> {
-    if error.stderr.contains("--add safe.directory") { Ok(GitAccess::No) } else { Err(anyhow::Error::from(error)) }
+fn access_from_failed_rev_parse(output: &Output) -> Result<GitAccess, Exception> {
+    if String::from_utf8_lossy(&output.stderr).contains("--add safe.directory") {
+        Ok(GitAccess::No)
+    } else {
+        Err(command_error(output))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::process::ExitStatus;
+    use std::process::Output;
 
     use super::GitAccess;
-    use super::GitBinaryCommandError;
     use super::RebaseAction;
     use super::access_from_failed_rev_parse;
     use super::push_flags;
@@ -2671,12 +2737,12 @@ mod tests {
     #[test]
     fn failed_rev_parse_is_no_access_only_with_safe_directory_hint() {
         let access = |stderr: &str| {
-            access_from_failed_rev_parse(GitBinaryCommandError {
-                stdout: String::new(),
-                stderr: stderr.to_owned(),
+            access_from_failed_rev_parse(&Output {
                 status: ExitStatus::default(),
+                stdout: Vec::new(),
+                stderr: stderr.as_bytes().to_vec(),
             })
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.message)
         };
         assert_eq!(
             access(concat!(
@@ -2694,7 +2760,8 @@ mod tests {
         );
         assert_eq!(
             access("fatal: not a git repository: '/home/user/safe.directory/.git'\n"),
-            Err("Git command failed:\nfatal: not a git repository: '/home/user/safe.directory/.git'\n\n".to_owned())
+            Err("git command failed, exit status: 0:\nfatal: not a git repository: '/home/user/safe.directory/.git'\n"
+                .to_owned())
         );
     }
 

@@ -7,8 +7,6 @@ use std::rc::Rc;
 use std::time::Duration;
 use std::time::Instant;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::net::UnixListener;
 use async_macos::net::UnixStream;
 use control::Command;
@@ -17,6 +15,8 @@ use control::MouseKind;
 use control::Request;
 use control::Response;
 use editor::Editor;
+use exception::Exception;
+use exception::exception;
 use futures::io::AsyncBufReadExt as _;
 use futures::io::AsyncWriteExt as _;
 use futures::io::BufReader;
@@ -103,7 +103,7 @@ pub(crate) fn init(cx: &mut App) {
                     .detach();
                 }
                 Err(error) => {
-                    log::error!("control socket stopped accepting connections: {error}");
+                    log::error!("control socket stopped accepting connections: {error:#}");
                     break;
                 }
             }
@@ -112,7 +112,7 @@ pub(crate) fn init(cx: &mut App) {
     .detach();
 }
 
-fn bind(socket_path: &Path) -> Result<UnixListener> {
+fn bind(socket_path: &Path) -> Result<UnixListener, Exception> {
     if let Some(parent) = socket_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -125,7 +125,7 @@ async fn handle_connection(
     pressed_button: PressedButton,
     perf_start: PerfStart,
     cx: &mut AsyncApp,
-) -> Result<()> {
+) -> Result<(), Exception> {
     let mut reader = BufReader::new(stream.clone());
     let mut writer = stream;
     let mut line = String::new();
@@ -156,7 +156,7 @@ async fn handle_request(
     pressed_button: &PressedButton,
     perf_start: &PerfStart,
     cx: &mut AsyncApp,
-) -> Result<Value> {
+) -> Result<Value, Exception> {
     match request.command {
         Command::Windows => return windows(cx),
         Command::Quit => return Ok(Value::Null),
@@ -192,10 +192,10 @@ async fn handle_request(
             })??
         }
         Command::Action { name } => {
-            window.update(cx, |_, window, cx| -> Result<()> {
+            window.update(cx, |_, window, cx| -> Result<(), Exception> {
                 let action = cx
                     .build_action(&name)
-                    .with_context(|| format!("no action named {name} that can be built without input"))?;
+                    .ok_or_else(|| exception!(format!("no action named {name} that can be built without input")))?;
                 window.dispatch_action(action, cx);
                 Ok(())
             })??;
@@ -250,7 +250,9 @@ async fn handle_request(
                 settle(window, cx).await?;
             }
             let image = window.update(cx, |_, window, _| window.capture_image())??;
-            image.save(&path).with_context(|| format!("failed to write {}", path.display()))?;
+            image
+                .save(&path)
+                .map_err(|error| exception!(format!("failed to write {}", path.display()), source = error))?;
             Value::Null
         }
         Command::Resize { width, height } => {
@@ -268,7 +270,7 @@ async fn handle_request(
             Value::Null
         }
         Command::Perf => {
-            let start = perf_start.get().context("call perf_reset first")?;
+            let start = perf_start.get().ok_or_else(|| exception!("call perf_reset first"))?;
             let cpu = CpuSample::now().since(&start);
             let frames = window.update(cx, |_, window, _| {
                 window.frame_stats().map_or_default(|stats| frame_times(&stats.summary()))
@@ -279,10 +281,13 @@ async fn handle_request(
     Ok(value)
 }
 
-fn parse_keystrokes(keystrokes: &str) -> Result<Vec<Keystroke>> {
+fn parse_keystrokes(keystrokes: &str) -> Result<Vec<Keystroke>, Exception> {
     keystrokes
         .split_whitespace()
-        .map(|keystroke| Keystroke::parse(keystroke).with_context(|| format!("invalid keystroke {keystroke:?}")))
+        .map(|keystroke| {
+            Keystroke::parse(keystroke)
+                .map_err(|error| exception!(format!("invalid keystroke {keystroke:?}"), source = error))
+        })
         .collect()
 }
 
@@ -323,17 +328,20 @@ fn frame_times(summary: &FrameStatsSummary) -> control::FrameTimes {
     }
 }
 
-fn target_window(id: Option<u64>, cx: &App) -> Result<AnyWindowHandle> {
+fn target_window(id: Option<u64>, cx: &App) -> Result<AnyWindowHandle, Exception> {
     let windows = cx.windows();
     match id {
-        Some(id) => {
-            windows.into_iter().find(|window| window.window_id().as_u64() == id).context("no window with that id")
+        Some(id) => windows
+            .into_iter()
+            .find(|window| window.window_id().as_u64() == id)
+            .ok_or_else(|| exception!("no window with that id")),
+        None => {
+            cx.active_window().or_else(|| windows.first().copied()).ok_or_else(|| exception!("the app has no windows"))
         }
-        None => cx.active_window().or_else(|| windows.first().copied()).context("the app has no windows"),
     }
 }
 
-fn windows(cx: &AsyncApp) -> Result<Value> {
+fn windows(cx: &AsyncApp) -> Result<Value, Exception> {
     let windows = cx.update(|cx| {
         cx.windows()
             .into_iter()
@@ -355,7 +363,7 @@ fn windows(cx: &AsyncApp) -> Result<Value> {
 
 /// Redraw until the window stays clean for a few ticks, so follow-up reads see the
 /// result. A pending animation frame counts as not clean; the platform draws it.
-async fn settle(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()> {
+async fn settle(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), Exception> {
     let deadline = Instant::now() + SETTLE_TIMEOUT;
     let mut quiet_ticks = 0;
     while quiet_ticks < SETTLE_QUIET_TICKS && Instant::now() < deadline {
@@ -372,7 +380,7 @@ async fn settle(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()> {
 
 /// Dispatch in its own update, then draw, so the next event sees focus and key
 /// contexts changed by this one.
-fn dispatch_keystroke(window: AnyWindowHandle, keystroke: Keystroke, cx: &mut AsyncApp) -> Result<()> {
+fn dispatch_keystroke(window: AnyWindowHandle, keystroke: Keystroke, cx: &mut AsyncApp) -> Result<(), Exception> {
     window.update(cx, |_, window, cx| {
         window.dispatch_keystroke(keystroke, cx);
     })?;
@@ -381,7 +389,7 @@ fn dispatch_keystroke(window: AnyWindowHandle, keystroke: Keystroke, cx: &mut As
 
 /// Mouse and scroll events only: like the platform's, they show the cursor
 /// that typing hid, so hover features see it.
-fn dispatch_event(window: AnyWindowHandle, event: PlatformInput, cx: &mut AsyncApp) -> Result<()> {
+fn dispatch_event(window: AnyWindowHandle, event: PlatformInput, cx: &mut AsyncApp) -> Result<(), Exception> {
     window.update(cx, |_, window, cx| {
         cx.mark_cursor_visible();
         window.dispatch_event(event, cx);
@@ -405,7 +413,7 @@ fn dispatch_mouse(
     mouse: &MouseCommand,
     pressed_button: &PressedButton,
     cx: &mut AsyncApp,
-) -> Result<()> {
+) -> Result<(), Exception> {
     let position = point(px(mouse.x), px(mouse.y));
     let button = match mouse.button {
         control::MouseButton::Left => MouseButton::Left,

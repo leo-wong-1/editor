@@ -203,7 +203,7 @@ mod tests {
     fn parse_error_stacks_cause() {
         let error = Snippet::parse("${1:a").unwrap_err();
         assert_eq!(error.message, "failed to parse snippet");
-        assert!(error.to_string().contains("\n1: ERROR expected a closing brace at crates/snippet/"), "{error}");
+        assert!(format!("{error:#}").contains("\n1: expected a closing brace at crates/snippet/"), "{error}");
         let error = Snippet::parse("${1|a").unwrap_err();
         assert!(error.to_string().contains("closing pipe-character"));
         let error = Snippet::parse("$x").unwrap_err();

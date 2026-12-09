@@ -4,13 +4,13 @@ use std::cmp::Ordering;
 use std::ops::Range;
 use std::sync::Arc;
 
-use anyhow::Result;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::display_map::BlockPlacement;
 use editor::display_map::BlockProperties;
 use editor::display_map::BlockStyle;
 use editor::display_map::CustomBlockId;
+use exception::Exception;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
@@ -109,7 +109,7 @@ pub(crate) struct BufferDiagnosticsEditor {
     summary: DiagnosticSummary,
     /// Keeps track of whether there's a background task already running to
     /// update the excerpts, in order to avoid firing multiple tasks for this purpose.
-    update_excerpts_task: Option<Task<Result<()>>>,
+    update_excerpts_task: Option<Task<Result<(), Exception>>>,
 }
 
 impl BufferDiagnosticsEditor {
@@ -290,7 +290,12 @@ impl BufferDiagnosticsEditor {
 
     /// Updates the excerpts in the `BufferDiagnosticsEditor` for a single
     /// buffer.
-    fn update_excerpts(&self, buffer: Entity<Buffer>, window: &Window, cx: &Context<Self>) -> Task<Result<()>> {
+    fn update_excerpts(
+        &self,
+        buffer: Entity<Buffer>,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         let was_empty = self.multibuffer.read(cx).is_empty();
         let multibuffer_context = EXCERPT_CONTEXT_LINES;
         let buffer_snapshot = buffer.read(cx).snapshot();
@@ -568,7 +573,12 @@ impl Item for BufferDiagnosticsEditor {
         self.editor.update(cx, |editor, cx| editor.navigate(data, window, cx))
     }
 
-    fn reload(&mut self, project: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload(
+        &mut self,
+        project: Entity<Project>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         self.editor.reload(project, window, cx)
     }
 
@@ -578,7 +588,7 @@ impl Item for BufferDiagnosticsEditor {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.editor.save(options, project, window, cx)
     }
 
@@ -588,7 +598,7 @@ impl Item for BufferDiagnosticsEditor {
         _path: ProjectPath,
         _window: &mut Window,
         _cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         unreachable!()
     }
 

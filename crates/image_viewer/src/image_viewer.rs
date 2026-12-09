@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use actions::menu;
+use exception::Exception;
+use exception::exception;
 use git::status::FileStatus;
 use workspace::item::ItemBufferKind;
 use workspace::item::ItemEvent;
@@ -10,7 +12,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use actions::editor::RevealInFileManager;
-use anyhow::Context as _;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::actions::SelectAll;
@@ -583,15 +584,15 @@ impl SerializableItem for ImageView {
         state: serde_json::Value,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<anyhow::Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
-            let SerializedImageView { abs_path } =
-                serde_json::from_value(state).context("deserializing image viewer state")?;
+            let SerializedImageView { abs_path } = serde_json::from_value(state)
+                .map_err(|error| exception!("deserializing image viewer state", source = error))?;
 
             let (worktree, relative_path) = project
                 .update(cx, |project, cx| project.find_or_create_worktree(abs_path.clone(), false, cx))
                 .await
-                .context("Path not found")?;
+                .map_err(|error| exception!("Path not found", source = error))?;
             let worktree_id = worktree.update(cx, |worktree, _cx| worktree.id());
 
             let project_path = ProjectPath { worktree_id, path: relative_path };
@@ -685,7 +686,7 @@ impl ProjectItem for ImageView {
 
     fn for_broken_project_item(
         abs_path: &Path,
-        e: &anyhow::Error,
+        e: &Exception,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<InvalidItemView>

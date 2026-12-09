@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use actions::search::ToggleIncludeIgnored;
 use editor::Editor;
+use exception::Exception;
 use file_icons::FileIcons;
 use futures::future::join_all;
 use fuzzy::PathMatch;
@@ -1700,7 +1701,7 @@ impl PickerDelegate for FileFinderDelegate {
                 } else if was_in_flight {
                     cx.background_executor().timer(SEARCH_DEBOUNCE).await;
                 }
-                let _: anyhow::Result<()> = async move {
+                let _: Result<(), Exception> = async move {
                     let is_absolute_path = path.is_absolute();
                     let did_resolve_abs_path = is_absolute_path
                         && this
@@ -1714,7 +1715,7 @@ impl PickerDelegate for FileFinderDelegate {
                     if !did_resolve_abs_path {
                         this.update_in(cx, |this, window, cx| this.delegate.spawn_search(query, window, cx))?.await;
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 search_in_flight.store(false, atomic::Ordering::Relaxed);

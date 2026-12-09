@@ -6,6 +6,15 @@ use std::hash::Hash;
 use std::hash::Hasher;
 use std::path::Component;
 
+mod error_code {
+    use exception::ErrorCode;
+
+    /// A file the search reads is not valid UTF-8.
+    pub(crate) const INVALID_UTF8: ErrorCode = ErrorCode::new("INVALID_UTF8");
+    /// A queued git job was dropped before it ran.
+    pub(crate) const GIT_JOB_CANCELED: ErrorCode = ErrorCode::new("GIT_JOB_CANCELED");
+}
+
 mod biome;
 mod buffer_store;
 mod color_extractor;
@@ -24,6 +33,8 @@ pub mod worktree_store;
 mod environment;
 use buffer_diff::BufferDiff;
 pub use environment::ProjectEnvironmentEvent;
+use exception::Exception;
+use exception::exception;
 use git_store::Repository;
 use git_store::RepositoryId;
 pub mod search_history;
@@ -37,9 +48,6 @@ use std::sync::Arc;
 
 use ::git::blame::Blame;
 use ::git::status::FileStatus;
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 use buffer_store::BufferStore;
 use buffer_store::BufferStoreEvent;
 pub use buffer_store::ProjectTransaction;
@@ -152,7 +160,11 @@ use crate::worktree_store::WorktreeIdCounter;
 const MAX_PROJECT_SEARCH_HISTORY_SIZE: usize = 500;
 
 pub trait ProjectItem: 'static {
-    fn try_open(project: &Entity<Project>, path: &ProjectPath, cx: &mut App) -> Option<Task<Result<Entity<Self>>>>
+    fn try_open(
+        project: &Entity<Project>,
+        path: &ProjectPath,
+        cx: &mut App,
+    ) -> Option<Task<Result<Entity<Self>, Exception>>>
     where
         Self: Sized;
     fn entry_id(&self, cx: &App) -> Option<ProjectEntryId>;
@@ -735,7 +747,7 @@ impl DirectoryLister {
             )
     }
 
-    pub fn list_directory(&self, path: String, cx: &mut App) -> Task<Result<Vec<DirectoryItem>>> {
+    pub fn list_directory(&self, path: String, cx: &mut App) -> Task<Result<Vec<DirectoryItem>, Exception>> {
         let fs = Arc::clone(self.0.read(cx).fs());
         cx.background_spawn(async move {
             let mut results = vec![];
@@ -1014,10 +1026,10 @@ impl Project {
         project_path: impl Into<ProjectPath>,
         is_directory: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<CreatedEntry>> {
+    ) -> Task<Result<CreatedEntry, Exception>> {
         let project_path = project_path.into();
         let Some(worktree) = self.worktree_for_id(project_path.worktree_id, cx) else {
-            return Task::ready(Err(anyhow!(format!("No worktree for path {project_path:?}"))));
+            return Task::ready(Err(exception!(format!("No worktree for path {project_path:?}"))));
         };
         if worktree.read(cx).library_name().is_some() {
             return Task::ready(Err(library_read_only_error()));
@@ -1039,7 +1051,7 @@ impl Project {
         entry_id: ProjectEntryId,
         new_project_path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Entry>>> {
+    ) -> Task<Result<Option<Entry>, Exception>> {
         if self.is_library_worktree(new_project_path.worktree_id, cx) {
             return Task::ready(Err(library_read_only_error()));
         }
@@ -1052,7 +1064,7 @@ impl Project {
         entry_id: ProjectEntryId,
         new_path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<CreatedEntry>> {
+    ) -> Task<Result<CreatedEntry, Exception>> {
         if self.is_library_entry(entry_id, cx) || self.is_library_worktree(new_path.worktree_id, cx) {
             return Task::ready(Err(library_read_only_error()));
         }
@@ -1062,7 +1074,7 @@ impl Project {
             .worktree_and_entry_for_id(entry_id, cx)
             .map(|(worktree, entry)| (worktree, Arc::clone(&entry.path), entry.is_dir()))
         else {
-            return Task::ready(Err(anyhow!(format!("No worktree for entry {entry_id:?}"))));
+            return Task::ready(Err(exception!(format!("No worktree for entry {entry_id:?}"))));
         };
 
         let worktree_id = worktree.read(cx).id();
@@ -1108,13 +1120,21 @@ impl Project {
     }
 
     #[inline]
-    pub fn trash_file(&mut self, path: &ProjectPath, cx: &mut Context<Self>) -> Option<Task<Result<TrashId>>> {
+    pub fn trash_file(
+        &mut self,
+        path: &ProjectPath,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<TrashId, Exception>>> {
         let entry = self.entry_for_path(path, cx)?;
         self.trash_entry(entry.id, cx)
     }
 
     #[inline]
-    pub fn trash_entry(&mut self, entry_id: ProjectEntryId, cx: &mut Context<Self>) -> Option<Task<Result<TrashId>>> {
+    pub fn trash_entry(
+        &mut self,
+        entry_id: ProjectEntryId,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<TrashId, Exception>>> {
         let worktree = self.worktree_for_entry(entry_id, cx)?;
         if worktree.read(cx).library_name().is_some() {
             return Some(Task::ready(Err(library_read_only_error())));
@@ -1124,7 +1144,11 @@ impl Project {
     }
 
     #[inline]
-    pub fn delete_entry(&mut self, entry_id: ProjectEntryId, cx: &mut Context<Self>) -> Option<Task<Result<()>>> {
+    pub fn delete_entry(
+        &mut self,
+        entry_id: ProjectEntryId,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<(), Exception>>> {
         let worktree = self.worktree_for_entry(entry_id, cx)?;
         if worktree.read(cx).library_name().is_some() {
             return Some(Task::ready(Err(library_read_only_error())));
@@ -1139,9 +1163,9 @@ impl Project {
         worktree_id: WorktreeId,
         trash_id: TrashId,
         cx: &mut Context<'_, Self>,
-    ) -> Task<Result<ProjectPath>> {
+    ) -> Task<Result<ProjectPath, Exception>> {
         let Some(worktree) = self.worktree_for_id(worktree_id, cx) else {
-            return Task::ready(Err(anyhow!("No worktree for id {worktree_id:?}")));
+            return Task::ready(Err(exception!(format!("No worktree for id {worktree_id:?}"))));
         };
 
         cx.spawn(async move |_, cx| {
@@ -1157,7 +1181,7 @@ impl Project {
         worktree_id: WorktreeId,
         entry_id: ProjectEntryId,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         let worktree = self.worktree_for_id(worktree_id, cx)?;
         worktree.update(cx, |worktree, cx| worktree.expand_entry(entry_id, cx))
     }
@@ -1167,11 +1191,11 @@ impl Project {
         worktree_id: WorktreeId,
         entry_id: ProjectEntryId,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         let worktree = self.worktree_for_id(worktree_id, cx)?;
         let task = worktree.update(cx, |worktree, cx| worktree.expand_all_for_entry(entry_id, cx));
         Some(cx.spawn(async move |this, cx| {
-            task.context("no task")?.await?;
+            task.ok_or_else(|| exception!("no task"))?.await?;
             this.update(cx, |_, cx| {
                 cx.emit(Event::ExpandedAllForEntry(worktree_id, entry_id));
             })?;
@@ -1185,15 +1209,16 @@ impl Project {
         language: Option<Arc<Language>>,
         project_searchable: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.create_buffer(language, project_searchable, cx))
     }
 
+    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     pub fn open_path(
         &mut self,
         path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(Option<ProjectEntryId>, Entity<Buffer>)>> {
+    ) -> Task<Result<(Option<ProjectEntryId>, Entity<Buffer>), Exception>> {
         let task = self.open_buffer(path, cx);
         cx.spawn(async move |_project, cx| {
             let buffer = task.await?;
@@ -1208,7 +1233,7 @@ impl Project {
         &mut self,
         abs_path: impl AsRef<Path>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         let worktree_task = self.find_or_create_worktree(abs_path.as_ref(), false, cx);
         cx.spawn(async move |this, cx| {
             let (worktree, relative_path) = worktree_task.await?;
@@ -1216,7 +1241,11 @@ impl Project {
         })
     }
 
-    pub fn open_buffer(&mut self, path: impl Into<ProjectPath>, cx: &mut App) -> Task<Result<Entity<Buffer>>> {
+    pub fn open_buffer(
+        &mut self,
+        path: impl Into<ProjectPath>,
+        cx: &mut App,
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.open_buffer(path.into(), cx))
     }
 
@@ -1230,7 +1259,7 @@ impl Project {
         &mut self,
         buffer: Entity<Buffer>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<BufferDiff>>> {
+    ) -> Task<Result<Entity<BufferDiff>, Exception>> {
         self.git_store.update(cx, |git_store, cx| git_store.open_uncommitted_diff(buffer, cx))
     }
 
@@ -1241,7 +1270,7 @@ impl Project {
         unstaged_diff: Entity<BufferDiff>,
         worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         self.git_store.update(cx, |git_store, cx| git_store.stage_hunks(buffer, unstaged_diff, worktree_ranges, cx))
     }
 
@@ -1252,13 +1281,17 @@ impl Project {
         uncommitted_diff: Entity<BufferDiff>,
         worktree_ranges: &[Range<Anchor>],
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         self.git_store.update(cx, |git_store, cx| {
             git_store.unstage_uncommitted_hunks(buffer, uncommitted_diff, worktree_ranges, cx)
         })
     }
 
-    pub fn save_buffers(&self, buffers: FxHashSet<Entity<Buffer>>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn save_buffers(
+        &self,
+        buffers: FxHashSet<Entity<Buffer>>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         cx.spawn(async move |this, cx| {
             let save_tasks =
                 buffers.into_iter().filter_map(|buffer| this.update(cx, |this, cx| this.save_buffer(buffer, cx)).ok());
@@ -1267,7 +1300,7 @@ impl Project {
         })
     }
 
-    pub fn save_buffer(&self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn save_buffer(&self, buffer: Entity<Buffer>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.save_buffer(buffer, cx))
     }
 
@@ -1277,7 +1310,7 @@ impl Project {
         buffer: Entity<Buffer>,
         path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.save_buffer_as(buffer.clone(), path, cx))
     }
 
@@ -1298,7 +1331,7 @@ impl Project {
         &mut self,
         path: impl Into<ProjectPath>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<ImageItem>>> {
+    ) -> Task<Result<Entity<ImageItem>, Exception>> {
         let open_image_task = self.image_store.update(cx, |image_store, cx| image_store.open_image(path.into(), cx));
 
         let weak_project = cx.entity().downgrade();
@@ -1309,7 +1342,7 @@ impl Project {
             let needs_metadata = cx.read_entity(&image_item, |item, _| item.image_metadata.is_none());
 
             if needs_metadata {
-                let project = weak_project.upgrade().context("Project dropped")?;
+                let project = weak_project.upgrade().ok_or_else(|| exception!("Project dropped"))?;
                 let metadata = ImageItem::load_image_metadata(image_item.clone(), project, cx).await?;
                 image_item.update(cx, |image_item, cx| {
                     image_item.image_metadata = Some(metadata);
@@ -1589,11 +1622,15 @@ impl Project {
         buffers: FxHashSet<Entity<Buffer>>,
         push_to_history: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.reload_buffers(buffers, push_to_history, cx))
     }
 
-    fn reload_images(&self, images: FxHashSet<Entity<ImageItem>>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    fn reload_images(
+        &self,
+        images: FxHashSet<Entity<ImageItem>>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         self.image_store.update(cx, |image_store, cx| image_store.reload_images(images, cx))
     }
 
@@ -1603,7 +1640,7 @@ impl Project {
         target: LspFormatTarget,
         push_to_history: bool,
         cx: &mut Context<Project>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.format(buffers, target, push_to_history, cx))
     }
 
@@ -1616,7 +1653,7 @@ impl Project {
         buffer: &Entity<Buffer>,
         position: T,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.definitions(buffer, position, cx))
     }
@@ -1626,7 +1663,7 @@ impl Project {
         buffer: &Entity<Buffer>,
         position: T,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.declarations(buffer, position, cx))
     }
@@ -1636,7 +1673,7 @@ impl Project {
         buffer: &Entity<Buffer>,
         position: T,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.type_definitions(buffer, position, cx))
     }
@@ -1646,7 +1683,7 @@ impl Project {
         buffer: &Entity<Buffer>,
         position: T,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LocationLink>>>> {
+    ) -> Task<Result<Option<Vec<LocationLink>>, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.implementations(buffer, position, cx))
     }
@@ -1656,7 +1693,7 @@ impl Project {
         buffer: &Entity<Buffer>,
         position: T,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<Location>>>> {
+    ) -> Task<Result<Option<Vec<Location>>, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.references(buffer, position, cx))
     }
@@ -1666,16 +1703,20 @@ impl Project {
         buffer: &Entity<Buffer>,
         position: T,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<DocumentHighlight>>> {
+    ) -> Task<Result<Vec<DocumentHighlight>, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.request_lsp(buffer.clone(), LanguageServerToQuery::FirstCapable, GetDocumentHighlights { position }, cx)
     }
 
-    pub fn symbols(&self, query: &str, cx: &mut Context<Self>) -> Task<Result<Vec<Symbol>>> {
+    pub fn symbols(&self, query: &str, cx: &mut Context<Self>) -> Task<Result<Vec<Symbol>, Exception>> {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.symbols(query, cx))
     }
 
-    pub fn open_buffer_for_symbol(&mut self, symbol: &Symbol, cx: &mut Context<Self>) -> Task<Result<Entity<Buffer>>> {
+    pub fn open_buffer_for_symbol(
+        &mut self,
+        symbol: &Symbol,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.open_buffer_for_symbol(symbol, cx))
     }
 
@@ -1684,7 +1725,7 @@ impl Project {
         abs_path: lsp_types::Uri,
         language_server_id: LanguageServerId,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.open_local_buffer_via_lsp(abs_path, language_server_id, cx))
     }
 
@@ -1703,7 +1744,7 @@ impl Project {
         buffer: &Entity<Buffer>,
         position: Anchor,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<Range<Anchor>>>> {
+    ) -> Task<Result<Vec<Range<Anchor>>, Exception>> {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.linked_edits(buffer, position, cx))
     }
 
@@ -1713,7 +1754,7 @@ impl Project {
         position: T,
         context: CompletionContext,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Vec<CompletionResponse>>> {
+    ) -> Task<Result<Vec<CompletionResponse>, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.completions(buffer, position, context, cx))
     }
@@ -1724,7 +1765,7 @@ impl Project {
         range: Range<T>,
         kinds: Option<Vec<CodeActionKind>>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<CodeAction>>>> {
+    ) -> Task<Result<Option<Vec<CodeAction>>, Exception>> {
         let buffer = buffer_handle.read(cx);
         let range = buffer.anchor_before(range.start)..buffer.anchor_before(range.end);
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.code_actions(buffer_handle, range, kinds, cx))
@@ -1736,7 +1777,7 @@ impl Project {
         action: CodeAction,
         push_to_history: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         self.lsp_store
             .update(cx, |lsp_store, cx| lsp_store.apply_code_action(buffer_handle, action, push_to_history, cx))
     }
@@ -1747,7 +1788,7 @@ impl Project {
         kind: CodeActionKind,
         push_to_history: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         self.lsp_store.update(cx, |lsp_store, cx| lsp_store.apply_code_action_kind(buffers, kind, push_to_history, cx))
     }
 
@@ -1756,7 +1797,7 @@ impl Project {
         buffer: Entity<Buffer>,
         position: T,
         cx: &mut Context<Self>,
-    ) -> Task<Result<PrepareRenameResponse>> {
+    ) -> Task<Result<PrepareRenameResponse, Exception>> {
         let position = position.to_point_utf16(buffer.read(cx));
         self.request_lsp(buffer, LanguageServerToQuery::FirstCapable, PrepareRename { position }, cx)
     }
@@ -1768,7 +1809,7 @@ impl Project {
         new_name: String,
         language_server_id: Option<LanguageServerId>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<ProjectTransaction>> {
+    ) -> Task<Result<ProjectTransaction, Exception>> {
         let push_to_history = true;
         let position = position.to_point_utf16(buffer.read(cx));
         let mut request = PerformRename { position, new_name, push_to_history, language_server_id };
@@ -1792,7 +1833,7 @@ impl Project {
         trigger: String,
         push_to_history: bool,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<Option<Transaction>>>> {
+    ) -> Option<Task<Result<Option<Transaction>, Exception>>> {
         self.lsp_store
             .update(cx, |lsp_store, cx| lsp_store.on_type_format(buffer, position, trigger, push_to_history, cx))
     }
@@ -1826,7 +1867,7 @@ impl Project {
         server: LanguageServerToQuery,
         request: R,
         cx: &mut Context<Self>,
-    ) -> Task<Result<R::Response>>
+    ) -> Task<Result<R::Response, Exception>>
     where
         <R::LspRequest as Request>::Result: Send,
         <R::LspRequest as Request>::Params: Send,
@@ -1835,16 +1876,22 @@ impl Project {
     }
 
     /// Places `source` on the far side of `destination`: `[11, 22, 33]` moving 22 to 33 gives `[11, 33, 22]`.
-    pub fn move_worktree(&mut self, source: WorktreeId, destination: WorktreeId, cx: &mut Context<Self>) -> Result<()> {
+    pub fn move_worktree(
+        &mut self,
+        source: WorktreeId,
+        destination: WorktreeId,
+        cx: &mut Context<Self>,
+    ) -> Result<(), Exception> {
         self.worktree_store.update(cx, |worktree_store, cx| worktree_store.move_worktree(source, destination, cx))
     }
 
+    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     pub fn find_or_create_worktree(
         &mut self,
         abs_path: impl AsRef<Path>,
         visible: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Result<(Entity<Worktree>, Arc<RelPath>)>> {
+    ) -> Task<Result<(Entity<Worktree>, Arc<RelPath>), Exception>> {
         self.worktree_store
             .update(cx, |worktree_store, cx| worktree_store.find_or_create_worktree(abs_path, visible, cx))
     }
@@ -2080,7 +2127,7 @@ impl Project {
         buffer: &Entity<Buffer>,
         version: Option<&clock::Global>,
         cx: &mut App,
-    ) -> Task<Result<Option<Blame>>> {
+    ) -> Task<Result<Option<Blame>, Exception>> {
         self.git_store.update(cx, |git_store, cx| git_store.blame_buffer(buffer, version, cx))
     }
 
@@ -2184,7 +2231,7 @@ impl Project {
             })
     }
 
-    pub fn git_config(&self, path: Arc<Path>, args: Vec<String>, cx: &App) -> Task<Result<String>> {
+    pub fn git_config(&self, path: Arc<Path>, args: Vec<String>, cx: &App) -> Task<Result<String, Exception>> {
         self.git_store.read(cx).git_config(path, args, cx)
     }
 
@@ -2341,7 +2388,11 @@ impl ResolvedPath {
 }
 
 impl ProjectItem for Buffer {
-    fn try_open(project: &Entity<Project>, path: &ProjectPath, cx: &mut App) -> Option<Task<Result<Entity<Self>>>> {
+    fn try_open(
+        project: &Entity<Project>,
+        path: &ProjectPath,
+        cx: &mut App,
+    ) -> Option<Task<Result<Entity<Self>, Exception>>> {
         Some(project.update(cx, |project, cx| project.open_buffer(path.clone(), cx)))
     }
 
@@ -2425,8 +2476,8 @@ impl Completion {
     }
 }
 
-fn library_read_only_error() -> anyhow::Error {
-    anyhow!("External library sources are read-only")
+fn library_read_only_error() -> Exception {
+    exception!("External library sources are read-only")
 }
 
 #[cfg(test)]

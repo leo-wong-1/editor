@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::str;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_trait::async_trait;
+use exception::Exception;
 use gpui::App;
 use gpui::AsyncApp;
 use gpui::SharedString;
@@ -190,7 +190,7 @@ impl LspAdapter for TyLspAdapter {
         _: &Arc<LspAdapterDelegate>,
         _: Option<Uri>,
         _: &mut AsyncApp,
-    ) -> Result<Value> {
+    ) -> Result<Value, Exception> {
         Ok(json!({ "ty": {} }))
     }
 

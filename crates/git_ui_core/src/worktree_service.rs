@@ -1,10 +1,8 @@
-use std::error::Error;
-use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::anyhow;
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
 use futures::channel::oneshot::Receiver;
 use futures::future;
@@ -115,38 +113,17 @@ impl RemoteBranchFetchMode {
     }
 }
 
-#[derive(Debug)]
-struct WorktreeFetchError {
-    remote_name: String,
-    branch_name: String,
-    source: anyhow::Error,
+mod error_code {
+    use exception::ErrorCode;
+
+    pub(super) const WORKTREE_FETCH_FAILED: ErrorCode = ErrorCode::new("WORKTREE_FETCH_FAILED");
 }
 
-impl WorktreeFetchError {
-    fn remote_branch_name(&self) -> String {
-        format!("{}/{}", self.remote_name, self.branch_name)
-    }
-
-    fn output(&self) -> String {
-        format!("git fetch {} failed:\n{:#}", self.remote_name, self.source)
-    }
-}
-
-impl fmt::Display for WorktreeFetchError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "git fetch {} failed while creating worktree from {}: {}",
-            self.remote_name,
-            self.remote_branch_name(),
-            self.source
-        )
-    }
-}
-
-impl Error for WorktreeFetchError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(self.source.as_ref())
+/// The fetch failure's causes, one per line, as the toast's output.
+fn fetch_output(remote_name: &str, error: &Exception) -> String {
+    match &error.source {
+        Some(cause) => format!("git fetch {remote_name} failed:\n{cause}"),
+        None => format!("git fetch {remote_name} failed:"),
     }
 }
 
@@ -167,17 +144,18 @@ impl WorktreeFetchFailedToast {
         worktree_name: Option<String>,
         branch_target: NewWorktreeBranchTarget,
         focused_dock: Option<DockPosition>,
-        fetch_error: &WorktreeFetchError,
+        (remote_name, branch_name): (&str, &str),
+        error: &Exception,
         cx: &gpui::Context<Self>,
     ) -> Self {
         Self {
             workspace,
             worktree_name,
-            branch_target,
             focused_dock,
-            remote_branch_name: fetch_error.remote_branch_name(),
-            operation: format!("fetch {}", fetch_error.remote_name).into(),
-            output: fetch_error.output(),
+            remote_branch_name: format!("{remote_name}/{branch_name}"),
+            operation: format!("fetch {remote_name}").into(),
+            output: fetch_output(remote_name, error),
+            branch_target,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -332,7 +310,7 @@ async fn fetch_remote_for_worktree_base(
     git_repos: &[Entity<Repository>],
     remote_name: String,
     cx: &mut AsyncWindowContext,
-) -> anyhow::Result<()> {
+) -> Result<(), Exception> {
     let fetches = cx.update(|_, cx| {
         git_repos
             .iter()
@@ -361,7 +339,7 @@ fn start_worktree_creations(
     existing_worktree_paths: &FxHashSet<PathBuf>,
     base_ref: Option<&str>,
     cx: &mut gpui::App,
-) -> anyhow::Result<(Vec<(Entity<Repository>, PathBuf, Receiver<anyhow::Result<()>>)>, Vec<(PathBuf, PathBuf)>)> {
+) -> Result<(Vec<(Entity<Repository>, PathBuf, Receiver<Result<(), Exception>>)>, Vec<(PathBuf, PathBuf)>), Exception> {
     let mut creation_infos = Vec::new();
     let mut path_remapping = Vec::new();
     let mut scheduled_paths: FxHashSet<PathBuf> = FxHashSet::default();
@@ -375,7 +353,7 @@ fn start_worktree_creations(
         let (work_dir, new_path, receiver) = repo.update(cx, |repo, _cx| {
             let new_path = repo.path_for_new_linked_worktree(&worktree_name)?;
             if existing_worktree_paths.contains(&new_path) {
-                anyhow::bail!("A worktree already exists at {}", new_path.display());
+                return Err(exception!(format!("A worktree already exists at {}", new_path.display())));
             }
             let work_dir = Arc::clone(&repo.work_directory_abs_path);
             // Later linked worktrees of the same repository only contribute a remapping.
@@ -385,7 +363,7 @@ fn start_worktree_creations(
                 let target = CreateWorktreeTarget::Detached { base_sha: base_ref.map(str::to_owned) };
                 Some(repo.create_worktree(target, new_path.clone()))
             };
-            anyhow::Ok((work_dir, new_path, receiver))
+            Ok::<_, Exception>((work_dir, new_path, receiver))
         })?;
         path_remapping.push((work_dir.to_path_buf(), new_path.clone()));
         if let Some(receiver) = receiver {
@@ -399,14 +377,15 @@ fn start_worktree_creations(
 
 /// On any failure the created worktrees are removed so the project isn't left
 /// half-migrated.
+#[expect(clippy::type_complexity, reason = "results spell out Exception")]
 async fn await_and_rollback_on_failure(
-    creation_infos: Vec<(Entity<Repository>, PathBuf, Receiver<anyhow::Result<()>>)>,
+    creation_infos: Vec<(Entity<Repository>, PathBuf, Receiver<Result<(), Exception>>)>,
     fs: Arc<Fs>,
     cx: &mut AsyncWindowContext,
-) -> anyhow::Result<Vec<PathBuf>> {
+) -> Result<Vec<PathBuf>, Exception> {
     let mut created_paths: Vec<PathBuf> = Vec::new();
     let mut repos_and_paths: Vec<(Entity<Repository>, PathBuf)> = Vec::new();
-    let mut first_error: Option<anyhow::Error> = None;
+    let mut first_error: Option<Exception> = None;
 
     for (repo, new_path, receiver) in creation_infos {
         repos_and_paths.push((repo.clone(), new_path.clone()));
@@ -421,7 +400,7 @@ async fn await_and_rollback_on_failure(
             }
             Err(_canceled) => {
                 if first_error.is_none() {
-                    first_error = Some(anyhow!("Worktree creation was canceled"));
+                    first_error = Some(exception!("Worktree creation was canceled"));
                 }
             }
         }
@@ -476,7 +455,7 @@ async fn await_and_rollback_on_failure(
         error_message.push_str("\n\nFailed to clean up: ");
         error_message.push_str(&rollback_failures.join(", "));
     }
-    Err(anyhow!(error_message))
+    Err(exception!(error_message))
 }
 
 /// Errors are surfaced to the user via toasts.
@@ -510,17 +489,17 @@ fn create_worktree_workspace_inner(
     fallback_focused_dock: Option<DockPosition>,
     remote_branch_fetch_mode: RemoteBranchFetchMode,
     cx: &mut gpui::Context<Workspace>,
-) -> Task<anyhow::Result<Entity<Workspace>>> {
+) -> Task<Result<Entity<Workspace>, Exception>> {
     let project = workspace.project().clone();
 
     if project.read(cx).repositories(cx).is_empty() {
-        return Task::ready(Err(anyhow!("create_worktree: no git repository in the project")));
+        return Task::ready(Err(exception!("create_worktree: no git repository in the project")));
     }
 
     // A concurrent creation is a hard error here; [`handle_create_worktree`] swallows
     // it by logging the error.
     if workspace.active_worktree_creation().label.is_some() {
-        return Task::ready(Err(anyhow!("A worktree creation is already in progress")));
+        return Task::ready(Err(exception!("A worktree creation is already in progress")));
     }
 
     let previous_state = workspace.capture_state_for_worktree_switch(window, fallback_focused_dock, cx);
@@ -531,8 +510,13 @@ fn create_worktree_workspace_inner(
 
     if git_repos.is_empty() {
         let toast_workspace = cx.entity();
-        show_error_toast(toast_workspace, "worktree create", &anyhow!("No git repositories found in the project"), cx);
-        return Task::ready(Err(anyhow!("No git repositories found in the project")));
+        show_error_toast(
+            toast_workspace,
+            "worktree create",
+            &exception!("No git repositories found in the project"),
+            cx,
+        );
+        return Task::ready(Err(exception!("No git repositories found in the project")));
     }
 
     let worktree_name = action.worktree_name.clone();
@@ -556,24 +540,28 @@ fn create_worktree_workspace_inner(
         .await;
 
         if let Err(err) = &result {
-            log::error!("Failed to create worktree: {err}");
+            log::error!("Failed to create worktree: {err:#}");
             workspace_handle
                 .update(cx, |workspace, cx| {
                     workspace.set_active_worktree_creation(None, false, cx);
-                    if let Some(fetch_error) = err.downcast_ref::<WorktreeFetchError>() {
+                    if err.code == Some(error_code::WORKTREE_FETCH_FAILED)
+                        && let Some((remote_name, branch_name)) = remote_branch_to_fetch(&branch_target)
+                    {
+                        let remote_branch = (remote_name.to_owned(), branch_name.to_owned());
                         let toast = cx.new(|cx| {
                             WorktreeFetchFailedToast::new(
                                 workspace.weak_handle(),
                                 worktree_name,
                                 branch_target,
                                 fallback_focused_dock,
-                                fetch_error,
+                                (&remote_branch.0, &remote_branch.1),
+                                err,
                                 cx,
                             )
                         });
                         workspace.toggle_status_toast(toast, cx);
                     } else {
-                        show_error_toast(cx.entity(), "worktree create", &anyhow!("{err:#}"), cx);
+                        show_error_toast(cx.entity(), "worktree create", err, cx);
                     }
                 })
                 .ok();
@@ -630,11 +618,11 @@ pub fn handle_switch_worktree(
         .await;
 
         if let Err(err) = &result {
-            log::error!("Failed to switch worktree: {err}");
+            log::error!("Failed to switch worktree: {err:#}");
             workspace_handle
                 .update(cx, |workspace, cx| {
                     workspace.set_active_worktree_creation(None, false, cx);
-                    show_error_toast(cx.entity(), "worktree switch", &anyhow!("{err:#}"), cx);
+                    show_error_toast(cx.entity(), "worktree switch", err, cx);
                 })
                 .ok();
         }
@@ -656,7 +644,7 @@ async fn do_create_worktree(
     workspace: WeakEntity<Workspace>,
     window_handle: Option<gpui::WindowHandle<Workspace>>,
     cx: &mut AsyncWindowContext,
-) -> anyhow::Result<Entity<Workspace>> {
+) -> Result<Entity<Workspace>, Exception> {
     // List existing worktrees from all repos to detect name collisions
     let worktree_receivers: Vec<_> =
         cx.update(|_, cx| git_repos.iter().map(|repo| repo.update(cx, |repo, _cx| repo.worktrees())).collect())?;
@@ -686,7 +674,11 @@ async fn do_create_worktree(
         let remote_name = remote_name.to_owned();
         let branch_name = branch_name.to_owned();
         if let Err(error) = fetch_remote_for_worktree_base(&git_repos, remote_name.clone(), cx).await {
-            return Err(WorktreeFetchError { remote_name, branch_name, source: error }.into());
+            return Err(exception!(
+                format!("git fetch {remote_name} failed while creating worktree from {remote_name}/{branch_name}"),
+                code = error_code::WORKTREE_FETCH_FAILED,
+                source = error
+            ));
         }
     }
 
@@ -733,7 +725,7 @@ async fn do_switch_worktree(
     workspace: WeakEntity<Workspace>,
     window_handle: Option<gpui::WindowHandle<Workspace>>,
     cx: &mut AsyncWindowContext,
-) -> anyhow::Result<Entity<Workspace>> {
+) -> Result<Entity<Workspace>, Exception> {
     let path_remapping: Vec<(PathBuf, PathBuf)> =
         git_repo_work_dirs.iter().map(|work_dir| (work_dir.clone(), worktree_path.clone())).collect();
 
@@ -767,8 +759,8 @@ async fn open_worktree_workspace(
     window_handle: Option<gpui::WindowHandle<Workspace>>,
     operation: WorktreeOperation,
     cx: &mut AsyncWindowContext,
-) -> anyhow::Result<Entity<Workspace>> {
-    let window_handle = window_handle.ok_or_else(|| anyhow!("No window handle available for workspace creation"))?;
+) -> Result<Entity<Workspace>, Exception> {
+    let window_handle = window_handle.ok_or_else(|| exception!("No window handle available for workspace creation"))?;
 
     let focused_dock = previous_state.focused_dock;
 
@@ -778,7 +770,7 @@ async fn open_worktree_workspace(
     // files and dock layout.
     let transfer_state = is_creating_new_worktree;
 
-    let source_workspace = workspace.upgrade().context("workspace was released")?;
+    let source_workspace = workspace.upgrade().ok_or_else(|| exception!("workspace was released"))?;
     let should_continue = source_workspace
         .update_in(cx, |workspace, window, cx| workspace.prepare_to_close(CloseIntent::ReplaceWindow, window, cx))?
         .await?;
@@ -888,7 +880,7 @@ async fn open_worktree_workspace(
                         cx,
                     );
                     cx.spawn_in(window, async move |workspace, cx| {
-                        let result: anyhow::Result<()> = async {
+                        let result: Result<(), Exception> = async {
                             for item in open_task.await.into_iter().flatten() {
                                 if let Err(error) = item {
                                     log::error!("{error:#}");
@@ -899,7 +891,7 @@ async fn open_worktree_workspace(
                                     workspace.focus_center_pane(window, cx);
                                 })?;
                             }
-                            anyhow::Ok(())
+                            Ok::<_, Exception>(())
                         }
                         .await;
                         if let Err(error) = result {
@@ -932,4 +924,18 @@ async fn open_worktree_workspace(
     })?;
 
     Ok(new_workspace)
+}
+
+#[cfg(test)]
+mod tests {
+    use exception::exception;
+
+    use super::fetch_output;
+
+    #[test]
+    fn fetch_output_lists_causes_under_the_fetch() {
+        let cause = exception!("fatal: could not read", source = exception!("exit status: 128"));
+        let error = exception!("git fetch origin failed", source = cause);
+        assert_eq!(fetch_output("origin", &error), "git fetch origin failed:\nfatal: could not read\nexit status: 128");
+    }
 }

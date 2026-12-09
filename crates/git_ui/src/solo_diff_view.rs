@@ -4,8 +4,6 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use buffer_diff::DiffHunkSecondaryStatus;
 use editor::DiffStyleControls;
 use editor::DiffViewStyle;
@@ -16,6 +14,8 @@ use editor::SemanticsProvider;
 use editor::SplittableEditor;
 use editor::actions::GoToHunk;
 use editor::actions::GoToPreviousHunk;
+use exception::Exception;
+use exception::exception;
 use git::Commit;
 use git::RepoPath;
 use git::StageAndNext;
@@ -115,9 +115,9 @@ impl SoloDiffView {
         workspace: WeakEntity<Workspace>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Task<Result<Entity<Self>>> {
+    ) -> Task<Result<Entity<Self>, Exception>> {
         let Some(workspace_entity) = workspace.upgrade() else {
-            return Task::ready(Err(anyhow::anyhow!("workspace was dropped")));
+            return Task::ready(Err(exception!("workspace was dropped")));
         };
 
         let existing = workspace_entity
@@ -133,7 +133,7 @@ impl SoloDiffView {
         }
 
         let Some(project_path) = repository.read(cx).repo_path_to_project_path(&entry.repo_path, cx) else {
-            return Task::ready(Err(anyhow::anyhow!("could not resolve repository path {:?}", entry.repo_path)));
+            return Task::ready(Err(exception!(format!("could not resolve repository path {:?}", entry.repo_path))));
         };
 
         let project = workspace_entity.read(cx).project().clone();
@@ -455,7 +455,9 @@ impl SoloDiffView {
                     }
                 })
                 .await
-                .with_context(|| if stage { "failed to stage file" } else { "failed to unstage file" })
+                .map_err(|error| {
+                    exception!(if stage { "failed to stage file" } else { "failed to unstage file" }, source = error)
+                })
         });
         task.detach_and_notify_err(workspace, window, cx);
     }
@@ -561,7 +563,7 @@ impl Item for SoloDiffView {
         project: Entity<Project>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         self.editor.save(options, project, window, cx)
     }
 }

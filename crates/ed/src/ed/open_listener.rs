@@ -1,9 +1,8 @@
 use std::path::Path;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
 use editor::Editor;
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
 use futures::channel::mpsc;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -67,7 +66,9 @@ impl OpenListener {
     }
 
     pub(crate) fn open(&self, request: RawOpenRequest) {
-        if let Err(error) = self.0.unbounded_send(request).context("no listener for open requests") {
+        if let Err(error) =
+            self.0.unbounded_send(request).map_err(|error| exception!("no listener for open requests", source = error))
+        {
             log::error!("{error:#}");
         }
     }
@@ -79,7 +80,7 @@ pub(crate) async fn open_paths_with_positions(
     diff_all: bool,
     open_options: workspace::OpenOptions,
     cx: &mut AsyncApp,
-) -> Result<(WindowHandle<Workspace>, Vec<Option<Result<Box<dyn ItemHandle>>>>)> {
+) -> Result<(WindowHandle<Workspace>, Vec<Option<Result<Box<dyn ItemHandle>, Exception>>>), Exception> {
     let paths = path_positions.iter().map(|path_with_position| path_with_position.path.clone()).collect::<Vec<_>>();
 
     let fs = cx.update(|cx| Fs::global(cx));
@@ -107,7 +108,9 @@ pub(crate) async fn open_paths_with_positions(
     } else {
         let workspace_weak = window.entity(cx)?.downgrade();
         let canonicalize = async |parsed: &PathWithPosition| {
-            fs.canonicalize(&parsed.path).await.with_context(|| format!("opening --diff path {:?}", parsed.path))
+            fs.canonicalize(&parsed.path)
+                .await
+                .map_err(|error| exception!(format!("opening --diff path {:?}", parsed.path), source = error))
         };
         for diff_pair in diff_paths {
             let parsed = derive_paths_with_position(fs.as_ref(), diff_pair).await;
@@ -137,7 +140,7 @@ pub(crate) async fn open_paths_with_positions(
 
     for (item, path) in items.iter_mut().zip(&paths) {
         if let Some(Err(error)) = item {
-            *error = anyhow!("error opening {path:?}: {error:#}");
+            *error = exception!(format!("error opening {path:?}"), source = error.clone());
         }
     }
 

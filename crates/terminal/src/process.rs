@@ -3,9 +3,9 @@ use std::ops::DerefMut;
 use std::process::Command;
 use std::process::Stdio;
 
-use anyhow::Context as _;
-use anyhow::Result;
 use async_macos::command as process;
+use exception::Exception;
+use exception::exception;
 
 /// Cleans up subprocess trees via process groups on Unix and job objects on Windows, where a
 /// failed job setup leaves descendants untracked and ones spawned before assignment can escape.
@@ -28,7 +28,7 @@ impl DerefMut for Child {
 }
 
 impl Child {
-    pub(crate) fn spawn(mut command: Command, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Result<Self> {
+    pub(crate) fn spawn(mut command: Command, stdin: Stdio, stdout: Stdio, stderr: Stdio) -> Result<Self, Exception> {
         shell::set_pre_exec_to_start_new_session(&mut command);
         let mut command = process::Command::from(command);
         let process = command
@@ -36,7 +36,7 @@ impl Child {
             .stdout(stdout)
             .stderr(stderr)
             .spawn()
-            .with_context(|| format!("failed to spawn command {command:?}"))?;
+            .map_err(|error| exception!(format!("failed to spawn command {command:?}"), source = error))?;
         Ok(Self { process })
     }
 
@@ -61,6 +61,16 @@ mod tests {
         let ids: Vec<_> = String::from_utf8(output.stdout).unwrap().split_whitespace().map(str::to_owned).collect();
         assert_eq!(ids.len(), 2);
         assert_eq!(ids[0], ids[1]);
+    }
+
+    #[test]
+    fn spawn_failure_keeps_io_error() {
+        let command = Command::new("/nonexistent/program");
+        let Err(error) = Child::spawn(command, Stdio::null(), Stdio::null(), Stdio::null()) else {
+            panic!("spawned a missing program")
+        };
+        assert!(error.message.starts_with("failed to spawn command"), "{error}");
+        assert!(error.source.is_some());
     }
 
     #[test]

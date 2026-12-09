@@ -1,4 +1,5 @@
-use anyhow::Context as _;
+use exception::Exception;
+use exception::exception;
 use git::repository::FetchOptions;
 use git::repository::RebaseAction;
 use git::repository::Remote;
@@ -39,7 +40,7 @@ impl GitPanel {
         let this = cx.weak_entity();
         window
             .spawn(cx, async move |cx| {
-                let result: anyhow::Result<()> = async {
+                let result: Result<(), Exception> = async {
                     let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
                         this.clear_remote_operation(cx);
                     });
@@ -53,7 +54,7 @@ impl GitPanel {
                         }
                     })
                     .ok();
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 }
                 .await;
                 if let Err(error) = result {
@@ -79,7 +80,7 @@ impl GitPanel {
 
         let remote = self.get_remote(false, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let result: anyhow::Result<()> = async {
+            let result: Result<(), Exception> = async {
                 let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
                     this.clear_remote_operation(cx);
                 });
@@ -87,7 +88,7 @@ impl GitPanel {
                 let remote = match remote.await {
                     Ok(remote) => remote,
                     Err(e) => {
-                        log::error!("Failed to get current remote: {e}");
+                        log::error!("Failed to get current remote: {e:#}");
                         this.update(cx, |this, cx| this.show_error_toast("pull", &e, cx)).ok();
                         return Ok(());
                     }
@@ -116,7 +117,7 @@ impl GitPanel {
                 })
                 .ok();
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {
@@ -144,7 +145,7 @@ impl GitPanel {
         let remote = self.get_remote(true, cx);
 
         cx.spawn_in(window, async move |this, cx| {
-            let result: anyhow::Result<()> = async {
+            let result: Result<(), Exception> = async {
                 let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
                     this.clear_remote_operation(cx);
                 });
@@ -152,7 +153,7 @@ impl GitPanel {
                 let remote = match remote.await {
                     Ok(remote) => remote,
                     Err(e) => {
-                        log::error!("Failed to get current remote: {e}");
+                        log::error!("Failed to get current remote: {e:#}");
                         this.update(cx, |this, cx| this.show_error_toast("push", &e, cx)).ok();
                         return Ok(());
                     }
@@ -187,7 +188,7 @@ impl GitPanel {
                     }
                 })?;
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {
@@ -235,7 +236,11 @@ impl GitPanel {
         self.active_repository.as_ref().is_some_and(|repo| repo.read(cx).merge.rebase_in_progress)
     }
 
-    fn save_dirty_files(&self, window: &Window, cx: &mut Context<Self>) -> anyhow::Result<Task<anyhow::Result<bool>>> {
+    fn save_dirty_files(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Task<Result<bool, Exception>>, Exception> {
         self.workspace.update(cx, |workspace, cx| workspace.save_dirty_files(window, cx))
     }
 
@@ -251,7 +256,7 @@ impl GitPanel {
         }
 
         cx.spawn_in(window, async move |this, cx| {
-            let result: anyhow::Result<()> = async {
+            let result: Result<(), Exception> = async {
                 let _clear_pending_remote_operation = cx.on_drop(&this, |this, cx| {
                     this.clear_remote_operation(cx);
                 });
@@ -269,7 +274,7 @@ impl GitPanel {
                 })
                 .ok();
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             }
             .await;
             if let Err(error) = result {
@@ -302,13 +307,14 @@ impl GitPanel {
         &self,
         is_push: bool,
         cx: &mut Context<Self>,
-    ) -> impl Future<Output = anyhow::Result<Remote>> + use<> {
-        let remotes = self.active_repository.as_ref().context("No active repository").and_then(|repo| {
-            repo.update(cx, |repo, _| {
-                let branch = repo.branch.as_ref().context("No active branch")?;
-                anyhow::Ok(repo.get_remotes(branch.name().to_owned(), is_push))
-            })
-        });
+    ) -> impl Future<Output = Result<Remote, Exception>> + use<> {
+        let remotes =
+            self.active_repository.as_ref().ok_or_else(|| exception!("No active repository")).and_then(|repo| {
+                repo.update(cx, |repo, _| {
+                    let branch = repo.branch.as_ref().ok_or_else(|| exception!("No active branch"))?;
+                    Ok::<_, Exception>(repo.get_remotes(branch.name().to_owned(), is_push))
+                })
+            });
         async move { only_remote(remotes?.await??) }
     }
 
@@ -345,14 +351,13 @@ impl GitPanel {
 
 /// Pull and Push never ask which remote to use: among several it is `origin`, as git
 /// itself defaults to, and an error when there is no `origin`.
-fn only_remote(mut remotes: Vec<Remote>) -> anyhow::Result<Remote> {
+fn only_remote(mut remotes: Vec<Remote>) -> Result<Remote, Exception> {
     match remotes.len() {
-        0 => anyhow::bail!("No remote: add one with `git remote add <name> <url>`"),
+        0 => Err(exception!("No remote: add one with `git remote add <name> <url>`")),
         1 => Ok(remotes.remove(0)),
-        _ => remotes
-            .into_iter()
-            .find(|remote| remote.name == "origin")
-            .context("Several remotes, none set for this branch and no `origin`: run `git push -u <remote> <branch>`"),
+        _ => remotes.into_iter().find(|remote| remote.name == "origin").ok_or_else(|| {
+            exception!("Several remotes, none set for this branch and no `origin`: run `git push -u <remote> <branch>`")
+        }),
     }
 }
 

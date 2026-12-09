@@ -46,8 +46,8 @@ use alacritty_terminal::vi_mode::ViMotion as AlacViMotion;
 use alacritty_terminal::vte::ansi::ClearMode;
 use alacritty_terminal::vte::ansi::CursorShape as AlacCursorShape;
 use alacritty_terminal::vte::ansi::CursorStyle as AlacCursorStyle;
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::channel::mpsc::UnboundedSender;
 pub(super) use hyperlinks::HyperlinkMatch;
 pub(super) use hyperlinks::RegexSearches;
@@ -113,13 +113,13 @@ impl PtySender {
 
     pub(super) fn resize(&self, bounds: TerminalBounds) {
         if let Err(error) = self.notifier.0.send(Msg::Resize(window_size_from_terminal_bounds(bounds))) {
-            log::error!("failed to resize alacritty pty: {error}");
+            log::error!("failed to resize alacritty pty: {error:#}");
         }
     }
 
     pub(super) fn shutdown(&self) {
         if let Err(error) = self.notifier.0.send(Msg::Shutdown) {
-            log::debug!("failed to shut down alacritty pty loop: {error}");
+            log::debug!("failed to shut down alacritty pty loop: {error:#}");
         }
     }
 }
@@ -223,9 +223,9 @@ pub(super) fn spawn_event_loop(
     events_tx: UnboundedSender<PtyEvent>,
     pty: AlacrittyPty,
     drain_on_exit: bool,
-) -> Result<PtySender> {
+) -> Result<PtySender, Exception> {
     let event_loop = EventLoop::new(term, ZedListener { sender: events_tx, generation: 0 }, pty, drain_on_exit, false)
-        .context("failed to create event loop")?;
+        .map_err(|error| exception!("failed to create event loop", source = error))?;
     let pty_tx = event_loop.channel();
     let _io_thread = event_loop.spawn();
 

@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use editor::Editor;
 use editor::EditorEvent;
+use exception::Exception;
 use gpui::Anchor;
 use gpui::App;
 use gpui::AppContext as _;
@@ -406,7 +407,7 @@ impl LanguageServerState {
                                     })
                                 })??;
 
-                                anyhow::Ok(())
+                                Ok::<_, Exception>(())
                             })
                             .detach();
                         });

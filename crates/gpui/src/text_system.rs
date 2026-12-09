@@ -1,3 +1,4 @@
+use exception::exception;
 mod font_features;
 mod line;
 mod line_layout;
@@ -17,8 +18,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
-use anyhow::Context as _;
-use anyhow::anyhow;
+use exception::Exception;
 pub use font_features::FontFeatures;
 pub(crate) use line::DecorationRun;
 pub use line::ShapedLine;
@@ -54,7 +54,6 @@ use crate::Pixels;
 // lint: expect(module_cycle)
 use crate::PlatformTextSystem;
 use crate::Point;
-use crate::Result;
 use crate::SharedString;
 use crate::Size;
 // lint: expect(module_cycle)
@@ -88,7 +87,7 @@ pub fn underline_y_offset(line_height: Pixels, ascent: Pixels, descent: Pixels) 
 pub struct TextSystem {
     // lint: expect(module_cycle)
     platform: Arc<dyn PlatformTextSystem>,
-    font_ids_by_font: RwLock<FxHashMap<Font, Result<FontId>>>,
+    font_ids_by_font: RwLock<FxHashMap<Font, Result<FontId, Exception>>>,
     font_metrics: RwLock<FxHashMap<FontId, FontMetrics>>,
     raster_bounds: RwLock<FxHashMap<RenderGlyphParams, Bounds<DevicePixels>>>,
     wrapper_pool: Mutex<FxHashMap<FontIdWithSize, Vec<CharWidthCache>>>,
@@ -112,21 +111,14 @@ impl TextSystem {
     }
 
     /// Get the FontId for the configure font family and style.
-    fn font_id(&self, font: &Font) -> Result<FontId> {
-        fn clone_font_id_result(font_id: &Result<FontId>) -> Result<FontId> {
-            match font_id {
-                Ok(font_id) => Ok(*font_id),
-                Err(err) => Err(anyhow!("{err}")),
-            }
-        }
-
-        let font_id = self.font_ids_by_font.read().get(font).map(clone_font_id_result);
+    fn font_id(&self, font: &Font) -> Result<FontId, Exception> {
+        let font_id = self.font_ids_by_font.read().get(font).cloned();
         if let Some(font_id) = font_id {
             font_id
         } else {
             // lint: expect(module_cycle)
             let font_id = self.platform.font_id(font);
-            self.font_ids_by_font.write().insert(font.clone(), clone_font_id_result(&font_id));
+            self.font_ids_by_font.write().insert(font.clone(), font_id.clone());
             font_id
         }
     }
@@ -164,12 +156,12 @@ impl TextSystem {
     }
 
     /// Get the advance width for the given character, in the given font and size.
-    pub fn advance(&self, font_id: FontId, font_size: Pixels, ch: char) -> Result<Size<Pixels>> {
+    pub fn advance(&self, font_id: FontId, font_size: Pixels, ch: char) -> Result<Size<Pixels>, Exception> {
         let glyph_id = self
             .platform
             // lint: expect(module_cycle)
             .glyph_for_char(font_id, ch)
-            .with_context(|| format!("glyph not found for character '{ch}'"))?;
+            .ok_or_else(|| exception!(format!("glyph not found for character '{ch}'")))?;
         // lint: expect(module_cycle)
         let result = self.platform.advance(font_id, glyph_id)? / self.units_per_em(font_id) as f32;
 
@@ -244,7 +236,7 @@ impl TextSystem {
     }
 
     /// Get the rasterized size and location of a specific, rendered glyph.
-    pub(crate) fn raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
+    pub(crate) fn raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>, Exception> {
         let raster_bounds = self.raster_bounds.upgradable_read();
         if let Some(bounds) = raster_bounds.get(params) {
             Ok(*bounds)
@@ -257,7 +249,10 @@ impl TextSystem {
         }
     }
 
-    pub(crate) fn rasterize_glyph(&self, params: &RenderGlyphParams) -> Result<(Size<DevicePixels>, Vec<u8>)> {
+    pub(crate) fn rasterize_glyph(
+        &self,
+        params: &RenderGlyphParams,
+    ) -> Result<(Size<DevicePixels>, Vec<u8>), Exception> {
         let raster_bounds = self.raster_bounds(params)?;
         // lint: expect(module_cycle)
         self.platform.rasterize_glyph(params, raster_bounds)

@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use anyhow::Result;
 use async_trait::async_trait;
+use exception::Exception;
 use gpui::AsyncApp;
 use language::LanguageName;
 use language::LspAdapter;
@@ -47,7 +47,7 @@ impl LspAdapter for YamlLspAdapter {
         _: &Arc<LspAdapterDelegate>,
         _: Option<Uri>,
         cx: &mut AsyncApp,
-    ) -> Result<Value> {
+    ) -> Result<Value, Exception> {
         let tab_size =
             cx.update(|cx| all_language_settings(cx).language(Some(&LanguageName::new_static("YAML"))).tab_size);
         Ok(configuration(tab_size))

@@ -1643,29 +1643,27 @@ impl EditorElement {
         let blocks = if is_minimap {
             RenderBlocksOutput::default()
         } else {
-            {
-                window.with_element_namespace("blocks", |window| {
-                    self.render_blocks(
-                        start_row..end_row,
-                        &snapshot,
-                        &hitbox,
-                        editor_width,
-                        &mut scroll_width,
-                        &editor_margins,
-                        em_width,
-                        gutter_dimensions.full_width(),
-                        line_height,
-                        &line_layouts,
-                        &selected_buffer_ids,
-                        &latest_selection_anchors,
-                        is_row_soft_wrapped,
-                        sticky_header_excerpt_id,
-                        indent_guides.as_deref(),
-                        window,
-                        cx,
-                    )
-                })
-            }
+            window.with_element_namespace("blocks", |window| {
+                self.render_blocks(
+                    start_row..end_row,
+                    &snapshot,
+                    &hitbox,
+                    editor_width,
+                    &mut scroll_width,
+                    &editor_margins,
+                    em_width,
+                    gutter_dimensions.full_width(),
+                    line_height,
+                    &line_layouts,
+                    &selected_buffer_ids,
+                    &latest_selection_anchors,
+                    is_row_soft_wrapped,
+                    sticky_header_excerpt_id,
+                    indent_guides.as_deref(),
+                    window,
+                    cx,
+                )
+            })
         };
         let RenderBlocksOutput { non_spacer_blocks: mut blocks, mut spacer_blocks, row_block_types, resized_blocks } =
             blocks;

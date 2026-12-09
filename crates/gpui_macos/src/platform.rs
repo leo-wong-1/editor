@@ -13,10 +13,10 @@ use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use anyhow::Context as _;
-use anyhow::anyhow;
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
+use exception::Exception;
+use exception::exception;
 use futures::channel::oneshot;
 use gpui::Action;
 use gpui::ActivationPolicy;
@@ -35,7 +35,6 @@ use gpui::Platform;
 use gpui::PlatformDisplay;
 use gpui::PlatformTextSystem;
 use gpui::PlatformWindow;
-use gpui::Result;
 use gpui::SystemMenuType;
 use gpui::WindowAppearance;
 use gpui::WindowParams;
@@ -586,7 +585,11 @@ impl Platform for MacPlatform {
         Some(MacWindow::ordered_windows())
     }
 
-    fn open_window(&self, handle: AnyWindowHandle, options: WindowParams) -> Result<Box<dyn PlatformWindow>> {
+    fn open_window(
+        &self,
+        handle: AnyWindowHandle,
+        options: WindowParams,
+    ) -> Result<Box<dyn PlatformWindow>, Exception> {
         let (cursor_visible, foreground_executor, background_executor, renderer_context) = {
             let guard = self.0.lock();
             (
@@ -633,7 +636,10 @@ impl Platform for MacPlatform {
         self.0.lock().open_urls = Some(callback);
     }
 
-    fn prompt_for_paths(&self, options: PathPromptOptions) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+    fn prompt_for_paths(
+        &self,
+        options: PathPromptOptions,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>, Exception>> {
         use objc2_foundation::NSString;
 
         let (done_tx, done_rx) = oneshot::channel();
@@ -643,7 +649,7 @@ impl Platform for MacPlatform {
                 // would panic. Switch back to NSOpenPanel::openPanel once objc2-app-kit 0.4 fixes it.
                 let panel: Option<Retained<NSOpenPanel>> = unsafe { msg_send![class!(NSOpenPanel), openPanel] };
                 let Some(panel) = panel else {
-                    _ = done_tx.send(Err(anyhow!("macOS could not create the open dialog")));
+                    _ = done_tx.send(Err(exception!("macOS could not create the open dialog")));
                     return;
                 };
                 panel.setCanChooseDirectories(options.directories);
@@ -687,7 +693,7 @@ impl Platform for MacPlatform {
         &self,
         directory: &Path,
         suggested_name: Option<&str>,
-    ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
+    ) -> oneshot::Receiver<Result<Option<PathBuf>, Exception>> {
         use objc2_foundation::NSString;
         use objc2_foundation::NSURL;
 
@@ -699,7 +705,7 @@ impl Platform for MacPlatform {
                 // Like openPanel, savePanel may return nil despite its nonnull annotation.
                 let panel: Option<Retained<NSSavePanel>> = unsafe { msg_send![class!(NSSavePanel), savePanel] };
                 let Some(panel) = panel else {
-                    _ = done_tx.send(Err(anyhow!("macOS could not create the save dialog")));
+                    _ = done_tx.send(Err(exception!("macOS could not create the save dialog")));
                     return;
                 };
                 panel.setDirectoryURL(url.as_deref());
@@ -761,8 +767,8 @@ impl Platform for MacPlatform {
             .background_executor
             .spawn(async move {
                 #[allow(clippy::disallowed_methods, reason = "running on a background thread, so blocking is fine")]
-                if let Err(error) = Command::new("open").arg("--").arg(path).status().context("invoking open command") {
-                    log::error!("{error:#}");
+                if let Err(error) = Command::new("open").arg("--").arg(path).status() {
+                    log::error!("could not invoke open command: {error:#}");
                 }
             })
             .detach();
@@ -1064,7 +1070,7 @@ fn open_urls(this: &AnyObject, _: id, urls: id) {
                 match CStr::from_ptr(utf8).to_str() {
                     Ok(string) => Some(string.to_owned()),
                     Err(err) => {
-                        log::error!("error converting path to string: {err}");
+                        log::error!("error converting path to string: {err:#}");
                         None
                     }
                 }

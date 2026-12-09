@@ -1,8 +1,9 @@
 use std::time::Duration;
 
-use anyhow::anyhow;
 use editor::Editor;
 use editor::actions::DiffClipboardWithSelectionData;
+use exception::Exception;
+use exception::exception;
 use git::Worktree;
 use git_ui_core::worktree_picker::WorktreePicker;
 use git_ui_core::worktree_service;
@@ -402,7 +403,7 @@ impl RenameBranchModal {
             match repo.update(cx, |repo, _| repo.rename_branch(current_branch, new_name.clone())).await {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(error)) => Err(error),
-                Err(_) => Err(anyhow!("Operation was canceled")),
+                Err(_) => Err(exception!("Operation was canceled")),
             }
         })
         .detach_and_prompt_err("Failed to rename branch", window, cx, |_| None);
@@ -618,7 +619,7 @@ pub(crate) fn delete_tag(
             }) {
                 log::error!("{error:#}");
             }
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         })
         .detach_and_prompt_err("Failed to delete tag", window, cx, |error| Some(error.to_string()));
 }
@@ -721,7 +722,7 @@ impl RefPickerModal {
         let workspace = self.workspace.clone();
 
         window
-            .spawn(cx, async move |cx| -> anyhow::Result<()> {
+            .spawn(cx, async move |cx| -> Result<(), Exception> {
                 let show_future = repo.update(cx, |repo, _| repo.show(git_ref_string.clone()));
                 let show_result = show_future.await;
 
@@ -741,7 +742,7 @@ impl RefPickerModal {
                     }
                     Ok(Err(_)) | Err(_) => {
                         workspace.update(cx, |workspace, cx| {
-                            let error = anyhow::anyhow!("View commit failed");
+                            let error = exception!("View commit failed");
                             Self::show_git_error_toast(&git_ref_string, &error, workspace, cx);
                         })?;
                     }
@@ -753,12 +754,7 @@ impl RefPickerModal {
         cx.emit(DismissEvent);
     }
 
-    fn show_git_error_toast(
-        _git_ref: &str,
-        error: &anyhow::Error,
-        workspace: &mut Workspace,
-        cx: &mut Context<Workspace>,
-    ) {
+    fn show_git_error_toast(_git_ref: &str, error: &Exception, workspace: &mut Workspace, cx: &mut Context<Workspace>) {
         let toast = Toast::new(NotificationId::unique::<()>(), error.to_string());
         workspace.show_toast(toast, cx);
     }

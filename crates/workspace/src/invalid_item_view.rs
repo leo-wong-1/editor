@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use exception::Exception;
 use gpui::App;
 use gpui::Context;
 use gpui::EventEmitter;
@@ -38,10 +39,14 @@ pub struct InvalidItemView {
 }
 
 impl InvalidItemView {
-    pub fn new(abs_path: &Path, e: &anyhow::Error, _: &mut Window, cx: &mut App) -> Self {
+    pub fn new(abs_path: &Path, e: &Exception, _: &mut Window, cx: &mut App) -> Self {
+        let mut root_cause = e;
+        while let Some(source) = &root_cause.source {
+            root_cause = source;
+        }
         Self {
             abs_path: Arc::from(abs_path),
-            error: format!("{}", e.root_cause()).into(),
+            error: root_cause.message.clone().into(),
             focus_handle: cx.focus_handle(),
         }
     }

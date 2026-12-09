@@ -7,8 +7,8 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Context as _;
-use anyhow::Result;
+use exception::Exception;
+use exception::exception;
 use futures::channel::oneshot;
 use gpui::App;
 use gpui::AppContext as _;
@@ -126,7 +126,7 @@ pub struct ImageItem {
 }
 
 impl ImageItem {
-    fn compute_metadata_from_bytes(image_bytes: &[u8]) -> Result<ImageMetadata> {
+    fn compute_metadata_from_bytes(image_bytes: &[u8]) -> Result<ImageMetadata, Exception> {
         let Ok(image_format) = image::guess_format(image_bytes) else {
             let svg = usvg::Tree::from_data(image_bytes, &usvg::Options::default(), &usvg::Resolvers::default())?;
             let size = svg.size().to_int_size();
@@ -158,11 +158,11 @@ impl ImageItem {
         image: Entity<ImageItem>,
         project: Entity<Project>,
         cx: &AsyncApp,
-    ) -> Result<ImageMetadata> {
+    ) -> Result<ImageMetadata, Exception> {
         let (fs, image_path) = cx.update(|cx| {
             let fs = Arc::clone(project.read(cx).fs());
-            let image_path = image.read(cx).abs_path(cx).context("absolutizing image file path")?;
-            anyhow::Ok((fs, image_path))
+            let image_path = image.read(cx).abs_path(cx).ok_or_else(|| exception!("absolutizing image file path"))?;
+            Ok::<_, Exception>((fs, image_path))
         })?;
 
         let image_bytes = fs.load_bytes(&image_path).await?;
@@ -207,7 +207,11 @@ impl ImageItem {
 
         let content = local_file.load_bytes(cx);
         self.reload_task = Some(cx.spawn(async move |this, cx| {
-            let image = match content.await.context("Failed to load image content").and_then(create_gpui_image) {
+            let image = match content
+                .await
+                .map_err(|error| exception!("Failed to load image content", source = error))
+                .and_then(create_gpui_image)
+            {
                 Ok(image) => Some(image),
                 Err(error) => {
                     log::error!("{error:#}");
@@ -242,7 +246,11 @@ fn is_image_file(project: &Entity<Project>, path: &ProjectPath, cx: &App) -> boo
 }
 
 impl ProjectItem for ImageItem {
-    fn try_open(project: &Entity<Project>, path: &ProjectPath, cx: &mut App) -> Option<Task<Result<Entity<Self>>>> {
+    fn try_open(
+        project: &Entity<Project>,
+        path: &ProjectPath,
+        cx: &mut App,
+    ) -> Option<Task<Result<Entity<Self>, Exception>>> {
         is_image_file(project, path, cx).then(|| {
             cx.spawn({
                 let path = path.clone();
@@ -276,8 +284,7 @@ pub(crate) struct ImageStore {
     opened_images: FxHashMap<ImageId, WeakEntity<ImageItem>>,
     worktree_store: Entity<WorktreeStore>,
     #[allow(clippy::type_complexity)]
-    loading_images_by_path:
-        FxHashMap<ProjectPath, watch::Receiver<Option<Result<Entity<ImageItem>, Arc<anyhow::Error>>>>>,
+    loading_images_by_path: FxHashMap<ProjectPath, watch::Receiver<Option<Result<Entity<ImageItem>, Arc<Exception>>>>>,
 }
 
 impl ImageStore {
@@ -320,14 +327,14 @@ impl ImageStore {
         &mut self,
         project_path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<ImageItem>>> {
+    ) -> Task<Result<Entity<ImageItem>, Exception>> {
         let existing_image = self.get_by_path(&project_path, cx);
         if let Some(existing_image) = existing_image {
             return Task::ready(Ok(existing_image));
         }
 
         let Some(worktree) = self.worktree_store.read(cx).worktree_for_id(project_path.worktree_id, cx) else {
-            return Task::ready(Err(anyhow::anyhow!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree")));
         };
 
         let loading_watch = match self.loading_images_by_path.entry(project_path.clone()) {
@@ -351,21 +358,21 @@ impl ImageStore {
                         Ok(image)
                     })?;
                     tx.send(Some(result)).ok();
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 })
                 .detach();
                 rx
             }
         };
 
-        cx.background_spawn(async move {
-            Self::wait_for_loading_image(loading_watch).await.map_err(|e| anyhow::anyhow!("{e:#}"))
-        })
+        cx.background_spawn(
+            async move { Self::wait_for_loading_image(loading_watch).await.map_err(Arc::unwrap_or_clone) },
+        )
     }
 
     async fn wait_for_loading_image(
-        mut receiver: watch::Receiver<Option<Result<Entity<ImageItem>, Arc<anyhow::Error>>>>,
-    ) -> Result<Entity<ImageItem>, Arc<anyhow::Error>> {
+        mut receiver: watch::Receiver<Option<Result<Entity<ImageItem>, Arc<Exception>>>>,
+    ) -> Result<Entity<ImageItem>, Arc<Exception>> {
         loop {
             if let Some(result) = receiver.borrow().as_ref() {
                 match result {
@@ -374,7 +381,7 @@ impl ImageStore {
                 }
             }
             if receiver.changed().await.is_err() {
-                return Err(Arc::new(anyhow::anyhow!("image loading was dropped")));
+                return Err(Arc::new(exception!("image loading was dropped")));
             }
         }
     }
@@ -383,7 +390,7 @@ impl ImageStore {
         &self,
         images: FxHashSet<Entity<ImageItem>>,
         cx: &Context<ImageStore>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if images.is_empty() {
             return Task::ready(Ok(()));
         }
@@ -413,7 +420,7 @@ impl LocalImageStore {
         path: &RelPath,
         worktree: Entity<Worktree>,
         cx: &mut Context<ImageStore>,
-    ) -> Task<Result<Entity<ImageItem>>> {
+    ) -> Task<Result<Entity<ImageItem>, Exception>> {
         let this = this.clone();
 
         let load_file = worktree.update(cx, |worktree, cx| worktree.load_binary_file(path, cx));
@@ -440,14 +447,14 @@ impl LocalImageStore {
                     this.local_image_ids_by_entry_id.insert(entry_id, image_id);
                 }
 
-                anyhow::Ok(())
+                Ok::<_, Exception>(())
             })?;
 
             Ok(entity)
         })
     }
 
-    fn reload_images(images: FxHashSet<Entity<ImageItem>>, cx: &Context<ImageStore>) -> Task<Result<()>> {
+    fn reload_images(images: FxHashSet<Entity<ImageItem>>, cx: &Context<ImageStore>) -> Task<Result<(), Exception>> {
         cx.spawn(async move |_, cx| {
             for image in images {
                 if let Some(rec) = image.update(cx, |image, cx| image.reload(cx)) {
@@ -591,7 +598,7 @@ impl LocalImageStore {
     }
 }
 
-fn create_gpui_image(content: Vec<u8>) -> Result<Arc<gpui::Image>> {
+fn create_gpui_image(content: Vec<u8>) -> Result<Arc<gpui::Image>, Exception> {
     let Ok(format) = image::guess_format(&content) else {
         // SVG has no magic bytes; accept content that parses as one.
         usvg::Tree::from_data(&content, &usvg::Options::default(), &usvg::Resolvers::default())?;
@@ -604,7 +611,7 @@ fn create_gpui_image(content: Vec<u8>) -> Result<Arc<gpui::Image>> {
             image::ImageFormat::Jpeg => gpui::ImageFormat::Jpeg,
             image::ImageFormat::WebP => gpui::ImageFormat::Webp,
             image::ImageFormat::Gif => gpui::ImageFormat::Gif,
-            format => anyhow::bail!("Image format {format:?} not supported"),
+            format => return Err(exception!(format!("Image format {format:?} not supported"))),
         },
         content,
     )))

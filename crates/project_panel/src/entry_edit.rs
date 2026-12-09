@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use actions::menu::SelectLast;
-use anyhow::Result;
+use exception::Exception;
 use fs::TrashId;
 use gpui::Context;
 use gpui::PromptLevel;
@@ -135,7 +135,7 @@ impl ProjectPanel {
         refocus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Task<Result<()>>> {
+    ) -> Option<Task<Result<(), Exception>>> {
         let edit_state = self.state.edit_state.as_mut()?;
         let worktree_id = edit_state.worktree_id;
         let is_new_entry = edit_state.is_new_entry();
@@ -295,7 +295,10 @@ impl ProjectPanel {
         }))
     }
 
-    async fn resolve_trash_entry(task: Option<Task<Result<TrashId>>>, worktree_id: WorktreeId) -> TrashEntryOutcome {
+    async fn resolve_trash_entry(
+        task: Option<Task<Result<TrashId, Exception>>>,
+        worktree_id: WorktreeId,
+    ) -> TrashEntryOutcome {
         let Some(task) = task else {
             return TrashEntryOutcome::Missing;
         };
@@ -489,11 +492,11 @@ impl ProjectPanel {
             };
             let next_selection = self.find_next_selection_after_deletion(&items_to_delete, cx);
             cx.spawn_in(window, async move |panel, cx| {
-                let result: Result<()> = async {
+                let result: Result<(), Exception> = async {
                     if let Some(answer) = answer
                         && answer.await != Ok(0)
                     {
-                        return anyhow::Ok(());
+                        return Ok::<_, Exception>(());
                     }
 
                     let mut changes = Vec::new();

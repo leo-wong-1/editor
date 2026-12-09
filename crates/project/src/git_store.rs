@@ -1,8 +1,8 @@
 use std::ffi::OsStr;
-use std::io;
-use std::io::ErrorKind;
 use std::ops::Deref;
 
+use exception::Exception;
+use exception::exception;
 use git::repository;
 mod buffer_git_state;
 mod commit_graph;
@@ -28,10 +28,6 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 use std::time::Instant;
 
-use anyhow::Context as _;
-use anyhow::Result;
-use anyhow::anyhow;
-use anyhow::bail;
 use async_lock::Semaphore;
 use buffer_diff::BufferDiff;
 use buffer_git_state::BufferGitState;
@@ -152,7 +148,7 @@ pub struct GitStore {
     /// repository (see `active_worktree`).
     active_worktree_id: Option<WorktreeId>,
     #[allow(clippy::type_complexity)]
-    loading_diffs: FxHashMap<(BufferId, DiffKind), Shared<Task<Result<Entity<BufferDiff>, Arc<anyhow::Error>>>>>,
+    loading_diffs: FxHashMap<(BufferId, DiffKind), Shared<Task<Result<Entity<BufferDiff>, Arc<Exception>>>>>,
     diffs: FxHashMap<BufferId, Entity<BufferGitState>>,
     object_read_limiter: Arc<Semaphore>,
     subscriptions: Vec<Subscription>,
@@ -174,9 +170,11 @@ struct ParkedRepository {
     common_dir_abs_path: Arc<Path>,
 }
 
-fn decode_git_text(bytes: Vec<u8>) -> Result<String> {
+fn decode_git_text(bytes: Vec<u8>) -> Result<String, Exception> {
     let text = decode_text(bytes)?;
-    anyhow::ensure!(!is_binary_content(text.as_bytes()), "Binary files are not supported");
+    if !(!is_binary_content(text.as_bytes())) {
+        return Err(exception!("Binary files are not supported"));
+    }
     Ok(text)
 }
 
@@ -349,7 +347,7 @@ pub struct Repository {
     job_id: JobId,
     // The most recent diff base load job's loads, and `job_id` just after that job was queued.
     pending_diff_base_loads: (JobId, Weak<RefCell<Vec<DiffBaseLoad>>>),
-    state: Shared<Task<Result<RepositoryState, String>>>,
+    state: Shared<Task<Result<RepositoryState, Arc<Exception>>>>,
     initial_graph_data: FxHashMap<(LogSource, LogOrder), InitialGitGraphData>,
     commit_data_handler: CommitDataHandlerState,
     commit_data: FxHashMap<Oid, CommitDataState>,
@@ -377,7 +375,7 @@ impl RepositoryState {
         project_environment: WeakEntity<ProjectEnvironment>,
         fs: Arc<Fs>,
         cx: &mut AsyncApp,
-    ) -> Result<Self> {
+    ) -> Result<Self, Exception> {
         let environment = project_environment
             .update(cx, |project_environment, cx| {
                 project_environment.local_directory_environment(
@@ -401,8 +399,9 @@ impl RepositoryState {
                             which::which_in("git", Some(search_paths), &work_directory_abs_path).ok()
                         })
                         .or_else(|| which::which("git").ok());
-                    fs.open_repo(&dot_git_abs_path, git_binary_path.as_deref())
-                        .with_context(|| format!("opening repository at {dot_git_abs_path:?}"))
+                    fs.open_repo(&dot_git_abs_path, git_binary_path.as_deref()).map_err(|error| {
+                        exception!(format!("opening repository at {dot_git_abs_path:?}"), source = error)
+                    })
                 }
             })
             .await?;
@@ -435,7 +434,7 @@ pub enum GitStoreEvent {
     RepositoryUpdated(RepositoryId, RepositoryEvent, bool),
     RepositoryAdded,
     RepositoryRemoved(RepositoryId),
-    IndexWriteError(anyhow::Error),
+    IndexWriteError(Exception),
     JobsUpdated,
     ConflictsUpdated,
     GlobalConfigurationUpdated,
@@ -703,10 +702,10 @@ impl GitStore {
         buffer: &Entity<Buffer>,
         version: Option<&clock::Global>,
         cx: &Context<Self>,
-    ) -> Task<Result<Option<Blame>>> {
+    ) -> Task<Result<Option<Blame>, Exception>> {
         let buffer = buffer.read(cx);
         let Some((repo, repo_path)) = self.repository_and_path_for_buffer_id(buffer.buffer_id(), cx) else {
-            return Task::ready(Err(anyhow!("failed to find a git repository for buffer")));
+            return Task::ready(Err(exception!("failed to find a git repository for buffer")));
         };
         let content = match version {
             Some(version) => buffer.rope_for_version(version),
@@ -717,15 +716,13 @@ impl GitStore {
         let repo = repo.downgrade();
         cx.spawn(async move |_, cx| {
             let repository_state =
-                repo.update(cx, |repo, _| repo.state.clone())?.await.map_err(|err| anyhow::anyhow!(err))?;
-            {
-                let RepositoryState { backend, .. } = repository_state;
-                backend
-                    .blame(repo_path.clone(), content, line_ending)
-                    .await
-                    .with_context(|| format!("Failed to blame {:?}", repo_path.as_ref()))
-                    .map(Some)
-            }
+                repo.update(cx, |repo, _| repo.state.clone())?.await.map_err(Arc::unwrap_or_clone)?;
+            let RepositoryState { backend, .. } = repository_state;
+            backend
+                .blame(repo_path.clone(), content, line_ending)
+                .await
+                .map_err(|error| exception!(format!("Failed to blame {:?}", repo_path.as_ref()), source = error))
+                .map(Some)
         })
     }
 
@@ -819,7 +816,7 @@ impl GitStore {
                             drop(diff.reparse_conflict_markers(buffer.read(cx).text_snapshot(), cx));
                         }
                     }
-                    anyhow::Ok(())
+                    Ok::<_, Exception>(())
                 })
                 .ok();
             }
@@ -1139,7 +1136,7 @@ impl GitStore {
                                 let buffer_snapshot = buffer.read(cx).text_snapshot();
                                 diff_state.diff_bases_changed(buffer_snapshot, Some(diff_bases_change), cx);
                             });
-                            anyhow::Ok(())
+                            Ok::<_, Exception>(())
                         }
                         .await;
                         if let Err(error) = result {
@@ -1203,7 +1200,7 @@ impl GitStore {
             .max_by_key(|(repo, _)| Arc::clone(&repo.read(cx).work_directory_abs_path))
     }
 
-    pub(crate) fn git_config(&self, path: Arc<Path>, args: Vec<String>, cx: &App) -> Task<Result<String>> {
+    pub(crate) fn git_config(&self, path: Arc<Path>, args: Vec<String>, cx: &App) -> Task<Result<String, Exception>> {
         let fs = Arc::clone(&self.state.fs);
         cx.background_executor().spawn(async move { fs.git_config(&path, args).await })
     }
@@ -1360,10 +1357,10 @@ impl RepositorySnapshot {
 
     /// Computes the path where a new linked worktree for this repository
     /// would be created, under [`worktrees_directory_for_repo`].
-    pub fn path_for_new_linked_worktree(&self, worktree_name: &str) -> Result<PathBuf> {
+    pub fn path_for_new_linked_worktree(&self, worktree_name: &str) -> Result<PathBuf, Exception> {
         let repository_anchor = self.linked_worktree_anchor_path();
         let project_name =
-            repository_anchor.file_name().ok_or_else(|| anyhow!("git repo must have a directory name"))?;
+            repository_anchor.file_name().ok_or_else(|| exception!("git repo must have a directory name"))?;
         let directory = worktrees_directory_for_repo(repository_anchor)?;
         let directory = path::join_path(&directory, worktree_name)?;
         path::join_path(&directory, project_name)
@@ -1503,7 +1500,7 @@ impl Repository {
             .spawn(async move |_, cx| {
                 RepositoryState::new(work_directory_abs_path, dot_git_abs_path, project_environment, fs, cx)
                     .await
-                    .map_err(|err| err.to_string())
+                    .map_err(Arc::new)
             })
             .shared();
         self.job_sender.close_channel();
@@ -1568,7 +1565,7 @@ impl Repository {
             snapshot,
             unshallow_state: UnshallowState::default(),
             pending_ops: SumTree::default(),
-            state: Task::ready(Err("not yet initialized".into())).shared(),
+            state: Task::ready(Err(Arc::new(exception!("not yet initialized")))).shared(),
             worker_task: Task::ready(()),
             commit_message_buffer: None,
             paths_needing_status_update: Vec::default(),
@@ -1833,7 +1830,7 @@ impl Repository {
         languages: Option<Arc<LanguageRegistry>>,
         buffer_store: Entity<BufferStore>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         if let Some(buffer) = self.commit_message_buffer.clone() {
             return Task::ready(Ok(buffer));
         }
@@ -1841,7 +1838,7 @@ impl Repository {
 
         let rx = self.send_job(None, move |_, mut cx| async move {
             let Some(this) = this.upgrade() else {
-                bail!("git store was dropped");
+                return Err(exception!("git store was dropped"));
             };
             this.update(&mut cx, |_, cx| Self::open_local_commit_buffer(languages, buffer_store, cx)).await
         });
@@ -1853,7 +1850,7 @@ impl Repository {
         language_registry: Option<Arc<LanguageRegistry>>,
         buffer_store: Entity<BufferStore>,
         cx: &Context<Self>,
-    ) -> Task<Result<Entity<Buffer>>> {
+    ) -> Task<Result<Entity<Buffer>, Exception>> {
         cx.spawn(async move |repository, cx| {
             let git_commit_language =
                 language_registry.and_then(|language_registry| language_registry.language_for_name("Git Commit"));
@@ -1868,19 +1865,23 @@ impl Repository {
         })
     }
 
-    pub fn checkout_files(&mut self, commit: &str, paths: Vec<RepoPath>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn checkout_files(
+        &mut self,
+        commit: &str,
+        paths: Vec<RepoPath>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         let commit = commit.to_owned();
 
         self.spawn_job_with_tracking(paths.clone(), pending_op::GitStatus::Reverted, cx, async move |this, cx| {
             this.update(cx, |this, _cx| {
                 this.send_job(Some(format!("git checkout {commit}").into()), move |git_repo, _| async move {
-                    {
-                        let RepositoryState { backend, environment, .. } = git_repo;
-                        backend.checkout_files(commit, paths, Arc::clone(&environment)).await
-                    }
+                    let RepositoryState { backend, environment, .. } = git_repo;
+                    backend.checkout_files(commit, paths, Arc::clone(&environment)).await
                 })
             })?
-            .await?
+            .await
+            .map_err(job_canceled)?
         })
     }
 
@@ -1889,12 +1890,10 @@ impl Repository {
         commit: String,
         reset_mode: ResetMode,
         cx: &mut Context<Self>,
-    ) -> oneshot::Receiver<Result<()>> {
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let receiver = self.send_job(None, move |git_repo, _| async move {
-            {
-                let RepositoryState { backend, environment, .. } = git_repo;
-                backend.reset(commit, reset_mode, environment).await
-            }
+            let RepositoryState { backend, environment, .. } = git_repo;
+            backend.reset(commit, reset_mode, environment).await
         });
 
         self.schedule_scan(cx);
@@ -1902,25 +1901,23 @@ impl Repository {
         receiver
     }
 
-    pub fn show(&mut self, commit: String) -> oneshot::Receiver<Result<CommitDetails>> {
+    pub fn show(&mut self, commit: String) -> oneshot::Receiver<Result<CommitDetails, Exception>> {
         self.send_job(None, move |state, _cx| Self::show_internal(state, commit))
     }
 
-    pub fn show_commit(&self, sha: String, cx: &App) -> Task<Result<CommitDetails>> {
+    pub fn show_commit(&self, sha: String, cx: &App) -> Task<Result<CommitDetails, Exception>> {
         let repository_state = self.state.clone();
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.background_spawn(async move {
             let _permit = object_read_limiter.acquire_arc().await;
-            let state = repository_state.await.map_err(|err| anyhow::anyhow!(err))?;
+            let state = repository_state.await.map_err(Arc::unwrap_or_clone)?;
             Self::show_internal(state, sha).await
         })
     }
 
-    async fn show_internal(state: RepositoryState, commit: String) -> Result<CommitDetails> {
-        {
-            let RepositoryState { backend, .. } = state;
-            backend.show(commit).await
-        }
+    async fn show_internal(state: RepositoryState, commit: String) -> Result<CommitDetails, Exception> {
+        let RepositoryState { backend, .. } = state;
+        backend.show(commit).await
     }
 
     pub fn load_commit_diff(
@@ -1928,12 +1925,12 @@ impl Repository {
         commit: String,
         ignore_shallow_boundary: bool,
         cx: &App,
-    ) -> Task<Result<CommitDiff>> {
+    ) -> Task<Result<CommitDiff, Exception>> {
         let repository_state = self.state.clone();
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.spawn(async move |cx| {
             let _permit = object_read_limiter.acquire_arc().await;
-            let RepositoryState { backend, .. } = repository_state.await.map_err(|err| anyhow::anyhow!(err))?;
+            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
             backend.load_commit(commit, ignore_shallow_boundary, cx.clone()).await.map(decode_commit_diff)
         })
     }
@@ -1946,7 +1943,7 @@ impl Repository {
         &self,
         entries: impl IntoIterator<Item = &'a RepoPath>,
         cx: &mut Context<Self>,
-    ) -> Vec<Task<Result<()>>> {
+    ) -> Vec<Task<Result<(), Exception>>> {
         let mut save_futures = Vec::new();
         if let Some(buffer_store) = self.buffer_store(cx) {
             buffer_store.update(cx, |buffer_store, cx| {
@@ -1966,11 +1963,11 @@ impl Repository {
         save_futures
     }
 
-    pub fn stage_entries(&mut self, entries: Vec<RepoPath>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn stage_entries(&mut self, entries: Vec<RepoPath>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         self.stage_or_unstage_entries(true, entries, cx)
     }
 
-    pub fn unstage_entries(&mut self, entries: Vec<RepoPath>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn unstage_entries(&mut self, entries: Vec<RepoPath>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         self.stage_or_unstage_entries(false, entries, cx)
     }
 
@@ -1979,7 +1976,7 @@ impl Repository {
         stage: bool,
         entries: Vec<RepoPath>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<()>> {
+    ) -> Task<Result<(), Exception>> {
         if entries.is_empty() {
             return Task::ready(Ok(()));
         }
@@ -2062,12 +2059,13 @@ impl Repository {
                         result
                     })
                 })?
-                .await?
+                .await
+                .map_err(job_canceled)?
             },
         )
     }
 
-    pub fn stage_all(&mut self, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn stage_all(&mut self, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         let snapshot = self.snapshot.clone();
         let pending_ops = self.pending_ops.clone();
         let to_stage = cx.background_spawn(async move {
@@ -2094,7 +2092,7 @@ impl Repository {
         })
     }
 
-    pub fn unstage_all(&mut self, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn unstage_all(&mut self, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         let snapshot = self.snapshot.clone();
         let pending_ops = self.pending_ops.clone();
         let to_unstage = cx.background_spawn(async move {
@@ -2121,13 +2119,13 @@ impl Repository {
         })
     }
 
-    pub fn stash_all(&mut self, message: Option<String>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn stash_all(&mut self, message: Option<String>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         let to_stash = self.cached_status().map(|entry| entry.repo_path).collect();
 
         self.stash_entries(to_stash, message, cx)
     }
 
-    pub fn stash_tracked(&mut self, message: Option<String>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn stash_tracked(&mut self, message: Option<String>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         // `is_created`, not `is_untracked`: a staged new file is still listed under "Untracked" in the panel
         // and the user expects it left alone.
         let to_stash: Vec<_> =
@@ -2140,14 +2138,17 @@ impl Repository {
         self.stash_entries(to_stash, message, cx)
     }
 
-    fn stash_entries(&self, entries: Vec<RepoPath>, message: Option<String>, cx: &Context<Self>) -> Task<Result<()>> {
+    fn stash_entries(
+        &self,
+        entries: Vec<RepoPath>,
+        message: Option<String>,
+        cx: &Context<Self>,
+    ) -> Task<Result<(), Exception>> {
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, _| {
                 this.send_job(None, move |git_repo, _cx| async move {
-                    {
-                        let RepositoryState { backend, environment, .. } = git_repo;
-                        backend.stash_paths(entries, message, environment).await
-                    }
+                    let RepositoryState { backend, environment, .. } = git_repo;
+                    backend.stash_paths(entries, message, environment).await
                 })
             })?
             .await??;
@@ -2155,14 +2156,12 @@ impl Repository {
         })
     }
 
-    pub fn stash_pop(&mut self, index: Option<usize>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn stash_pop(&mut self, index: Option<usize>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, _| {
                 this.send_job(None, move |git_repo, _cx| async move {
-                    {
-                        let RepositoryState { backend, environment, .. } = git_repo;
-                        backend.stash_pop(index, environment).await
-                    }
+                    let RepositoryState { backend, environment, .. } = git_repo;
+                    backend.stash_pop(index, environment).await
                 })
             })?
             .await??;
@@ -2170,14 +2169,12 @@ impl Repository {
         })
     }
 
-    pub fn stash_apply(&mut self, index: Option<usize>, cx: &mut Context<Self>) -> Task<Result<()>> {
+    pub fn stash_apply(&mut self, index: Option<usize>, cx: &mut Context<Self>) -> Task<Result<(), Exception>> {
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, _| {
                 this.send_job(None, move |git_repo, _cx| async move {
-                    {
-                        let RepositoryState { backend, environment, .. } = git_repo;
-                        backend.stash_apply(index, environment).await
-                    }
+                    let RepositoryState { backend, environment, .. } = git_repo;
+                    backend.stash_apply(index, environment).await
                 })
             })?
             .await??;
@@ -2185,16 +2182,18 @@ impl Repository {
         })
     }
 
-    pub fn add_path_to_gitignore(&mut self, repo_path: &RepoPath, is_dir: bool) -> oneshot::Receiver<Result<()>> {
+    pub fn add_path_to_gitignore(
+        &mut self,
+        repo_path: &RepoPath,
+        is_dir: bool,
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let work_dir = Arc::clone(&self.snapshot.work_directory_abs_path);
         let path_display = repo_path.as_ref().display();
         let file_path_str = if is_dir { format!("{path_display}/") } else { path_display.to_owned() };
 
         self.send_job(None, move |git_repo, _cx| async move {
-            {
-                let RepositoryState { fs, .. } = git_repo;
-                append_pattern_to_ignore_file(fs, work_dir.join(".gitignore"), file_path_str).await
-            }
+            let RepositoryState { fs, .. } = git_repo;
+            append_pattern_to_ignore_file(fs, work_dir.join(".gitignore"), file_path_str).await
         })
     }
 
@@ -2202,37 +2201,37 @@ impl Repository {
         &mut self,
         repo_path: &RepoPath,
         is_dir: bool,
-    ) -> oneshot::Receiver<Result<()>> {
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let repository_dir = Arc::clone(&self.snapshot.common_dir_abs_path);
         let path_display = repo_path.as_ref().display();
         let file_path_str = if is_dir { format!("{path_display}/") } else { path_display.to_owned() };
 
         self.send_job(None, move |git_repo, _cx| async move {
-            {
-                let RepositoryState { fs, .. } = git_repo;
-                append_pattern_to_ignore_file(fs, repository_dir.join(git::REPO_EXCLUDE), file_path_str).await
-            }
+            let RepositoryState { fs, .. } = git_repo;
+            append_pattern_to_ignore_file(fs, repository_dir.join(git::REPO_EXCLUDE), file_path_str).await
         })
     }
 
-    pub fn stash_drop(&mut self, index: Option<usize>, cx: &mut Context<Self>) -> oneshot::Receiver<Result<()>> {
+    pub fn stash_drop(
+        &mut self,
+        index: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let this = cx.weak_entity();
         self.send_job(None, move |git_repo, mut cx| async move {
+            let RepositoryState { backend, environment, .. } = git_repo;
+            // TODO would be nice to not have to do this manually
+            let result = backend.stash_drop(index, environment).await;
+            if result.is_ok()
+                && let Ok(stash_entries) = backend.stash_entries().await
             {
-                let RepositoryState { backend, environment, .. } = git_repo;
-                // TODO would be nice to not have to do this manually
-                let result = backend.stash_drop(index, environment).await;
-                if result.is_ok()
-                    && let Ok(stash_entries) = backend.stash_entries().await
-                {
-                    this.update(&mut cx, |this, cx| {
-                        this.snapshot.stash_entries = stash_entries;
-                        cx.emit(RepositoryEvent::StashEntriesChanged);
-                    })?;
-                }
-
-                result
+                this.update(&mut cx, |this, cx| {
+                    this.snapshot.stash_entries = stash_entries;
+                    cx.emit(RepositoryEvent::StashEntriesChanged);
+                })?;
             }
+
+            result
         })
     }
 
@@ -2242,12 +2241,10 @@ impl Repository {
         name_and_email: Option<(SharedString, SharedString)>,
         options: CommitOptions,
         _cx: &mut App,
-    ) -> oneshot::Receiver<Result<()>> {
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         self.send_job(Some("git commit".into()), move |git_repo, _cx| async move {
-            {
-                let RepositoryState { backend, environment, .. } = git_repo;
-                backend.commit(message, name_and_email, options, environment).await
-            }
+            let RepositoryState { backend, environment, .. } = git_repo;
+            backend.commit(message, name_and_email, options, environment).await
         })
     }
 
@@ -2255,7 +2252,7 @@ impl Repository {
         this: &WeakEntity<Self>,
         backend: Arc<dyn GitRepository>,
         cx: &mut AsyncApp,
-    ) -> Result<()> {
+    ) -> Result<(), Exception> {
         let branches_scan = backend.branches().await?;
         let branch_list_error = branches_scan.error;
         let branch_list: Arc<[Branch]> = branches_scan.branches.into();
@@ -2282,7 +2279,10 @@ impl Repository {
         self.unshallow_state
     }
 
-    pub fn fetch_unshallow(&mut self, cx: &mut Context<Self>) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
+    pub fn fetch_unshallow(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Result<RemoteCommandOutput, Exception>> {
         let receiver = self.fetch(FetchOptions::Unshallow, cx);
         self.unshallow_state = UnshallowState::InProgress;
         cx.notify();
@@ -2307,17 +2307,15 @@ impl Repository {
         &mut self,
         fetch_options: FetchOptions,
         cx: &mut Context<Self>,
-    ) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
+    ) -> oneshot::Receiver<Result<RemoteCommandOutput, Exception>> {
         let this = cx.weak_entity();
         self.send_job(Some("git fetch".into()), move |git_repo, mut cx| async move {
-            {
-                let RepositoryState { backend, environment, .. } = git_repo;
-                let result = backend.fetch(fetch_options, environment, cx.clone()).await;
-                if result.is_ok() {
-                    Self::refresh_branch_list(&this, backend, &mut cx).await?;
-                }
-                result
+            let RepositoryState { backend, environment, .. } = git_repo;
+            let result = backend.fetch(fetch_options, environment, cx.clone()).await;
+            if result.is_ok() {
+                Self::refresh_branch_list(&this, backend, &mut cx).await?;
             }
+            result
         })
     }
 
@@ -2329,7 +2327,7 @@ impl Repository {
         set_upstream: bool,
         tags: bool,
         cx: &mut Context<Self>,
-    ) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
+    ) -> oneshot::Receiver<Result<RemoteCommandOutput, Exception>> {
         let mut status = "git push".to_owned();
         for flag in push_flags(set_upstream, tags) {
             util::write_str!(status, " {flag}");
@@ -2338,25 +2336,23 @@ impl Repository {
 
         let this = cx.weak_entity();
         self.send_job(Some(status.into()), move |git_repo, mut cx| async move {
-            {
-                let RepositoryState { backend, environment, .. } = git_repo;
-                let result = backend
-                    .push(
-                        branch.to_string(),
-                        remote_branch.to_string(),
-                        remote.to_string(),
-                        set_upstream,
-                        tags,
-                        Arc::clone(&environment),
-                        cx.clone(),
-                    )
-                    .await;
-                // TODO would be nice to not have to do this manually
-                if result.is_ok() {
-                    Self::refresh_branch_list(&this, backend, &mut cx).await?;
-                }
-                result
+            let RepositoryState { backend, environment, .. } = git_repo;
+            let result = backend
+                .push(
+                    branch.to_string(),
+                    remote_branch.to_string(),
+                    remote.to_string(),
+                    set_upstream,
+                    tags,
+                    Arc::clone(&environment),
+                    cx.clone(),
+                )
+                .await;
+            // TODO would be nice to not have to do this manually
+            if result.is_ok() {
+                Self::refresh_branch_list(&this, backend, &mut cx).await?;
             }
+            result
         })
     }
 
@@ -2365,7 +2361,7 @@ impl Repository {
         branch: Option<SharedString>,
         remote: SharedString,
         _cx: &mut App,
-    ) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
+    ) -> oneshot::Receiver<Result<RemoteCommandOutput, Exception>> {
         let mut status = "git pull --rebase --autostash".to_owned();
         util::write_str!(status, " {}", remote);
         if let Some(b) = &branch {
@@ -2373,21 +2369,17 @@ impl Repository {
         }
 
         self.send_job(Some(status.into()), move |git_repo, cx| async move {
-            {
-                let RepositoryState { backend, environment, .. } = git_repo;
-                backend
-                    .pull(branch.as_ref().map(ToString::to_string), remote.to_string(), Arc::clone(&environment), cx)
-                    .await
-            }
+            let RepositoryState { backend, environment, .. } = git_repo;
+            backend
+                .pull(branch.as_ref().map(ToString::to_string), remote.to_string(), Arc::clone(&environment), cx)
+                .await
         })
     }
 
-    pub fn rebase(&mut self, action: RebaseAction) -> oneshot::Receiver<Result<RemoteCommandOutput>> {
+    pub fn rebase(&mut self, action: RebaseAction) -> oneshot::Receiver<Result<RemoteCommandOutput, Exception>> {
         self.send_job(Some(format!("git rebase {}", action.flag()).into()), move |git_repo, _| async move {
-            {
-                let RepositoryState { backend, environment, .. } = git_repo;
-                backend.rebase(action, Arc::clone(&environment)).await
-            }
+            let RepositoryState { backend, environment, .. } = git_repo;
+            backend.rebase(action, Arc::clone(&environment)).await
         })
     }
 
@@ -2397,7 +2389,7 @@ impl Repository {
         content: Option<String>,
         hunk_staging_operation_count: Option<usize>,
         cx: &Context<Self>,
-    ) -> oneshot::Receiver<Result<()>> {
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let this = cx.weak_entity();
         let git_store = self.git_store.clone();
         let abs_path = self.snapshot.repo_path_to_abs_path(&path);
@@ -2429,64 +2421,68 @@ impl Repository {
                         });
                         Some(())
                     })
-                    .context("Git store dropped")?;
+                    .map_err(|error| exception!("Git store dropped", source = error))?;
             }
             Ok(())
         })
     }
 
-    pub fn create_remote(&mut self, remote_name: String, remote_url: String) -> oneshot::Receiver<Result<()>> {
+    pub fn create_remote(
+        &mut self,
+        remote_name: String,
+        remote_url: String,
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         self.send_job(Some(format!("git remote add {remote_name} {remote_url}").into()), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.create_remote(remote_name, remote_url).await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.create_remote(remote_name, remote_url).await
         })
     }
 
     /// The remote `branch_name` pushes to or pulls from, or every remote when
     /// none is configured for it.
-    pub fn get_remotes(&mut self, branch_name: String, is_push: bool) -> oneshot::Receiver<Result<Vec<Remote>>> {
+    pub fn get_remotes(
+        &mut self,
+        branch_name: String,
+        is_push: bool,
+    ) -> oneshot::Receiver<Result<Vec<Remote>, Exception>> {
         self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                let remote = if is_push {
-                    backend.get_push_remote(branch_name).await?
-                } else {
-                    backend.get_branch_remote(branch_name).await?
-                };
+            let RepositoryState { backend, .. } = repo;
+            let remote = if is_push {
+                backend.get_push_remote(branch_name).await?
+            } else {
+                backend.get_branch_remote(branch_name).await?
+            };
 
-                match remote {
-                    Some(remote) => Ok(vec![remote]),
-                    None => backend.get_all_remotes().await,
-                }
+            match remote {
+                Some(remote) => Ok(vec![remote]),
+                None => backend.get_all_remotes().await,
             }
         })
     }
 
-    pub fn worktrees(&mut self) -> oneshot::Receiver<Result<Vec<GitWorktree>>> {
+    pub fn worktrees(&mut self) -> oneshot::Receiver<Result<Vec<GitWorktree>, Exception>> {
         self.send_job(None, move |repo, _| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.worktrees().await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.worktrees().await
         })
     }
 
-    pub fn create_worktree(&mut self, target: CreateWorktreeTarget, path: PathBuf) -> oneshot::Receiver<Result<()>> {
+    pub fn create_worktree(
+        &mut self,
+        target: CreateWorktreeTarget,
+        path: PathBuf,
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let job_description = match target.branch_name() {
             Some(branch_name) => format!("git worktree add: {branch_name}"),
             None => "git worktree add (detached)".to_owned(),
         };
         self.send_job(Some(job_description.into()), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.create_worktree(target, path).await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.create_worktree(target, path).await
         })
     }
 
-    fn create_ref(&mut self, ref_name: String, commit: String) -> oneshot::Receiver<Result<()>> {
+    fn create_ref(&mut self, ref_name: String, commit: String) -> oneshot::Receiver<Result<(), Exception>> {
         let this = self.this.clone();
         self.send_job(Some(format!("git update-ref {ref_name} {commit}").into()), move |repo, mut cx| async move {
             {
@@ -2501,12 +2497,12 @@ impl Repository {
         })
     }
 
-    pub fn create_tag(&mut self, tag_name: &str, commit: String) -> oneshot::Receiver<Result<()>> {
+    pub fn create_tag(&mut self, tag_name: &str, commit: String) -> oneshot::Receiver<Result<(), Exception>> {
         self.create_ref(format!("refs/tags/{tag_name}"), commit)
     }
 
     /// Deletes a local tag; the remote's copy, if any, stays.
-    pub fn delete_tag(&mut self, tag_name: String) -> oneshot::Receiver<Result<()>> {
+    pub fn delete_tag(&mut self, tag_name: String) -> oneshot::Receiver<Result<(), Exception>> {
         let this = self.this.clone();
         self.send_job(Some(format!("git tag -d {tag_name}").into()), move |repo, mut cx| async move {
             {
@@ -2521,7 +2517,7 @@ impl Repository {
         })
     }
 
-    pub fn remove_worktree(&mut self, path: PathBuf, force: bool) -> oneshot::Receiver<Result<()>> {
+    pub fn remove_worktree(&mut self, path: PathBuf, force: bool) -> oneshot::Receiver<Result<(), Exception>> {
         let repository_anchor_path: Arc<Path> = self.linked_worktree_anchor_path().into();
         self.send_job(Some(format!("git worktree remove: {}", path.display()).into()), move |repo, _cx| async move {
             {
@@ -2529,9 +2525,14 @@ impl Repository {
                 // `git worktree remove` can drop the admin entry yet leave the directory behind, so delete it first
                 // (on the host owning the repo); non-force runs must let git see the dirty tree and refuse.
                 if force {
-                    fs.remove_dir(&path, RemoveOptions { recursive: true, ignore_if_not_exists: true })
-                        .await
-                        .with_context(|| format!("failed to delete worktree directory '{}'", path.display()))?;
+                    fs.remove_dir(&path, RemoveOptions { recursive: true, ignore_if_not_exists: true }).await.map_err(
+                        |error| {
+                            exception!(
+                                format!("failed to delete worktree directory '{}'", path.display()),
+                                source = error
+                            )
+                        },
+                    )?;
                 }
 
                 backend.remove_worktree(path.clone(), force).await?;
@@ -2552,44 +2553,43 @@ impl Repository {
         })
     }
 
-    pub fn default_branch(&mut self, include_remote_name: bool) -> oneshot::Receiver<Result<Option<SharedString>>> {
+    pub fn default_branch(
+        &mut self,
+        include_remote_name: bool,
+    ) -> oneshot::Receiver<Result<Option<SharedString>, Exception>> {
         self.send_job(None, move |repo, _| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.default_branch(include_remote_name).await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.default_branch(include_remote_name).await
         })
     }
 
-    fn diff_tree(&mut self, diff_type: DiffTreeType, _cx: &App) -> oneshot::Receiver<Result<TreeDiff>> {
+    fn diff_tree(&mut self, diff_type: DiffTreeType, _cx: &App) -> oneshot::Receiver<Result<TreeDiff, Exception>> {
         self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.diff_tree(diff_type).await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.diff_tree(diff_type).await
         })
     }
 
-    pub fn create_branch(&mut self, branch_name: String, base_branch: Option<String>) -> oneshot::Receiver<Result<()>> {
+    pub fn create_branch(
+        &mut self,
+        branch_name: String,
+        base_branch: Option<String>,
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let status_msg = if let Some(ref base) = base_branch {
             format!("git switch -c {branch_name} {base}").into()
         } else {
             format!("git switch -c {branch_name}").into()
         };
         self.send_job(Some(status_msg), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.create_branch(branch_name, base_branch).await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.create_branch(branch_name, base_branch).await
         })
     }
 
-    pub fn change_branch(&mut self, branch_name: String) -> oneshot::Receiver<Result<()>> {
+    pub fn change_branch(&mut self, branch_name: String) -> oneshot::Receiver<Result<(), Exception>> {
         self.send_job(Some(format!("git switch {branch_name}").into()), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.change_branch(branch_name).await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.change_branch(branch_name).await
         })
     }
 
@@ -2598,28 +2598,24 @@ impl Repository {
         is_remote: bool,
         branch_name: String,
         force: bool,
-    ) -> oneshot::Receiver<Result<()>> {
+    ) -> oneshot::Receiver<Result<(), Exception>> {
         let flag = delete_branch_flag(is_remote, force);
         self.send_job(Some(format!("git branch {flag} {branch_name}").into()), move |repo, _cx| async move {
             repo.backend.delete_branch(is_remote, branch_name, force).await
         })
     }
 
-    pub fn rename_branch(&mut self, branch: String, new_name: String) -> oneshot::Receiver<Result<()>> {
+    pub fn rename_branch(&mut self, branch: String, new_name: String) -> oneshot::Receiver<Result<(), Exception>> {
         self.send_job(Some(format!("git branch -m {branch} {new_name}").into()), move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.rename_branch(branch, new_name).await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.rename_branch(branch, new_name).await
         })
     }
 
-    pub fn check_for_pushed_commits(&mut self) -> oneshot::Receiver<Result<Vec<SharedString>>> {
+    pub fn check_for_pushed_commits(&mut self) -> oneshot::Receiver<Result<Vec<SharedString>, Exception>> {
         self.send_job(None, move |repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = repo;
-                backend.check_for_pushed_commit().await
-            }
+            let RepositoryState { backend, .. } = repo;
+            backend.check_for_pushed_commit().await
         })
     }
 
@@ -2649,7 +2645,7 @@ impl Repository {
             log::debug!("run scheduled git status scan");
 
             let Some(this) = this.upgrade() else {
-                return anyhow::Ok(());
+                return Ok::<_, Exception>(());
             };
             let RepositoryState { backend, .. } = state;
             compute_snapshot(this.clone(), Arc::clone(&backend), &mut cx).await;
@@ -2661,7 +2657,7 @@ impl Repository {
     }
 
     fn spawn_local_git_worker(
-        state: Shared<Task<Result<RepositoryState, String>>>,
+        state: Shared<Task<Result<RepositoryState, Arc<Exception>>>>,
         cx: &Context<Self>,
     ) -> (mpsc::UnboundedSender<GitJob>, Task<()>) {
         let (job_tx, mut job_rx) = mpsc::unbounded::<GitJob>();
@@ -2699,13 +2695,13 @@ impl Repository {
         (job_tx, worker_task)
     }
 
-    fn load_staged_text(&mut self, repo_path: RepoPath, cx: &App) -> Task<Result<Option<String>>> {
+    fn load_staged_text(&mut self, repo_path: RepoPath, cx: &App) -> Task<Result<Option<String>, Exception>> {
         let (result_tx, result_rx) = oneshot::channel();
         self.queue_diff_base_load(DiffBaseLoad { repo_path, kind: DiffBaseLoadKind::Staged(result_tx) });
         cx.spawn(|_: &mut AsyncApp| async move { result_rx.await? })
     }
 
-    fn load_committed_text(&mut self, repo_path: RepoPath, cx: &App) -> Task<Result<DiffBasesChange>> {
+    fn load_committed_text(&mut self, repo_path: RepoPath, cx: &App) -> Task<Result<DiffBasesChange, Exception>> {
         let (result_tx, result_rx) = oneshot::channel();
         self.queue_diff_base_load(DiffBaseLoad { repo_path, kind: DiffBaseLoadKind::Committed(result_tx) });
         cx.spawn(|_: &mut AsyncApp| async move { result_rx.await? })
@@ -2740,12 +2736,10 @@ impl Repository {
         self.pending_diff_base_loads = (self.job_id, pending_loads);
     }
 
-    pub fn load_commit_template_text(&mut self) -> oneshot::Receiver<Result<Option<GitCommitTemplate>>> {
+    pub fn load_commit_template_text(&mut self) -> oneshot::Receiver<Result<Option<GitCommitTemplate>, Exception>> {
         self.send_job(None, move |git_repo, _cx| async move {
-            {
-                let RepositoryState { backend, .. } = git_repo;
-                backend.load_commit_template().await
-            }
+            let RepositoryState { backend, .. } = git_repo;
+            backend.load_commit_template().await
         })
     }
 
@@ -2754,42 +2748,41 @@ impl Repository {
         path: RepoPath,
         revision: Oid,
         cx: &App,
-    ) -> Task<Result<(String, Blame)>> {
+    ) -> Task<Result<(String, Blame), Exception>> {
         let rx = self.send_job(None, {
             let path = path.clone();
             move |state, _| async move {
-                {
-                    let RepositoryState { backend, .. } = state;
-                    let content_task = backend.load_revisions(vec![format!("{revision}:{}", path.as_unix_str())]);
-                    let blame_task = backend.blame_at_revision(path.clone(), revision);
-                    let (mut contents, blame) = futures::try_join!(content_task, blame_task)?;
-                    let content = contents.pop().flatten().with_context(|| {
-                        format!("cannot load {:?} at revision {revision}: the file is missing or binary", path.as_ref())
-                    })?;
-                    let content = decode_git_text(content)?;
-                    anyhow::Ok((content, blame))
-                }
+                let RepositoryState { backend, .. } = state;
+                let content_task = backend.load_revisions(vec![format!("{revision}:{}", path.as_unix_str())]);
+                let blame_task = backend.blame_at_revision(path.clone(), revision);
+                let (mut contents, blame) = futures::try_join!(content_task, blame_task)?;
+                let content = contents.pop().flatten().ok_or_else(|| {
+                    exception!(format!(
+                        "cannot load {:?} at revision {revision}: the file is missing or binary",
+                        path.as_ref()
+                    ))
+                })?;
+                let content = decode_git_text(content)?;
+                Ok::<_, Exception>((content, blame))
             }
         });
         cx.background_spawn(async move {
             let (content, blame) = rx.await??;
-            anyhow::ensure!(
-                !is_binary_content(content.as_bytes()),
-                "cannot blame binary file {:?} at revision {revision}",
-                path.as_ref()
-            );
+            if !(!is_binary_content(content.as_bytes())) {
+                return Err(exception!(format!("cannot blame binary file {:?} at revision {revision}", path.as_ref())));
+            }
             Ok((content, blame))
         })
     }
 
     /// Bypasses the serial git job queue: blobs are content-addressed, so this read
     /// doesn't depend on the status snapshot, and a diff issues one per changed file.
-    fn load_blob_content(&self, oid: Oid, cx: &App) -> Task<Result<String>> {
+    fn load_blob_content(&self, oid: Oid, cx: &App) -> Task<Result<String, Exception>> {
         let repository_state = self.state.clone();
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.background_spawn(async move {
             let _permit = object_read_limiter.acquire_arc().await;
-            let RepositoryState { backend, .. } = repository_state.await.map_err(|err| anyhow::anyhow!(err))?;
+            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
             decode_git_text(backend.load_blob_content(oid).await?)
         })
     }
@@ -2869,7 +2862,7 @@ impl Repository {
                             diff_stat: current_diff_stat,
                         }));
                     }
-                    anyhow::Ok(changed_path_statuses)
+                    Ok::<_, Exception>(changed_path_statuses)
                 })
                 .await?;
 
@@ -2898,16 +2891,18 @@ impl Repository {
         git_status: pending_op::GitStatus,
         cx: &Context<Self>,
         f: AsyncFn,
-    ) -> Task<Result<()>>
+    ) -> Task<Result<(), Exception>>
     where
-        AsyncFn: AsyncFnOnce(WeakEntity<Repository>, &mut AsyncApp) -> Result<()> + 'static,
+        AsyncFn: AsyncFnOnce(WeakEntity<Repository>, &mut AsyncApp) -> Result<(), Exception> + 'static,
     {
         let ids = self.new_pending_ops_for_paths(paths, git_status);
 
         cx.spawn(async move |this, cx| {
             let (job_status, result) = match f(this.clone(), cx).await {
                 Ok(()) => (pending_op::JobStatus::Finished, Ok(())),
-                Err(err) if err.is::<Canceled>() => (pending_op::JobStatus::Skipped, Ok(())),
+                Err(err) if err.code == Some(crate::error_code::GIT_JOB_CANCELED) => {
+                    (pending_op::JobStatus::Skipped, Ok(()))
+                }
                 Err(err) => (pending_op::JobStatus::Error, Err(err)),
             };
 
@@ -2951,10 +2946,10 @@ impl Repository {
     }
 
     /// Fails when the repository can't be opened or git fails for a reason other than ownership.
-    pub fn access(&self, cx: &App) -> Task<Result<GitAccess>> {
+    pub fn access(&self, cx: &App) -> Task<Result<GitAccess, Exception>> {
         let repository_state = self.state.clone();
         cx.background_spawn(async move {
-            let RepositoryState { backend, .. } = repository_state.await.map_err(|err| anyhow::anyhow!(err))?;
+            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
             backend.check_access().await
         })
     }
@@ -2984,9 +2979,10 @@ pub async fn resolve_git_worktree_to_main_repo(fs: &Fs, path: &Path) -> Option<P
 
 /// Directory holding new linked worktrees of a repository: `<parent>/worktrees/<repo name>`,
 /// a sibling of the repository, scoped by its name so sibling repos don't collide.
-fn worktrees_directory_for_repo(repository_anchor_path: &Path) -> Result<PathBuf> {
-    let parent = repository_anchor_path.parent().ok_or_else(|| anyhow!("git repo must have a parent directory"))?;
-    let repo_name = repository_anchor_path.file_name().ok_or_else(|| anyhow!("git repo must have a directory name"))?;
+fn worktrees_directory_for_repo(repository_anchor_path: &Path) -> Result<PathBuf, Exception> {
+    let parent = repository_anchor_path.parent().ok_or_else(|| exception!("git repo must have a parent directory"))?;
+    let repo_name =
+        repository_anchor_path.file_name().ok_or_else(|| exception!("git repo must have a directory name"))?;
     Ok(parent.join("worktrees").join(repo_name))
 }
 
@@ -3007,7 +3003,7 @@ async fn remove_empty_managed_worktree_ancestors(fs: &Fs, child_path: &Path, bas
                 log::info!("Removed empty managed worktree directory: {}", parent.display());
             }
             Err(error) => {
-                log::debug!("Stopped removing managed worktree parent directories at {}: {error}", parent.display());
+                log::debug!("Stopped removing managed worktree parent directories at {}: {error:#}", parent.display());
                 break;
             }
         }
@@ -3033,19 +3029,16 @@ pub fn linked_worktree_short_name(main_worktree_path: &Path, linked_worktree_pat
     Some(name.into())
 }
 
-async fn append_pattern_to_ignore_file(fs: Arc<Fs>, file_path: PathBuf, pattern: String) -> Result<()> {
+fn job_canceled(error: Canceled) -> Exception {
+    exception!("git job was dropped before it ran", code = crate::error_code::GIT_JOB_CANCELED, source = error)
+}
+
+async fn append_pattern_to_ignore_file(fs: Arc<Fs>, file_path: PathBuf, pattern: String) -> Result<(), Exception> {
     let existing_content = match fs.load(&file_path).await {
         Ok(content) => content,
-        Err(error)
-            if error
-                .root_cause()
-                .downcast_ref::<io::Error>()
-                .is_some_and(|error| error.kind() == ErrorKind::NotFound) =>
-        {
-            String::new()
-        }
+        Err(error) if error.code == Some(fs::error_code::NOT_FOUND) => String::new(),
         Err(error) => {
-            return Err(error).with_context(|| format!("loading {}", file_path.display()));
+            return Err(error).map_err(|error| exception!(format!("loading {}", file_path.display()), source = error));
         }
     };
 
@@ -3304,6 +3297,8 @@ fn is_submodule_git_dir(git_dir: &Path) -> bool {
 mod tests {
     use std::path::Path;
 
+    use futures::channel::oneshot;
+    use futures::executor::block_on;
     use git::RepoPath;
 
     use super::GitStore;
@@ -3312,9 +3307,18 @@ mod tests {
     use super::initial_stash_scan_done;
     use super::innermost_containing;
     use super::is_strictly_inside;
+    use super::job_canceled;
     use super::paths_overlap;
     use super::rebase_in_progress;
     use super::worktrees_directory_for_repo;
+
+    #[test]
+    fn job_canceled_is_told_apart_by_code() {
+        let (tx, rx) = oneshot::channel::<()>();
+        drop(tx);
+        let error = job_canceled(block_on(rx).unwrap_err());
+        assert_eq!(error.code, Some(crate::error_code::GIT_JOB_CANCELED));
+    }
 
     #[test]
     fn initial_head_scan_done_works() {

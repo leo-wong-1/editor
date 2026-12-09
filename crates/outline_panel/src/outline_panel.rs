@@ -29,6 +29,7 @@ use editor::items::entry_git_aware_label_color;
 use editor::items::entry_label_color;
 use editor::scroll::Autoscroll;
 use editor::scroll::ScrollAnchor;
+use exception::Exception;
 use file_icons::FileIcons;
 use fuzzy::StringMatch;
 use fuzzy::StringMatchCandidate;
@@ -220,7 +221,7 @@ pub struct OutlinePanel {
     fs_entries_update_pending: bool,
     cached_entries_update_task: Task<()>,
     cached_entries_update_pending: Option<CachedEntriesUpdate>,
-    reveal_selection_task: Task<anyhow::Result<()>>,
+    reveal_selection_task: Task<Result<(), Exception>>,
     lsp_outline_refresh_task: Task<()>,
     outline_fetch_tasks: FxHashMap<BufferId, Task<()>>,
     buffers: FxHashMap<BufferId, BufferOutlines>,
@@ -990,7 +991,7 @@ struct ParentStats {
 }
 
 impl OutlinePanel {
-    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> anyhow::Result<Entity<Self>> {
+    pub fn load(workspace: &WeakEntity<Workspace>, cx: &mut AsyncWindowContext) -> Result<Entity<Self>, Exception> {
         workspace.update_in(cx, |workspace, window, cx| {
             let panel = Self::new(workspace, window, cx);
             panel.update(cx, |_, cx| cx.notify());
@@ -1915,7 +1916,7 @@ impl OutlinePanel {
                     outline_panel.update_cached_entries(None, window, cx);
                 }
             })?;
-            anyhow::Ok(())
+            Ok::<_, Exception>(())
         });
     }
 
@@ -3424,9 +3425,7 @@ impl OutlinePanel {
                 }
                 PanelEntry::FoldedDirs(folded_dir_entry) => {
                     let dir_names = self.dir_names_string(&folded_dir_entry.entries, folded_dir_entry.worktree_id, cx);
-                    {
-                        state.match_candidates.push(StringMatchCandidate::new(id, &dir_names));
-                    }
+                    state.match_candidates.push(StringMatchCandidate::new(id, &dir_names));
                 }
                 PanelEntry::Outline(OutlineEntry::Outline(outline_entry)) => {
                     state.match_candidates.push(StringMatchCandidate::new(id, &outline_entry.text));
