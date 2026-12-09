@@ -290,16 +290,16 @@ impl FromStr for Oid {
             1..=SHA1_HEX_LENGTH => OidFormat::Sha1,
             SHA256_HEX_LENGTH => OidFormat::Sha256,
             len => {
-                return Err(exception!(format!(
+                return Err(exception!(
                     "invalid git oid hex length: expected 1..={SHA1_HEX_LENGTH} for SHA-1 or {SHA256_HEX_LENGTH} for SHA-256, got {len}"
-                )));
+                ));
             }
         };
 
         let mut bytes = [0_u8; SHA256_BYTE_LENGTH];
         for (index, byte) in s.bytes().enumerate() {
-            let digit = decode_hex_digit(byte)
-                .ok_or_else(|| exception!(format!("invalid hex digit at byte {index} for git oid")))?;
+            let digit =
+                decode_hex_digit(byte).ok_or_else(|| exception!("invalid hex digit at byte {index} for git oid"))?;
             if index % 2 == 0 {
                 bytes[index / 2] = digit << 4;
             } else {

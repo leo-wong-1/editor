@@ -353,7 +353,7 @@ fn start_worktree_creations(
         let (work_dir, new_path, receiver) = repo.update(cx, |repo, _cx| {
             let new_path = repo.path_for_new_linked_worktree(&worktree_name)?;
             if existing_worktree_paths.contains(&new_path) {
-                return Err(exception!(format!("A worktree already exists at {}", new_path.display())));
+                return Err(exception!("A worktree already exists at {}", new_path.display()));
             }
             let work_dir = Arc::clone(&repo.work_directory_abs_path);
             // Later linked worktrees of the same repository only contribute a remapping.
@@ -455,7 +455,7 @@ async fn await_and_rollback_on_failure(
         error_message.push_str("\n\nFailed to clean up: ");
         error_message.push_str(&rollback_failures.join(", "));
     }
-    Err(exception!(error_message))
+    Err(exception!("{error_message}"))
 }
 
 /// Errors are surfaced to the user via toasts.
@@ -675,9 +675,9 @@ async fn do_create_worktree(
         let branch_name = branch_name.to_owned();
         if let Err(error) = fetch_remote_for_worktree_base(&git_repos, remote_name.clone(), cx).await {
             return Err(exception!(
-                format!("git fetch {remote_name} failed while creating worktree from {remote_name}/{branch_name}"),
                 code = error_code::WORKTREE_FETCH_FAILED,
-                source = error
+                source = error,
+                "git fetch {remote_name} failed while creating worktree from {remote_name}/{branch_name}"
             ));
         }
     }
@@ -934,8 +934,8 @@ mod tests {
 
     #[test]
     fn fetch_output_lists_causes_under_the_fetch() {
-        let cause = exception!("fatal: could not read", source = exception!("exit status: 128"));
-        let error = exception!("git fetch origin failed", source = cause);
+        let cause = exception!(source = exception!("exit status: 128"), "fatal: could not read");
+        let error = exception!(source = cause, "git fetch origin failed");
         assert_eq!(fetch_output("origin", &error), "git fetch origin failed:\nfatal: could not read\nexit status: 128");
     }
 }

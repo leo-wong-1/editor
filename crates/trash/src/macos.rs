@@ -14,12 +14,12 @@ use crate::restore_from;
 /// "Put Back" isn't offered.
 pub(crate) fn delete(path: &Path) -> Result<TrashItem, Exception> {
     // APFS and HFS+ file names are always valid UTF-8.
-    let path_str = path.to_str().ok_or_else(|| exception!(format!("{path:?} is not UTF-8")))?;
+    let path_str = path.to_str().ok_or_else(|| exception!("{path:?} is not UTF-8"))?;
     let url = NSURL::fileURLWithPath(&NSString::from_str(path_str));
     let mut trashed_url = None;
     NSFileManager::defaultManager()
         .trashItemAtURL_resultingItemURL_error(&url, Some(&mut trashed_url))
-        .map_err(|error| exception!(format!("`trashItemAtURL` failed for {path:?}"), source = error))?;
+        .map_err(|error| exception!(source = error, "`trashItemAtURL` failed for {path:?}"))?;
 
     // Without a resulting URL the item is trashed but can't be restored;
     // restoring then reports it as no longer in the trash.

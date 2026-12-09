@@ -47,7 +47,7 @@ impl RelPath {
         }
 
         if path.starts_with('/') {
-            return Err(exception!(format!("absolute path not allowed: {path:?}")));
+            return Err(exception!("absolute path not allowed: {path:?}"));
         }
 
         let mut result = Cow::Borrowed(Self::from_str(path));
@@ -59,7 +59,7 @@ impl RelPath {
                     "" | "." => {}
                     ".." => {
                         if !normalized.pop() {
-                            return Err(exception!(format!("path is not relative: {result:?}")));
+                            return Err(exception!("path is not relative: {result:?}"));
                         }
                     }
                     other => normalized.push(RelPath::from_str(other)),
@@ -77,7 +77,7 @@ impl RelPath {
         let path = path.as_ref();
         match Self::new(path)? {
             Cow::Borrowed(path) => Ok(path),
-            Cow::Owned(_) => Err(exception!(format!("invalid relative path {path:?}"))),
+            Cow::Owned(_) => Err(exception!("invalid relative path {path:?}")),
         }
     }
 
@@ -297,7 +297,7 @@ impl RelPathBuf {
 
     pub fn push_component(&mut self, component: &str) -> Result<(), Exception> {
         if !(!component.is_empty() && !component.contains('/') && component != "." && component != "..") {
-            return Err(exception!(format!("invalid relative path component: {component:?}")));
+            return Err(exception!("invalid relative path component: {component:?}"));
         }
 
         if !self.is_empty() {

@@ -114,7 +114,7 @@ fn code_action_kind_matches(requested: &CodeActionKind, actual: &CodeActionKind)
 pub(crate) fn file_path_to_lsp_url(path: &Path) -> Result<lsp_types::Uri, Exception> {
     match lsp_types::Uri::from_file_path(path) {
         Ok(url) => Ok(url),
-        Err(()) => Err(exception!(format!("Invalid file path provided to LSP request: {path:?}"))),
+        Err(()) => Err(exception!("Invalid file path provided to LSP request: {path:?}")),
     }
 }
 
@@ -1067,7 +1067,7 @@ impl LspCommand for GetCompletions {
 
         let language_server_adapter = lsp_store
             .read_with(&cx, |lsp_store, _| lsp_store.language_server_adapter_for_id(server_id))
-            .ok_or_else(|| exception!(format!("no language server with id {server_id}")))?;
+            .ok_or_else(|| exception!("no language server with id {server_id}"))?;
 
         let lsp_defaults = response_list.as_ref().and_then(|list| list.item_defaults.clone()).map(Arc::new);
 
@@ -1288,9 +1288,10 @@ impl LspCommand for GetCodeActions {
         let requested_kinds = self.kinds.as_ref();
 
         let language_server = cx.update(|cx| {
-            lsp_store.read(cx).language_server_for_id(server_id).ok_or_else(|| {
-                exception!(format!("Missing the language server that just returned a response {server_id}"))
-            })
+            lsp_store
+                .read(cx)
+                .language_server_for_id(server_id)
+                .ok_or_else(|| exception!("Missing the language server that just returned a response {server_id}"))
         })?;
 
         let server_capabilities = language_server.capabilities();
@@ -1470,7 +1471,7 @@ impl InlayHints {
                         let start = snapshot.clip_point_utf16(range.start, Bias::Left);
                         let end = snapshot.clip_point_utf16(range.end, Bias::Left);
                         if !(start <= end) {
-                            return Err(exception!(format!("invalid inlay hint text edit range: {:?}", edit.range)));
+                            return Err(exception!("invalid inlay hint text edit range: {:?}", edit.range));
                         }
                         Ok((start..end, edit.new_text))
                     })
@@ -1744,7 +1745,7 @@ impl LspCommand for InlayHints {
                     resolve_state,
                     force_no_type_left_padding,
                 )
-                .map_err(|error| exception!("lsp to project inlay hint conversion", source = error));
+                .map_err(|error| exception!(source = error, "lsp to project inlay hint conversion"));
                 match hint {
                     Ok(hint) => Some(hint),
                     Err(error) => {
@@ -2152,7 +2153,7 @@ impl LspCommand for GetDocumentDiagnostics {
                     file_path_to_lsp_url(&abs_path)
                 })
                 .transpose()?
-                .ok_or_else(|| exception!(format!("missing url on buffer {}", buffer.buffer_id())))
+                .ok_or_else(|| exception!("missing url on buffer {}", buffer.buffer_id()))
         })?;
 
         let mut pulled_diagnostics = FxHashMap::default();

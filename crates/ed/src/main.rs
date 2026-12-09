@@ -97,7 +97,7 @@ fn files_not_created_on_launch(errors: FxHashMap<io::ErrorKind, Vec<&Path>>) {
                 log::error!("{error:#}");
             }
         } else {
-            fail_to_open_window(&exception!(format!("{message}: {error_details}")), cx);
+            fail_to_open_window(&exception!("{message}: {error_details}"), cx);
         }
     });
 }
@@ -506,7 +506,7 @@ fn increase_open_file_limit() -> Result<(), Exception> {
     }
 
     let libc::rlimit { rlim_cur: soft_limit, rlim_max: hard_limit } =
-        get().map_err(|error| exception!("getrlimit(RLIMIT_NOFILE)", source = error))?;
+        get().map_err(|error| exception!(source = error, "getrlimit(RLIMIT_NOFILE)"))?;
     // These are startup targets, not OS ceilings. Preserve higher inherited limits.
     let mut requested_limit = hard_limit.min(10_240);
 
@@ -518,7 +518,7 @@ fn increase_open_file_limit() -> Result<(), Exception> {
 
         // Some systems enforce a ceiling below the reported hard limit.
         if error.raw_os_error() != Some(libc::EINVAL) || requested_limit == soft_limit + 1 {
-            return Err(error).map_err(|error| exception!("setrlimit(RLIMIT_NOFILE)", source = error));
+            return Err(error).map_err(|error| exception!(source = error, "setrlimit(RLIMIT_NOFILE)"));
         }
         requested_limit = soft_limit + (requested_limit - soft_limit) / 2;
     }

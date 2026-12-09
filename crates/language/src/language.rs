@@ -341,12 +341,10 @@ pub trait LspAdapter: 'static + Send + Sync {
     ) -> Result<LanguageServerBinary, Exception> {
         self.check_if_user_installed(delegate, cx).await.ok_or_else(|| {
             exception!(
-                format!(
-                    "language server {} is not installed: `{}` was not found on your PATH",
-                    self.name(),
-                    self.binary_name(),
-                ),
-                code = error_code::SERVER_NOT_INSTALLED
+                code = error_code::SERVER_NOT_INSTALLED,
+                "language server {} is not installed: `{}` was not found on your PATH",
+                self.name(),
+                self.binary_name()
             )
         })
     }
@@ -758,10 +756,7 @@ pub const fn point_from_lsp(point: lsp_types::Position) -> Unclipped<PointUtf16>
 
 pub fn range_to_lsp(range: Range<PointUtf16>) -> Result<lsp_types::Range, Exception> {
     if !(range.start <= range.end) {
-        return Err(exception!(format!(
-            "Inverted range provided to an LSP request: {:?}-{:?}",
-            range.start, range.end
-        )));
+        return Err(exception!("Inverted range provided to an LSP request: {:?}-{:?}", range.start, range.end));
     }
     Ok(lsp_types::Range { start: point_to_lsp(range.start), end: point_to_lsp(range.end) })
 }

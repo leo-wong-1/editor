@@ -430,7 +430,7 @@ impl ResponseError {
         } else {
             error_code::RESPONSE_ERROR
         };
-        exception!(self.message, code = code)
+        exception!(code = code, "{}", self.message)
     }
 
     fn method_not_found(method: &str) -> Self {
@@ -613,7 +613,7 @@ impl LanguageServer {
         let working_dir =
             if root_path.is_dir() { root_path } else { root_path.parent().unwrap_or_else(|| Path::new("/")) };
         let root_uri =
-            Uri::from_file_path(working_dir).map_err(|()| exception!(format!("{working_dir:?} is not a valid URI")))?;
+            Uri::from_file_path(working_dir).map_err(|()| exception!("{working_dir:?} is not a valid URI"))?;
         log::info!(
             "starting language server process. binary path: \
             {:?}, working directory: {:?}, args: {:?}",
@@ -631,9 +631,8 @@ impl LanguageServer {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut server = command
-            .spawn()
-            .map_err(|error| exception!(format!("failed to spawn command {command:?}"), source = error))?;
+        let mut server =
+            command.spawn().map_err(|error| exception!(source = error, "failed to spawn command {command:?}"))?;
 
         let stdin = server.stdin.take().expect("stdin is piped");
         let stdout = server.stdout.take().expect("stdout is piped");
@@ -1180,7 +1179,7 @@ impl LanguageServer {
         cx.background_spawn(async move {
             let response =
                 self.request::<request::Initialize>(params, timeout).await.into_response().map_err(|error| {
-                    exception!(format!("initializing server {}, id {}", self.name(), self.server_id()), source = error)
+                    exception!(source = error, "initializing server {}, id {}", self.name(), self.server_id())
                 })?;
             if let Some(info) = response.server_info {
                 self.version = info.version.map(SharedString::from);
@@ -1503,7 +1502,7 @@ impl LanguageServer {
                                         Ok(deserialized) => Ok(deserialized),
                                         Err(error) => {
                                             log::error!("failed to deserialize response from language server: {error:#}. response from language server: {response:?}");
-                                            Err(exception!("failed to deserialize response", source = error))
+                                            Err(exception!(source = error, "failed to deserialize response"))
                                         }
                                     }
                                     Err(error) => Err(error.into_exception()),
@@ -1516,7 +1515,7 @@ impl LanguageServer {
 
         let send = outbound_tx
             .try_send(OutboundMessage::Serialized(message))
-            .map_err(|error| exception!("failed to write to language server's stdin", source = error));
+            .map_err(|error| exception!(source = error, "failed to write to language server's stdin"));
 
         let response_handlers = Arc::clone(response_handlers);
         let outbound_tx = outbound_tx.downgrade();

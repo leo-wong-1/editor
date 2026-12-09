@@ -77,14 +77,14 @@ impl LspAdapter for TsgoLspAdapter {
         if let Some(installed) = self.installed_typescript(delegate.worktree_root_path()).await {
             let supported = major_version(&installed.version).is_some_and(|major| major >= Self::MIN_MAJOR_VERSION);
             if !(supported) {
-                return Err(exception!(format!(
+                return Err(exception!(
                     "{} requires TypeScript {} or newer, but the project has typescript {} \
                 (at {})",
                     Self::SERVER_NAME,
                     Self::MIN_MAJOR_VERSION,
                     installed.version,
                     installed.bin.display()
-                )));
+                ));
             }
             return Ok(LanguageServerBinary {
                 path: installed.bin,
@@ -95,12 +95,10 @@ impl LspAdapter for TsgoLspAdapter {
 
         npx::npx_binary(delegate, &[Self::NPX_PACKAGE], "tsc", Self::ARGUMENTS).await.ok_or_else(|| {
             exception!(
-                format!(
-                    "language server {} is not installed: `node_modules/.bin/tsc` was not \
+                code = language::error_code::SERVER_NOT_INSTALLED,
+                "language server {} is not installed: `node_modules/.bin/tsc` was not \
                     found in the project, and `npx` was not found on your PATH",
-                    Self::SERVER_NAME,
-                ),
-                code = language::error_code::SERVER_NOT_INSTALLED
+                Self::SERVER_NAME
             )
         })
     }

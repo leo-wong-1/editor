@@ -36,7 +36,7 @@ impl Child {
             .stdout(stdout)
             .stderr(stderr)
             .spawn()
-            .map_err(|error| exception!(format!("failed to spawn command {command:?}"), source = error))?;
+            .map_err(|error| exception!(source = error, "failed to spawn command {command:?}"))?;
         Ok(Self { process })
     }
 

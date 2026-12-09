@@ -26,7 +26,7 @@ impl Snippet {
         let mut text = String::with_capacity(source.len());
         let mut tabstops = BTreeMap::new();
         parse_snippet(source, false, &mut text, &mut tabstops)
-            .map_err(|error| exception!("failed to parse snippet", source = error))?;
+            .map_err(|error| exception!(source = error, "failed to parse snippet"))?;
 
         let len = text.len().cast_signed();
         let final_tabstop = tabstops.remove(&0);

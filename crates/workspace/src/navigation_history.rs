@@ -346,9 +346,7 @@ impl Workspace {
         cx.spawn_in(window, async move |workspace, cx| {
             let open_by_project_path = open_by_project_path.await;
             let mut navigated = false;
-            match open_by_project_path
-                .map_err(|error| exception!(format!("Navigating to {project_path:?}"), source = error))
-            {
+            match open_by_project_path.map_err(|error| exception!(source = error, "Navigating to {project_path:?}")) {
                 Ok((project_entry_id, build_item)) => {
                     let prev_active_item_id = pane.update(cx, |pane, _| {
                         pane.nav_history_mut().disable();
@@ -392,7 +390,7 @@ impl Workspace {
                         })?;
                         let result = open_by_abs_path
                             .await
-                            .map_err(|error| exception!(format!("Navigating to {abs_path:?}"), source = error));
+                            .map_err(|error| exception!(source = error, "Navigating to {abs_path:?}"));
                         pane.update_in(cx, |pane, window, cx| {
                             if let Ok(item) = &result {
                                 navigated |= Some(item.item_id()) != prev_active_item_id;

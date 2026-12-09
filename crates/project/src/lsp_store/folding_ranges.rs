@@ -116,7 +116,7 @@ impl LspStore {
                         })
                         .map_err(Arc::new)?
                         .await
-                        .map_err(|error| exception!("fetching folding ranges", source = error))
+                        .map_err(|error| exception!(source = error, "fetching folding ranges"))
                         .map_err(Arc::new);
 
                     let fetched = match fetched {

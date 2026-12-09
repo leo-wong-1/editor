@@ -938,12 +938,12 @@ fn open_markdown_link_in_preview(
         let (worktree, relative_path) = project
             .update(cx, |project, cx| project.find_or_create_worktree(abs_path, false, cx))
             .await
-            .map_err(|error| exception!("resolving Markdown preview link worktree", source = error))?;
+            .map_err(|error| exception!(source = error, "resolving Markdown preview link worktree"))?;
         let worktree_id = worktree.read_with(cx, |worktree, _| worktree.id());
         let buffer = project
             .update(cx, |project, cx| project.open_buffer(ProjectPath { worktree_id, path: relative_path }, cx))
             .await
-            .map_err(|error| exception!("opening Markdown preview link buffer", source = error))?;
+            .map_err(|error| exception!(source = error, "opening Markdown preview link buffer"))?;
 
         workspace.update_in(cx, |workspace, window, cx| {
             if let Some(source_view) = source_view.as_ref().and_then(WeakEntity::upgrade)
@@ -998,7 +998,7 @@ fn open_preview_path_with_position(
         let opened = if let Some(open_target) = open_target.await {
             open_resolved_target(&workspace, &open_target, cx)
                 .await
-                .map_err(|error| exception!("opening Markdown preview link", source = error))?
+                .map_err(|error| exception!(source = error, "opening Markdown preview link"))?
         } else {
             false
         };
@@ -1499,12 +1499,12 @@ impl SerializableItem for MarkdownPreviewView {
     ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
             let SerializedMarkdownPreview { abs_path } = serde_json::from_value(state)
-                .map_err(|error| exception!("deserializing markdown preview state", source = error))?;
+                .map_err(|error| exception!(source = error, "deserializing markdown preview state"))?;
 
             let (worktree, relative_path) = project
                 .update(cx, |project, cx| project.find_or_create_worktree(abs_path.clone(), false, cx))
                 .await
-                .map_err(|error| exception!("Path not found", source = error))?;
+                .map_err(|error| exception!(source = error, "Path not found"))?;
             let worktree_id = worktree.read_with(cx, |worktree, _| worktree.id());
 
             let project_path = ProjectPath { worktree_id, path: relative_path };

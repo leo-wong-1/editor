@@ -684,7 +684,7 @@ fn count_newlines(bytes: &[u8]) -> usize {
 }
 
 fn invalid_data() -> Exception {
-    exception!("file is not valid UTF-8", code = crate::error_code::INVALID_UTF8)
+    exception!(code = crate::error_code::INVALID_UTF8, "file is not valid UTF-8")
 }
 
 #[cfg(test)]

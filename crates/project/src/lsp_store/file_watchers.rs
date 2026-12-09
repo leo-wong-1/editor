@@ -510,7 +510,7 @@ impl LspStore {
                                 )
                                 .await
                                 .into_response()
-                                .map_err(|error| exception!("will rename files", source = error));
+                                .map_err(|error| exception!(source = error, "will rename files"));
                             let edit = match edit {
                                 Ok(edit) => edit?,
                                 Err(error) => {

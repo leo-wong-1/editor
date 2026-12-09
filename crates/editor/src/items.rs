@@ -469,7 +469,7 @@ impl SerializableItem for Editor {
         let serialized_editor = match serde_json::from_value::<SerializedEditor>(state) {
             Ok(serialized_editor) => serialized_editor,
             Err(error) => {
-                return Task::ready(Err(exception!("deserializing editor state", source = error)));
+                return Task::ready(Err(exception!(source = error, "deserializing editor state")));
             }
         };
 
@@ -483,13 +483,13 @@ impl SerializableItem for Editor {
         window.spawn(cx, async move |cx| {
             let buffer = match opened_buffer {
                 Some(opened_buffer) => {
-                    opened_buffer.await.map_err(|error| exception!("Failed to open path in project", source = error))?.1
+                    opened_buffer.await.map_err(|error| exception!(source = error, "Failed to open path in project"))?.1
                 }
                 // Not in a worktree: open the buffer directly since `open_abs_path()` would also add it to a pane.
                 None => project
                     .update(cx, |project, cx| project.open_local_buffer(&abs_path, cx))
                     .await
-                    .map_err(|error| exception!(format!("Failed to open buffer for {abs_path:?}"), source = error))?,
+                    .map_err(|error| exception!(source = error, "Failed to open buffer for {abs_path:?}"))?,
             };
 
             cx.update(|window, cx| cx.new(|cx| Editor::for_buffer(buffer, Some(project), window, cx)))
@@ -1059,7 +1059,7 @@ pub async fn open_resolved_target(
                 cx,
             )
         })
-        .map_err(|error| exception!("workspace update", source = error))?
+        .map_err(|error| exception!(source = error, "workspace update"))?
         .await;
     if opened_items.len() != 1 {
         log::error!("Received {} items for one path {path_to_open:?}", opened_items.len());
@@ -1072,8 +1072,7 @@ pub async fn open_resolved_target(
         let Some(opened_item) = opened_item else {
             return Ok(false);
         };
-        let opened_item =
-            opened_item.map_err(|error| exception!(format!("opening {:?}", path_to_open.path), source = error))?;
+        let opened_item = opened_item.map_err(|error| exception!(source = error, "opening {:?}", path_to_open.path))?;
         if let Some(row) = path_to_open.row
             && let Some(editor) = opened_item.downcast::<Editor>()
         {

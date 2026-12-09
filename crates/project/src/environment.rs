@@ -147,6 +147,6 @@ async fn load_directory_shell_environment(
     let (shell, args) = shell.program_and_args();
     shell_env::capture(shell.clone(), args, abs_path).await.map_err(|error| {
         tx.unbounded_send("Failed to load environment variables".into()).ok();
-        exception!(format!("capturing shell environment with {shell:?}"), source = error)
+        exception!(source = error, "capturing shell environment with {shell:?}")
     })
 }

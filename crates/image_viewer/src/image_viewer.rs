@@ -587,12 +587,12 @@ impl SerializableItem for ImageView {
     ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
             let SerializedImageView { abs_path } = serde_json::from_value(state)
-                .map_err(|error| exception!("deserializing image viewer state", source = error))?;
+                .map_err(|error| exception!(source = error, "deserializing image viewer state"))?;
 
             let (worktree, relative_path) = project
                 .update(cx, |project, cx| project.find_or_create_worktree(abs_path.clone(), false, cx))
                 .await
-                .map_err(|error| exception!("Path not found", source = error))?;
+                .map_err(|error| exception!(source = error, "Path not found"))?;
             let worktree_id = worktree.update(cx, |worktree, _cx| worktree.id());
 
             let project_path = ProjectPath { worktree_id, path: relative_path };

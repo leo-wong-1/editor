@@ -1029,7 +1029,7 @@ impl Project {
     ) -> Task<Result<CreatedEntry, Exception>> {
         let project_path = project_path.into();
         let Some(worktree) = self.worktree_for_id(project_path.worktree_id, cx) else {
-            return Task::ready(Err(exception!(format!("No worktree for path {project_path:?}"))));
+            return Task::ready(Err(exception!("No worktree for path {project_path:?}")));
         };
         if worktree.read(cx).library_name().is_some() {
             return Task::ready(Err(library_read_only_error()));
@@ -1074,7 +1074,7 @@ impl Project {
             .worktree_and_entry_for_id(entry_id, cx)
             .map(|(worktree, entry)| (worktree, Arc::clone(&entry.path), entry.is_dir()))
         else {
-            return Task::ready(Err(exception!(format!("No worktree for entry {entry_id:?}"))));
+            return Task::ready(Err(exception!("No worktree for entry {entry_id:?}")));
         };
 
         let worktree_id = worktree.read(cx).id();
@@ -1165,7 +1165,7 @@ impl Project {
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<ProjectPath, Exception>> {
         let Some(worktree) = self.worktree_for_id(worktree_id, cx) else {
-            return Task::ready(Err(exception!(format!("No worktree for id {worktree_id:?}"))));
+            return Task::ready(Err(exception!("No worktree for id {worktree_id:?}")));
         };
 
         cx.spawn(async move |_, cx| {

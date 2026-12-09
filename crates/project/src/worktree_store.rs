@@ -300,7 +300,7 @@ impl WorktreeStore {
         let abs_new_path = if is_root_entry {
             let abs_path = new_worktree_ref.abs_path();
             let Some(root_parent_path) = abs_path.parent() else {
-                return Task::ready(Err(exception!(format!("no parent for path {abs_path:?}"))));
+                return Task::ready(Err(exception!("no parent for path {abs_path:?}")));
             };
             root_parent_path.join(new_project_path.path.as_std_path())
         } else {
@@ -313,7 +313,7 @@ impl WorktreeStore {
         let do_rename = async move |fs: &Fs, old_path: &Path, new_path: &Path, overwrite| {
             fs.rename(old_path, new_path, fs::RenameOptions { overwrite, ..fs::RenameOptions::default() })
                 .await
-                .map_err(|error| exception!(format!("renaming {old_path:?} into {new_path:?}"), source = error))
+                .map_err(|error| exception!(source = error, "renaming {old_path:?} into {new_path:?}"))
         };
 
         let rename = cx.background_spawn({
@@ -330,9 +330,9 @@ impl WorktreeStore {
                     if e.code == Some(fs::error_code::NOT_FOUND)
                         && let Some(parent) = abs_new_path.parent()
                     {
-                        fs.create_dir(parent).await.map_err(|error| {
-                            exception!(format!("creating parent directory {parent:?}"), source = error)
-                        })?;
+                        fs.create_dir(parent)
+                            .await
+                            .map_err(|error| exception!(source = error, "creating parent directory {parent:?}"))?;
                         return do_rename(fs.as_ref(), &abs_old_path, &abs_new_path, overwrite).await;
                     }
                     return Err(e);
@@ -568,9 +568,8 @@ impl WorktreeStore {
             }
         }
 
-        let source_index = source_index.ok_or_else(|| exception!(format!("Missing worktree for id {source}")))?;
-        let destination_index =
-            destination_index.ok_or_else(|| exception!(format!("Missing worktree for id {destination}")))?;
+        let source_index = source_index.ok_or_else(|| exception!("Missing worktree for id {source}"))?;
+        let destination_index = destination_index.ok_or_else(|| exception!("Missing worktree for id {destination}"))?;
 
         if source_index == destination_index {
             return Ok(());

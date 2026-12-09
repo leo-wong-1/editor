@@ -116,7 +116,7 @@ pub(crate) fn go_to_related_tests(
                         )
                     })
                     .await
-                    .map_err(|error| exception!("related tests", source = error))?
+                    .map_err(|error| exception!(source = error, "related tests"))?
             };
 
             if location_links.is_empty() {
@@ -182,7 +182,7 @@ pub(crate) fn expand_macro_recursively(
                         )
                     })
                     .await
-                    .map_err(|error| exception!("expand macro", source = error))?
+                    .map_err(|error| exception!(source = error, "expand macro"))?
             };
 
             if macro_expansion.is_empty() {
@@ -291,7 +291,7 @@ fn view_text<R>(
                     )
                 })
                 .await
-                .map_err(|error| exception!(R::METHOD, source = error))?;
+                .map_err(|error| exception!(source = error, "{}", R::METHOD))?;
 
             let (title, text) = to_view(response, &symbol);
             if text.is_empty() {
@@ -430,7 +430,7 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
                         )
                     })
                     .await
-                    .map_err(|error| exception!("open docs", source = error))?
+                    .map_err(|error| exception!(source = error, "open docs"))?
             };
 
             if docs_urls.is_empty() {

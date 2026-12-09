@@ -79,11 +79,11 @@ impl Display for Exception {
 
 #[macro_export]
 macro_rules! exception {
-    ($message:expr $(, code = $code:expr)? $(, source = $source:expr)? $(,)?) => {{
+    ($(code = $code:expr,)? $(source = $source:expr,)? $format:literal $($arg:tt)*) => {{
         #[allow(unused_mut)]
         let mut result = $crate::Exception {
             code: ::core::option::Option::None,
-            message: ::core::convert::Into::into($message),
+            message: ::std::format!($format $($arg)*),
             location: ::core::option::Option::Some(::core::panic::Location::caller()),
             source: ::core::option::Option::None,
         };
@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn macro_sets_location_and_options() {
-        let exception = exception!("bad", code = ErrorCode::new("E1"));
+        let exception = exception!(code = ErrorCode::new("E1"), "bad");
         let line = line!() - 1;
         let location = exception.location.unwrap();
         assert_eq!(exception.message, "bad");
@@ -139,11 +139,19 @@ mod tests {
 
     #[test]
     fn macro_stacks_std_source() {
-        let exception = exception!(format!("read {}", 1), source = io::Error::other("denied"));
+        let exception = exception!(source = io::Error::other("denied"), "read {}", 1);
         let source = exception.source.unwrap();
         assert_eq!(exception.message, "read 1");
         assert_eq!(source.message, "denied");
         assert!(source.location.is_none());
+    }
+
+    #[test]
+    fn macro_formats_message() {
+        let name = "a.txt";
+        assert_eq!(exception!("read {name}").message, "read a.txt");
+        assert_eq!(exception!("read {}, attempt {}", name, 2).message, "read a.txt, attempt 2");
+        assert_eq!(exception!(code = ErrorCode::new("E1"), "read {name:?}",).message, "read \"a.txt\"");
     }
 
     #[test]
@@ -183,22 +191,22 @@ mod tests {
     fn macro_keeps_location_of_exception_source() {
         let inner = exception!("inner");
         let location = inner.location;
-        let outer = exception!("outer", source = inner);
+        let outer = exception!(source = inner, "outer");
         assert_eq!(outer.source.unwrap().location, location);
     }
 
     #[test]
     fn backtrace_with_single() {
-        let exception = exception!("bad input", code = ErrorCode::new("E001"));
+        let exception = exception!(code = ErrorCode::new("E001"), "bad input");
         let location = exception.location.unwrap();
         assert_eq!(exception.backtrace(), format!("0: [E001] bad input at {location}"));
     }
 
     #[test]
     fn backtrace_with_nested_error() {
-        let middle = exception!("middle", code = ErrorCode::new("MID"), source = io::Error::other("root cause"));
+        let middle = exception!(code = ErrorCode::new("MID"), source = io::Error::other("root cause"), "middle");
         let middle_location = middle.location.unwrap();
-        let top = exception!("top", code = ErrorCode::new("TOP"), source = middle);
+        let top = exception!(code = ErrorCode::new("TOP"), source = middle, "top");
         let top_location = top.location.unwrap();
         assert_eq!(
             top.backtrace(),
@@ -208,7 +216,7 @@ mod tests {
 
     #[test]
     fn display_is_messages_and_alternate_is_backtrace() {
-        let exception = exception!("top", source = io::Error::other("cause"));
+        let exception = exception!(source = io::Error::other("cause"), "top");
         let backtrace = format!("0: top at {}\n1: cause", exception.location.unwrap());
         assert_eq!(format!("{exception}"), "top\ncause");
         assert_eq!(format!("{exception:#}"), backtrace);
@@ -218,16 +226,16 @@ mod tests {
     #[test]
     fn macro_inherits_source_code() {
         let inner_code = ErrorCode::new("E1");
-        let outer = exception!("outer", source = exception!("inner", code = inner_code));
+        let outer = exception!(source = exception!(code = inner_code, "inner"), "outer");
         assert_eq!(outer.code, Some(inner_code));
-        let top = exception!("top", source = outer);
+        let top = exception!(source = outer, "top");
         assert_eq!(top.code, Some(inner_code));
 
         let outer_code = ErrorCode::new("E2");
-        let outer = exception!("outer", code = outer_code, source = exception!("inner", code = inner_code));
+        let outer = exception!(code = outer_code, source = exception!(code = inner_code, "inner"), "outer");
         assert_eq!(outer.code, Some(outer_code));
 
-        let outer = exception!("outer", source = io::Error::other("denied"));
+        let outer = exception!(source = io::Error::other("denied"), "outer");
         assert_eq!(outer.code, None);
     }
 

@@ -209,7 +209,7 @@ impl ImageItem {
         self.reload_task = Some(cx.spawn(async move |this, cx| {
             let image = match content
                 .await
-                .map_err(|error| exception!("Failed to load image content", source = error))
+                .map_err(|error| exception!(source = error, "Failed to load image content"))
                 .and_then(create_gpui_image)
             {
                 Ok(image) => Some(image),
@@ -611,7 +611,7 @@ fn create_gpui_image(content: Vec<u8>) -> Result<Arc<gpui::Image>, Exception> {
             image::ImageFormat::Jpeg => gpui::ImageFormat::Jpeg,
             image::ImageFormat::WebP => gpui::ImageFormat::Webp,
             image::ImageFormat::Gif => gpui::ImageFormat::Gif,
-            format => return Err(exception!(format!("Image format {format:?} not supported"))),
+            format => return Err(exception!("Image format {format:?} not supported")),
         },
         content,
     )))

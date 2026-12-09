@@ -62,12 +62,12 @@ impl GitBinary {
 }
 
 pub(crate) fn command_error(output: &Output) -> Exception {
-    exception!(format!(
+    exception!(
         "git command failed, {}:\n{}{}",
         output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    ))
+    )
 }
 
 #[cfg(test)]

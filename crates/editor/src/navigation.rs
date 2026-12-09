@@ -1464,7 +1464,7 @@ impl Editor {
                 .into_iter()
                 .filter_map(Result::transpose)
                 .collect::<Result<_, Exception>>()
-                .map_err(|error| exception!("location tasks", source = error))?;
+                .map_err(|error| exception!(source = error, "location tasks"))?;
             let mut locations = cx.update(|_, cx| {
                 locations
                     .into_iter()
@@ -1501,7 +1501,7 @@ impl Editor {
                             .join(", ");
                         if target.is_empty() { tab_kind.to_owned() } else { format!("{tab_kind} for {target}") }
                     })
-                    .map_err(|error| exception!("buffer title", source = error))?;
+                    .map_err(|error| exception!(source = error, "buffer title"))?;
 
                 let Some(workspace) = workspace else {
                     return Ok(Navigated::No);
@@ -2037,7 +2037,7 @@ impl Editor {
             })?;
             let location = Some({
                 let target_buffer_handle =
-                    location_task.await.map_err(|error| exception!("open local buffer", source = error))?;
+                    location_task.await.map_err(|error| exception!(source = error, "open local buffer"))?;
                 let range = target_buffer_handle.read_with(cx, |target_buffer, _| {
                     let range = language::range_from_lsp(lsp_location.range);
                     let target_start = target_buffer.clip_point_utf16(range.start, Bias::Left);

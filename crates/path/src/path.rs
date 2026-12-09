@@ -52,7 +52,7 @@ pub fn join_path_preserving_components(left: impl AsRef<Path>, right: impl AsRef
 fn join_checked(left: &Path, right: &Path) -> Result<String, Exception> {
     left.to_str().ok_or_else(|| exception!("Path contains invalid UTF-8"))?;
     right.to_str().ok_or_else(|| exception!("Path contains invalid UTF-8"))?;
-    join(left, right).ok_or_else(|| exception!(format!("Path must be relative: {right:?}")))
+    join(left, right).ok_or_else(|| exception!("Path must be relative: {right:?}"))
 }
 
 /// Lexically resolves `.`, `..` and repeated separators in a `/`-separated

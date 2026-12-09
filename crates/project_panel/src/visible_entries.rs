@@ -267,7 +267,7 @@ impl ProjectPanel {
                     let path_name = match entry
                         .path
                         .file_name()
-                        .ok_or_else(|| exception!(format!("Non-root entry has no file name: {entry:?}")))
+                        .ok_or_else(|| exception!("Non-root entry has no file name: {entry:?}"))
                     {
                         Ok(path_name) => path_name,
                         Err(error) => {

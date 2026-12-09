@@ -195,7 +195,7 @@ async fn handle_request(
             window.update(cx, |_, window, cx| -> Result<(), Exception> {
                 let action = cx
                     .build_action(&name)
-                    .ok_or_else(|| exception!(format!("no action named {name} that can be built without input")))?;
+                    .ok_or_else(|| exception!("no action named {name} that can be built without input"))?;
                 window.dispatch_action(action, cx);
                 Ok(())
             })??;
@@ -250,9 +250,7 @@ async fn handle_request(
                 settle(window, cx).await?;
             }
             let image = window.update(cx, |_, window, _| window.capture_image())??;
-            image
-                .save(&path)
-                .map_err(|error| exception!(format!("failed to write {}", path.display()), source = error))?;
+            image.save(&path).map_err(|error| exception!(source = error, "failed to write {}", path.display()))?;
             Value::Null
         }
         Command::Resize { width, height } => {
@@ -285,8 +283,7 @@ fn parse_keystrokes(keystrokes: &str) -> Result<Vec<Keystroke>, Exception> {
     keystrokes
         .split_whitespace()
         .map(|keystroke| {
-            Keystroke::parse(keystroke)
-                .map_err(|error| exception!(format!("invalid keystroke {keystroke:?}"), source = error))
+            Keystroke::parse(keystroke).map_err(|error| exception!(source = error, "invalid keystroke {keystroke:?}"))
         })
         .collect()
 }

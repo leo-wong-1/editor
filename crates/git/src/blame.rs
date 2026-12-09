@@ -61,7 +61,7 @@ impl Blame {
 
         let shas = unique_shas.into_iter().collect::<Vec<_>>();
         let (messages, tag_names) = try_join!(
-            get_messages(git, &shas).map_err(|error| exception!("failed to get commit messages", source = error)),
+            get_messages(git, &shas).map_err(|error| exception!(source = error, "failed to get commit messages")),
             async {
                 match get_tag_names(git, &shas).await {
                     Ok(tag_names) => Ok(tag_names),
@@ -111,7 +111,7 @@ async fn run_git_blame(
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|error| exception!("starting git blame process", source = error))?
+            .map_err(|error| exception!(source = error, "starting git blame process"))?
     };
 
     let stdin = child.stdin.take();
@@ -140,7 +140,7 @@ async fn run_git_blame(
             let bytes_read = reader
                 .read_line(&mut line_buffer)
                 .await
-                .map_err(|error| exception!("reading git blame stdout", source = error))?;
+                .map_err(|error| exception!(source = error, "reading git blame stdout"))?;
             if bytes_read == 0 {
                 break;
             }
@@ -162,12 +162,12 @@ async fn run_git_blame(
         BufReader::new(stderr)
             .read_to_string(&mut stderr_output)
             .await
-            .map_err(|error| exception!("reading git blame stderr", source = error))?;
+            .map_err(|error| exception!(source = error, "reading git blame stderr"))?;
         Ok::<_, Exception>(stderr_output)
     };
 
     let wait_for_status =
-        async { child.status().await.map_err(|error| exception!("waiting for git blame process", source = error)) };
+        async { child.status().await.map_err(|error| exception!(source = error, "waiting for git blame process")) };
 
     // Git closes stdin when it exits early, so its status is checked before the write error.
     let (write_result, entries, stderr, status) =
@@ -178,9 +178,9 @@ async fn run_git_blame(
         if trimmed == GIT_BLAME_NO_COMMIT_ERROR || trimmed.contains(GIT_BLAME_NO_PATH) {
             return Ok(Vec::new());
         }
-        return Err(exception!(format!("git blame process failed: {stderr}")));
+        return Err(exception!("git blame process failed: {stderr}"));
     }
-    write_result.map_err(|error| exception!("writing contents to git blame", source = error))?;
+    write_result.map_err(|error| exception!(source = error, "writing contents to git blame"))?;
 
     Ok(entries)
 }

@@ -298,10 +298,10 @@ impl CachedMermaidDiagram {
                         let svg_string = render_to_svg(&contents.contents, &theme)?;
                         let tree = svg_renderer
                             .parse_svg(svg_string.as_bytes())
-                            .map_err(|error| exception!("could not parse mermaid svg", source = error))?;
+                            .map_err(|error| exception!(source = error, "could not parse mermaid svg"))?;
                         svg_renderer
                             .render_parsed(&tree, contents.scale as f32 / 100.0 * zoom)
-                            .map_err(|error| exception!("could not render mermaid svg", source = error))
+                            .map_err(|error| exception!(source = error, "could not render mermaid svg"))
                     })
                     .await;
                 render_image.set(value).ok();
@@ -350,7 +350,7 @@ impl CachedMermaidDiagram {
 fn render_to_svg(source: &str, theme: &mermaid::Theme) -> Result<String, Exception> {
     mermaid::render(source, &mermaid::Options::default(), theme)
         .map(|rendered| rendered.svg)
-        .map_err(|error| exception!(format!("{error:?}")))
+        .map_err(|error| exception!("{error:?}"))
 }
 
 /// How far the preview font is zoomed (cmd +/-) from its default size.

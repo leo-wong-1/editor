@@ -453,13 +453,13 @@ impl Worktree {
     ) -> Result<Entity<Self>, Exception> {
         let abs_path = path.into();
         let metadata =
-            fs.metadata(&abs_path).await.map_err(|error| exception!("failed to stat worktree path", source = error))?;
+            fs.metadata(&abs_path).await.map_err(|error| exception!(source = error, "failed to stat worktree path"))?;
 
         let fs_case_sensitive = fs.is_case_sensitive(&abs_path);
 
         let root_file_handle = if metadata.as_ref().is_some() {
             match fs.open_sync(&abs_path).map(Arc::new).map_err(|error| {
-                exception!(format!("failed to open local worktree root at {}", abs_path.display()), source = error)
+                exception!(source = error, "failed to open local worktree root at {}", abs_path.display())
             }) {
                 Ok(handle) => Some(handle),
                 Err(error) => {
@@ -934,10 +934,8 @@ impl Worktree {
                 let metadata = fs
                     .metadata(&abs_path)
                     .await
-                    .map_err(|error| {
-                        exception!(format!("Loading metadata for excluded file {abs_path:?}"), source = error)
-                    })?
-                    .ok_or_else(|| exception!(format!("Excluded file {abs_path:?} got removed during loading")))?;
+                    .map_err(|error| exception!(source = error, "Loading metadata for excluded file {abs_path:?}"))?
+                    .ok_or_else(|| exception!("Excluded file {abs_path:?} got removed during loading"))?;
                 Arc::new(File {
                     entry_id: None,
                     worktree,
@@ -965,7 +963,7 @@ impl Worktree {
             if let Some(metadata) = metadata.as_ref()
                 && metadata.len >= FILE_SIZE_MAX
             {
-                return Err(exception!("File is too large to load", code = error_code::FILE_TOO_LARGE));
+                return Err(exception!(code = error_code::FILE_TOO_LARGE, "File is too large to load"));
             }
             let (text, line_ending) = decode_file_text_to_rope(fs.as_ref(), &abs_path).await?;
             let is_writable = metadata.is_some_and(|metadata| metadata.is_writable);
@@ -977,10 +975,8 @@ impl Worktree {
                 let metadata = fs
                     .metadata(&abs_path)
                     .await
-                    .map_err(|error| {
-                        exception!(format!("Loading metadata for excluded file {abs_path:?}"), source = error)
-                    })?
-                    .ok_or_else(|| exception!(format!("Excluded file {abs_path:?} got removed during loading")))?;
+                    .map_err(|error| exception!(source = error, "Loading metadata for excluded file {abs_path:?}"))?
+                    .ok_or_else(|| exception!("Excluded file {abs_path:?} got removed during loading"))?;
                 Arc::new(File {
                     entry_id: None,
                     worktree,
@@ -1021,11 +1017,11 @@ impl Worktree {
             if is_dir {
                 fs.create_dir(&task_abs_path)
                     .await
-                    .map_err(|error| exception!(format!("creating directory {task_abs_path:?}"), source = error))
+                    .map_err(|error| exception!(source = error, "creating directory {task_abs_path:?}"))
             } else {
                 fs.write(&task_abs_path, content.as_deref().unwrap_or(&[]))
                     .await
-                    .map_err(|error| exception!(format!("creating file {task_abs_path:?}"), source = error))
+                    .map_err(|error| exception!(source = error, "creating file {task_abs_path:?}"))
             }
         });
 
@@ -1086,12 +1082,9 @@ impl Worktree {
                     .metadata(&abs_path)
                     .await
                     .map_err(|error| {
-                        exception!(
-                            format!("Fetching metadata after saving the excluded buffer {abs_path:?}"),
-                            source = error
-                        )
+                        exception!(source = error, "Fetching metadata after saving the excluded buffer {abs_path:?}")
                     })?
-                    .ok_or_else(|| exception!(format!("Excluded buffer {path:?} got removed during saving")))?;
+                    .ok_or_else(|| exception!("Excluded buffer {path:?} got removed during saving"))?;
                 Ok(Arc::new(File {
                     worktree,
                     path,
@@ -1148,7 +1141,7 @@ impl Worktree {
             let path_buf = fs.restore(trash_id).await?;
             let path = path_buf
                 .strip_prefix(worktree_abs_path)
-                .map_err(|error| exception!("Could not strip prefix", source = error))?;
+                .map_err(|error| exception!(source = error, "Could not strip prefix"))?;
             let path = Arc::from(RelPath::new(path)?.as_ref());
 
             let entry = this
@@ -1199,7 +1192,7 @@ impl Worktree {
                         )
                         .await
                         .map_err(|error| {
-                            exception!(format!("Failed to copy file from {source:?} to {target:?}"), source = error)
+                            exception!(source = error, "Failed to copy file from {source:?} to {target:?}")
                         })?;
                     }
                     Ok::<_, Exception>(())
@@ -1301,7 +1294,7 @@ impl Worktree {
             let new_entry = this.read_with(cx, |this, _| {
                 this.entry_for_path(&path)
                     .cloned()
-                    .ok_or_else(|| exception!(format!("Could not find entry in worktree for {path:?} after refresh")))
+                    .ok_or_else(|| exception!("Could not find entry in worktree for {path:?} after refresh"))
             })??;
             Ok(Some(new_entry))
         })
@@ -1832,9 +1825,10 @@ impl BackgroundScannerState {
     fn insert_git_repository(&mut self, repository: DiscoveredRepository) -> Result<(), Exception> {
         let DiscoveredRepository { work_directory, dot_git_abs_path, repository_dir_abs_path, common_dir_abs_path } =
             repository;
-        let work_dir_entry = self.snapshot.entry_for_path(&work_directory.path_key().0).ok_or_else(|| {
-            exception!(format!("working directory `{}` not indexed", work_directory.path_key().0.display()))
-        })?;
+        let work_dir_entry = self
+            .snapshot
+            .entry_for_path(&work_directory.path_key().0)
+            .ok_or_else(|| exception!("working directory `{}` not indexed", work_directory.path_key().0.display()))?;
         let work_directory_abs_path = self.snapshot.work_directory_abs_path(&work_directory);
         let work_directory_id = work_dir_entry.id;
 
@@ -1944,13 +1938,13 @@ async fn discover_repository(
     let (repository_dir_abs_path, common_dir_abs_path) = discover_git_paths(&dot_git_abs_path, fs).await;
     if let Err(error) = watcher
         .add(&common_dir_abs_path)
-        .map_err(|error| exception!("failed to add common directory to watcher", source = error))
+        .map_err(|error| exception!(source = error, "failed to add common directory to watcher"))
     {
         log::error!("{error:#}");
     }
     if let Err(error) = watcher
         .add(&repository_dir_abs_path)
-        .map_err(|error| exception!("failed to add repository directory to watcher", source = error))
+        .map_err(|error| exception!(source = error, "failed to add repository directory to watcher"))
     {
         log::error!("{error:#}");
     }
@@ -1970,7 +1964,7 @@ async fn watch_git_dir_subdirectories(git_dir_abs_path: &Path, fs: &Fs, watcher:
     if fs.is_dir(&reftable_dir_abs_path).await
         && let Err(error) = watcher
             .add(&reftable_dir_abs_path)
-            .map_err(|error| exception!("failed to add reftable directory to watcher", source = error))
+            .map_err(|error| exception!(source = error, "failed to add reftable directory to watcher"))
     {
         log::error!("{error:#}");
     }
@@ -1987,7 +1981,7 @@ async fn watch_dir_tree(root_abs_path: PathBuf, fs: &Fs, watcher: &dyn Watcher) 
         }
         if let Err(error) = watcher
             .add(&dir_abs_path)
-            .map_err(|error| exception!(format!("failed to watch directory {dir_abs_path:?}"), source = error))
+            .map_err(|error| exception!(source = error, "failed to watch directory {dir_abs_path:?}"))
         {
             log::error!("{error:#}");
         }
@@ -2036,12 +2030,12 @@ async fn build_gitignore(abs_path: &Path, fs: &Fs) -> Result<Gitignore, Exceptio
 }
 
 async fn build_gitignore_with_root(abs_path: &Path, root: &Path, fs: &Fs) -> Result<Gitignore, Exception> {
-    let contents = fs.load_regular_file(abs_path).await.map_err(|error| {
-        exception!(format!("failed to load gitignore file at {}", abs_path.display()), source = error)
-    })?;
-    Gitignore::new(root, &contents).map_err(|error| {
-        exception!(format!("failed to parse gitignore file at {}", abs_path.display()), source = error)
-    })
+    let contents = fs
+        .load_regular_file(abs_path)
+        .await
+        .map_err(|error| exception!(source = error, "failed to load gitignore file at {}", abs_path.display()))?;
+    Gitignore::new(root, &contents)
+        .map_err(|error| exception!(source = error, "failed to parse gitignore file at {}", abs_path.display()))
 }
 
 impl Deref for Worktree {
@@ -3924,12 +3918,10 @@ impl BackgroundScanner {
         let mut ignore_changes = Vec::new();
         let path = match job.abs_path.strip_prefix(snapshot.abs_path.as_path()).map_err(|error| {
             exception!(
-                format!(
-                    "Failed to strip prefix '{}' from path '{}'",
-                    snapshot.abs_path.as_path().display(),
-                    job.abs_path.display()
-                ),
-                source = error
+                source = error,
+                "Failed to strip prefix '{}' from path '{}'",
+                snapshot.abs_path.as_path().display(),
+                job.abs_path.display()
             )
         }) {
             Ok(path) => path,
@@ -4676,8 +4668,7 @@ impl ProjectEntryId {
 }
 
 fn parse_gitfile(content: &str) -> Result<&Path, Exception> {
-    let path =
-        content.strip_prefix("gitdir:").ok_or_else(|| exception!(format!("parsing gitfile content {content:?}")))?;
+    let path = content.strip_prefix("gitdir:").ok_or_else(|| exception!("parsing gitfile content {content:?}"))?;
     Ok(Path::new(path.trim()))
 }
 
@@ -4757,11 +4748,10 @@ const STREAM_BLOCK_BYTES: usize = 1024 * 1024;
 
 /// Returns the rope with normalized line endings and the [`LineEnding`] detected before normalizing.
 async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, LineEnding), Exception> {
-    let mut file =
-        fs.open_sync(abs_path).map_err(|error| exception!(format!("opening file {abs_path:?}"), source = error))?;
+    let mut file = fs.open_sync(abs_path).map_err(|error| exception!(source = error, "opening file {abs_path:?}"))?;
 
     let (prefix, reached_eof) = read_byte_header(&mut file)
-        .map_err(|error| exception!(format!("reading bytes of the file {abs_path:?}"), source = error))?;
+        .map_err(|error| exception!(source = error, "reading bytes of the file {abs_path:?}"))?;
     let (bom_encoding, byte_content) = decode_byte_header(&prefix);
     if !(byte_content != ByteContent::Binary) {
         return Err(exception!("Binary files are not supported"));
@@ -4785,7 +4775,7 @@ async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, Lin
     let mut reader = DecodingReader::new(&mut file, encoding);
     stream_utf8_into_rope(&mut reader, Vec::new(), false, abs_path, false)
         .await?
-        .ok_or_else(|| exception!(format!("decoding the file {abs_path:?}")))
+        .ok_or_else(|| exception!("decoding the file {abs_path:?}"))
 }
 
 /// `None` if the file isn't plain UTF-8, so the caller re-reads it slowly; `prefix` is what encoding
@@ -4809,7 +4799,7 @@ async fn stream_utf8_into_rope(
         while !eof && pending.len() < STREAM_BLOCK_BYTES {
             let n = file
                 .read(&mut buf)
-                .map_err(|error| exception!(format!("reading bytes of the file {abs_path:?}"), source = error))?;
+                .map_err(|error| exception!(source = error, "reading bytes of the file {abs_path:?}"))?;
             if n == 0 {
                 eof = true;
             } else {

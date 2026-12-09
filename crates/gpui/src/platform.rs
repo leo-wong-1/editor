@@ -1314,15 +1314,15 @@ pub struct Image {
 pub(crate) fn decode_static_image(bytes: &[u8], format: image::ImageFormat) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let decoder = image::ImageReader::with_format(Cursor::new(bytes), format)
         .into_decoder()
-        .map_err(|error| exception!(format!("could not create {format:?} decoder"), source = error))?;
+        .map_err(|error| exception!(source = error, "could not create {format:?} decoder"))?;
     decode_static_image_from_decoder(decoder)
 }
 
 fn decode_static_image_from_decoder(mut decoder: impl image::ImageDecoder) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let orientation =
-        decoder.orientation().map_err(|error| exception!("could not read image orientation", source = error))?;
+        decoder.orientation().map_err(|error| exception!(source = error, "could not read image orientation"))?;
     let mut image =
-        DynamicImage::from_decoder(decoder).map_err(|error| exception!("could not decode image", source = error))?;
+        DynamicImage::from_decoder(decoder).map_err(|error| exception!(source = error, "could not decode image"))?;
     image.apply_orientation(orientation);
 
     let mut data = image.into_rgba8();
@@ -1355,7 +1355,7 @@ fn decode_animated_frames<'a>(
     }
 
     if frames.is_empty() {
-        return Err(exception!(format!("{format_name} could not be decoded: all frames failed")));
+        return Err(exception!("{format_name} could not be decoded: all frames failed"));
     }
 
     Ok(frames)
@@ -1363,13 +1363,13 @@ fn decode_animated_frames<'a>(
 
 pub(crate) fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let decoder = GifDecoder::new(Cursor::new(bytes))
-        .map_err(|error| exception!("could not create GIF decoder", source = error))?;
+        .map_err(|error| exception!(source = error, "could not create GIF decoder"))?;
     decode_animated_frames(decoder, "GIF")
 }
 
 pub(crate) fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let mut decoder = WebPDecoder::new(Cursor::new(bytes))
-        .map_err(|error| exception!("could not create WebP decoder", source = error))?;
+        .map_err(|error| exception!(source = error, "could not create WebP decoder"))?;
 
     if decoder.has_animation() {
         decoder.set_background_color(Rgba([0, 0, 0, 0])).ok();
@@ -1427,7 +1427,7 @@ impl Image {
             ImageFormat::Svg => {
                 return svg_renderer
                     .render_single_frame(&self.bytes, 1.0)
-                    .map_err(|error| exception!("could not render SVG", source = error));
+                    .map_err(|error| exception!(source = error, "could not render SVG"));
             }
         };
 

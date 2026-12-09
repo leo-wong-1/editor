@@ -80,8 +80,7 @@ impl Asset for ImageAssetLoader {
 }
 
 fn load_image(path: &Path, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage>, Exception> {
-    let bytes =
-        fs::read(path).map_err(|error| exception!(format!("could not read {}", path.display()), source = error))?;
+    let bytes = fs::read(path).map_err(|error| exception!(source = error, "could not read {}", path.display()))?;
     if let Ok(format) = image::guess_format(&bytes) {
         let data = match format {
             ImageFormat::Gif => decode_gif_image(&bytes)?,
@@ -92,7 +91,7 @@ fn load_image(path: &Path, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage
     } else {
         svg_renderer
             .render_single_frame(&bytes, 1.0)
-            .map_err(|error| exception!(format!("could not render {}", path.display()), source = error))
+            .map_err(|error| exception!(source = error, "could not render {}", path.display()))
     }
 }
 

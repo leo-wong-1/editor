@@ -67,7 +67,7 @@ impl OpenListener {
 
     pub(crate) fn open(&self, request: RawOpenRequest) {
         if let Err(error) =
-            self.0.unbounded_send(request).map_err(|error| exception!("no listener for open requests", source = error))
+            self.0.unbounded_send(request).map_err(|error| exception!(source = error, "no listener for open requests"))
         {
             log::error!("{error:#}");
         }
@@ -110,7 +110,7 @@ pub(crate) async fn open_paths_with_positions(
         let canonicalize = async |parsed: &PathWithPosition| {
             fs.canonicalize(&parsed.path)
                 .await
-                .map_err(|error| exception!(format!("opening --diff path {:?}", parsed.path), source = error))
+                .map_err(|error| exception!(source = error, "opening --diff path {:?}", parsed.path))
         };
         for diff_pair in diff_paths {
             let parsed = derive_paths_with_position(fs.as_ref(), diff_pair).await;
@@ -140,7 +140,7 @@ pub(crate) async fn open_paths_with_positions(
 
     for (item, path) in items.iter_mut().zip(&paths) {
         if let Some(Err(error)) = item {
-            *error = exception!(format!("error opening {path:?}"), source = error.clone());
+            *error = exception!(source = error.clone(), "error opening {path:?}");
         }
     }
 

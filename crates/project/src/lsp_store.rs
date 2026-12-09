@@ -712,7 +712,7 @@ impl LocalLspStore {
                 if version == 0 {
                     return Ok(buffer.read(cx).text_snapshot());
                 }
-                return Err(exception!(format!("no snapshots found for buffer {buffer_id} and server {server_id}")));
+                return Err(exception!("no snapshots found for buffer {buffer_id} and server {server_id}"));
             };
 
             let found_snapshot = snapshots
@@ -720,9 +720,7 @@ impl LocalLspStore {
                 .map(|ix| snapshots[ix].snapshot.clone())
                 .ok()
                 .ok_or_else(|| {
-                    exception!(format!(
-                        "snapshot not found for buffer {buffer_id} server {server_id} at version {version}"
-                    ))
+                    exception!("snapshot not found for buffer {buffer_id} server {server_id} at version {version}")
                 })?;
 
             snapshots.retain(|snapshot| snapshot.version + OLD_VERSIONS_TO_RETAIN >= version);
@@ -1492,10 +1490,7 @@ impl LspStore {
         let lsp_params = match request.to_lsp(&file.abs_path(cx), buffer.read(cx), &language_server, cx) {
             Ok(lsp_params) => lsp_params,
             Err(err) => {
-                let err = exception!(
-                    format!("{} via {} failed", request.display_name(), language_server.name()),
-                    source = err
-                );
+                let err = exception!(source = err, "{} via {} failed", request.display_name(), language_server.name());
                 log::warn!("{err:#}");
                 return Task::ready(Err(err));
             }
@@ -1549,10 +1544,7 @@ impl LspStore {
             let result = lsp_request.await.into_response();
 
             let response = result.map_err(|err| {
-                let err = exception!(
-                    format!("{} via {} failed", request.display_name(), language_server.name()),
-                    source = err
-                );
+                let err = exception!(source = err, "{} via {} failed", request.display_name(), language_server.name());
                 if should_log_lsp_request_error(&err) {
                     log::warn!("{err:#}");
                 }
@@ -2004,7 +1996,7 @@ impl LspStore {
                     .map(move |response| {
                         let response = match response
                             .into_response()
-                            .map_err(|error| exception!("workspace symbols request", source = error))
+                            .map_err(|error| exception!(source = error, "workspace symbols request"))
                         {
                             Ok(response) => response,
                             Err(error) => {
@@ -2117,7 +2109,7 @@ impl LspStore {
         let abs_path = file.abs_path(cx);
         let uri = match Uri::from_file_path(&abs_path)
             .ok()
-            .ok_or_else(|| exception!(format!("Failed to convert path to URI: {}", abs_path.display())))
+            .ok_or_else(|| exception!("Failed to convert path to URI: {}", abs_path.display()))
         {
             Ok(uri) => uri,
             Err(error) => {
@@ -2896,8 +2888,8 @@ mod tests {
     fn only_unanswered_or_rejected_lsp_requests_are_logged() {
         let response = |code: i64| {
             exception!(
-                "Get definition failed",
-                source = lsp::ResponseError::new(code.into(), "message").into_exception()
+                source = lsp::ResponseError::new(code.into(), "message").into_exception(),
+                "Get definition failed"
             )
         };
         // terraform-ls "no reference origin found", internal error, content modified

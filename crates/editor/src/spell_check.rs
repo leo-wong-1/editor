@@ -236,7 +236,7 @@ impl Editor {
             project
                 .update(cx, |project, cx| project.save_buffer(buffer.clone(), cx))
                 .await
-                .map_err(|error| exception!(format!("saving {PROJECT_WORDS_FILE}"), source = error))?;
+                .map_err(|error| exception!(source = error, "saving {PROJECT_WORDS_FILE}"))?;
             editor.update(cx, |editor, cx| {
                 let loaded =
                     editor.spell_check.as_ref().is_some_and(|state| state.project_words.contains_key(&worktree_id));

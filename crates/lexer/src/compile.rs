@@ -161,7 +161,7 @@ impl Captures {
             self.0.push(Box::leak(Box::from(name)));
             self.0.len() - 1
         });
-        u8::try_from(ix).map_err(|error| exception!("too many captures", source = error))
+        u8::try_from(ix).map_err(|error| exception!(source = error, "too many captures"))
     }
 
     fn intern_optional(&mut self, name: Option<&String>) -> Result<Option<u8>, Exception> {
@@ -222,7 +222,7 @@ fn compile_table(def: &BTreeMap<String, String>, captures: &mut Captures) -> Res
         let capture = captures.intern(capture)?;
         for word in list.split_ascii_whitespace() {
             if table.insert(word.as_bytes().into(), capture).is_some() {
-                return Err(exception!(format!("word `{word}` is listed twice")));
+                return Err(exception!("word `{word}` is listed twice"));
             }
         }
     }
@@ -287,7 +287,7 @@ struct Names<'a> {
 
 impl Names<'_> {
     fn mode(&self, name: &str) -> Result<usize, Exception> {
-        self.modes.iter().position(|mode| *mode == name).ok_or_else(|| exception!(format!("unknown mode `{name}`")))
+        self.modes.iter().position(|mode| *mode == name).ok_or_else(|| exception!("unknown mode `{name}`"))
     }
 }
 
@@ -306,12 +306,12 @@ fn compile_rule(
         (false, None, None) => (Matcher::Literal, Box::new(never)),
         (true, Some(word), None) => {
             let words = names.words.iter().position(|name| name == word);
-            let words = words.ok_or_else(|| exception!(format!("unknown words `{word}`")))?;
+            let words = words.ok_or_else(|| exception!("unknown words `{word}`"))?;
             let start_chars = grammar.words[word].start_chars.clone().into_bytes();
             (Matcher::Word(words), Box::new(move |byte| is_ident_start(byte) || start_chars.contains(&byte)))
         }
         (true, None, Some(scan)) => {
-            let scanner = scanner(scan).ok_or_else(|| exception!(format!("unknown scan `{scan}`")))?;
+            let scanner = scanner(scan).ok_or_else(|| exception!("unknown scan `{scan}`"))?;
             (Matcher::Scan(scanner.scan), Box::new(scanner.starts))
         }
         _ => return Err(exception!("a rule needs exactly one of `lit`, `word` and `scan`")),
@@ -387,9 +387,9 @@ fn bracket_rules(grammar: &GrammarDef, captures: &mut Captures) -> Result<Vec<Bu
     let capture = captures.intern_optional(grammar.bracket_capture.as_ref())?;
     let mut rules = Vec::new();
     for (pair, text) in grammar.brackets.iter().enumerate() {
-        let pair = u8::try_from(pair).map_err(|error| exception!("too many brackets", source = error))?;
+        let pair = u8::try_from(pair).map_err(|error| exception!(source = error, "too many brackets"))?;
         let &[open, close] = text.as_bytes() else {
-            return Err(exception!(format!("bracket pair `{text}` is not two ASCII characters")));
+            return Err(exception!("bracket pair `{text}` is not two ASCII characters"));
         };
         for (literal, bracket) in [(open, Bracket::Open(pair)), (close, Bracket::Close(pair))] {
             let rule = Rule {
@@ -455,14 +455,12 @@ pub(crate) fn compile_all(sources: &[&str]) -> Result<Vec<Grammar>, Exception> {
             None => table.clone(),
             Some(base) => {
                 let base_table = tables.iter().find(|table| name(table).as_deref() == Some(base));
-                merge(base_table.ok_or_else(|| exception!(format!("unknown base `{base}`")))?, table)
+                merge(base_table.ok_or_else(|| exception!("unknown base `{base}`"))?, table)
             }
         };
         let grammar = compile_def(toml::Value::Table(merged).try_into()?);
         grammars.push(
-            grammar.map_err(|error| {
-                exception!(format!("grammar `{}`", name(table).unwrap_or_default()), source = error)
-            })?,
+            grammar.map_err(|error| exception!(source = error, "grammar `{}`", name(table).unwrap_or_default()))?,
         );
     }
     grammars.sort_by(|a, b| a.name.cmp(&b.name));
@@ -489,7 +487,7 @@ fn compile_def(grammar: GrammarDef) -> Result<Grammar, Exception> {
     let mut captures = CAPTURES.lock().unwrap_or_else(PoisonError::into_inner);
     let captures = &mut *captures;
     if !grammar.mode.contains_key(START_MODE) {
-        return Err(exception!(format!("no `{START_MODE}` mode")));
+        return Err(exception!("no `{START_MODE}` mode"));
     }
     let mode_names = grammar.mode.keys().filter(|name| *name != START_MODE).cloned();
     let mode_names = std::iter::once(START_MODE.to_owned()).chain(mode_names).collect::<Vec<_>>();
@@ -505,21 +503,19 @@ fn compile_def(grammar: GrammarDef) -> Result<Grammar, Exception> {
         let mode = &grammar.mode[name];
         let mut rules = mode.rules.clone();
         if let Some(include) = &mode.include {
-            let included = grammar.mode.get(include).ok_or_else(|| exception!(format!("unknown mode `{include}`")))?;
+            let included = grammar.mode.get(include).ok_or_else(|| exception!("unknown mode `{include}`"))?;
             rules.extend(included.rules.iter().cloned());
         }
         let mut built = Vec::new();
         if mode.line {
             if ix == 0 {
-                return Err(exception!(format!("the `{START_MODE}` mode cannot end with a line")));
+                return Err(exception!("the `{START_MODE}` mode cannot end with a line"));
             }
             built.push(line_end_rule(mode));
         }
         for (rule_ix, rule) in rules.into_iter().enumerate() {
             let rule = compile_rule(rule, mode, &grammar, &names, captures);
-            built.push(
-                rule.map_err(|error| exception!(format!("mode `{name}`, rule {}", rule_ix + 1), source = error))?,
-            );
+            built.push(rule.map_err(|error| exception!(source = error, "mode `{name}`, rule {}", rule_ix + 1))?);
         }
         if mode.class == Class::Code {
             built.extend(bracket_rules(&grammar, captures)?);

@@ -237,8 +237,7 @@ impl LspStore {
         params: lsp_types::RegistrationParams,
         cx: &mut Context<Self>,
     ) -> Result<(), Exception> {
-        let server =
-            self.language_server_for_id(server_id).ok_or_else(|| exception!(format!("no server {server_id} found")))?;
+        let server = self.language_server_for_id(server_id).ok_or_else(|| exception!("no server {server_id} found"))?;
         for reg in params.registrations {
             match reg.method.as_str() {
                 "workspace/didChangeWatchedFiles" => {
@@ -673,8 +672,7 @@ impl LspStore {
         params: &lsp_types::UnregistrationParams,
         cx: &mut Context<Self>,
     ) -> Result<(), Exception> {
-        let server =
-            self.language_server_for_id(server_id).ok_or_else(|| exception!(format!("no server {server_id} found")))?;
+        let server = self.language_server_for_id(server_id).ok_or_else(|| exception!("no server {server_id} found"))?;
         for unreg in &params.unregisterations {
             match unreg.method.as_str() {
                 "workspace/didChangeWatchedFiles" => {

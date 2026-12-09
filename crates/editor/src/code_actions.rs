@@ -418,7 +418,7 @@ impl CodeActionProvider for Entity<Project> {
             cx.background_spawn(async move {
                 let code_actions = code_actions
                     .await
-                    .map_err(|error| exception!("code action fetch", source = error))?
+                    .map_err(|error| exception!(source = error, "code action fetch"))?
                     .unwrap_or_default();
                 Ok(code_actions)
             })

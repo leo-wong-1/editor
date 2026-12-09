@@ -219,7 +219,7 @@ impl ProjectsStore {
             std_fs::rename(&tmp_path, &self.path)?;
             Ok::<_, Exception>(())
         })();
-        if let Err(error) = result.map_err(|error| exception!(format!("writing {:?}", self.path), source = error)) {
+        if let Err(error) = result.map_err(|error| exception!(source = error, "writing {:?}", self.path)) {
             log::error!("{error:#}");
         }
     }

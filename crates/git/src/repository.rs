@@ -78,7 +78,7 @@ fn original_repo_path_from_common_dir(common_dir: &Path) -> Option<PathBuf> {
 
 fn normalize_git_metadata_path(path: &Path) -> Result<PathBuf, Exception> {
     path::normalize_lexically(path)
-        .map_err(|err| exception!(format!("git metadata path escapes its filesystem root: {path:?}"), source = err))
+        .map_err(|err| exception!(source = err, "git metadata path escapes its filesystem root: {path:?}"))
 }
 
 /// Commit data needed for the git graph visualization.
@@ -132,8 +132,8 @@ impl CommitDataReader {
         self.request_tx
             .send(CommitDataRequest { sha, response_tx })
             .await
-            .map_err(|err| exception!("commit data reader task closed", source = err))?;
-        response_rx.await.map_err(|err| exception!("commit data reader task dropped response", source = err))?
+            .map_err(|err| exception!(source = err, "commit data reader task closed"))?;
+        response_rx.await.map_err(|err| exception!(source = err, "commit data reader task dropped response"))?
     }
 }
 
@@ -451,7 +451,7 @@ async fn read_commit_blob<R: AsyncBufRead + Unpin>(
     let len = info_line
         .trim_end()
         .parse()
-        .map_err(|error| exception!(format!("invalid object size output from cat-file {info_line}"), source = error))?;
+        .map_err(|error| exception!(source = error, "invalid object size output from cat-file {info_line}"))?;
 
     let mut bytes = vec![0; len];
     stdout.read_exact(&mut bytes).await?;
@@ -481,7 +481,7 @@ async fn read_shallow_file(shallow_file_path: &Path) -> Result<Option<String>, E
     match async_macos::fs::read_to_string(shallow_file_path).await {
         Ok(contents) => Ok(Some(contents)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).map_err(|error| exception!("reading shallow file", source = error)),
+        Err(error) => Err(error).map_err(|error| exception!(source = error, "reading shallow file")),
     }
 }
 
@@ -497,7 +497,7 @@ async fn is_shallow_boundary_commit(
     let oid = git
         .run(&["rev-parse", "--verify", &format!("{commit}^{{commit}}")])
         .await
-        .map_err(|error| exception!("resolving commit for shallow boundary check", source = error))?;
+        .map_err(|error| exception!(source = error, "resolving commit for shallow boundary check"))?;
     Ok(shallow_contents.lines().any(|line| line.trim() == oid.trim()))
 }
 
@@ -884,7 +884,7 @@ impl RealGitRepository {
 
         let git_dir = if dotgit_path.is_file() {
             let content = fs::read_to_string(dotgit_path)
-                .map_err(|error| exception!("reading .git worktree file", source = error))?;
+                .map_err(|error| exception!(source = error, "reading .git worktree file"))?;
             let path_str = content
                 .strip_prefix("gitdir: ")
                 .ok_or_else(|| exception!("expected .git file to start with 'gitdir: '"))?
@@ -900,7 +900,7 @@ impl RealGitRepository {
             let commondir_file = git_dir.join("commondir");
             if commondir_file.is_file() {
                 let content = fs::read_to_string(&commondir_file)
-                    .map_err(|error| exception!("reading commondir file", source = error))?;
+                    .map_err(|error| exception!(source = error, "reading commondir file"))?;
                 let path_str = content.trim();
                 let resolved = PathBuf::from(path_str);
                 let resolved = if resolved.is_absolute() { resolved } else { git_dir.join(resolved) };
@@ -984,7 +984,7 @@ impl GitRepository for RealGitRepository {
                 let output = std::str::from_utf8(&output.stdout)?;
                 let fields = output.split('\0').collect::<Vec<_>>();
                 if fields.len() != 6 {
-                    return Err(exception!(format!("unexpected git-show output for {commit:?}: {output:?}")));
+                    return Err(exception!("unexpected git-show output for {commit:?}: {output:?}"));
                 }
                 let sha = fields[0].to_owned().into();
                 let message = fields[1].to_owned().into();
@@ -1018,9 +1018,9 @@ impl GitRepository for RealGitRepository {
                 .stderr(Stdio::piped())
                 .output()
                 .await
-                .map_err(|error| exception!("starting git show process", source = error))?;
+                .map_err(|error| exception!(source = error, "starting git show process"))?;
             if !(show_output.status.success()) {
-                return Err(exception!(format!("git show failed: {}", String::from_utf8_lossy(&show_output.stderr))));
+                return Err(exception!("git show failed: {}", String::from_utf8_lossy(&show_output.stderr)));
             }
 
             let show_stdout = String::from_utf8_lossy(&show_output.stdout);
@@ -1032,7 +1032,7 @@ impl GitRepository for RealGitRepository {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
-                .map_err(|error| exception!("starting git cat-file process", source = error))?;
+                .map_err(|error| exception!(source = error, "starting git cat-file process"))?;
 
             let mut files = Vec::<CommitFile>::new();
             let stdin = cat_file_process.stdin.take().ok_or_else(|| exception!("git cat-file process has no stdin"))?;
@@ -1099,7 +1099,7 @@ impl GitRepository for RealGitRepository {
 
             let output = git.build_command(&["reset", mode_flag, &commit]).envs(env.iter()).output().await?;
             if !(output.status.success()) {
-                return Err(exception!(format!("Failed to reset:\n{}", String::from_utf8_lossy(&output.stderr))));
+                return Err(exception!("Failed to reset:\n{}", String::from_utf8_lossy(&output.stderr)));
             }
             Ok(())
         }
@@ -1126,10 +1126,7 @@ impl GitRepository for RealGitRepository {
                 .output()
                 .await?;
             if !(output.status.success()) {
-                return Err(exception!(format!(
-                    "Failed to checkout files:\n{}",
-                    String::from_utf8_lossy(&output.stderr)
-                )));
+                return Err(exception!("Failed to checkout files:\n{}", String::from_utf8_lossy(&output.stderr)));
             }
             Ok(())
         }
@@ -1161,7 +1158,7 @@ impl GitRepository for RealGitRepository {
                 let git_binary = git_binary?;
                 let output =
                     git_binary.build_command(&["config", "--get", "commit.template"]).output().await.map_err(
-                        |error| exception!("failed to run git config --get commit.template", source = error),
+                        |error| exception!(source = error, "failed to run git config --get commit.template"),
                     )?;
 
                 let raw_path = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -1236,10 +1233,7 @@ impl GitRepository for RealGitRepository {
                         .await?;
 
                     if !(output.status.success()) {
-                        return Err(exception!(format!(
-                            "Failed to stage:\n{}",
-                            String::from_utf8_lossy(&output.stderr)
-                        )));
+                        return Err(exception!("Failed to stage:\n{}", String::from_utf8_lossy(&output.stderr)));
                     }
                 } else {
                     log::debug!("removing path {path:?} from the index");
@@ -1250,10 +1244,7 @@ impl GitRepository for RealGitRepository {
                         .output()
                         .await?;
                     if !(output.status.success()) {
-                        return Err(exception!(format!(
-                            "Failed to unstage:\n{}",
-                            String::from_utf8_lossy(&output.stderr)
-                        )));
+                        return Err(exception!("Failed to unstage:\n{}", String::from_utf8_lossy(&output.stderr)));
                     }
                 }
 
@@ -1320,9 +1311,9 @@ impl GitRepository for RealGitRepository {
                     return Ok(Vec::new());
                 }
                 if let Some(revision) = revisions.iter().find(|revision| revision.contains('\n')) {
-                    return Err(exception!(format!(
+                    return Err(exception!(
                         "revision spec {revision:?} contains a newline and cannot be passed to git cat-file --batch"
-                    )));
+                    ));
                 }
 
                 // `git` blocks once an unread stderr pipe fills, for example with one ambiguity
@@ -1356,9 +1347,9 @@ impl GitRepository for RealGitRepository {
                             results.push(None);
                         }
                         [_, object_type, size_str] => {
-                            let size: usize = size_str.parse().map_err(|error| {
-                                exception!(format!("invalid object size: {size_str}"), source = error)
-                            })?;
+                            let size: usize = size_str
+                                .parse()
+                                .map_err(|error| exception!(source = error, "invalid object size: {size_str}"))?;
 
                             let mut content = vec![0_u8; size];
                             stdout.read_exact(&mut content).await?;
@@ -1370,7 +1361,7 @@ impl GitRepository for RealGitRepository {
                                 results.push(None);
                             }
                         }
-                        _ => return Err(exception!(format!("invalid cat-file header: {header_line}"))),
+                        _ => return Err(exception!("invalid cat-file header: {header_line}")),
                     }
                 }
 
@@ -1398,7 +1389,7 @@ impl GitRepository for RealGitRepository {
                 stdout.parse()
             } else {
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                Err(exception!(format!("git status failed: {stderr}")))
+                Err(exception!("git status failed: {stderr}"))
             }
         })
     }
@@ -1456,7 +1447,7 @@ impl GitRepository for RealGitRepository {
                 let output = git.build_command(&args).output().await?;
                 if !output.status.success() {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    return Err(exception!(format!("git diff-tree failed: {stderr}")));
+                    return Err(exception!("git diff-tree failed: {stderr}"));
                 }
 
                 let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1474,7 +1465,7 @@ impl GitRepository for RealGitRepository {
                 let status_output = git.build_command(&git_status_args(&[])).output().await?;
                 if !status_output.status.success() {
                     let stderr = String::from_utf8_lossy(&status_output.stderr);
-                    return Err(exception!(format!("git status failed: {stderr}")));
+                    return Err(exception!("git status failed: {stderr}"));
                 }
                 let status = String::from_utf8_lossy(&status_output.stdout).parse::<GitStatus>()?;
                 // Deleted per the diff but recreated on disk: `git diff` compares them against
@@ -1505,7 +1496,7 @@ impl GitRepository for RealGitRepository {
                     git.build_command(&["merge-base", merge_base_ref.as_ref(), "HEAD"]).output().await?;
                 if !merge_base_output.status.success() {
                     let stderr = String::from_utf8_lossy(&merge_base_output.stderr);
-                    return Err(exception!(format!("git merge-base failed: {stderr}")));
+                    return Err(exception!("git merge-base failed: {stderr}"));
                 }
                 let merge_base = String::from_utf8_lossy(&merge_base_output.stdout);
                 let merge_base = merge_base.trim();
@@ -1588,7 +1579,7 @@ impl GitRepository for RealGitRepository {
                     stdout.parse()
                 } else {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    Err(exception!(format!("git stash list failed: {stderr}")))
+                    Err(exception!("git stash list failed: {stderr}"))
                 }
             })
             .boxed()
@@ -1658,7 +1649,7 @@ impl GitRepository for RealGitRepository {
                     Ok(parse_worktrees_from_str(&stdout, main_worktree_path.as_deref()))
                 } else {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    Err(exception!(format!("git worktree list failed: {stderr}")))
+                    Err(exception!("git worktree list failed: {stderr}"))
                 }
             })
             .boxed()
@@ -1697,7 +1688,7 @@ impl GitRepository for RealGitRepository {
                     Ok(())
                 } else {
                     let stderr = String::from_utf8_lossy(&output.stderr);
-                    Err(exception!(format!("git worktree add failed: {stderr}")))
+                    Err(exception!("git worktree add failed: {stderr}"))
                 }
             })
             .boxed()
@@ -1750,7 +1741,7 @@ impl GitRepository for RealGitRepository {
                     return Ok::<_, Exception>(());
                 }
 
-                Err(exception!(format!("Branch '{name}' not found")))
+                Err(exception!("Branch '{name}' not found"))
             })
             .boxed()
     }
@@ -1851,10 +1842,7 @@ impl GitRepository for RealGitRepository {
                         .output()
                         .await?;
                     if !(output.status.success()) {
-                        return Err(exception!(format!(
-                            "Failed to stage paths:\n{}",
-                            String::from_utf8_lossy(&output.stderr)
-                        )));
+                        return Err(exception!("Failed to stage paths:\n{}", String::from_utf8_lossy(&output.stderr)));
                     }
                 }
                 Ok(())
@@ -1881,10 +1869,7 @@ impl GitRepository for RealGitRepository {
                         .await?;
 
                     if !(output.status.success()) {
-                        return Err(exception!(format!(
-                            "Failed to unstage:\n{}",
-                            String::from_utf8_lossy(&output.stderr)
-                        )));
+                        return Err(exception!("Failed to unstage:\n{}", String::from_utf8_lossy(&output.stderr)));
                     }
                 }
                 Ok(())
@@ -1915,7 +1900,7 @@ impl GitRepository for RealGitRepository {
                     .await?;
 
                 if !(output.status.success()) {
-                    return Err(exception!(format!("Failed to stash:\n{}", String::from_utf8_lossy(&output.stderr))));
+                    return Err(exception!("Failed to stash:\n{}", String::from_utf8_lossy(&output.stderr)));
                 }
                 Ok(())
             })
@@ -1938,10 +1923,7 @@ impl GitRepository for RealGitRepository {
                 let output = git.build_command(&args).envs(env.iter()).output().await?;
 
                 if !(output.status.success()) {
-                    return Err(exception!(format!(
-                        "Failed to stash pop:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
-                    )));
+                    return Err(exception!("Failed to stash pop:\n{}", String::from_utf8_lossy(&output.stderr)));
                 }
                 Ok(())
             })
@@ -1964,10 +1946,7 @@ impl GitRepository for RealGitRepository {
                 let output = git.build_command(&args).envs(env.iter()).output().await?;
 
                 if !(output.status.success()) {
-                    return Err(exception!(format!(
-                        "Failed to apply stash:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
-                    )));
+                    return Err(exception!("Failed to apply stash:\n{}", String::from_utf8_lossy(&output.stderr)));
                 }
                 Ok(())
             })
@@ -1990,10 +1969,7 @@ impl GitRepository for RealGitRepository {
                 let output = git.build_command(&args).envs(env.iter()).output().await?;
 
                 if !(output.status.success()) {
-                    return Err(exception!(format!(
-                        "Failed to stash drop:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
-                    )));
+                    return Err(exception!("Failed to stash drop:\n{}", String::from_utf8_lossy(&output.stderr)));
                 }
                 Ok(())
             })
@@ -2183,10 +2159,7 @@ impl GitRepository for RealGitRepository {
                 let output = git.build_command(&["remote", "-v"]).output().await?;
 
                 if !(output.status.success()) {
-                    return Err(exception!(format!(
-                        "Failed to get all remotes:\n{}",
-                        String::from_utf8_lossy(&output.stderr)
-                    )));
+                    return Err(exception!("Failed to get all remotes:\n{}", String::from_utf8_lossy(&output.stderr)));
                 }
                 let remote_names: HashSet<Remote> = String::from_utf8_lossy(&output.stdout)
                     .lines()
@@ -2346,9 +2319,9 @@ impl GitRepository for RealGitRepository {
                 }
 
                 if stderr_output.is_empty() {
-                    return Err(exception!(format!("git log command failed with {status}")));
+                    return Err(exception!("git log command failed with {status}"));
                 }
-                return Err(exception!(format!("git log command failed with {status}: {stderr_output}")));
+                return Err(exception!("git log command failed with {status}: {stderr_output}"));
             }
             Ok(())
         }
@@ -2441,7 +2414,7 @@ async fn run_commit_data_reader(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| exception!("starting git cat-file --batch process", source = error))?;
+        .map_err(|error| exception!(source = error, "starting git cat-file --batch process"))?;
 
     let mut stdin = BufWriter::new(process.stdin.take().ok_or_else(|| exception!("no stdin"))?);
     let mut stdout = BufReader::new(process.stdout.take().ok_or_else(|| exception!("no stdout"))?);
@@ -2484,20 +2457,20 @@ async fn read_single_commit_response<R: AsyncBufRead + Unpin>(
 
     let parts: Vec<&str> = header_line.trim().split(' ').collect();
     if parts.len() < 3 {
-        return Err(exception!(format!("invalid cat-file header: {header_line}")));
+        return Err(exception!("invalid cat-file header: {header_line}"));
     }
 
     let object_type = parts[1];
     if object_type == "missing" {
-        return Err(exception!(format!("object not found: {sha}")));
+        return Err(exception!("object not found: {sha}"));
     }
 
     if object_type != "commit" {
-        return Err(exception!(format!("expected commit object, got {object_type}")));
+        return Err(exception!("expected commit object, got {object_type}"));
     }
 
     let size: usize =
-        parts[2].parse().map_err(|error| exception!(format!("invalid object size: {}", parts[2]), source = error))?;
+        parts[2].parse().map_err(|error| exception!(source = error, "invalid object size: {}", parts[2]))?;
 
     let mut content = vec![0_u8; size];
     stdout.read_exact(&mut content).await?;
@@ -2569,7 +2542,7 @@ async fn run_git_command(mut command: Command) -> Result<RemoteCommandOutput, Ex
         .stdin(Stdio::null());
     let output = command.output().await?;
     if !(output.status.success()) {
-        return Err(exception!(format!("{}", String::from_utf8_lossy(&output.stderr))));
+        return Err(exception!("{}", String::from_utf8_lossy(&output.stderr)));
     }
     Ok(RemoteCommandOutput {
         stdout: String::from_utf8_lossy(&output.stdout).to_string(),

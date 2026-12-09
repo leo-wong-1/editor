@@ -389,7 +389,7 @@ pub struct Durations {
 /// Send one request and wait for its response.
 pub fn send(socket: &Path, request: &Request) -> Result<Value, Exception> {
     let mut stream = UnixStream::connect(socket)
-        .map_err(|error| exception!(format!("failed to connect to {}", socket.display()), source = error))?;
+        .map_err(|error| exception!(source = error, "failed to connect to {}", socket.display()))?;
     let mut line = serde_json::to_string(request)?;
     line.push('\n');
     stream.write_all(line.as_bytes())?;
@@ -401,7 +401,7 @@ pub fn send(socket: &Path, request: &Request) -> Result<Value, Exception> {
     }
     match serde_json::from_str::<Response>(&response)? {
         Response::Ok(value) => Ok(value),
-        Response::Error(error) => Err(exception!(error)),
+        Response::Error(error) => Err(exception!("{error}")),
     }
 }
 

@@ -2764,10 +2764,9 @@ fn context_menu_placement(entry_bounds: Bounds<Pixels>, viewport_size: gpui::Siz
 
 fn explain_move_error(err: Exception, names: Option<&(String, String)>) -> Exception {
     match names {
-        Some((from, to)) if already_exists_error(&err) => exception!(
-            format!("Failed to move `{from}` to `{to}`. A file or folder already exists there."),
-            source = err
-        ),
+        Some((from, to)) if already_exists_error(&err) => {
+            exception!(source = err, "Failed to move `{from}` to `{to}`. A file or folder already exists there.")
+        }
         _ => err,
     }
 }

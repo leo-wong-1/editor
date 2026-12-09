@@ -288,11 +288,11 @@ impl Editor {
                     } else if let Some(CommentFormat::BlockLine(prefix)) = &comment_prefix {
                         line_trimmed
                             .strip_prefix(prefix)
-                            .ok_or_else(|| exception!(format!("line did not start with prefix {prefix:?}: {line:?}")))
+                            .ok_or_else(|| exception!("line did not start with prefix {prefix:?}: {line:?}"))
                     } else {
-                        line_trimmed.strip_prefix(line_prefix.trim_start()).ok_or_else(|| {
-                            exception!(format!("line did not start with prefix {line_prefix:?}: {line:?}"))
-                        })
+                        line_trimmed
+                            .strip_prefix(line_prefix.trim_start())
+                            .ok_or_else(|| exception!("line did not start with prefix {line_prefix:?}: {line:?}"))
                     }
                 })
                 .collect::<Result<Vec<_>, _>>()

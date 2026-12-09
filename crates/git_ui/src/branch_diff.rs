@@ -424,7 +424,7 @@ impl SerializableItem for BranchDiff {
     ) -> Task<Result<Entity<Self>, Exception>> {
         window.spawn(cx, async move |cx| {
             let diff_base: DiffBase = serde_json::from_value(state)
-                .map_err(|error| exception!("deserializing branch diff state", source = error))?;
+                .map_err(|error| exception!(source = error, "deserializing branch diff state"))?;
             let DiffBase::Merge { base_ref } = diff_base else {
                 return Err(exception!("expected a merge base for a branch diff"));
             };

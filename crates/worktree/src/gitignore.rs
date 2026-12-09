@@ -50,7 +50,7 @@ impl Gitignore {
                 .backslash_escape(true)
                 .allow_unclosed_class(true)
                 .build()
-                .map_err(|error| exception!(format!("invalid gitignore glob {line:?}"), source = error))?;
+                .map_err(|error| exception!(source = error, "invalid gitignore glob {line:?}"))?;
             builder.add(parsed);
             globs.push(glob);
         }

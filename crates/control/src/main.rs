@@ -357,17 +357,15 @@ impl Client {
         let tree: Tree = self.request(Command::Tree)?;
         let matches = find_targets(&tree, target);
         let rect = match (matches.as_slice(), target.nth) {
-            ([], _) => return Err(exception!(format!("nothing matches {}", describe_target(target)))),
-            (_, Some(nth)) => {
-                matches.get(nth).ok_or_else(|| exception!(format!("only {} matches", matches.len())))?.rect
-            }
+            ([], _) => return Err(exception!("nothing matches {}", describe_target(target))),
+            (_, Some(nth)) => matches.get(nth).ok_or_else(|| exception!("only {} matches", matches.len()))?.rect,
             ([only], None) => only.rect,
             (_, None) => {
                 let mut message = format!("{} matches {}; pass --nth:", matches.len(), describe_target(target));
                 for (ix, found) in matches.iter().enumerate() {
                     write!(message, "\n  {ix}: {} {}", found.label, format_rect(&found.rect))?;
                 }
-                return Err(exception!(message));
+                return Err(exception!("{message}"));
             }
         };
         Ok(rect.center())
@@ -387,11 +385,11 @@ impl Client {
                 return Ok(());
             }
             if Instant::now() >= deadline {
-                return Err(exception!(format!(
+                return Err(exception!(
                     "timed out waiting for {}{}",
                     describe_target(target),
                     if gone { " to disappear" } else { "" }
-                )));
+                ));
             }
             thread::sleep(Duration::from_millis(100));
         }
@@ -422,7 +420,7 @@ impl Client {
                 for status in &servers {
                     write!(message, "\n  {}: {}", status.name, status.work.join(", "))?;
                 }
-                return Err(exception!(message));
+                return Err(exception!("{message}"));
             }
             thread::sleep(Duration::from_millis(200));
         }
@@ -574,7 +572,7 @@ fn resolve_socket(socket: Option<PathBuf>) -> Result<PathBuf, Exception> {
         1 => Ok(live.remove(0)),
         _ => {
             let sockets: Vec<String> = live.iter().map(|socket| socket.display().to_string()).collect();
-            Err(exception!(format!("several apps are running; pass --socket:\n  {}", sockets.join("\n  "))))
+            Err(exception!("several apps are running; pass --socket:\n  {}", sockets.join("\n  ")))
         }
     }
 }
@@ -610,14 +608,13 @@ fn launch(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let mut child =
-        command.spawn().map_err(|error| exception!(format!("failed to start {}", app.display()), source = error))?;
+    let mut child = command.spawn().map_err(|error| exception!(source = error, "failed to start {}", app.display()))?;
     let socket = control::socket_path_for_pid(child.id());
 
     let deadline = Instant::now() + Duration::from_secs_f32(timeout);
     loop {
         if let Some(status) = child.try_wait()? {
-            return Err(exception!(format!("{} exited with {status} before opening a window", app.display())));
+            return Err(exception!("{} exited with {status} before opening a window", app.display()));
         }
         let request = Request { window: None, command: Command::Windows };
         if let Ok(windows) = control::send(&socket, &request)
@@ -626,7 +623,7 @@ fn launch(
             break;
         }
         if Instant::now() >= deadline {
-            return Err(exception!(format!("timed out waiting for {} to open a window", app.display())));
+            return Err(exception!("timed out waiting for {} to open a window", app.display()));
         }
         thread::sleep(Duration::from_millis(100));
     }

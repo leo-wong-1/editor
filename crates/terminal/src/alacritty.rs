@@ -225,7 +225,7 @@ pub(super) fn spawn_event_loop(
     drain_on_exit: bool,
 ) -> Result<PtySender, Exception> {
     let event_loop = EventLoop::new(term, ZedListener { sender: events_tx, generation: 0 }, pty, drain_on_exit, false)
-        .map_err(|error| exception!("failed to create event loop", source = error))?;
+        .map_err(|error| exception!(source = error, "failed to create event loop"))?;
     let pty_tx = event_loop.channel();
     let _io_thread = event_loop.spawn();
 

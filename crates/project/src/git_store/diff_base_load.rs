@@ -46,7 +46,7 @@ impl DiffBaseLoad {
             // Like `GitRepository::load_index_text`, treats an unreadable index entry as a
             // missing one, so the unstaged diff still opens.
             DiffBaseLoadKind::Staged(result_tx) => {
-                let index = match texts.map_err(|error| exception!("failed to load index text", source = error)) {
+                let index = match texts.map_err(|error| exception!(source = error, "failed to load index text")) {
                     Ok(texts) => texts.into_iter().next().flatten(),
                     Err(error) => {
                         log::error!("{error:#}");

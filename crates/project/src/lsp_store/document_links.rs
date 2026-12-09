@@ -131,7 +131,7 @@ impl LspStore {
                         })
                         .map_err(Arc::new)?
                         .await
-                        .map_err(|error| exception!("fetching document links", source = error))
+                        .map_err(|error| exception!(source = error, "fetching document links"))
                         .map_err(Arc::new);
 
                     let fetched = match fetched {

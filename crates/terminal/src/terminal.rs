@@ -763,7 +763,7 @@ impl TerminalBuilder {
         let no_pty = HeadlessTerminal::is_enabled(cx);
 
         let child_signal_mask = match current_child_signal_mask()
-            .map_err(|error| exception!("failed to capture terminal child signal mask", source = error))
+            .map_err(|error| exception!(source = error, "failed to capture terminal child signal mask"))
         {
             Ok(signal_mask) => Some(signal_mask),
             Err(error) => return Task::ready(Err(error)),
@@ -830,7 +830,7 @@ impl TerminalBuilder {
                     Ok(subprocess) => subprocess,
                     Err(error) => {
                         let failure = spawn_failure(working_directory.as_deref(), shell_params.as_ref());
-                        return Err(exception!(failure, source = error));
+                        return Err(exception!(source = error, "{failure}"));
                     }
                 };
                 (TerminalType::DisplayOnly, Some(subprocess))
@@ -846,7 +846,7 @@ impl TerminalBuilder {
                     Ok(pty) => pty,
                     Err(error) => {
                         let failure = spawn_failure(working_directory.as_deref(), shell_params.as_ref());
-                        return Err(exception!(failure, source = error));
+                        return Err(exception!(source = error, "{failure}"));
                     }
                 };
 

@@ -764,7 +764,7 @@ impl Editor {
                 let project_transaction = lsp_store
                     .update(cx, |lsp_store, cx| lsp_store.apply_code_action(buffer_handle, command, false, cx))
                     .await
-                    .map_err(|error| exception!("applying post-completion command", source = error))?;
+                    .map_err(|error| exception!(source = error, "applying post-completion command"))?;
                 if let Some(workspace) = editor.read_with(cx, |editor, _| editor.workspace())? {
                     Self::open_project_transaction(&editor, workspace.downgrade(), project_transaction, title, cx)?;
                 }
@@ -779,7 +779,7 @@ impl Editor {
                             .buffer
                             .update(cx, |buffer, cx| buffer.merge_transactions(additional_edits_tx.id, tx_id, cx));
                     })
-                    .map_err(|error| exception!("merge transactions", source = error))?;
+                    .map_err(|error| exception!(source = error, "merge transactions"))?;
             }
 
             Ok(())

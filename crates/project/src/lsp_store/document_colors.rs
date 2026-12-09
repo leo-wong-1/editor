@@ -115,7 +115,7 @@ impl LspStore {
                             lsp_store.fetch_document_colors_for_buffer(&buffer, servers_to_query.as_ref(), cx)
                         })?
                         .await
-                        .map_err(|error| exception!("fetching document colors", source = error))
+                        .map_err(|error| exception!(source = error, "fetching document colors"))
                         .map_err(Arc::new);
                     let fetched_colors = match fetched_colors {
                         Ok(fetched_colors) => {

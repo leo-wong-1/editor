@@ -399,9 +399,8 @@ impl RepositoryState {
                             which::which_in("git", Some(search_paths), &work_directory_abs_path).ok()
                         })
                         .or_else(|| which::which("git").ok());
-                    fs.open_repo(&dot_git_abs_path, git_binary_path.as_deref()).map_err(|error| {
-                        exception!(format!("opening repository at {dot_git_abs_path:?}"), source = error)
-                    })
+                    fs.open_repo(&dot_git_abs_path, git_binary_path.as_deref())
+                        .map_err(|error| exception!(source = error, "opening repository at {dot_git_abs_path:?}"))
                 }
             })
             .await?;
@@ -721,7 +720,7 @@ impl GitStore {
             backend
                 .blame(repo_path.clone(), content, line_ending)
                 .await
-                .map_err(|error| exception!(format!("Failed to blame {:?}", repo_path.as_ref()), source = error))
+                .map_err(|error| exception!(source = error, "Failed to blame {:?}", repo_path.as_ref()))
                 .map(Some)
         })
     }
@@ -2421,7 +2420,7 @@ impl Repository {
                         });
                         Some(())
                     })
-                    .map_err(|error| exception!("Git store dropped", source = error))?;
+                    .map_err(|error| exception!(source = error, "Git store dropped"))?;
             }
             Ok(())
         })
@@ -2526,12 +2525,7 @@ impl Repository {
                 // (on the host owning the repo); non-force runs must let git see the dirty tree and refuse.
                 if force {
                     fs.remove_dir(&path, RemoveOptions { recursive: true, ignore_if_not_exists: true }).await.map_err(
-                        |error| {
-                            exception!(
-                                format!("failed to delete worktree directory '{}'", path.display()),
-                                source = error
-                            )
-                        },
+                        |error| exception!(source = error, "failed to delete worktree directory '{}'", path.display()),
                     )?;
                 }
 
@@ -2757,10 +2751,7 @@ impl Repository {
                 let blame_task = backend.blame_at_revision(path.clone(), revision);
                 let (mut contents, blame) = futures::try_join!(content_task, blame_task)?;
                 let content = contents.pop().flatten().ok_or_else(|| {
-                    exception!(format!(
-                        "cannot load {:?} at revision {revision}: the file is missing or binary",
-                        path.as_ref()
-                    ))
+                    exception!("cannot load {:?} at revision {revision}: the file is missing or binary", path.as_ref())
                 })?;
                 let content = decode_git_text(content)?;
                 Ok::<_, Exception>((content, blame))
@@ -2769,7 +2760,7 @@ impl Repository {
         cx.background_spawn(async move {
             let (content, blame) = rx.await??;
             if !(!is_binary_content(content.as_bytes())) {
-                return Err(exception!(format!("cannot blame binary file {:?} at revision {revision}", path.as_ref())));
+                return Err(exception!("cannot blame binary file {:?} at revision {revision}", path.as_ref()));
             }
             Ok((content, blame))
         })
@@ -3030,7 +3021,7 @@ pub fn linked_worktree_short_name(main_worktree_path: &Path, linked_worktree_pat
 }
 
 fn job_canceled(error: Canceled) -> Exception {
-    exception!("git job was dropped before it ran", code = crate::error_code::GIT_JOB_CANCELED, source = error)
+    exception!(code = crate::error_code::GIT_JOB_CANCELED, source = error, "git job was dropped before it ran")
 }
 
 async fn append_pattern_to_ignore_file(fs: Arc<Fs>, file_path: PathBuf, pattern: String) -> Result<(), Exception> {
@@ -3038,7 +3029,7 @@ async fn append_pattern_to_ignore_file(fs: Arc<Fs>, file_path: PathBuf, pattern:
         Ok(content) => content,
         Err(error) if error.code == Some(fs::error_code::NOT_FOUND) => String::new(),
         Err(error) => {
-            return Err(error).map_err(|error| exception!(format!("loading {}", file_path.display()), source = error));
+            return Err(error).map_err(|error| exception!(source = error, "loading {}", file_path.display()));
         }
     };
 

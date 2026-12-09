@@ -290,7 +290,7 @@ impl LspStore {
             let resolved_hint = resolve_task
                 .await
                 .into_response()
-                .map_err(|error| exception!("inlay hint resolve LSP request", source = error))?;
+                .map_err(|error| exception!(source = error, "inlay hint resolve LSP request"))?;
             InlayHints::lsp_to_project_hint(
                 resolved_hint,
                 origin_position,

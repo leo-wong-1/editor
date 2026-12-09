@@ -212,7 +212,7 @@ impl StatusCode {
             b'R' => Ok(StatusCode::Renamed),
             b'C' => Ok(StatusCode::Copied),
             b' ' => Ok(StatusCode::Unmodified),
-            _ => Err(exception!(format!("Invalid status code: {byte}"))),
+            _ => Err(exception!("Invalid status code: {byte}")),
         }
     }
 
@@ -234,7 +234,7 @@ impl UnmergedStatusCode {
             b'A' => Ok(UnmergedStatusCode::Added),
             b'D' => Ok(UnmergedStatusCode::Deleted),
             b'U' => Ok(UnmergedStatusCode::Updated),
-            _ => Err(exception!(format!("Invalid unmerged status code: {byte}"))),
+            _ => Err(exception!("Invalid unmerged status code: {byte}")),
         }
     }
 }

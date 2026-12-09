@@ -288,7 +288,7 @@ impl Editor {
 
         for query_match in query_matches {
             let query_match =
-                query_match.map_err(|error| exception!("query match for select all action", source = error))?; // can only fail due to I/O
+                query_match.map_err(|error| exception!(source = error, "query match for select all action"))?; // can only fail due to I/O
             let offset_range = if reversed {
                 MultiBufferOffset(query_match.end())..MultiBufferOffset(query_match.start())
             } else {
@@ -365,7 +365,7 @@ impl Editor {
                     .chain(query.stream_find_iter(bytes_after_first_selection).map(|result| (buffer.len(), result)));
                 for (end_offset, query_match) in query_matches {
                     let query_match = query_match
-                        .map_err(|error| exception!("query match for select previous action", source = error))?;
+                        .map_err(|error| exception!(source = error, "query match for select previous action"))?;
                     let offset_range = end_offset - query_match.end()..end_offset - query_match.start();
 
                     if !select_prev_state.wordwise
@@ -1918,7 +1918,7 @@ impl Editor {
 
                 for (start_offset, query_match) in query_matches {
                     let query_match = query_match
-                        .map_err(|error| exception!("query match for select next action", source = error))?;
+                        .map_err(|error| exception!(source = error, "query match for select next action"))?;
                     let offset_range = start_offset + query_match.start()..start_offset + query_match.end();
 
                     if select_next_state.wordwise

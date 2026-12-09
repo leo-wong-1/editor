@@ -93,7 +93,7 @@ impl LspStdoutHandler {
                 .split('\n')
                 .find(|line| line.starts_with(CONTENT_LEN_HEADER))
                 .and_then(|line| line.strip_prefix(CONTENT_LEN_HEADER))
-                .ok_or_else(|| exception!(format!("invalid LSP message header {headers:?}")))?
+                .ok_or_else(|| exception!("invalid LSP message header {headers:?}"))?
                 .trim_end()
                 .parse()?;
 

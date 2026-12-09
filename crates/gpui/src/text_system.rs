@@ -161,7 +161,7 @@ impl TextSystem {
             .platform
             // lint: expect(module_cycle)
             .glyph_for_char(font_id, ch)
-            .ok_or_else(|| exception!(format!("glyph not found for character '{ch}'")))?;
+            .ok_or_else(|| exception!("glyph not found for character '{ch}'"))?;
         // lint: expect(module_cycle)
         let result = self.platform.advance(font_id, glyph_id)? / self.units_per_em(font_id) as f32;
 

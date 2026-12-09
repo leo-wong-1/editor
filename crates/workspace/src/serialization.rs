@@ -83,7 +83,7 @@ impl Workspace {
         let write = persistence::write_workspace_state(&self.project, &root, json, cx);
         cx.background_spawn(async move {
             if let Err(error) =
-                write.await.map_err(|error| exception!(format!("saving workspace state for {root:?}"), source = error))
+                write.await.map_err(|error| exception!(source = error, "saving workspace state for {root:?}"))
             {
                 log::error!("{error:#}");
             }
@@ -415,10 +415,7 @@ fn collect_flush_tasks(workspace_windows: &[WindowHandle<Workspace>], cx: &mut i
                 flush_tasks.push(workspace.flush_serialization(window, cx));
             })
             .map_err(|error| {
-                exception!(
-                    format!("flushing pending serialization for window {:?}", window.window_id()),
-                    source = error
-                )
+                exception!(source = error, "flushing pending serialization for window {:?}", window.window_id())
             })
         {
             log::error!("{error:#}");

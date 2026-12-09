@@ -48,7 +48,7 @@ impl FromStr for GitStash {
         if !errors.is_empty() && !entries.is_empty() {
             log::warn!("Failed to parse some stash entries: {}", errors.join(", "));
         } else if !errors.is_empty() {
-            return Err(exception!(format!("Failed to parse stash entries: {}", errors.join(", "))));
+            return Err(exception!("Failed to parse stash entries: {}", errors.join(", ")));
         }
 
         Ok(Self { entries: entries.into() })
@@ -60,18 +60,18 @@ fn parse_stash_line(line: &str) -> Result<StashEntry, Exception> {
     let parts: Vec<&str> = line.splitn(4, '\0').collect();
 
     if parts.len() != 4 {
-        return Err(exception!(format!("Expected 4 null-separated parts, got {}", parts.len())));
+        return Err(exception!("Expected 4 null-separated parts, got {}", parts.len()));
     }
 
     let index = parse_stash_index(parts[0])
-        .map_err(|error| exception!(format!("Failed to parse stash index from '{}'", parts[0]), source = error))?;
+        .map_err(|error| exception!(source = error, "Failed to parse stash index from '{}'", parts[0]))?;
 
     let oid = Oid::from_str(parts[1])
-        .map_err(|error| exception!(format!("Failed to parse OID from '{}'", parts[1]), source = error))?;
+        .map_err(|error| exception!(source = error, "Failed to parse OID from '{}'", parts[1]))?;
 
     let timestamp = parts[2]
         .parse::<i64>()
-        .map_err(|error| exception!(format!("Failed to parse timestamp from '{}'", parts[2]), source = error))?;
+        .map_err(|error| exception!(source = error, "Failed to parse timestamp from '{}'", parts[2]))?;
 
     let (branch, message) = parse_stash_message(parts[3]);
 
@@ -83,7 +83,7 @@ fn parse_stash_index(input: &str) -> Result<usize, Exception> {
     let trimmed = input.trim();
 
     if !trimmed.starts_with("stash@{") || !trimmed.ends_with('}') {
-        return Err(exception!("Invalid stash index format: expected 'stash@{N}'".to_owned()));
+        return Err(exception!("Invalid stash index format: expected 'stash@{{N}}'"));
     }
 
     let index_str = trimmed
@@ -91,9 +91,7 @@ fn parse_stash_index(input: &str) -> Result<usize, Exception> {
         .and_then(|s| s.strip_suffix('}'))
         .ok_or_else(|| exception!("Failed to extract index from stash reference"))?;
 
-    index_str
-        .parse::<usize>()
-        .map_err(|error| exception!(format!("Invalid stash index number: '{index_str}'"), source = error))
+    index_str.parse::<usize>().map_err(|error| exception!(source = error, "Invalid stash index number: '{index_str}'"))
 }
 
 /// Handles "WIP on <branch>: <message>", "On <branch>: <message>" and a bare "<message>".

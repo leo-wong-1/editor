@@ -133,7 +133,7 @@ impl SoloDiffView {
         }
 
         let Some(project_path) = repository.read(cx).repo_path_to_project_path(&entry.repo_path, cx) else {
-            return Task::ready(Err(exception!(format!("could not resolve repository path {:?}", entry.repo_path))));
+            return Task::ready(Err(exception!("could not resolve repository path {:?}", entry.repo_path)));
         };
 
         let project = workspace_entity.read(cx).project().clone();
@@ -456,7 +456,11 @@ impl SoloDiffView {
                 })
                 .await
                 .map_err(|error| {
-                    exception!(if stage { "failed to stage file" } else { "failed to unstage file" }, source = error)
+                    exception!(
+                        source = error,
+                        "{}",
+                        if stage { "failed to stage file" } else { "failed to unstage file" }
+                    )
                 })
         });
         task.detach_and_notify_err(workspace, window, cx);

@@ -175,7 +175,7 @@ impl LocalLspStore {
         for mut action in actions {
             Self::try_resolve_code_action(language_server, &mut action, can_resolve_actions, request_timeout)
                 .await
-                .map_err(|error| exception!("resolving a formatting code action", source = error))?;
+                .map_err(|error| exception!(source = error, "resolving a formatting code action"))?;
 
             if let Some(edit) = action.lsp_action.edit() {
                 if edit.changes.is_none() && edit.document_changes.is_none() {
@@ -225,7 +225,7 @@ impl LocalLspStore {
                 )
                 .await
                 .into_response()
-                .map_err(|error| exception!("execute command", source = error))?;
+                .map_err(|error| exception!(source = error, "execute command"))?;
 
             lsp_store.update(cx, |this, _| {
                 project_transaction.0.extend(
@@ -305,7 +305,7 @@ impl LspStore {
         cx.spawn(async move |this, cx| {
             LocalLspStore::try_resolve_code_action(&lang_server, &mut action, can_resolve, request_timeout)
                 .await
-                .map_err(|error| exception!("resolving a code action", source = error))?;
+                .map_err(|error| exception!(source = error, "resolving a code action"))?;
             if let Some(edit) = action.lsp_action.edit()
                 && (edit.changes.is_some() || edit.document_changes.is_some())
             {
@@ -361,7 +361,7 @@ impl LspStore {
                 )
                 .await
                 .into_response()
-                .map_err(|error| exception!("execute command", source = error))?;
+                .map_err(|error| exception!(source = error, "execute command"))?;
 
             this.update(cx, |this, _| {
                 this.local.last_workspace_edits_by_language_server.remove(&lang_server.server_id()).unwrap_or_default()
@@ -377,12 +377,12 @@ impl LspStore {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<serde_json::Value>, Exception>> {
         let Some(server) = self.language_server_for_id(server_id) else {
-            return Task::ready(Err(exception!(format!("language server {server_id} not found"))));
+            return Task::ready(Err(exception!("language server {server_id} not found")));
         };
         let available_commands =
             server.capabilities().execute_command_provider.as_ref().map_or_default(|options| options.commands.clone());
         if !available_commands.contains(&command) {
-            return Task::ready(Err(exception!(format!("command {command} is not advertised by the language server"))));
+            return Task::ready(Err(exception!("command {command} is not advertised by the language server")));
         }
         let request_timeout = LSP_REQUEST_TIMEOUT;
         cx.background_spawn(async move {

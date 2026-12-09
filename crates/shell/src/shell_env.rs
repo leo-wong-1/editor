@@ -24,7 +24,7 @@ fn parse_env_map_from_noisy_output(output: &str) -> Result<FxHashMap<String, Str
             return Ok(env_map);
         }
     }
-    Err(exception!(format!("Failed to find JSON in shell output: {output}")))
+    Err(exception!("Failed to find JSON in shell output: {output}"))
 }
 
 #[expect(clippy::print_stdout, clippy::print_stderr, reason = "CLI output")]
@@ -46,7 +46,7 @@ pub async fn load_login_shell_environment() -> Result<(), Exception> {
     // shell spawned there would have it.
     for (name, value) in capture(get_system_shell(), &[], path::home_dir())
         .await
-        .map_err(|error| exception!(format!("capturing environment with {:?}", get_system_shell()), source = error))?
+        .map_err(|error| exception!(source = error, "capturing environment with {:?}", get_system_shell()))?
     {
         // The capture shell increments SHLVL; propagating it would make spawned terminals
         // start at 2 instead of 1.
@@ -80,20 +80,17 @@ fn load_shell_from_passwd() -> Result<(), Exception> {
     let uid = unsafe { libc::getuid() };
     let status = unsafe { libc::getpwuid_r(uid, pwd.as_mut_ptr(), buffer.as_mut_ptr(), buflen, &raw mut result) };
     if !(!result.is_null()) {
-        return Err(exception!(format!("passwd entry for uid {uid} not found")));
+        return Err(exception!("passwd entry for uid {uid} not found"));
     }
 
     // SAFETY: If `getpwuid_r` doesn't error, we have the entry here.
     let entry = unsafe { pwd.assume_init() };
 
     if !(status == 0) {
-        return Err(exception!(format!("call to getpwuid_r failed. uid: {uid}, status: {status}")));
+        return Err(exception!("call to getpwuid_r failed. uid: {uid}, status: {status}"));
     }
     if !(entry.pw_uid == uid) {
-        return Err(exception!(format!(
-            "passwd entry has different uid ({}) than getuid ({}) returned",
-            entry.pw_uid, uid
-        )));
+        return Err(exception!("passwd entry has different uid ({}) than getuid ({}) returned", entry.pw_uid, uid));
     }
 
     let shell = unsafe { CStr::from_ptr(entry.pw_shell).to_str().expect("shell path is utf-8") };
@@ -113,7 +110,7 @@ fn load_shell_from_passwd() -> Result<(), Exception> {
 /// Returns a shell escaped path for the current ed executable.
 fn get_shell_safe_ed_path(shell_kind: ShellKind) -> Result<String, Exception> {
     let ed_path = env::current_exe()
-        .map_err(|error| exception!("Failed to determine current ed executable path.", source = error))?;
+        .map_err(|error| exception!(source = error, "Failed to determine current ed executable path."))?;
     let ed_path = ed_path.to_str().ok_or_else(|| exception!("ed executable path contains invalid UTF-8"))?;
     shell_kind
         .try_quote(ed_path)
@@ -147,15 +144,15 @@ fn parse_env_output(
         }
         Err(parse_error) => {
             if !status.success() {
-                return Err(exception!(format!(
+                return Err(exception!(
                     "{}. Failed to deserialize environment variables from json: {parse_error}. output: {env_output}",
                     failed_capture_error()
-                )));
+                ));
             }
 
-            Err(exception!(format!(
+            Err(exception!(
                 "Failed to deserialize environment variables from json: {parse_error}. output: {env_output}"
-            )))
+            ))
         }
     }
 }
@@ -232,7 +229,7 @@ async fn spawn_and_read_fd(
     let (stdin, stdout) = match child_fd {
         0 => (Stdio::from(writer), Stdio::piped()),
         1 => (Stdio::null(), Stdio::from(writer)),
-        _ => return Err(exception!(format!("unsupported fd {child_fd} for reading the shell env"))),
+        _ => return Err(exception!("unsupported fd {child_fd} for reading the shell env")),
     };
 
     // The `Command` (and its copy of the writer) drops at the end of this statement, so

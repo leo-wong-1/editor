@@ -180,7 +180,7 @@ impl Stream {
         let Some(stream) = started else {
             // SAFETY: no stream refers to `context` any more.
             drop(unsafe { Box::from_raw(context) });
-            return Err(exception!(format!("failed to start FSEvents stream for {path:?}")));
+            return Err(exception!("failed to start FSEvents stream for {path:?}"));
         };
         Ok(Self { raw: stream, queue, context })
     }

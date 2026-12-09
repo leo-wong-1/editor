@@ -162,7 +162,7 @@ impl KeyBindingContextPredicate {
         let source = skip_whitespace(source);
         let (predicate, rest) = Self::parse_expr(source, 0)?;
         if let Some(next) = rest.chars().next() {
-            return Err(exception!(format!("unexpected character '{next:?}'")));
+            return Err(exception!("unexpected character '{next:?}'"));
         }
         Ok(predicate)
     }
@@ -299,7 +299,7 @@ impl KeyBindingContextPredicate {
                 source = skip_whitespace(rest);
                 Ok((KeyBindingContextPredicate::Identifier(operator.to_owned().into()), source))
             }
-            _ => Err(exception!(format!("unexpected character '{next:?}'"))),
+            _ => Err(exception!("unexpected character '{next:?}'")),
         }
     }
 

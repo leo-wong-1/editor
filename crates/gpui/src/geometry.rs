@@ -1655,7 +1655,7 @@ impl TryFrom<&'_ str> for AbsoluteLength {
         } else if let Ok(rems) = Rems::try_from(value) {
             Ok(Self::Rems(rems))
         } else {
-            Err(exception!(format!("invalid AbsoluteLength '{value}', expected {EXPECTED_ABSOLUTE_LENGTH}")))
+            Err(exception!("invalid AbsoluteLength '{value}', expected {EXPECTED_ABSOLUTE_LENGTH}"))
         }
     }
 }
@@ -1745,16 +1745,13 @@ impl TryFrom<&'_ str> for DefiniteLength {
     fn try_from(value: &'_ str) -> Result<Self, Self::Error> {
         if let Some(percentage) = value.strip_suffix('%') {
             let fraction: f32 = percentage.parse::<f32>().map_err(|error| {
-                exception!(
-                    format!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}"),
-                    source = error
-                )
+                exception!(source = error, "invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}")
             })?;
             Ok(DefiniteLength::Fraction(fraction / 100.0))
         } else if let Ok(absolute_length) = value.try_into() {
             Ok(DefiniteLength::Absolute(absolute_length))
         } else {
-            Err(exception!(format!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}")))
+            Err(exception!("invalid DefiniteLength '{value}', expected {EXPECTED_DEFINITE_LENGTH}"))
         }
     }
 }
@@ -1847,7 +1844,7 @@ impl TryFrom<&'_ str> for Length {
         } else if let Ok(definite_length) = value.try_into() {
             Ok(Length::Definite(definite_length))
         } else {
-            Err(exception!(format!("invalid Length '{value}', expected {EXPECTED_LENGTH}")))
+            Err(exception!("invalid Length '{value}', expected {EXPECTED_LENGTH}"))
         }
     }
 }

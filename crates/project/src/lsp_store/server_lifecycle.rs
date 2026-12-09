@@ -187,12 +187,11 @@ const LSP_OVERRIDES_PATH: &str = ".ed/lsp.json";
 /// The command (program and arguments) `.ed/lsp.json` gives for `server`, if any.
 /// The file maps server names to their full argv.
 fn command_override(json: &str, server: &str) -> Result<Option<(String, Vec<OsString>)>, Exception> {
-    let mut overrides: FxHashMap<String, Vec<String>> = serde_json::from_str(json)
-        .map_err(|error| exception!(format!("invalid {LSP_OVERRIDES_PATH}"), source = error))?;
+    let mut overrides: FxHashMap<String, Vec<String>> =
+        serde_json::from_str(json).map_err(|error| exception!(source = error, "invalid {LSP_OVERRIDES_PATH}"))?;
     let Some(argv) = overrides.remove(server) else { return Ok(None) };
     let mut argv = argv.into_iter();
-    let program =
-        argv.next().ok_or_else(|| exception!(format!("empty command for {server} in {LSP_OVERRIDES_PATH}")))?;
+    let program = argv.next().ok_or_else(|| exception!("empty command for {server} in {LSP_OVERRIDES_PATH}"))?;
     Ok(Some((program, argv.map(Into::into).collect())))
 }
 
@@ -918,12 +917,10 @@ impl LocalLspStore {
                 .await
                 .map_err(|error| {
                     exception!(
-                        format!(
-                            "getting additional initialization options for {} from {}",
-                            adapter.name(),
-                            other_adapter.name()
-                        ),
-                        source = error
+                        source = error,
+                        "getting additional initialization options for {} from {}",
+                        adapter.name(),
+                        other_adapter.name()
                     )
                 });
             let target_config = match target_config {
@@ -961,12 +958,10 @@ impl LocalLspStore {
                 .await
                 .map_err(|error| {
                     exception!(
-                        format!(
-                            "getting additional workspace configuration for {} from {}",
-                            adapter.name(),
-                            other_adapter.name()
-                        ),
-                        source = error
+                        source = error,
+                        "getting additional workspace configuration for {} from {}",
+                        adapter.name(),
+                        other_adapter.name()
                     )
                 });
             let target_config = match target_config {

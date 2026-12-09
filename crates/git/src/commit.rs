@@ -40,12 +40,9 @@ pub(crate) async fn get_tag_names(git: &GitBinary, shas: &[Oid]) -> Result<FxHas
         ])
         .output()
         .await
-        .map_err(|error| exception!("starting git for-each-ref process", source = error))?;
+        .map_err(|error| exception!(source = error, "starting git for-each-ref process"))?;
     if !(output.status.success()) {
-        return Err(exception!(format!(
-            "'git for-each-ref' failed with error {:?}",
-            String::from_utf8_lossy(&output.stderr)
-        )));
+        return Err(exception!("'git for-each-ref' failed with error {:?}", String::from_utf8_lossy(&output.stderr)));
     }
 
     Ok(parse_tag_names(&String::from_utf8_lossy(&output.stdout), shas))
@@ -81,9 +78,9 @@ async fn get_messages_impl(git: &GitBinary, shas: &[Oid]) -> Result<Vec<String>,
         .args(shas.iter().map(ToString::to_string))
         .output()
         .await
-        .map_err(|error| exception!("starting git show process", source = error))?;
+        .map_err(|error| exception!(source = error, "starting git show process"))?;
     if !(output.status.success()) {
-        return Err(exception!(format!("'git show' failed with error {:?}", String::from_utf8_lossy(&output.stderr))));
+        return Err(exception!("'git show' failed with error {:?}", String::from_utf8_lossy(&output.stderr)));
     }
     Ok(String::from_utf8_lossy(&output.stdout)
         .trim()
@@ -144,7 +141,7 @@ fn parse_git_diff_raw_entry<'a>(metadata: &'a str, path: &'a str) -> Result<Comm
         Some("T") => StatusCode::TypeChanged,
         Some("A") => StatusCode::Added,
         Some("D") => StatusCode::Deleted,
-        Some(status) => return Err(exception!(format!("unsupported raw diff status {status}"))),
+        Some(status) => return Err(exception!("unsupported raw diff status {status}")),
         None => return Err(exception!("raw diff is missing the status")),
     };
 

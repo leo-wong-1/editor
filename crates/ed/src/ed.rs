@@ -216,7 +216,7 @@ fn initialize_panels(window: &Window, cx: &Context<Workspace>) -> Task<Result<()
             workspace_handle: &WeakEntity<Workspace>,
             cx: &mut gpui::AsyncWindowContext,
         ) {
-            match panel.map_err(|error| exception!("failed to load panel", source = error)) {
+            match panel.map_err(|error| exception!(source = error, "failed to load panel")) {
                 Ok(panel) => {
                     if let Err(error) = workspace_handle.update_in(cx, |workspace, window, cx| {
                         workspace.add_panel(panel, window, cx);

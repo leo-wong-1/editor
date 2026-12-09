@@ -206,17 +206,17 @@ impl UndoManager {
     pub(crate) fn undo(&mut self) -> Result<(), Exception> {
         self.tx
             .try_send(UndoMessage::Undo)
-            .map_err(|error| exception!("Undo and redo task can not keep up", source = error))
+            .map_err(|error| exception!(source = error, "Undo and redo task can not keep up"))
     }
     pub(crate) fn redo(&mut self) -> Result<(), Exception> {
         self.tx
             .try_send(UndoMessage::Redo)
-            .map_err(|error| exception!("Undo and redo task can not keep up", source = error))
+            .map_err(|error| exception!(source = error, "Undo and redo task can not keep up"))
     }
     pub(crate) fn record(&mut self, changes: impl IntoIterator<Item = Change>) -> Result<(), Exception> {
         self.tx
             .try_send(UndoMessage::Changed(changes.into_iter().collect()))
-            .map_err(|error| exception!("Undo and redo task can not keep up", source = error))
+            .map_err(|error| exception!(source = error, "Undo and redo task can not keep up"))
     }
     /// just for the UI, an undo may still fail if there are concurrent file
     /// operations happening.
@@ -408,7 +408,7 @@ impl Inner {
                 let entry_id = project
                     .entry_for_path(from, cx)
                     .map(|entry| entry.id)
-                    .ok_or_else(|| exception!(format!("Failed to {operation} `{from_name}`. It no longer exists.")))?;
+                    .ok_or_else(|| exception!("Failed to {operation} `{from_name}`. It no longer exists."))?;
 
                 Ok(project.rename_entry(entry_id, to.clone(), cx))
             })
@@ -416,9 +416,7 @@ impl Inner {
 
         res?.await.map_err(|err| {
             if already_exists_error(&err) {
-                exception!(format!(
-                    "Failed to {operation} `{from_name}` to `{to_name}`. A file or folder already exists there."
-                ))
+                exception!("Failed to {operation} `{from_name}` to `{to_name}`. A file or folder already exists there.")
             } else {
                 err
             }
@@ -521,15 +519,15 @@ impl Inner {
                 let entry_id = project
                     .entry_for_path(project_path, cx)
                     .map(|entry| entry.id)
-                    .ok_or_else(|| exception!(format!("Failed to trash `{name}`. It no longer exists.")))?;
+                    .ok_or_else(|| exception!("Failed to trash `{name}`. It no longer exists."))?;
 
-                project.trash_entry(entry_id, cx).ok_or_else(|| exception!(format!("Failed to trash `{name}`.")))
+                project.trash_entry(entry_id, cx).ok_or_else(|| exception!("Failed to trash `{name}`."))
             })
         })?;
 
         match task.await {
             Ok(trash_id) => Ok(trash_id),
-            Err(err) => Err(err).map_err(|error| exception!(format!("Failed to trash `{name}`."), source = error)),
+            Err(err) => Err(err).map_err(|error| exception!(source = error, "Failed to trash `{name}`.")),
         }
     }
 
@@ -656,9 +654,9 @@ impl Inner {
 
 fn restore_error(error: &Exception, name: &str) -> Exception {
     if error.code == Some(trash::error_code::RESTORE_COLLISION) {
-        exception!(format!("Failed to restore `{name}`. Something already exists at its original location."))
+        exception!("Failed to restore `{name}`. Something already exists at its original location.")
     } else {
-        exception!(format!("Failed to restore `{name}`. It may have been permanently deleted."))
+        exception!("Failed to restore `{name}`. It may have been permanently deleted.")
     }
 }
 
@@ -671,8 +669,8 @@ mod tests {
 
     #[test]
     fn restore_error_tells_collision_from_other_failures() {
-        let collision = exception!("taken", code = trash::error_code::RESTORE_COLLISION);
-        let error = exception!("restore", source = collision);
+        let collision = exception!(code = trash::error_code::RESTORE_COLLISION, "taken");
+        let error = exception!(source = collision, "restore");
         assert_eq!(
             restore_error(&error, "a").message,
             "Failed to restore `a`. Something already exists at its original location."
@@ -685,9 +683,9 @@ mod tests {
 
     #[test]
     fn already_exists_error_finds_code_in_stack() {
-        let exists = exception!("exists", code = fs::error_code::ALREADY_EXISTS);
-        assert!(already_exists_error(&exception!("renaming", source = exists)));
-        assert!(!already_exists_error(&exception!("missing", code = fs::error_code::NOT_FOUND)));
+        let exists = exception!(code = fs::error_code::ALREADY_EXISTS, "exists");
+        assert!(already_exists_error(&exception!(source = exists, "renaming")));
+        assert!(!already_exists_error(&exception!(code = fs::error_code::NOT_FOUND, "missing")));
         assert!(!already_exists_error(&exception!("already exists")));
     }
 }

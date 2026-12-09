@@ -499,17 +499,16 @@ impl Workspace {
                 .update_in(cx, |workspace, window, cx| {
                     workspace.open_paths(vec![abs_path.clone()], options, None, window, cx)
                 })
-                .map_err(|error| exception!(format!("open abs path {abs_path:?} task spawn"), source = error))?
+                .map_err(|error| exception!(source = error, "open abs path {abs_path:?} task spawn"))?
                 .await;
             if !(open_paths_task_result.len() == 1) {
-                return Err(exception!(format!(
-                    "open abs path {abs_path:?} task returned incorrect number of results"
-                )));
+                return Err(exception!("open abs path {abs_path:?} task returned incorrect number of results"));
             }
             match open_paths_task_result.into_iter().next().expect("ensured single task result") {
-                Some(open_result) => open_result
-                    .map_err(|error| exception!(format!("open abs path {abs_path:?} task join"), source = error)),
-                None => Err(exception!(format!("open abs path {abs_path:?} task returned None"))),
+                Some(open_result) => {
+                    open_result.map_err(|error| exception!(source = error, "open abs path {abs_path:?} task join"))
+                }
+                None => Err(exception!("open abs path {abs_path:?} task returned None")),
             }
         })
     }

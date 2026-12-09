@@ -140,19 +140,18 @@ impl TypeScriptContextProvider {
             let metadata = metadata_check_fs
                 .metadata(&package_json_path)
                 .await
-                .map_err(|error| exception!(format!("getting metadata for {package_json_path:?}"), source = error))?
-                .ok_or_else(|| exception!(format!("missing FS metadata for {package_json_path:?}")))?;
+                .map_err(|error| exception!(source = error, "getting metadata for {package_json_path:?}"))?
+                .ok_or_else(|| exception!("missing FS metadata for {package_json_path:?}"))?;
             let mtime = metadata.mtime.timestamp_for_user();
             if let Some(existing_data) = existing_package_json.get(&package_json_path, mtime) {
                 Ok(existing_data)
             } else {
-                let package_json_string = fs.load(&package_json_path).await.map_err(|error| {
-                    exception!(format!("loading package.json from {package_json_path:?}"), source = error)
-                })?;
+                let package_json_string = fs
+                    .load(&package_json_path)
+                    .await
+                    .map_err(|error| exception!(source = error, "loading package.json from {package_json_path:?}"))?;
                 let package_json: FxHashMap<String, serde_json::Value> = serde_json::from_str(&package_json_string)
-                    .map_err(|error| {
-                        exception!(format!("parsing package.json from {package_json_path:?}"), source = error)
-                    })?;
+                    .map_err(|error| exception!(source = error, "parsing package.json from {package_json_path:?}"))?;
                 let new_data = PackageJsonData::new(&package_json_path, &package_json);
                 existing_package_json.insert(package_json_path, mtime, new_data.clone());
                 Ok(new_data)

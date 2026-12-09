@@ -86,12 +86,12 @@ impl LspAdapterDelegate {
             .await?;
 
         if !(output.status.success()) {
-            return Err(exception!(format!(
+            return Err(exception!(
                 "{}, stdout: {:?}, stderr: {:?}",
                 output.status,
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
-            )));
+            ));
         }
         Ok(())
     }

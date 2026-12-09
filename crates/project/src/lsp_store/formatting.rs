@@ -433,7 +433,7 @@ impl LocalLspStore {
                         cx,
                     )
                     .await
-                    .map_err(|error| exception!("Failed to format ranges via language server", source = error))?;
+                    .map_err(|error| exception!(source = error, "Failed to format ranges via language server"))?;
 
                     range_edits.unwrap_or_default()
                 } else {
@@ -447,7 +447,7 @@ impl LocalLspStore {
                         cx,
                     )
                     .await
-                    .map_err(|error| exception!("failed to format via language server", source = error))?
+                    .map_err(|error| exception!(source = error, "failed to format via language server"))?
                 };
 
                 if edits.is_empty() {
@@ -480,12 +480,10 @@ impl LocalLspStore {
                     .await
                     .map_err(|error| {
                         exception!(
-                            format!(
-                                "Failed to resolve code action {:?} with language server {}",
-                                code_action_kind,
-                                language_server.name()
-                            ),
-                            source = error
+                            source = error,
+                            "Failed to resolve code action {:?} with language server {}",
+                            code_action_kind,
+                            language_server.name()
                         )
                     });
                     let Ok(actions) = actions_result else {
@@ -1023,12 +1021,12 @@ impl LocalLspStore {
 
         let output = child.output().await?;
         if !(output.status.success()) {
-            return Err(exception!(format!(
+            return Err(exception!(
                 "command failed with exit code {:?}:\nstdout: {}\nstderr: {}",
                 output.status.code(),
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
-            )));
+            ));
         }
 
         let stdout = String::from_utf8(output.stdout)?;

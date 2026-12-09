@@ -631,7 +631,7 @@ impl LspStore {
                             lsp_store.update(cx, |lsp_store, cx| lsp_store.pull_diagnostics(buffer.clone(), cx))?;
                     }
                     Err(error) if should_log_lsp_response_error(&error) => {
-                        return Err(error).map_err(|error| exception!("pulling diagnostics", source = error));
+                        return Err(error).map_err(|error| exception!(source = error, "pulling diagnostics"));
                     }
                     Ok(None) | Err(_) => return Ok(()),
                 }
@@ -821,7 +821,7 @@ impl LspStore {
             .collect::<Vec<_>>();
         if let Err(error) = self
             .merge_diagnostic_entries(diagnostic_updates, retain_diagnostic, cx)
-            .map_err(|error| exception!("clearing path diagnostics", source = error))
+            .map_err(|error| exception!(source = error, "clearing path diagnostics"))
         {
             log::error!("{error:#}");
         }
@@ -846,7 +846,7 @@ impl LspStore {
             let project_path = ProjectPath { worktree_id, path: relative_path };
 
             let document_uri = lsp_types::Uri::from_file_path(abs_path)
-                .map_err(|()| exception!(format!("Failed to convert buffer path {abs_path:?} to lsp Uri")))?;
+                .map_err(|()| exception!("Failed to convert buffer path {abs_path:?} to lsp Uri"))?;
             if let Some(buffer_handle) = self.buffer_store.read(cx).get_by_path(&project_path) {
                 let snapshot = buffer_handle.read(cx).snapshot();
                 let buffer = buffer_handle.read(cx);

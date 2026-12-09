@@ -159,14 +159,14 @@ impl TryFrom<&'_ str> for Rgba {
         }
 
         let Some(("", hex)) = value.trim().split_once('#') else {
-            return Err(exception!(format!("invalid RGBA hex color: '{value}'. {EXPECTED_FORMATS}")));
+            return Err(exception!("invalid RGBA hex color: '{value}'. {EXPECTED_FORMATS}"));
         };
         let component = |range: Range<usize>, name: &str| -> Result<u8, Exception> {
             let digits = hex.get(range).ok_or_else(|| {
-                exception!(format!("invalid unicode characters in color: {name} component for value: '{value}'"))
+                exception!("invalid unicode characters in color: {name} component for value: '{value}'")
             })?;
             u8::from_str_radix(digits, 16)
-                .map_err(|error| exception!(format!("invalid {name} component in color '{value}'"), source = error))
+                .map_err(|error| exception!(source = error, "invalid {name} component in color '{value}'"))
         };
 
         let (r, g, b, a) = match hex.len() {
@@ -183,7 +183,7 @@ impl TryFrom<&'_ str> for Rgba {
                 let a = if hex.len() == RRGGBBAA { component(6..8, "a")? } else { 0xff };
                 (component(0..2, "r")?, component(2..4, "g")?, component(4..6, "b")?, a)
             }
-            _ => return Err(exception!(format!("invalid RGBA hex color: '{value}'. {EXPECTED_FORMATS}"))),
+            _ => return Err(exception!("invalid RGBA hex color: '{value}'. {EXPECTED_FORMATS}")),
         };
 
         Ok(Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: a as f32 / 255. })

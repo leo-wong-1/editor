@@ -136,10 +136,10 @@ impl PlatformTextSystem for AppleTextSystem {
                 .iter()
                 .map(|font_id| font::properties(&lock.fonts[font_id.0]))
                 .collect::<Option<SmallVec<[_; 4]>>>()
-                .ok_or_else(|| exception!(format!("font in family {:?} has no traits", font.family)))?;
+                .ok_or_else(|| exception!("font in family {:?} has no traits", font.family))?;
 
             let ix = font::find_best_match(&candidate_properties, font.style, font.weight)
-                .ok_or_else(|| exception!(format!("no font in family {:?}", font.family)))?;
+                .ok_or_else(|| exception!("no font in family {:?}", font.family))?;
 
             let font_id = candidates[ix];
             lock.font_selections.insert(font.clone(), font_id);

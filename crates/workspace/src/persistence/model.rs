@@ -195,7 +195,7 @@ impl SerializedPaneGroup {
                 let new_items = match serialized_pane
                     .deserialize_to(project, &pane, workspace.clone(), cx)
                     .await
-                    .map_err(|error| exception!("Could not deserialize pane)", source = error))
+                    .map_err(|error| exception!(source = error, "Could not deserialize pane)"))
                 {
                     Ok(new_items) => new_items,
                     Err(error) => {

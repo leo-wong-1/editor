@@ -626,16 +626,14 @@ impl MetalRenderer {
         let mut writer = InstanceBufferWriter::new(&self.device, &self.instance_buffer_pool, self.is_unified_memory);
         let instance_bindings = write_instances(scene, &mut writer).map_err(|error| {
             exception!(
-                format!(
-                    "scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly",
-                    scene.paths.len(),
-                    scene.shadows.len(),
-                    scene.quads.len(),
-                    scene.underlines.len(),
-                    scene.monochrome_sprites.len(),
-                    scene.polychrome_sprites.len(),
-                ),
-                source = error
+                source = error,
+                "scene too large: {} paths, {} shadows, {} quads, {} underlines, {} mono, {} poly",
+                scene.paths.len(),
+                scene.shadows.len(),
+                scene.quads.len(),
+                scene.underlines.len(),
+                scene.monochrome_sprites.len(),
+                scene.polychrome_sprites.len()
             )
         })?;
         let command_buffer =
@@ -1302,12 +1300,12 @@ impl InstanceBufferWriter {
         let mut pool = self.pool.lock();
         let buffer_size = (pool.buffer_size * 2).max(required.next_power_of_two()).min(MAX_INSTANCE_BUFFER_SIZE);
         if !(buffer_size >= required) {
-            return Err(exception!(format!(
+            return Err(exception!(
                 "instance buffer needs {required} bytes, above the maximum of {MAX_INSTANCE_BUFFER_SIZE}"
-            )));
+            ));
         }
         if !(buffer_size > self.current.size) {
-            return Err(exception!(format!("frame instance data exceeds the {MAX_INSTANCE_BUFFER_SIZE}-byte maximum")));
+            return Err(exception!("frame instance data exceeds the {MAX_INSTANCE_BUFFER_SIZE}-byte maximum"));
         }
         if buffer_size != pool.buffer_size {
             log::info!("increased instance buffer size to {buffer_size}");

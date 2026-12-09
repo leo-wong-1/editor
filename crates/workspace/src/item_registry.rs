@@ -57,11 +57,9 @@ impl ProjectItemRegistry {
             Some(window.spawn(cx, async move |cx| {
                 match project_item.await.map_err(|error| {
                     exception!(
-                        format!(
-                            "opening project path {:?}",
-                            entry_abs_path.as_deref().unwrap_or(project_path.path.as_std_path())
-                        ),
-                        source = error
+                        source = error,
+                        "opening project path {:?}",
+                        entry_abs_path.as_deref().unwrap_or(project_path.path.as_std_path())
                     )
                 }) {
                     Ok(project_item) => {
@@ -108,7 +106,7 @@ impl ProjectItemRegistry {
             .rev()
             .find_map(|open_project_item| open_project_item(project, path, window, cx))
         else {
-            return Task::ready(Err(exception!(format!("cannot open file {:?}", path.path))));
+            return Task::ready(Err(exception!("cannot open file {:?}", path.path)));
         };
         open_project_item
     }
@@ -155,7 +153,7 @@ impl SerializableItemRegistry {
         cx: &mut Context<Pane>,
     ) -> Task<Result<Box<dyn ItemHandle>, Exception>> {
         let Some(descriptor) = Self::descriptor(item_kind, cx) else {
-            return Task::ready(Err(exception!(format!("cannot deserialize {item_kind}, descriptor not found"))));
+            return Task::ready(Err(exception!("cannot deserialize {item_kind}, descriptor not found")));
         };
 
         (descriptor.deserialize)(project, workspace, state, window, cx)

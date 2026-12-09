@@ -395,9 +395,7 @@ impl GitPanel {
             let errors: Vec<Exception> = results.into_iter().filter_map(Result::err).collect();
             let failed_count = errors.len();
             if let Some(first_error) = errors.into_iter().next() {
-                return Err(exception!(format!(
-                    "Failed to delete {failed_count} of {total_count} files: {first_error:#}"
-                )));
+                return Err(exception!("Failed to delete {failed_count} of {total_count} files: {first_error:#}"));
             }
             Ok(())
         })

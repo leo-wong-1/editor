@@ -486,9 +486,9 @@ impl LspStore {
                         return Ok(());
                     }
                     if !(server_id == *completion_server_id) {
-                        return Err(exception!(format!(
+                        return Err(exception!(
                             "server_id mismatch, querying completion resolve for {server_id} but completion server id is {completion_server_id}"
-                        )));
+                        ));
                     }
                     server.request::<ResolveCompletionItem>(*lsp_completion.clone(), request_timeout)
                 }
@@ -498,7 +498,7 @@ impl LspStore {
             }
         };
         let resolved_completion =
-            request.await.into_response().map_err(|error| exception!("resolve completion", source = error))?;
+            request.await.into_response().map_err(|error| exception!(source = error, "resolve completion"))?;
 
         let mut completions = completions.borrow_mut();
         let completion = &mut completions[completion_index];
@@ -509,9 +509,9 @@ impl LspStore {
                 return Ok(());
             }
             if !(server_id == *completion_server_id) {
-                return Err(exception!(format!(
+                return Err(exception!(
                     "server_id mismatch, applying completion resolve for {server_id} but completion server id is {completion_server_id}"
-                )));
+                ));
             }
             **lsp_completion = resolved_completion;
             *resolved = true;
@@ -615,7 +615,7 @@ impl LspStore {
                 can_resolve,
             )
             .await
-            .map_err(|error| exception!("resolving completion", source = error))?;
+            .map_err(|error| exception!(source = error, "resolving completion"))?;
             let completion = completions.borrow()[completion_index].clone();
             let additional_text_edits = completion
                 .source

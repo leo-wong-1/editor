@@ -421,9 +421,10 @@ impl Dock {
     }
 
     pub(crate) fn first_enabled_panel_idx(&self, cx: &Context<Self>) -> Result<usize, Exception> {
-        self.panel_entries.iter().position(|entry| entry.panel.enabled(cx)).ok_or_else(|| {
-            exception!(format!("Couldn't find any enabled panel for the {} dock.", self.position.label()))
-        })
+        self.panel_entries
+            .iter()
+            .position(|entry| entry.panel.enabled(cx))
+            .ok_or_else(|| exception!("Couldn't find any enabled panel for the {} dock.", self.position.label()))
     }
 
     fn active_panel_entry(&self) -> Option<&PanelEntry> {

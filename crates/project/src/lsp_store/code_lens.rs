@@ -97,7 +97,7 @@ impl LspStore {
         let fetch_task = self.fetch_code_lenses(buffer, cx);
 
         cx.spawn(async move |lsp_store, cx| {
-            fetch_task.await.map_err(|e| exception!("code lens fetch failed", source = Arc::unwrap_or_clone(e)))?;
+            fetch_task.await.map_err(|e| exception!(source = Arc::unwrap_or_clone(e), "code lens fetch failed"))?;
 
             let actions = lsp_store.read_with(cx, |lsp_store, _| {
                 lsp_store
@@ -155,7 +155,7 @@ impl LspStore {
                         })
                         .map_err(Arc::new)?
                         .await
-                        .map_err(|error| exception!("fetching code lens", source = error))
+                        .map_err(|error| exception!(source = error, "fetching code lens"))
                         .map_err(Arc::new);
                     let fetched_lens = match fetched_lens {
                         Ok(fetched_lens) => fetched_lens,

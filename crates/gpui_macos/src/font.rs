@@ -81,7 +81,7 @@ pub(crate) fn family_fonts(family_name: &str) -> Result<Vec<CFRetained<CTFont>>,
             .map(|descriptor| unsafe { CTFont::with_font_descriptor(&descriptor, LOAD_POINT_SIZE, ptr::null()) })
             .collect()
     });
-    if fonts.is_empty() { Err(exception!(format!("no font family named {family_name:?}"))) } else { Ok(fonts) }
+    if fonts.is_empty() { Err(exception!("no font family named {family_name:?}")) } else { Ok(fonts) }
 }
 
 fn matching_descriptors(collection: &CTFontCollection) -> Option<CFRetained<CFArray<CTFontDescriptor>>> {

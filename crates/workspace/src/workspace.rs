@@ -2438,7 +2438,7 @@ impl Workspace {
             let result = async {
                 if !prepare_window_to_close(window_handle, CloseIntent::CloseWindow, cx)
                     .await
-                    .map_err(|error| exception!("preparing the window to close", source = error))?
+                    .map_err(|error| exception!(source = error, "preparing the window to close"))?
                 {
                     return Ok::<_, Exception>(());
                 }
@@ -2449,7 +2449,7 @@ impl Workspace {
                     .update(cx, |_, window, _cx| {
                         window.remove_window();
                     })
-                    .map_err(|error| exception!("removing the closed window", source = error))?;
+                    .map_err(|error| exception!(source = error, "removing the closed window"))?;
 
                 Ok::<_, Exception>(())
             }
@@ -2767,7 +2767,7 @@ pub(crate) async fn prepare_window_to_close(
     };
     let prepared = prepared
         .await
-        .map_err(|error| exception!(format!("preparing window {:?} to close", window.window_id()), source = error));
+        .map_err(|error| exception!(source = error, "preparing window {:?} to close", window.window_id()));
 
     if !matches!(prepared, Ok(true))
         && let Err(error) = window.update(cx, |workspace, _, _| {

@@ -194,7 +194,7 @@ impl ProjectPanel {
                 });
 
                 let opened_entries: Vec<_> =
-                    task.await.map_err(|error| exception!("failed to copy external paths", source = error))?;
+                    task.await.map_err(|error| exception!(source = error, "failed to copy external paths"))?;
                 this.update_in(cx, |this, window, cx| {
                     let did_open = open_file_after_drop && !opened_entries.is_empty();
                     if did_open {

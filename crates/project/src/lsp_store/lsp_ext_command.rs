@@ -150,8 +150,7 @@ impl LspCommand for OpenDocs {
     }
 
     fn to_lsp(&self, path: &Path, _: &Buffer, _: &Arc<LanguageServer>, _: &App) -> Result<OpenDocsParams, Exception> {
-        let uri =
-            lsp_types::Uri::from_file_path(path).map_err(|()| exception!(format!("{path:?} is not a valid URI")))?;
+        let uri = lsp_types::Uri::from_file_path(path).map_err(|()| exception!("{path:?} is not a valid URI"))?;
         Ok(OpenDocsParams {
             text_document: lsp_types::TextDocumentIdentifier { uri },
             position: point_to_lsp(self.position),

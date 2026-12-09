@@ -58,12 +58,12 @@ type FsError = (PathBuf, io::Error);
 /// Makes `path` absolute and resolves symlinks in its parent only.
 fn canonicalize_parent(path: &Path) -> Result<PathBuf, Exception> {
     let path = path::absolute(path)
-        .map_err(|error| exception!(format!("could not make {} absolute", path.display()), source = error))?;
+        .map_err(|error| exception!(source = error, "could not make {} absolute", path.display()))?;
     let parent = path.parent().ok_or_else(|| exception!("cannot trash a filesystem root"))?;
-    let name = path.file_name().ok_or_else(|| exception!(format!("could not canonicalize {}", path.display())))?;
+    let name = path.file_name().ok_or_else(|| exception!("could not canonicalize {}", path.display()))?;
     let parent = parent
         .canonicalize()
-        .map_err(|error| exception!(format!("could not canonicalize {}", parent.display()), source = error))?;
+        .map_err(|error| exception!(source = error, "could not canonicalize {}", parent.display()))?;
     Ok(parent.join(name))
 }
 
@@ -72,22 +72,22 @@ fn virtually_exists(path: &Path) -> Result<bool, Exception> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(exception!(format!("could not read {}", path.display()), source = error)),
+        Err(error) => Err(exception!(source = error, "could not read {}", path.display())),
     }
 }
 
 fn restore_from(file_in_trash: &Path, item: &TrashItem) -> Result<(), Exception> {
     if !virtually_exists(file_in_trash)? {
-        return Err(exception!(format!("{} is no longer in the trash", file_in_trash.display())));
+        return Err(exception!("{} is no longer in the trash", file_in_trash.display()));
     }
     let original_path = item.original_path();
     fs::create_dir_all(&item.original_parent)
-        .map_err(|error| exception!(format!("could not create {}", item.original_parent.display()), source = error))?;
+        .map_err(|error| exception!(source = error, "could not create {}", item.original_parent.display()))?;
     move_no_replace(file_in_trash, &original_path).map_err(|(path, error)| {
         if error.kind() == ErrorKind::AlreadyExists && path == original_path {
-            exception!(format!("{} already exists", path.display()), code = error_code::RESTORE_COLLISION)
+            exception!(code = error_code::RESTORE_COLLISION, "{} already exists", path.display())
         } else {
-            exception!(format!("could not restore {}", path.display()), source = error)
+            exception!(source = error, "could not restore {}", path.display())
         }
     })
 }

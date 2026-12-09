@@ -490,7 +490,7 @@ impl BufferStore {
             .map(|file| ProjectPath { path: Arc::clone(&file.path), worktree_id: file.worktree_id(cx) });
 
         if self.opened_buffers.get(&buffer_id).is_some_and(|buffer| buffer.upgrade().is_some()) {
-            return Err(exception!(format!("buffer {buffer_id} was already registered")));
+            return Err(exception!("buffer {buffer_id} was already registered"));
         }
         self.opened_buffers.insert(buffer_id, buffer_entity.downgrade());
 
