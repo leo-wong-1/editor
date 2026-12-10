@@ -5,6 +5,7 @@ use exception::exception;
 use go_to_line::cursor_position::CursorPosition;
 use search::search_status_button::SearchButton;
 use ui::font;
+mod active_file_path;
 mod app_menus;
 pub(crate) mod control_server;
 mod cpu_usage;
@@ -189,11 +190,13 @@ pub(crate) fn initialize_workspace(workspace_actions: &mut WorkspaceActions, cx:
         let lsp_button = cx.new(|cx| LspButton::new(workspace, window, cx));
 
         let cursor_position = cx.new(|_| CursorPosition::new(workspace));
+        let active_file_path = cx.new(|_| active_file_path::ActiveFilePath::new(workspace));
         workspace.status_bar().update(cx, |status_bar, cx| {
             status_bar.add_left_item(search_button, window, cx);
             status_bar.add_left_item(lsp_button, window, cx);
             status_bar.add_left_item(diagnostic_summary, window, cx);
             status_bar.add_left_item(activity_indicator, window, cx);
+            status_bar.add_left_item(active_file_path, window, cx);
             status_bar.add_right_item(active_buffer_language, window, cx);
             status_bar.add_right_item(cursor_position, window, cx);
             status_bar.add_right_item(image_info, window, cx);

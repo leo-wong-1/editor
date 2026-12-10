@@ -200,6 +200,10 @@ changes to GPUI's clipping. Theme: see `theme.md`.
 
 - Shown only in Editor mode and not while zoomed, with the language and cursor
   position buttons. No worktree or branch pickers.
+- The last item on the left is the active file's path: worktree-relative
+  (under the root's name when several roots are open, absolute for a file
+  outside the project), directory muted and truncated from its start when
+  space runs out. A click reveals the file in the project panel.
 - It replaces the bottom gap and pads its content evenly above and below.
 - A cached view with fixed height (a default button plus the gaps); items must
   not be taller than a default button. Items fed by frequent events (active

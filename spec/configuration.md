@@ -112,7 +112,8 @@ migrator, or Vim/Helix mode.
   - git: there are no `git` settings (see `git.md`);
   - project panel: folder labels are not bold; there are no project panel
     settings (see `project-panel.md`);
-  - status bar: no active file name item; the cursor position item always
+  - status bar: the active file item shows the whole path (see
+    `ui-layout.md`); the cursor position item always
     uses the long selection format (`2 selections, 3 lines, 12 characters`);
   - outline panel: docked right only, 360px default width, 20px indent with
     indent guides, file and folder icons (no folder chevrons), single-child
