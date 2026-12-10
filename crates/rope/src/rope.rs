@@ -117,6 +117,11 @@ impl Rope {
     pub fn push(&mut self, mut text: &str) {
         const NUM_CHUNKS: usize = 4;
 
+        // `update_last` copies the right spine of a tree shared with a clone.
+        if text.is_empty() {
+            return;
+        }
+
         self.chunks.update_last(
             |last_chunk| {
                 let split_ix = if last_chunk.text.len() + text.len() <= chunk::MAX_BASE {
@@ -1493,6 +1498,17 @@ mod tests {
             lines.push(line.to_owned());
         }
         assert_eq!(lines, expected.into_iter().rev().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn push_empty_text_keeps_last_chunk_shared() {
+        let mut rope = Rope::from("hello");
+        let snapshot = rope.clone();
+
+        rope.push("");
+
+        assert_eq!(rope.to_string(), "hello");
+        assert!(std::ptr::eq(rope.chunks.last().unwrap(), snapshot.chunks.last().unwrap()));
     }
 
     #[test]
