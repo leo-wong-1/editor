@@ -12,7 +12,6 @@ use std::sync::LazyLock;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use actions::command_palette::Toggle;
 use actions::editor::RevealInFileManager;
 use actions::menu;
 use exception::Exception;
@@ -872,7 +871,7 @@ impl Pane {
         }
     }
 
-    pub fn is_active_preview_item(&self, item_id: EntityId) -> bool {
+    pub(crate) fn is_active_preview_item(&self, item_id: EntityId) -> bool {
         self.preview_item_id == Some(item_id)
     }
 
@@ -3021,17 +3020,15 @@ pub(crate) enum EmptyPaneHints {
 /// Rows of (id, label, icon, action); "new" leads because a double click on a titlebar tab bar
 /// can't create one.
 fn empty_pane_hints(hints: EmptyPaneHints) -> Vec<(&'static str, &'static str, SvgIcon, Box<dyn Action>)> {
-    let command_palette = ("empty-pane-command-palette", "Command Palette", icons::COMMAND, Toggle.boxed_clone());
     match hints {
         EmptyPaneHints::Files => vec![
             ("empty-pane-new-file", "New File", icons::PLUS, NewFile.boxed_clone()),
             ("empty-pane-open-file", "Open File", icons::FOLDER_OPEN, Open::DEFAULT.boxed_clone()),
             ("empty-pane-go-to-file", "Go to File", icons::MAGNIFYING_GLASS, ToggleFinder.boxed_clone()),
-            command_palette,
         ],
         EmptyPaneHints::Terminal => vec![
             ("empty-pane-new-terminal", "New Terminal", icons::PLUS, crate::NewTerminal.boxed_clone()),
-            command_palette,
+            ("empty-pane-run-command", "Run Command", icons::COMMAND, ToggleFinder.boxed_clone()),
         ],
     }
 }
@@ -3727,11 +3724,11 @@ fn dirty_message_for(buffer_path: Option<&ProjectPath>) -> String {
     }
 }
 
-pub fn tab_details(items: &[Box<dyn ItemHandle>], _window: &Window, cx: &App) -> Vec<usize> {
+fn tab_details(items: &[Box<dyn ItemHandle>], _window: &Window, cx: &App) -> Vec<usize> {
     disambiguate::compute_disambiguation_details(items, |item, detail| item.tab_content_text(detail, cx))
 }
 
-pub fn render_item_indicator(item: &dyn ItemHandle, cx: &App) -> Option<Indicator> {
+fn render_item_indicator(item: &dyn ItemHandle, cx: &App) -> Option<Indicator> {
     let indicator_color = match (item.has_conflict(cx), item.is_dirty(cx)) {
         (true, _) => Color::Warning,
         (_, true) => Color::Accent,
@@ -3921,12 +3918,12 @@ mod tests {
     fn empty_pane_hints_works() {
         let hints = empty_pane_hints(EmptyPaneHints::Files);
         let labels: Vec<_> = hints.iter().map(|(_, label, _, _)| *label).collect();
-        assert_eq!(labels, ["New File", "Open File", "Go to File", "Command Palette"]);
+        assert_eq!(labels, ["New File", "Open File", "Go to File"]);
         assert!(hints[0].3.partial_eq(&crate::NewFile));
 
         let hints = empty_pane_hints(EmptyPaneHints::Terminal);
         let labels: Vec<_> = hints.iter().map(|(_, label, _, _)| *label).collect();
-        assert_eq!(labels, ["New Terminal", "Command Palette"]);
+        assert_eq!(labels, ["New Terminal", "Run Command"]);
         assert!(hints[0].3.partial_eq(&crate::NewTerminal));
     }
 

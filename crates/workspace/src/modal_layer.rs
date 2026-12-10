@@ -118,7 +118,7 @@ struct ActiveModal {
 pub(crate) struct ModalLayer {
     active_modal: Option<ActiveModal>,
     // Hidden rather than dropped so `ReopenLastPicker` restores its exact state; kept across
-    // non-reopenable modals (e.g. the command palette), which may trigger the reopen.
+    // non-reopenable modals (e.g. the finder running a command), which may trigger the reopen.
     stashed_modal: Option<Box<dyn ModalViewHandle>>,
     // A reveal requested while another modal was active happens once it closes, so it doesn't
     // matter whether the triggering modal is dismissed before or after the action.

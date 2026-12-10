@@ -193,8 +193,8 @@ changes to GPUI's clipping. Theme: see `theme.md`.
   focus, fold actions go to the searched editor or results.
 - An empty pane keeps a blank tab-bar-height strip and its card, with centred
   keybinding hints read from the keymap, styled like the project search
-  landing page: New File, Open File, Go to File, Command Palette (terminal
-  mode: New Terminal, Command Palette). There is no welcome page.
+  landing page: New File, Open File, Go to File (terminal
+  mode: New Terminal, Run Command; both open the finder). There is no welcome page.
 
 ## Status bar
 

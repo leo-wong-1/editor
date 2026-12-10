@@ -215,7 +215,6 @@ fn main() {
 
         // Every workspace shares one set of action handlers, collected here from each crate.
         let mut workspace_actions = WorkspaceActions::default();
-        command_palette::init(&mut workspace_actions);
 
         recent_projects::init(cx);
 

@@ -1,6 +1,5 @@
 use ::actions::Quit;
 use ::actions::buffer_search;
-use ::actions::command_palette;
 use editor::actions;
 use gpui::App;
 use gpui::Menu;
@@ -125,9 +124,7 @@ pub(super) fn app_menus(_cx: &mut App) -> Vec<Menu> {
                 MenuItem::action("Back", workspace::GoBack),
                 MenuItem::action("Forward", workspace::GoForward),
                 MenuItem::separator(),
-                MenuItem::action("Command Palette...", command_palette::Toggle),
-                MenuItem::separator(),
-                MenuItem::action("Go to File...", workspace::ToggleFinder),
+                MenuItem::action("Open Finder...", workspace::ToggleFinder),
                 MenuItem::action("Go to Line/Column...", actions::ToggleGoToLine),
                 MenuItem::separator(),
                 MenuItem::action("Go to Definition", actions::GoToDefinition::default()),

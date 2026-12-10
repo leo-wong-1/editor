@@ -58,18 +58,6 @@ pub mod git_graph {
     );
 }
 
-pub mod command_palette {
-    use gpui::actions;
-
-    actions!(
-        command_palette,
-        [
-            /// Toggles the command palette.
-            pub Toggle,
-        ]
-    );
-}
-
 pub mod search {
 
     use gpui::actions;

@@ -24,6 +24,12 @@ impl Default for Shape {
 }
 
 impl Shape {
+    /// Keeps the results at `height` (still clamped to the window) instead of fitting the content.
+    pub(crate) const fn set_fixed_height(&mut self, height: Rems) {
+        self.max_height = height;
+        self.fixed_height = true;
+    }
+
     /// The picker's width, kept within 95% of the viewport but never narrower
     /// than it was asked to be.
     pub(crate) fn width(self, window: &Window) -> Pixels {
@@ -48,6 +54,7 @@ fn clamp_size(value: Pixels, min: Pixels, max: Pixels) -> Pixels {
 
 #[cfg(test)]
 mod tests {
+    use gpui::Rems;
     use gpui::px;
 
     use super::Shape;
@@ -74,5 +81,13 @@ mod tests {
         assert_eq!(shape.width, crate::DEFAULT_MODAL_WIDTH);
         assert_eq!(shape.max_height, crate::DEFAULT_MODAL_MAX_HEIGHT);
         assert!(!shape.fixed_height);
+    }
+
+    #[test]
+    fn set_fixed_height_replaces_the_max_height() {
+        let mut shape = Shape::default();
+        shape.set_fixed_height(Rems(36.0));
+        assert_eq!(shape.max_height, Rems(36.0));
+        assert!(shape.fixed_height);
     }
 }

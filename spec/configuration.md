@@ -209,11 +209,13 @@ migrator, or Vim/Helix mode.
   per-action schemas, and no language-server configuration schema probing.
 - The upstream documentation website preprocessor is removed; this fork does not
   build the upstream mdBook site.
-- The command palette has no "Add/Change Keybinding" flow; secondary confirm runs
-  the selected command. It lists every available action as-is: there is no
-  global action filter or query interceptor (`command_palette_hooks` is removed).
-- The command palette keeps no persisted state: commands are listed
-  alphabetically with no usage-based ranking, there is no query history
+- There is no command palette: commands are the finder's Commands scope
+  (`finder.md`), and the `command_palette` crate and action are gone. It has no "Add/Change Keybinding" flow;
+  secondary confirm runs the selected command. It lists every available action
+  as-is: there is no global action filter or query interceptor
+  (`command_palette_hooks` is removed).
+- Commands keep no persisted state: the commands run this session lead (in
+  memory only), the rest are alphabetical, there is no query history
   (up/down only moves the selection), and no `command_palette` setting.
 - Pickers keep no persisted state: every picker opens at its fixed size.
   `PickerDelegate` has no `name()` key.

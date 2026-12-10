@@ -16,5 +16,4 @@
 - add postgres lsp? useful?
 
 # framework
-- replace anyhow and thiserror with exception (create foundation crate?)
 - move to pure server/client arch? easy to test, easy for agent, but with latency

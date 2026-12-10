@@ -144,7 +144,7 @@ impl Checkbox {
         }
     }
 
-    pub const fn container_size() -> Pixels {
+    const fn container_size() -> Pixels {
         px(20.0)
     }
 }

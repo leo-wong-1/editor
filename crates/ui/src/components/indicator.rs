@@ -14,7 +14,7 @@ use crate::Icon;
 #[derive(IntoElement)]
 pub struct Indicator {
     border_color: Option<Color>,
-    pub color: Color,
+    color: Color,
 }
 
 impl Indicator {

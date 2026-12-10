@@ -14,7 +14,6 @@ app_paths = { path = "crates/app_paths" }
 async_macos = { path = "crates/async_macos" }
 buffer_diff = { path = "crates/buffer_diff" }
 clock = { path = "crates/clock" }
-command_palette = { path = "crates/command_palette" }
 control = { path = "crates/control" }
 derive_refineable = { path = "crates/refineable/derive_refineable" }
 diagnostics = { path = "crates/diagnostics" }

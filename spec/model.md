@@ -73,8 +73,7 @@ ed (binary: wires everything, opens windows)
   every crate that names it (to dispatch, bind a menu item or show a tooltip)
   depends on that crate. The `actions` crate holds only the rest: actions
   named by a crate that cannot depend on the owner (`menu` by `ui` and
-  `picker`; cursor movement by `picker` and `workspace`; the command palette
-  toggle by `workspace`; search and git graph actions by sibling crates) and
+  `picker`; cursor movement by `picker` and `workspace`; search and git graph actions by sibling crates) and
   app-level ones. Moving a type between crates keeps its namespace, so
   keymaps don't change.
 - Shell knowledge (which shell, how to quote for it, capturing the login

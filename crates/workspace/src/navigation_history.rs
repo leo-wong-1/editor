@@ -35,21 +35,6 @@ use crate::item::ItemHandle;
 use crate::open::OpenOptions;
 
 impl Workspace {
-    pub fn recently_activated_items(&self, cx: &App) -> FxHashMap<EntityId, usize> {
-        let mut history: FxHashMap<EntityId, usize> = FxHashMap::default();
-
-        for pane_handle in &self.panes {
-            let pane = pane_handle.read(cx);
-
-            for entry in pane.activation_history() {
-                history
-                    .insert(entry.entity_id, history.get(&entry.entity_id).copied().unwrap_or(0).max(entry.timestamp));
-            }
-        }
-
-        history
-    }
-
     pub fn recent_active_item_by_type<T: 'static>(&self, cx: &App) -> Option<Entity<T>> {
         let mut recent_item: Option<Entity<T>> = None;
         let mut recent_timestamp = 0;

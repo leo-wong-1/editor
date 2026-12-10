@@ -399,21 +399,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
-name = "command_palette"
-version = "0.1.0"
-dependencies = [
- "actions",
- "async-channel",
- "fuzzy",
- "gpui",
- "log",
- "picker",
- "theme",
- "ui",
- "workspace",
-]
-
-[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -549,7 +534,6 @@ dependencies = [
  "app_paths",
  "async_macos",
  "clap",
- "command_palette",
  "control",
  "diagnostics",
  "editor",

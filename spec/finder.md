@@ -1,23 +1,46 @@
 # Finder
 
-- One finder modal (`cmd-p`) searches files, project symbols, or open tabs.
-  A bar at its bottom shows the three modes with their keys (`cmd-1/2/3`,
-  also clickable). There is no separate symbol picker or tab switcher, and no
-  `ctrl-tab` (`cmd-t` opens a new tab).
-- `cmd-p` toggles the finder: pressing it again while open closes it. There
-  is no hold-modifier quick switch (releasing a modifier never confirms). Navigate with
-  `up`/`down` (or type) and confirm with `enter`.
-- The finder belongs to Editor mode: in Git History and Terminal mode `cmd-p`
-  (and Go to File) does nothing and focus stays where it is.
-- Switching mode keeps the query and the window's frame: every mode has the
-  same width, a results area fixed at the picker's max height (it doesn't
-  shrink to fit), and one-line rows (a symbol's location sits beside its
-  label). The finder always opens in Files; Symbols and Tabs are built when
-  first shown.
-- Tabs lists the tabs of all editor panes, most recently used first, with the
-  previous tab preselected (`cmd-p cmd-3 enter` jumps back). Moving the
-  selection doesn't activate tabs; only confirming does. `ctrl-backspace`
-  closes the selected tab.
+- One finder modal (`cmd-p`) searches files, commands and project symbols.
+  There is no command palette (no action, `cmd-shift-p`, menu item or
+  landing-page entry), no symbol picker or tab switcher, and no `ctrl-tab`
+  (`cmd-t` opens a new tab). Commands are the finder's Commands scope
+  (`commands.rs`).
+- It has four scopes, shown in a bar at its bottom (clickable): All, Files,
+  Commands, Symbols. `tab` / `shift-tab` cycle them, wrapping around.
+  - All lists the best files (at most 12) above the best commands (at most 5),
+    separated by a line; the order of the two groups is fixed, so rows don't
+    reorder as results arrive. `up`/`down` moves through both groups. It never
+    offers the create-file row. Symbols are not part of All (a workspace
+    symbol request per keystroke); they have their own scope.
+  - Files and Commands list every match of their kind.
+- `cmd-p` opens it in All; pressing it again closes it. There is no
+  hold-modifier quick switch (releasing a modifier never confirms). Confirm
+  with `enter`.
+- Files and symbols belong to Editor mode: in Git History and Terminal mode
+  the finder opens with only the Commands scope and no scope bar.
+- With an empty query All lists the recent files, then the commands run this
+  session (most recent first, at most 5; kept in memory only). Commands lists
+  those first, then every command alphabetically. Open tabs have no group of
+  their own: recent files cover them.
+  With nothing to list yet (no recent file or command) the list says what
+  can be typed; "No matches" is only for a query that found nothing.
+- The Go menu's entry is Open Finder…: in Terminal and Git History mode it
+  lists commands, not files.
+- A file change on disk refreshes the files but never the commands: an
+  unchanged query keeps its command rows and the selection on them.
+- A command the user moved onto (keys or mouse) stays selected when the files
+  of that query arrive later, and `enter` runs it without waiting for them.
+  Only the automatic default selection follows the file results.
+- Commands are the actions available at the focus the finder was opened from;
+  confirming one returns focus there and dispatches it. Each row shows the
+  action's key binding. A finder dismissed by running a command is not
+  kept for `workspace: reopen last picker`, so that command, run from the
+  finder, reopens the picker before it.
+- Switching scope keeps the query and the window's frame: every scope has the
+  same width, a results area fixed at 36rem (about 19 rows, taller than
+  other pickers so All's files and commands fit without scrolling; less in a
+  short window; it doesn't shrink to fit), and one-line rows (a symbol's location sits beside its
+  label). Symbols are built when first shown.
 
 - History (recently opened files, the current file, and selected matches)
   only lists paths that are still files. They are checked when the finder
@@ -40,9 +63,9 @@
   `picker_preview` crate is gone), no Actions… footer menu, and no drag
   resizing. A picker has a fixed width and a max height it shrinks below to
   fit its content.
-- The file finder only opens files (`enter`, `OpenWithoutDismiss`, and
-  multi-select); it has no open-in-split actions. The text finder keeps its
-  split keys (`cmd-h/j/k/l`).
+- The finder opens one file per confirm: it has no multi-select, no
+  open-without-dismiss and no open-in-split actions. The text finder keeps
+  multi-select (`tab`) and its split keys (`cmd-h/j/k/l`).
 - The text finder seeds its query only from an explicit selection, never the
   word under the cursor: confirming a match moves the cursor onto it, and
   reseeding on reopen would wipe the search. The focused pane's item is tried

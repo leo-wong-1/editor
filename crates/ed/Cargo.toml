@@ -18,7 +18,6 @@ actions.workspace = true
 async_macos.workspace = true
 activity_indicator.workspace = true
 clap.workspace = true
-command_palette.workspace = true
 control.workspace = true
 diagnostics.workspace = true
 editor.workspace = true

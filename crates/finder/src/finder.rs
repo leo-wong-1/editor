@@ -36,6 +36,7 @@ use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::Rems;
 use gpui::Render;
+use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
@@ -61,7 +62,6 @@ use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use ui::Button;
 use ui::ButtonCommon as _;
-use ui::Checkbox;
 use ui::Clickable as _;
 use ui::Color;
 use ui::HighlightedLabel;
@@ -88,69 +88,73 @@ use workspace::WorkspaceActions;
 use workspace::notifications::NotifyResultExt as _;
 use workspace::searchable::SeedQuery;
 
+use crate::commands::Commands;
+use crate::commands::record_recent_command;
 use crate::symbols::SymbolsDelegate;
-use crate::tabs::TabsDelegate;
 
+mod commands;
 mod open_path;
 mod symbols;
-mod tabs;
 
 actions!(
     finder,
     [
-        /// Opens the selected file in the editor without dismissing the finder,
-        /// so additional files can be opened in sequence.
-        pub(crate) OpenWithoutDismiss,
-        /// Switches the finder to searching project files.
-        pub ShowFiles,
-        /// Switches the finder to searching project symbols.
-        pub ShowSymbols,
-        /// Switches the finder to searching open tabs.
-        pub ShowTabs,
-        /// Closes the tab selected in the finder's tab list.
-        pub CloseSelectedTab
+        /// Switches the finder to its next scope.
+        pub NextScope,
+        /// Switches the finder to its previous scope.
+        pub PreviousScope
     ]
 );
 
+/// How many files the All scope lists above the commands.
+const MAX_FILES_IN_ALL: usize = 12;
+/// Tall enough for All's files and commands (about 19 rows) without scrolling.
+const RESULTS_HEIGHT: Rems = Rems(36.0);
+
 /// What the finder searches; one tab of its bottom bar each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mode {
+enum Scope {
+    All,
     Files,
+    Commands,
     Symbols,
-    Tabs,
 }
 
-impl Mode {
-    const ALL: [Self; 3] = [Self::Files, Self::Symbols, Self::Tabs];
+impl Scope {
+    const EDITOR: &[Self] = &[Self::All, Self::Files, Self::Commands, Self::Symbols];
+    /// Modes without editor panes have no files or symbols to find.
+    const COMMANDS_ONLY: &[Self] = &[Self::Commands];
 
     const fn label(self) -> &'static str {
         match self {
+            Self::All => "All",
             Self::Files => "Files",
+            Self::Commands => "Commands",
             Self::Symbols => "Symbols",
-            Self::Tabs => "Tabs",
         }
     }
 
-    fn action(self) -> Box<dyn Action> {
-        match self {
-            Self::Files => ShowFiles.boxed_clone(),
-            Self::Symbols => ShowSymbols.boxed_clone(),
-            Self::Tabs => ShowTabs.boxed_clone(),
-        }
+    /// The scope after (or before) this one in `scopes`, wrapping around.
+    fn cycle(self, scopes: &[Self], forward: bool) -> Self {
+        let Some(ix) = scopes.iter().position(|scope| *scope == self) else {
+            return self;
+        };
+        let step = if forward { 1 } else { scopes.len() - 1 };
+        scopes[(ix + step) % scopes.len()]
     }
 }
 
 impl ModalView for Finder {}
 
-/// Each mode is its own embedded picker of the same size, so switching keeps
-/// the layout and carries the query over.
+/// All, Files and Commands share one picker, whose delegate lists files then
+/// commands; Symbols is its own embedded picker of the same size.
 struct Finder {
     picker: Entity<Picker<FileFinderDelegate>>,
     symbols: Option<Entity<Picker<SymbolsDelegate>>>,
-    tabs: Option<Entity<Picker<TabsDelegate>>>,
-    mode: Mode,
+    scope: Scope,
+    scopes: &'static [Scope],
     width: Rems,
-    /// The active mode's picker.
+    /// The active scope's picker.
     picker_focus_handle: FocusHandle,
 }
 
@@ -163,19 +167,41 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
 impl Finder {
     fn register(workspace_actions: &mut WorkspaceActions) {
         workspace_actions.register_action(|workspace, _: &workspace::ToggleFinder, window, cx| {
-            if !workspace.mode().has_finder() {
-                return;
-            }
-            if workspace.active_modal::<Self>(cx).is_some() {
-                workspace.hide_modal(window, cx);
-                return;
-            }
-            let seed_query = Self::seed_query(workspace, window, cx);
-            Self::open(workspace, seed_query, window, cx).detach();
+            Self::toggle(workspace, window, cx);
         });
     }
 
-    fn open(workspace: &Workspace, seed_query: Option<String>, window: &Window, cx: &Context<Workspace>) -> Task<()> {
+    fn toggle(workspace: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+        if workspace.active_modal::<Self>(cx).is_some() {
+            workspace.hide_modal(window, cx);
+            return;
+        }
+        if workspace.has_active_modal(window, cx) && !workspace.hide_modal(window, cx) {
+            return;
+        }
+
+        let (scope, scopes) = if workspace.mode().has_finder() {
+            (Scope::All, Scope::EDITOR)
+        } else {
+            (Scope::Commands, Scope::COMMANDS_ONLY)
+        };
+        let seed_query = if scope == Scope::All { Self::seed_query(workspace, window, cx) } else { None };
+        // Captured before the modal takes focus: commands act on what is focused now.
+        let previous_focus_handle = window.focused(cx).unwrap_or_else(|| workspace.focus_handle(cx));
+        let actions = window.available_actions(cx);
+        Self::open(workspace, scope, scopes, seed_query, previous_focus_handle, actions, window, cx).detach();
+    }
+
+    fn open(
+        workspace: &Workspace,
+        scope: Scope,
+        scopes: &'static [Scope],
+        seed_query: Option<String>,
+        previous_focus_handle: FocusHandle,
+        actions: Vec<Box<dyn Action>>,
+        window: &Window,
+        cx: &Context<Workspace>,
+    ) -> Task<()> {
         let project = workspace.project().read(cx);
 
         let currently_opened_path = workspace.active_item(cx).and_then(|item| {
@@ -206,13 +232,16 @@ impl Finder {
                             cx.entity().downgrade(),
                             weak_workspace,
                             project,
+                            scope,
+                            Commands::new(actions, cx),
+                            previous_focus_handle,
                             currently_opened_path,
                             history_items.collect(),
                             window,
                             cx,
                         );
 
-                        Finder::new(delegate, seed_query, window, cx)
+                        Finder::new(delegate, scopes, seed_query, window, cx)
                     });
                 })
                 .ok();
@@ -236,10 +265,12 @@ impl Finder {
 
     fn new(
         delegate: FileFinderDelegate,
+        scopes: &'static [Scope],
         seed_query: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let scope = delegate.scope;
         let width = Rems::from_pixels(Self::modal_max_width(window), window);
         let picker = Self::new_picker(delegate, width, window, cx);
         let picker_focus_handle = picker.focus_handle(cx);
@@ -251,19 +282,20 @@ impl Finder {
             }
             picker.delegate.refresh_history(window, cx);
         });
-        Self { picker, symbols: None, tabs: None, mode: Mode::Files, width, picker_focus_handle }
+        Self { picker, symbols: None, scope, scopes, width, picker_focus_handle }
     }
 
     /// Embedded, so the finder draws the chrome and closes when the picker is
-    /// dismissed or loses focus to anything but another mode.
+    /// dismissed or loses focus to anything but another scope.
     fn new_picker<D: PickerDelegate>(
         delegate: D,
         width: Rems,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Picker<D>> {
-        let picker =
-            cx.new(|cx| Picker::uniform_list(delegate, window, cx).initial_width(width).fixed_height().embedded());
+        let picker = cx.new(|cx| {
+            Picker::uniform_list(delegate, window, cx).initial_width(width).fixed_height(RESULTS_HEIGHT).embedded()
+        });
         cx.subscribe(&picker, |_, _, _: &DismissEvent, cx| cx.emit(DismissEvent)).detach();
         cx.on_focus_out(&picker.focus_handle(cx), window, |this, _, window, cx| {
             if window.is_window_active() && !this.picker_focus_handle.is_focused(window) {
@@ -275,61 +307,49 @@ impl Finder {
     }
 
     fn query(&self, cx: &App) -> String {
-        match self.mode {
-            Mode::Files => self.picker.read(cx).query(cx),
-            Mode::Symbols => self.symbols.as_ref().map_or_default(|picker| picker.read(cx).query(cx)),
-            Mode::Tabs => self.tabs.as_ref().map_or_default(|picker| picker.read(cx).query(cx)),
+        match self.scope {
+            Scope::All | Scope::Files | Scope::Commands => self.picker.read(cx).query(cx),
+            Scope::Symbols => self.symbols.as_ref().map_or_default(|picker| picker.read(cx).query(cx)),
         }
     }
 
-    /// Switches what is searched, keeping the query. Symbols and tabs are
-    /// only built once they are first shown.
-    fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        if mode == self.mode {
+    /// Switches what is searched, keeping the query. Symbols are only built
+    /// once they are first shown.
+    fn set_scope(&mut self, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        if scope == self.scope || !self.scopes.contains(&scope) {
             return;
         }
         let query = self.query(cx);
-        let width = self.width;
-        self.picker_focus_handle = match mode {
-            Mode::Files => activate_picker(&self.picker, &query, window, cx),
-            Mode::Symbols => {
-                let picker = if let Some(picker) = &self.symbols {
-                    picker.clone()
-                } else {
-                    let delegate = self.picker.read_with(cx, |picker, _| {
-                        SymbolsDelegate::new(picker.delegate.workspace.clone(), picker.delegate.project.clone())
-                    });
-                    self.symbols.insert(Self::new_picker(delegate, width, window, cx)).clone()
-                };
-                activate_picker(&picker, &query, window, cx)
-            }
-            Mode::Tabs => {
-                let picker = if let Some(picker) = &self.tabs {
-                    picker.clone()
-                } else {
-                    let delegate = self.picker.read_with(cx, |picker, _| {
-                        TabsDelegate::new(picker.delegate.workspace.clone(), picker.delegate.project.clone())
-                    });
-                    let picker = Self::new_picker(delegate, width, window, cx);
-                    picker.update(cx, |picker, cx| picker.delegate.subscribe_to_updates(window, cx));
-                    self.tabs.insert(picker).clone()
-                };
-                activate_picker(&picker, &query, window, cx)
-            }
+        self.picker_focus_handle = if scope == Scope::Symbols {
+            let picker = if let Some(picker) = &self.symbols {
+                picker.clone()
+            } else {
+                let delegate = self.picker.read_with(cx, |picker, _| {
+                    SymbolsDelegate::new(picker.delegate.workspace.clone(), picker.delegate.project.clone())
+                });
+                self.symbols.insert(Self::new_picker(delegate, self.width, window, cx)).clone()
+            };
+            activate_picker(&picker, &query, window, cx)
+        } else {
+            self.picker.update(cx, |picker, cx| {
+                picker.delegate.set_scope(scope);
+                picker.refresh_placeholder(window, cx);
+                // A changed query refreshes on its own when `activate_picker` sets it.
+                if picker.query(cx) == query {
+                    picker.refresh(window, cx);
+                }
+            });
+            activate_picker(&self.picker, &query, window, cx)
         };
-        self.mode = mode;
+        self.scope = scope;
         cx.notify();
     }
 
-    fn handle_close_selected_tab(&mut self, _: &CloseSelectedTab, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::Tabs
-            && let Some(tabs) = &self.tabs
-        {
-            tabs.update(cx, |picker, cx| picker.delegate.close_selected(window, cx));
-        }
+    fn cycle_scope(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_scope(self.scope.cycle(self.scopes, forward), window, cx);
     }
 
-    fn render_mode_bar(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn render_scope_bar(&self, cx: &Context<Self>) -> impl IntoElement {
         h_flex()
             .w_full()
             .px_2()
@@ -337,19 +357,20 @@ impl Finder {
             .gap_1()
             .border_t_1()
             .border_color(theme::theme().colors().border_variant)
-            .children(Mode::ALL.map(|mode| {
-                let active = mode == self.mode;
-                Button::new(mode.label(), mode.label())
+            .children(self.scopes.iter().map(|&scope| {
+                let active = scope == self.scope;
+                Button::new(scope.label(), scope.label())
                     .label_size(LabelSize::Small)
                     .color(if active { Color::Default } else { Color::Muted })
                     .toggle_state(active)
-                    .key_binding(KeyBinding::for_action_in(mode.action().as_ref(), &self.picker_focus_handle, cx))
-                    .on_click(cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| this.set_scope(scope, window, cx)))
             }))
+            .child(div().flex_1())
+            .child(KeyBinding::for_action_in(&NextScope, &self.picker_focus_handle, cx))
     }
 
     fn handle_toggle_ignored(&mut self, _: &ToggleIncludeIgnored, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode != Mode::Files {
+        if matches!(self.scope, Scope::Commands | Scope::Symbols) {
             return;
         }
         self.picker.update(cx, |picker, cx| {
@@ -361,22 +382,13 @@ impl Finder {
         });
     }
 
-    fn open_without_dismiss(&mut self, _: &OpenWithoutDismiss, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode != Mode::Files {
-            return;
-        }
-        self.picker.update(cx, |picker, cx| {
-            picker.delegate.confirm_without_dismiss(window, cx);
-        });
-    }
-
     fn modal_max_width(window: &Window) -> Pixels {
         let small_width = picker::DEFAULT_MODAL_WIDTH.to_pixels(window.rem_size());
         (window.viewport_size().width - px(768.)).max(small_width)
     }
 }
 
-/// Focuses a mode's picker and gives it the query of the mode being left.
+/// Focuses a scope's picker and gives it the query of the scope being left.
 fn activate_picker<D: PickerDelegate>(
     picker: &Entity<Picker<D>>,
     query: &str,
@@ -412,11 +424,8 @@ impl Focusable for Finder {
 static FINDER_ACTIONS: std::sync::LazyLock<gpui::ActionTable<Finder>> = std::sync::LazyLock::new(|| {
     let mut t = gpui::ActionTable::<Finder>::default();
     t.add(Finder::handle_toggle_ignored);
-    t.add(Finder::open_without_dismiss);
-    t.add(Finder::handle_close_selected_tab);
-    t.add(|this, _: &ShowFiles, window, cx| this.set_mode(Mode::Files, window, cx));
-    t.add(|this, _: &ShowSymbols, window, cx| this.set_mode(Mode::Symbols, window, cx));
-    t.add(|this, _: &ShowTabs, window, cx| this.set_mode(Mode::Tabs, window, cx));
+    t.add(|this, _: &NextScope, window, cx| this.cycle_scope(true, window, cx));
+    t.add(|this, _: &PreviousScope, window, cx| this.cycle_scope(false, window, cx));
     t
 });
 
@@ -428,12 +437,11 @@ impl Render for Finder {
             .key_context(key_context)
             .elevation_3()
             .action_table(&cx.entity(), &FINDER_ACTIONS)
-            .map(|this| match self.mode {
-                Mode::Files => this.child(self.picker.clone()),
-                Mode::Symbols => this.children(self.symbols.clone()),
-                Mode::Tabs => this.children(self.tabs.clone()),
+            .map(|this| match self.scope {
+                Scope::All | Scope::Files | Scope::Commands => this.child(self.picker.clone()),
+                Scope::Symbols => this.children(self.symbols.clone()),
             })
-            .child(self.render_mode_bar(cx))
+            .when(self.scopes.len() > 1, |this| this.child(self.render_scope_bar(cx)))
     }
 }
 
@@ -441,6 +449,10 @@ struct FileFinderDelegate {
     finder: WeakEntity<Finder>,
     workspace: WeakEntity<Workspace>,
     project: Entity<Project>,
+    scope: Scope,
+    commands: Commands,
+    /// Commands run against what was focused before the finder opened.
+    previous_focus_handle: FocusHandle,
 
     search_count: usize,
     latest_search_id: usize,
@@ -448,8 +460,10 @@ struct FileFinderDelegate {
     latest_search_query: Option<FileSearchQuery>,
     currently_opened_path: Option<FoundPath>,
     matches: Matches,
-    selected_matches: Vec<SelectedMatch>,
     selected_index: usize,
+    /// The user moved the selection since the query last changed, so results
+    /// arriving later must not move it off a command.
+    selection_moved: bool,
     cancel_flag: Arc<AtomicBool>,
     search_in_flight: Arc<AtomicBool>,
     history_items: Vec<FoundPath>,
@@ -534,46 +548,7 @@ impl Match {
     }
 }
 
-/// Wrapper with Eq comparing the worktree-qualified path of file matches.
-#[derive(Clone)]
-struct SelectedMatch(Match);
-
-impl SelectedMatch {
-    fn new(m: Match) -> Option<Self> {
-        match m {
-            Match::History { .. } | Match::Search(_) | Match::Absolute(_) => Some(Self(m)),
-            Match::CreateNew(_) => None,
-        }
-    }
-}
-
-impl PartialEq for SelectedMatch {
-    fn eq(&self, other: &Self) -> bool {
-        *self == other.0
-    }
-}
-
-impl Eq for SelectedMatch {}
-
-impl PartialEq<Match> for SelectedMatch {
-    fn eq(&self, other: &Match) -> bool {
-        match (&self.0, other) {
-            (Match::Absolute(a), Match::Absolute(b)) => a == b,
-            (Match::History { path: a, .. }, Match::History { path: b, .. }) => a.project == b.project,
-            (Match::Search(a), Match::Search(b)) => a.0.worktree_id == b.0.worktree_id && a.0.path == b.0.path,
-            (Match::History { path: h, .. }, Match::Search(s)) | (Match::Search(s), Match::History { path: h, .. }) => {
-                h.project.worktree_id.to_usize() == s.0.worktree_id && h.project.path == s.0.path
-            }
-            _ => false,
-        }
-    }
-}
-
 impl Matches {
-    const fn len(&self) -> usize {
-        self.matches.len()
-    }
-
     fn get(&self, index: usize) -> Option<&Match> {
         self.matches.get(index)
     }
@@ -929,6 +904,9 @@ impl FileFinderDelegate {
         finder: WeakEntity<Finder>,
         workspace: WeakEntity<Workspace>,
         project: Entity<Project>,
+        scope: Scope,
+        commands: Commands,
+        previous_focus_handle: FocusHandle,
         currently_opened_path: Option<FoundPath>,
         history_items: Vec<FoundPath>,
         window: &Window,
@@ -939,6 +917,9 @@ impl FileFinderDelegate {
             finder,
             workspace,
             project,
+            scope,
+            commands,
+            previous_focus_handle,
 
             search_count: 0,
             latest_search_id: 0,
@@ -946,8 +927,8 @@ impl FileFinderDelegate {
             latest_search_query: None,
             currently_opened_path,
             matches: Matches::default(),
-            selected_matches: Vec::new(),
             selected_index: 0,
+            selection_moved: false,
             cancel_flag: Arc::new(AtomicBool::new(false)),
             search_in_flight: Arc::new(AtomicBool::new(false)),
             history_items,
@@ -983,18 +964,8 @@ impl FileFinderDelegate {
             .history_items
             .iter()
             .chain(self.currently_opened_path.iter())
-            .cloned()
-            .chain(self.selected_matches.iter().filter_map(|entry| match &entry.0 {
-                Match::History { path, .. } => Some(path.clone()),
-                Match::Search(path_match) => {
-                    let path = project_path_for_search_match(&self.project, &path_match.0, cx);
-                    let absolute = project.absolute_path(&path, cx)?;
-                    Some(FoundPath::new(path, absolute))
-                }
-                Match::Absolute(_) | Match::CreateNew(_) => None,
-            }))
             .filter(|path| project.entry_for_path(&path.project, cx).is_none_or(|entry| !entry.is_file()))
-            .map(|path| (path.project.clone(), path))
+            .map(|path| (path.project.clone(), path.clone()))
             .collect::<FxHashMap<_, _>>();
         if paths.is_empty() {
             self.history_refresh = Task::ready(());
@@ -1035,8 +1006,8 @@ impl FileFinderDelegate {
             Match::Search(path_match) => retain_path(&project_path_for_search_match(project, &path_match.0, cx)),
             Match::Absolute(_) | Match::CreateNew(_) => true,
         };
-        self.selected_matches.retain(|entry| retain_match(&entry.0));
 
+        let command_offset = self.selected_index.checked_sub(self.file_count());
         let mut index = 0;
         let mut selected_index = self.selected_index;
         self.matches.matches.retain(|entry| {
@@ -1047,28 +1018,47 @@ impl FileFinderDelegate {
             index += 1;
             retain
         });
-        self.selected_index = selected_index.min(self.matches.len().saturating_sub(1));
+        self.selected_index = command_offset.map_or(selected_index, |offset| self.file_count() + offset);
+        self.clamp_selected_index();
     }
 
-    fn prepend_selected_matches(&mut self, cx: &App) {
-        if self.selected_matches.is_empty() {
-            return;
+    /// Files listed in the current scope; they come before the commands.
+    fn file_count(&self) -> usize {
+        visible_file_count(self.scope, &self.matches.matches)
+    }
+
+    fn command_count(&self) -> usize {
+        match self.scope {
+            Scope::All => self.commands.count_in_all(),
+            Scope::Commands => self.commands.matches.len(),
+            Scope::Files | Scope::Symbols => 0,
         }
-        self.matches.matches.retain(|entry| {
-            !self.selected_matches.iter().any(|selected| {
-                selected == entry
-                    || match (&selected.0, entry) {
-                        // The same file can also be listed from history.
-                        (Match::Absolute(path), other) | (other, Match::Absolute(path)) => {
-                            other.abs_path(&self.project, cx).as_ref() == Some(path)
-                        }
-                        _ => false,
-                    }
-            })
-        });
-        let mut new: Vec<Match> = self.selected_matches.iter().map(|selected| selected.0.clone()).collect();
-        new.append(&mut self.matches.matches);
-        self.matches.matches = new;
+    }
+
+    fn clamp_selected_index(&mut self) {
+        self.selected_index = self.selected_index.min(self.match_count().saturating_sub(1));
+    }
+
+    /// Entering or leaving Commands lists different rows, so the selection starts over.
+    fn set_scope(&mut self, scope: Scope) {
+        if scope == Scope::Commands || self.scope == Scope::Commands {
+            self.selected_index = 0;
+        }
+        self.scope = scope;
+        self.clamp_selected_index();
+    }
+
+    fn run_command(&self, ix: usize, window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        let Some((command, _)) = self.commands.get(ix) else {
+            return;
+        };
+        let action = command.action.boxed_clone();
+        record_recent_command(action.name(), cx);
+        // Running a command leaves nothing to reopen, and the command may itself reopen a picker.
+        workspace::deregister_reopenable_picker(&self.focus_handle, cx);
+        window.focus(&self.previous_focus_handle, cx);
+        self.finder.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
+        window.dispatch_action(action, cx);
     }
 
     fn spawn_search(&mut self, query: FileSearchQuery, window: &Window, cx: &Context<Picker<Self>>) -> Task<()> {
@@ -1134,7 +1124,8 @@ impl FileFinderDelegate {
             // preserved selection and let `calculate_selected_index` decide.
             let position_changed =
                 self.latest_search_query.as_ref().and_then(|q| q.path_position.row) != query.path_position.row;
-            let selected_match = if path_query_changed || position_changed {
+            let command_offset = self.selected_index.checked_sub(self.file_count());
+            let selected_match = if path_query_changed || position_changed || command_offset.is_some() {
                 None
             } else {
                 self.matches.get(self.selected_index).cloned()
@@ -1193,17 +1184,19 @@ impl FileFinderDelegate {
                 }
             }
 
-            self.prepend_selected_matches(cx);
-
-            self.selected_index = if self.selected_matches.is_empty() {
-                let query_has_position = query.path_position.row.is_some();
-                selected_match.map_or_else(
-                    || self.calculate_selected_index(query_has_position, cx),
-                    |m| self.matches.position(&m, self.currently_opened_path.as_ref()).unwrap_or(0),
-                )
-            } else {
-                0
+            self.selected_index = match command_offset {
+                Some(offset) if keeps_selected_command(path_query_changed, self.selection_moved) => {
+                    self.file_count() + offset
+                }
+                _ => {
+                    let query_has_position = query.path_position.row.is_some();
+                    selected_match.map_or_else(
+                        || self.calculate_selected_index(query_has_position, cx),
+                        |m| self.matches.position(&m, self.currently_opened_path.as_ref()).unwrap_or(0),
+                    )
+                }
             };
+            self.clamp_selected_index();
 
             self.latest_search_query = Some(query);
             self.latest_search_did_cancel = did_cancel;
@@ -1371,7 +1364,6 @@ impl FileFinderDelegate {
                             .matches
                             .retain(|entry| entry.abs_path(&project, cx).as_ref() != Some(&absolute_path));
                         delegate.matches.matches.insert(0, Match::Absolute(absolute_path));
-                        delegate.prepend_selected_matches(cx);
                         delegate.selected_index = 0;
                     }
                 })
@@ -1390,7 +1382,7 @@ impl FileFinderDelegate {
         selected_index_skipping_active(
             first_match.as_ref(),
             self.currently_opened_path.as_ref().map(|path| &path.project),
-            self.matches.len(),
+            self.file_count(),
             query_has_position,
         )
     }
@@ -1401,46 +1393,21 @@ impl FileFinderDelegate {
         key_context
     }
 
-    /// With `dismiss_after_open` false the finder stays open for opening more files.
-    fn open_selected_file(
-        &self,
-        secondary: bool,
-        dismiss_after_open: bool,
-        window: &mut Window,
-        cx: &mut Context<Picker<FileFinderDelegate>>,
-    ) {
-        let Some(m) = self.matches.get(self.selected_index()) else {
+    fn open_selected_file(&self, secondary: bool, window: &mut Window, cx: &mut Context<Picker<FileFinderDelegate>>) {
+        let Some(m) = self.matches.get(self.selected_index) else {
             return;
         };
-        self.open_match(m, secondary, dismiss_after_open, false, window, cx);
-    }
-
-    /// `allow_preview` is forced off for batch opens so every file gets its
-    /// own tab instead of consecutive opens reusing one preview tab.
-    fn open_match(
-        &self,
-        m: &Match,
-        secondary: bool,
-        dismiss_after_open: bool,
-        allow_preview: bool,
-        window: &mut Window,
-        cx: &mut Context<Picker<FileFinderDelegate>>,
-    ) {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
-
-        // Focus the new item only when dismissing — this avoids stealing focus from the modal.
-        // Always activate (make the tab current) so every opened file is visually reflected.
-        let focus_item = dismiss_after_open;
 
         let open_task = workspace.update(cx, |workspace, cx| {
             let split_or_open =
                 |workspace: &mut Workspace, project_path, window: &mut Window, cx: &mut Context<Workspace>| {
                     if secondary {
-                        workspace.split_path_preview(project_path, allow_preview, None, window, cx)
+                        workspace.split_path_preview(project_path, false, None, window, cx)
                     } else {
-                        workspace.open_path_preview(project_path, None, focus_item, allow_preview, true, window, cx)
+                        workspace.open_path_preview(project_path, None, true, false, true, window, cx)
                     }
                 };
 
@@ -1463,7 +1430,7 @@ impl FileFinderDelegate {
                     if secondary {
                         workspace.split_path_preview(project_path.clone(), false, None, window, cx)
                     } else {
-                        workspace.open_path_preview(project_path.clone(), None, focus_item, false, true, window, cx)
+                        workspace.open_path_preview(project_path.clone(), None, true, false, true, window, cx)
                     }
                 }
                 Match::History { path, .. } => {
@@ -1510,26 +1477,37 @@ impl FileFinderDelegate {
             {
                 log::error!("{error:#}");
             }
-            if dismiss_after_open {
-                finder.update(cx, |_, cx| cx.emit(DismissEvent)).ok()?;
-            }
+            finder.update(cx, |_, cx| cx.emit(DismissEvent)).ok()?;
             Some(())
         })
         .detach();
     }
 
-    fn confirm_without_dismiss(&self, window: &mut Window, cx: &mut Context<Picker<FileFinderDelegate>>) {
-        self.open_selected_file(false, false, window, cx);
+    fn render_command(&self, command_ix: usize, ix: usize, selected: bool, cx: &App) -> Option<ListItem> {
+        let (command, string_match) = self.commands.get(command_ix)?;
+        Some(
+            ListItem::new(ix)
+                .spacing(ListItemSpacing::Sparse)
+                .inset(true)
+                .toggle_state(selected)
+                .start_slot(Icon::new(icons::COMMAND).color(Color::Muted))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .justify_between()
+                        .gap_2()
+                        .child(HighlightedLabel::new(command.name.clone(), string_match.positions.clone()).truncate())
+                        .child(h_flex().flex_shrink_0().child(KeyBinding::for_action_in(
+                            command.action.as_ref(),
+                            &self.previous_focus_handle,
+                            cx,
+                        ))),
+                ),
+        )
     }
 
-    fn render_match_impl(
-        &self,
-        ix: usize,
-        selected: bool,
-        checkbox: Option<AnyElement>,
-        window: &Window,
-        cx: &Context<Picker<Self>>,
-    ) -> Option<ListItem> {
+    fn render_file(&self, ix: usize, selected: bool, window: &Window, cx: &Context<Picker<Self>>) -> Option<ListItem> {
         let path_match = self.matches.get(ix)?;
 
         let (file_name_label, full_path_label) = self.labels_for_match(path_match, window, cx);
@@ -1544,18 +1522,7 @@ impl FileFinderDelegate {
             })(),
         };
 
-        let checkbox = checkbox.map(|checkbox| {
-            if matches!(path_match, Match::CreateNew(_)) {
-                div().flex_none().size(Checkbox::container_size()).into_any_element()
-            } else {
-                checkbox
-            }
-        });
-
-        let start_slot: Option<AnyElement> = match (checkbox, start_icon) {
-            (Some(checkbox), icon) => Some(h_flex().gap_1p5().child(checkbox).children(icon).into_any_element()),
-            (None, icon) => icon.map(IntoElement::into_any_element),
-        };
+        let start_slot = start_icon.map(IntoElement::into_any_element);
 
         let end_slot: Option<AnyElement> = match path_match {
             Match::History { .. } => {
@@ -1586,6 +1553,33 @@ impl FileFinderDelegate {
     }
 }
 
+/// A selected command stays selected while the files of the same query refresh, and
+/// across the first files of a new query when the user moved onto it meanwhile.
+const fn keeps_selected_command(path_query_changed: bool, selection_moved: bool) -> bool {
+    !path_query_changed || selection_moved
+}
+
+/// Before a query there is nothing to miss: say what can be typed instead.
+const fn empty_state_text(scope: Scope, has_query: bool) -> &'static str {
+    match scope {
+        _ if has_query => "No matches",
+        Scope::Files => "Type to search files",
+        Scope::All | Scope::Commands | Scope::Symbols => "Type to search files and commands",
+    }
+}
+
+/// All lists only the best files, and never the create-file row, which a
+/// command query would otherwise put above the commands.
+fn visible_file_count(scope: Scope, matches: &[Match]) -> usize {
+    match scope {
+        Scope::Files => matches.len(),
+        Scope::All => {
+            matches.iter().take(MAX_FILES_IN_ALL).take_while(|entry| !matches!(entry, Match::CreateNew(_))).count()
+        }
+        Scope::Commands | Scope::Symbols => 0,
+    }
+}
+
 fn full_path_budget(file_name: &str, normal_em: Pixels, small_em: Pixels, max_width: Pixels) -> usize {
     (((max_width / 0.8) - file_name.len() * normal_em) / small_em) as usize
 }
@@ -1594,10 +1588,18 @@ impl PickerDelegate for FileFinderDelegate {
     type ListItem = ListItem;
 
     fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Search project files...".into()
+        match self.scope {
+            Scope::All | Scope::Symbols => "Search files and commands...",
+            Scope::Files => "Search project files...",
+            Scope::Commands => "Execute a command...",
+        }
+        .into()
     }
 
     fn searchbar_trailer(&self, _window: &mut Window, cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {
+        if self.scope == Scope::Commands {
+            return None;
+        }
         let focus_handle = self.focus_handle.clone();
         let including_ignored = self.include_ignored == Some(true);
         // Clicking includes ignored files unless they're already included, in
@@ -1618,27 +1620,66 @@ impl PickerDelegate for FileFinderDelegate {
         )
     }
 
+    fn no_matches_text(&self, _window: &mut Window, _cx: &mut App) -> Option<SharedString> {
+        Some(empty_state_text(self.scope, self.commands.has_query()).into())
+    }
+
+    /// A command the user moved onto is already final (commands match synchronously),
+    /// so `enter` runs it without waiting for the pending file search.
+    fn finalize_update_matches(
+        &mut self,
+        _query: String,
+        _duration: Duration,
+        _window: &mut Window,
+        _cx: &mut Context<Picker<Self>>,
+    ) -> bool {
+        self.selection_moved && self.selected_index >= self.file_count()
+    }
+
     fn match_count(&self) -> usize {
-        self.matches.len()
+        self.file_count() + self.command_count()
     }
 
     fn selected_index(&self) -> usize {
         self.selected_index
     }
 
+    fn separators_after_indices(&self) -> Vec<usize> {
+        match self.file_count() {
+            0 => Vec::new(),
+            file_count if self.command_count() > 0 => vec![file_count - 1],
+            _ => Vec::new(),
+        }
+    }
+
     fn set_hovered_index(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Picker<Self>>) {
         self.selected_index = ix;
+        self.selection_moved = true;
         cx.notify();
     }
 
     fn set_selected_index(&mut self, ix: usize, _: &mut Window, cx: &mut Context<Picker<Self>>) {
         self.selected_index = ix;
+        self.selection_moved = true;
         cx.notify();
     }
 
     fn update_matches(&mut self, raw_query: String, window: &mut Window, cx: &mut Context<Picker<Self>>) -> Task<()> {
         let debounce_refresh = mem::take(&mut self.debounce_next_refresh);
         let raw_query = raw_query.trim();
+
+        let query_changed = self.commands.update_matches(raw_query);
+        if query_changed {
+            self.selection_moved = false;
+        }
+        if self.scope == Scope::Commands {
+            if query_changed {
+                self.selected_index = 0;
+            }
+            cx.notify();
+            return Task::ready(());
+        }
+        self.clamp_selected_index();
 
         let raw_query = match &raw_query.get(0..2) {
             Some(".\\" | "./") => &raw_query[2..],
@@ -1684,7 +1725,7 @@ impl PickerDelegate for FileFinderDelegate {
                 self.first_update = false;
                 self.selected_index = 0;
             }
-            self.prepend_selected_matches(cx);
+            self.clamp_selected_index();
             cx.notify();
             self.search_in_flight.store(false, atomic::Ordering::Release);
             Task::ready(())
@@ -1724,50 +1765,9 @@ impl PickerDelegate for FileFinderDelegate {
     }
 
     fn confirm(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<Picker<FileFinderDelegate>>) {
-        self.open_selected_file(secondary, true, window, cx);
-    }
-
-    fn supports_multi_select(&self) -> bool {
-        true
-    }
-
-    fn is_item_selected(&self, ix: usize) -> bool {
-        let Some(m) = self.matches.get(ix) else {
-            return false;
-        };
-        self.selected_matches.iter().any(|selected| selected == m)
-    }
-
-    fn toggle_item_selected(&mut self, ix: usize, _window: &mut Window, cx: &mut Context<Picker<FileFinderDelegate>>) {
-        let Some(m) = self.matches.get(ix).cloned() else {
-            return;
-        };
-        // `new` rejects channels and the `create-new` placeholder.
-        let Some(selected) = SelectedMatch::new(m) else {
-            return;
-        };
-        if let Some(position) = self.selected_matches.iter().position(|existing| *existing == selected) {
-            self.selected_matches.remove(position);
-        } else {
-            self.selected_matches.push(selected);
-        }
-        cx.notify();
-    }
-
-    fn selected_item_count(&self) -> usize {
-        self.selected_matches.len()
-    }
-
-    fn clear_selection(&mut self, _cx: &mut Context<Picker<FileFinderDelegate>>) {
-        self.selected_matches.clear();
-    }
-
-    fn confirm_multi(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<Picker<FileFinderDelegate>>) {
-        let selected = mem::take(&mut self.selected_matches);
-        let count = selected.len();
-        for (i, selected_match) in selected.into_iter().enumerate() {
-            let is_last = i + 1 == count;
-            self.open_match(&selected_match.0, secondary, is_last, false, window, cx);
+        match self.selected_index.checked_sub(self.file_count()) {
+            Some(command_ix) => self.run_command(command_ix, window, cx),
+            None => self.open_selected_file(secondary, window, cx),
         }
     }
 
@@ -1781,18 +1781,10 @@ impl PickerDelegate for FileFinderDelegate {
         window: &mut Window,
         cx: &mut Context<Picker<Self>>,
     ) -> Option<Self::ListItem> {
-        self.render_match_impl(ix, selected, None, window, cx)
-    }
-
-    fn render_match_with_checkbox(
-        &self,
-        ix: usize,
-        selected: bool,
-        checkbox: AnyElement,
-        window: &mut Window,
-        cx: &mut Context<Picker<Self>>,
-    ) -> Option<Self::ListItem> {
-        self.render_match_impl(ix, selected, Some(checkbox), window, cx)
+        match ix.checked_sub(self.file_count()) {
+            Some(command_ix) => self.render_command(command_ix, ix, selected, cx),
+            None => self.render_file(ix, selected, window, cx),
+        }
     }
 }
 
@@ -1901,12 +1893,15 @@ mod tests {
     use fuzzy::PathMatch;
     use path::rel_path::RelPath;
 
+    use super::MAX_FILES_IN_ALL;
     use super::Match;
     use super::Matches;
-    use super::Mode;
     use super::ProjectPanelOrdMatch;
-    use super::SelectedMatch;
+    use super::Scope;
+    use super::empty_state_text;
+    use super::keeps_selected_command;
     use super::labels_for_absolute_path;
+    use super::visible_file_count;
 
     fn search_match(path: &str) -> Match {
         Match::Search(ProjectPanelOrdMatch(PathMatch {
@@ -1941,11 +1936,51 @@ mod tests {
     }
 
     #[test]
-    fn modes_have_distinct_labels_and_actions() {
-        let labels = Mode::ALL.map(Mode::label);
-        assert_eq!(labels, ["Files", "Symbols", "Tabs"]);
-        let actions = Mode::ALL.map(|mode| mode.action().name());
-        assert_eq!(actions, ["finder::ShowFiles", "finder::ShowSymbols", "finder::ShowTabs"]);
+    fn scopes_cycle_and_wrap() {
+        assert_eq!(
+            Scope::EDITOR.iter().map(|scope| scope.label()).collect::<Vec<_>>(),
+            ["All", "Files", "Commands", "Symbols"]
+        );
+        assert_eq!(Scope::All.cycle(Scope::EDITOR, true), Scope::Files);
+        assert_eq!(Scope::Symbols.cycle(Scope::EDITOR, true), Scope::All);
+        assert_eq!(Scope::All.cycle(Scope::EDITOR, false), Scope::Symbols);
+        assert_eq!(Scope::Commands.cycle(Scope::COMMANDS_ONLY, true), Scope::Commands);
+        assert_eq!(Scope::Files.cycle(Scope::COMMANDS_ONLY, true), Scope::Files);
+    }
+
+    #[test]
+    fn all_scope_caps_files_and_hides_create_new() {
+        use language::WorktreeId;
+        use project::ProjectPath;
+
+        let create_new = Match::CreateNew(ProjectPath {
+            worktree_id: WorktreeId::from_usize(0),
+            path: Arc::from(RelPath::from_unix_str("new.rs").unwrap()),
+        });
+        let mut matches = vec![search_match("a.rs"), search_match("b.rs"), create_new];
+        assert_eq!(visible_file_count(Scope::All, &matches), 2);
+        assert_eq!(visible_file_count(Scope::Files, &matches), 3);
+        assert_eq!(visible_file_count(Scope::Commands, &matches), 0);
+
+        matches = (0..MAX_FILES_IN_ALL + 3).map(|ix| search_match(&format!("{ix}.rs"))).collect();
+        assert_eq!(visible_file_count(Scope::All, &matches), MAX_FILES_IN_ALL);
+        assert_eq!(visible_file_count(Scope::Files, &matches), MAX_FILES_IN_ALL + 3);
+    }
+
+    #[test]
+    fn selected_command_survives_late_file_results() {
+        assert!(keeps_selected_command(false, false));
+        assert!(keeps_selected_command(false, true));
+        assert!(keeps_selected_command(true, true));
+        assert!(!keeps_selected_command(true, false));
+    }
+
+    #[test]
+    fn empty_state_says_no_matches_only_for_a_query() {
+        assert_eq!(empty_state_text(Scope::All, false), "Type to search files and commands");
+        assert_eq!(empty_state_text(Scope::Files, false), "Type to search files");
+        assert_eq!(empty_state_text(Scope::All, true), "No matches");
+        assert_eq!(empty_state_text(Scope::Files, true), "No matches");
     }
 
     #[test]
@@ -1962,17 +1997,5 @@ mod tests {
         assert_eq!(Matches::cmp_matches(None, &search, &absolute), Ordering::Less);
         assert_eq!(Matches::cmp_matches(None, &absolute, &absolute), Ordering::Equal);
         assert_eq!(Matches::match_score(&absolute), 1.0);
-    }
-
-    #[test]
-    fn absolute_match_is_selectable_and_compared_by_path() {
-        let selected = SelectedMatch::new(Match::Absolute(PathBuf::from("/tmp/a.txt"))).unwrap();
-        assert!(selected == Match::Absolute(PathBuf::from("/tmp/a.txt")));
-        assert!(selected != Match::Absolute(PathBuf::from("/tmp/b.txt")));
-        assert!(selected != search_match("tmp/a.txt"));
-
-        let absolute = Match::Absolute(PathBuf::from("/tmp/a.txt"));
-        assert!(absolute.relative_path().is_none());
-        assert!(absolute.panel_match().is_none());
     }
 }

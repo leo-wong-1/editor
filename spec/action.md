@@ -80,7 +80,7 @@ the workspace rebuilt all of its handlers on every frame.
   the same `fn` share one evaluation; a table holds at most 64 distinct
   conditions. Use a named `fn` or one bound closure for entries that share a
   condition.
-- Availability queries (command palette, macOS menu validation,
+- Availability queries (the finder's commands, macOS menu validation,
   `edctl actions --available`, `Window::is_action_available`) can be made
   anywhere, including inside an update.
 - Availability is as of the view's last paint. Key dispatch redraws a dirty
@@ -155,7 +155,7 @@ Actions that work wherever focus is in a window.
 - Each action also registers its name, always `namespace::TypeName`: there is
   no name override. A name builds the action's argument-free
   form: the unit struct, or `Default` for an action with fields. That is what
-  availability queries, the command palette and `edctl action` produce.
+  availability queries, the finder's commands and `edctl action` produce.
 - `actions!` declares unit struct actions; `action!(namespace, Type)` makes a
   type with fields an action. Both are `macro_rules!` in gpui, there is no
   derive.

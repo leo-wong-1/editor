@@ -72,7 +72,7 @@ pub struct TabContentParams {
     pub selected: bool,
     pub preview: bool,
     /// Tab content should be deemphasized when active pane does not have focus.
-    pub deemphasized: bool,
+    pub(crate) deemphasized: bool,
     /// Maximum character length for the title. None = use the item's own default (typically MAX_TAB_TITLE_LEN).
     pub max_title_len: Option<usize>,
     pub truncate_title_middle: bool,

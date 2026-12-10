@@ -154,10 +154,8 @@ pub use pane::SwapItemRight;
 pub use pane::TOP_ROW_BUTTON_SIZE;
 pub(crate) use pane::TagNavigationMode;
 pub use pane::move_item;
-pub use pane::render_item_indicator;
 pub use pane::render_tab_bar_pane_buttons;
 pub(crate) use pane::set_editor_tab_bar_buttons;
-pub use pane::tab_details;
 pub use pane::top_row_icon_button;
 pub(crate) use pane_group::Member;
 pub(crate) use pane_group::PaneAxis;
@@ -638,8 +636,8 @@ impl WorkspaceMode {
         matches!(self, WorkspaceMode::Editor)
     }
 
-    /// Whether the finder opens here. It finds files, symbols and tabs of
-    /// Editor mode, so the other modes ignore it and keep their focus.
+    /// Whether the finder searches files and symbols here; they belong to
+    /// Editor mode, so in the other modes it only lists commands.
     pub const fn has_finder(self) -> bool {
         matches!(self, WorkspaceMode::Editor)
     }
@@ -2301,7 +2299,7 @@ impl Workspace {
     }
 
     fn reopen_last_picker(&mut self, _: &ReopenLastPicker, window: &mut Window, cx: &mut Context<Self>) {
-        // A triggering modal (e.g. command palette) dismisses asynchronously, so defer, or the
+        // A triggering modal (e.g. the finder) dismisses asynchronously, so defer, or the
         // reveal is a no-op while it is still active.
         cx.defer_in(window, |workspace, window, cx| {
             workspace.modal_layer.update(cx, |modal_layer, cx| {

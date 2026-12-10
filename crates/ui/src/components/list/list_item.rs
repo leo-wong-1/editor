@@ -44,7 +44,6 @@ enum EndSlotVisibility {
     #[default]
     Always,
     OnHover,
-    SwapOnHover(AnyElement),
 }
 
 #[derive(IntoElement)]
@@ -178,12 +177,7 @@ impl ListItem {
         self
     }
 
-    pub fn end_slot_on_hover<E: IntoElement>(mut self, end_slot_on_hover: E) -> Self {
-        self.end_slot_visibility = EndSlotVisibility::SwapOnHover(end_slot_on_hover.into_any_element());
-        self
-    }
-
-    pub fn show_end_slot_on_hover(mut self) -> Self {
+    pub const fn show_end_slot_on_hover(mut self) -> Self {
         self.end_slot_visibility = EndSlotVisibility::OnHover;
         self
     }
@@ -317,23 +311,6 @@ impl RenderOnce for ListItem {
                         }
                         EndSlotVisibility::OnHover if let Some(end_slot) = self.end_slot => this.child(
                             h_flex().flex_shrink_1().overflow_hidden().visible_on_hover("list_item").child(end_slot),
-                        ),
-                        EndSlotVisibility::SwapOnHover(hover_slot) => this.child(
-                            h_flex()
-                                .relative()
-                                .flex_shrink_1()
-                                .child(h_flex().visible_on_hover("list_item").child(hover_slot))
-                                .when_some(self.end_slot, |this, end_slot| {
-                                    this.child(
-                                        h_flex()
-                                            .absolute()
-                                            .inset_0()
-                                            .justify_end()
-                                            .overflow_hidden()
-                                            .group_hover("list_item", Styled::invisible)
-                                            .child(end_slot),
-                                    )
-                                }),
                         ),
                         EndSlotVisibility::Always | EndSlotVisibility::OnHover => this,
                     }),

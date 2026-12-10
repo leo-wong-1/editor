@@ -72,7 +72,7 @@ impl TerminalModeDelegate for TerminalModeTerminals {
         cx.spawn_in(window, async move |workspace, cx| {
             let terminal = create_terminal.await;
             workspace.update_in(cx, |workspace, window, cx| {
-                // Don't steal focus from an open modal (e.g. the command palette).
+                // Don't steal focus from an open modal (e.g. the finder).
                 let focus = focus && !workspace.has_active_modal(window, cx);
                 let item: Box<dyn ItemHandle> =
                     match &terminal {

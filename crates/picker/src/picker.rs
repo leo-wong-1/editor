@@ -138,7 +138,6 @@ pub struct Picker<D: PickerDelegate> {
     container_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Bounds tracking for items (for aside positioning) - maps item index to bounds.
     item_bounds: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
-    reopenable: bool,
     /// Shared by every picker with this delegate type.
     pub(crate) actions: &'static gpui::ActionTable<Self>,
 }
@@ -403,12 +402,9 @@ impl<D: PickerDelegate> Picker<D> {
             container_bounds: Rc::new(Cell::new(None)),
             actions: Self::actions(),
             item_bounds: Rc::new(RefCell::new(HashMap::default())),
-            reopenable: true,
         };
-        if this.reopenable {
-            let focus_handle = this.focus_handle(cx);
-            workspace::register_reopenable_picker(&focus_handle, cx);
-        }
+        let focus_handle = this.focus_handle(cx);
+        workspace::register_reopenable_picker(&focus_handle, cx);
         this.update_matches(String::new(), window, cx);
         // give the delegate 4ms to render the first set of suggestions.
         this.delegate.finalize_update_matches(String::new(), Duration::from_millis(4), window, cx);
@@ -429,31 +425,15 @@ impl<D: PickerDelegate> Picker<D> {
         self
     }
 
-    /// Keeps the results area at its max height instead of shrinking to fit,
-    /// so the picker's size doesn't change with the number of matches.
-    pub const fn fixed_height(mut self) -> Self {
-        self.shape.fixed_height = true;
+    /// Keeps the results area at `height` instead of shrinking to fit, so the
+    /// picker's size doesn't change with the number of matches.
+    pub const fn fixed_height(mut self, height: Rems) -> Self {
+        self.shape.set_fixed_height(height);
         self
     }
 
     pub const fn show_scrollbar(mut self, show_scrollbar: bool) -> Self {
         self.show_scrollbar = show_scrollbar;
-        self
-    }
-
-    /// Whether `workspace::ReopenLastPicker` can reveal it again after dismissal.
-    /// Takes effect only while constructing the picker, before it's opened.
-    pub fn reopenable(mut self, reopenable: bool, cx: &mut App) -> Self {
-        if reopenable == self.reopenable {
-            return self;
-        }
-        self.reopenable = reopenable;
-        let focus_handle = self.focus_handle(cx);
-        if reopenable {
-            workspace::register_reopenable_picker(&focus_handle, cx);
-        } else {
-            workspace::deregister_reopenable_picker(&focus_handle, cx);
-        }
         self
     }
 

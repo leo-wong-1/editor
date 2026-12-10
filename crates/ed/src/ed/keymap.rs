@@ -369,7 +369,6 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-shift-h", workspace::pane::DeploySearch { replace_enabled: true, ..Default::default() });
     k.bind("cmd-shift-t", workspace::pane::ReopenClosedItem);
     k.bind("cmd-p", workspace::ToggleFinder);
-    k.bind("cmd-shift-p", actions::command_palette::Toggle);
     k.bind("cmd-shift-m", diagnostics::Deploy);
     k.bind("cmd-w", workspace::pane::CloseActiveItem { close_pinned: false, ..Default::default() });
     k.bind("ctrl-alt-w", workspace::CloseActiveDock);
@@ -546,10 +545,6 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
 
     k.group(Some("Finder || (Finder > Picker > Editor)"));
     k.bind("cmd-shift-i", actions::search::ToggleIncludeIgnored);
-    k.bind("cmd-1", finder::ShowFiles);
-    k.bind("cmd-2", finder::ShowSymbols);
-    k.bind("cmd-3", finder::ShowTabs);
-    k.bind("ctrl-backspace", finder::CloseSelectedTab);
 
     k.group(Some("RecentProjects || (RecentProjects > Picker > Editor)"));
     k.bind("cmd-shift-a", workspace::AddFolderToProject);
@@ -674,7 +669,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-shift-s", picker::ToggleMultiSelect);
 
     k.group(Some("Finder || (Finder > Picker > Editor) || (Finder > Picker > menu)"));
-    k.bind("tab", picker::MultiSelectNext);
+    k.bind("tab", finder::NextScope);
+    k.bind("shift-tab", finder::PreviousScope);
 
     k.group(Some("TextFinder || (TextFinder > Picker > Editor) || (TextFinder > Picker > menu)"));
     k.bind("alt-cmd-f", text_finder::ToProjectSearch);
