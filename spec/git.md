@@ -180,8 +180,13 @@ is no tree for an arbitrary set of commits without replaying them.
 - The graph highlights the commits the diff sums up (`older^..newer`), not the
   rows between the ends: rows of another branch stay unhighlighted, and merged
   side branches are included. Until the range has loaded only the ends show.
-- The sidebar shows the commit count and `older..newer` in place of the commit
-  header, and the list of commits in place of the message; clicking one goes
+- The sidebar shows, in place of the commit header, the commit count and both
+  ends ("to" the newer, "from" the older) with their short SHA and ref chips,
+  in either mode, so the lines being diffed are visible. An end no ref points
+  at shows a muted chip of its closest branch instead (`gpui/main~3`, from
+  `git name-rev` over local and remote branches): a commit has no branch of
+  its own, so exact refs stay the primary label. Then the list of
+  commits in place of the message; clicking one goes
   to that commit (in the graph: selects it; in a range diff: opens its diff).
 - `enter` or a double click opens the range diff tab, titled `older..newer`,
   reused per repository + both ends. File diff tabs are per range too, named

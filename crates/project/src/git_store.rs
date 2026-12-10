@@ -1944,6 +1944,15 @@ impl Repository {
         })
     }
 
+    /// The branch `commit` is closest to: see `GitRepository::nearest_branch`.
+    pub fn nearest_branch(&self, commit: String, cx: &App) -> Task<Result<Option<String>, Exception>> {
+        let repository_state = self.state.clone();
+        cx.background_spawn(async move {
+            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            backend.nearest_branch(commit).await
+        })
+    }
+
     /// The changes from before `older` up to `newer`: see `GitRepository::load_commit_range`.
     pub fn load_commit_range(
         &self,

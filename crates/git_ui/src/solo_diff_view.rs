@@ -388,11 +388,11 @@ impl SoloDiffView {
         let Some(commit) = &self.commit else {
             return;
         };
-        if let Some(older) = commit.older() {
+        if let Some(range) = commit.range.clone() {
             // lint: expect(module_cycle) a commit diff opens its file diffs, which lead back to it
             crate::commit_view::CommitView::open_range(
                 commit.sha.to_string(),
-                CommitRange::unloaded(older),
+                range,
                 self.repository.downgrade(),
                 self.workspace.clone(),
                 Some((self.repo_path.clone(), false)),

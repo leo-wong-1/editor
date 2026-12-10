@@ -550,6 +550,26 @@ const fn commit_range_diff_args<'a>(base: &'a str, newer: &'a str) -> [&'a str; 
     ["diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", base, newer]
 }
 
+/// Names `commit` after a local or remote branch, never a tag or a remote's `HEAD` alias.
+const fn nearest_branch_args(commit: &str) -> [&str; 7] {
+    [
+        "name-rev",
+        "--name-only",
+        "--no-undefined",
+        "--refs=refs/heads/*",
+        "--refs=refs/remotes/*",
+        "--exclude=refs/remotes/*/HEAD",
+        commit,
+    ]
+}
+
+/// `gpui/main~3` from name-rev's `remotes/gpui/main~3`; `None` for no name.
+fn parse_name_rev(output: &str) -> Option<String> {
+    let name = output.trim();
+    let name = name.strip_prefix("remotes/").unwrap_or(name);
+    (!name.is_empty() && name != "undefined").then(|| name.to_owned())
+}
+
 /// The commits `git rev-list` printed, in its order; lines that are no SHA are skipped.
 fn parse_rev_list(output: &str) -> Vec<Oid> {
     output.lines().filter_map(|line| line.trim().parse().ok()).collect()
@@ -774,6 +794,9 @@ pub trait GitRepository: Send + Sync {
         ignore_shallow_boundary: bool,
         cx: AsyncApp,
     ) -> BoxFuture<'_, Result<CommitDiff, Exception>>;
+
+    /// The branch `commit` is closest to, as `branch~N` (`git name-rev`); `None` when on no branch.
+    fn nearest_branch(&self, commit: String) -> BoxFuture<'_, Result<Option<String>, Exception>>;
 
     /// The changes from before `older` up to `newer`, or between the two when
     /// `older` is not an ancestor of `newer`.
@@ -1114,6 +1137,22 @@ impl GitRepository for RealGitRepository {
             Ok(CommitDiff { files, is_shallow_boundary: false })
         })
         .boxed()
+    }
+
+    fn nearest_branch(&self, commit: String) -> BoxFuture<'_, Result<Option<String>, Exception>> {
+        let git = self.git_binary();
+        self.executor
+            .spawn(async move {
+                let output = git
+                    .build_command(&nearest_branch_args(&commit))
+                    .stdin(Stdio::null())
+                    .output()
+                    .await
+                    .map_err(|error| exception!(source = error, "starting git name-rev process"))?;
+                // A commit on no branch is a failure to git, not to the caller.
+                Ok(output.status.success().then(|| parse_name_rev(&String::from_utf8_lossy(&output.stdout))).flatten())
+            })
+            .boxed()
     }
 
     fn load_commit_range(
@@ -2784,6 +2823,23 @@ mod tests {
             super::commit_range_diff_args("base", "head"),
             ["diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", "base", "head"]
         );
+    }
+
+    #[test]
+    fn nearest_branch_args_name_branches_only() {
+        let args = super::nearest_branch_args("abc");
+        assert_eq!(args[0], "name-rev");
+        assert_eq!(args[6], "abc");
+        assert!(args.contains(&"--refs=refs/heads/*") && args.contains(&"--refs=refs/remotes/*"));
+        assert!(args.contains(&"--exclude=refs/remotes/*/HEAD"));
+    }
+
+    #[test]
+    fn parse_name_rev_drops_the_remotes_prefix() {
+        assert_eq!(super::parse_name_rev("remotes/gpui/main~3\n").as_deref(), Some("gpui/main~3"));
+        assert_eq!(super::parse_name_rev("main\n").as_deref(), Some("main"));
+        assert_eq!(super::parse_name_rev("undefined\n"), None);
+        assert_eq!(super::parse_name_rev(""), None);
     }
 
     #[test]

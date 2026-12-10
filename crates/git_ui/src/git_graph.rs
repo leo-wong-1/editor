@@ -153,6 +153,7 @@ use crate::commit_context_menu::open_commit_tag_picker;
 use crate::commit_details_panel::CommitDetailsEvent;
 use crate::commit_details_panel::CommitDetailsPanel;
 use crate::commit_details_panel::CommitRange;
+use crate::commit_details_panel::RangeEndRefs;
 use crate::commit_details_panel::ToggleChangedFilesView;
 use crate::commit_details_panel::format_timestamp;
 use crate::commit_details_panel::is_head_ref;
@@ -2219,19 +2220,29 @@ impl GitGraph {
         let sha = commit.data.sha;
         let ref_names = commit.data.ref_names.clone();
         let accent_colors = theme::theme().accents();
-        let ref_color = accent_colors
-            .0
-            .get(commit.color_idx)
-            .copied()
-            .unwrap_or_else(|| accent_colors.0.first().copied().unwrap_or_default());
+        let lane_color = |commit: &CommitEntry| {
+            let first = accent_colors.0.first().copied().unwrap_or_default();
+            accent_colors.0.get(commit.color_idx).copied().unwrap_or(first)
+        };
+        let ref_color = lane_color(commit);
         let history_path = history_reveal_path(&self.log_source);
-        let range_shas = range_ends(self.range_anchor_idx, Some(idx)).and_then(|(newer, older)| {
-            let commits = &self.graph_data.commits;
-            Some((commits.get(newer)?.data.sha, commits.get(older)?.data.sha))
+        let range = range_ends(self.range_anchor_idx, Some(idx)).and_then(|(newer, older)| {
+            let (newer, older) = (self.graph_data.commits.get(newer)?, self.graph_data.commits.get(older)?);
+            let refs = |commit: &CommitEntry| RangeEndRefs {
+                names: commit.data.ref_names.clone(),
+                color: lane_color(commit),
+                nearest: None,
+            };
+            let range = CommitRange {
+                older_refs: refs(older),
+                newer_refs: refs(newer),
+                ..CommitRange::unloaded(older.data.sha)
+            };
+            Some((newer.data.sha, range))
         });
         self.commit_details.update(cx, |details, cx| {
-            if let Some((newer, older)) = range_shas {
-                details.set_range(&repository, older, newer, cx);
+            if let Some((newer, range)) = range {
+                details.set_range(&repository, newer, range, cx);
             } else {
                 details.set_commit(&repository, sha, ref_names, ref_color, cx);
                 details.load_diff(cx);

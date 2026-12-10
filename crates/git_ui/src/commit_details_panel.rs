@@ -129,10 +129,21 @@ pub(crate) enum CommitDetailsEvent {
     SelectCommit(Oid),
 }
 
+/// The branches and tags at one end of a range, in its graph lane's color.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct RangeEndRefs {
+    pub(crate) names: Vec<SharedString>,
+    pub(crate) color: Hsla,
+    /// For an end no ref points at: the branch it is closest to, as `branch~N`.
+    pub(crate) nearest: Option<SharedString>,
+}
+
 /// The other end of a range selection: the panel's `sha` is the newer commit.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CommitRange {
     pub(crate) older: Oid,
+    pub(crate) older_refs: RangeEndRefs,
+    pub(crate) newer_refs: RangeEndRefs,
     /// The commits the diff sums up, newest first; empty until loaded.
     pub(crate) commits: Arc<[Oid]>,
     /// `older` is not an ancestor: the diff compares the two commits' trees.
@@ -141,7 +152,13 @@ pub(crate) struct CommitRange {
 
 impl CommitRange {
     pub(crate) fn unloaded(older: Oid) -> Self {
-        Self { older, commits: Arc::default(), is_compare: false }
+        Self {
+            older,
+            older_refs: RangeEndRefs::default(),
+            newer_refs: RangeEndRefs::default(),
+            commits: Arc::default(),
+            is_compare: false,
+        }
     }
 
     /// `older..newer`, or `older ↔ newer` when the two are only compared.
@@ -200,6 +217,7 @@ pub(crate) struct CommitDetailsPanel {
     context_menu: Option<(Entity<ContextMenu>, Point<Pixels>, Subscription)>,
     message_task: Option<Task<()>>,
     diff_task: Option<Task<()>>,
+    nearest_branch_task: Option<Task<()>>,
 }
 
 impl EventEmitter<CommitDetailsEvent> for CommitDetailsPanel {}
@@ -232,6 +250,7 @@ impl CommitDetailsPanel {
             context_menu: None,
             message_task: None,
             diff_task: None,
+            nearest_branch_task: None,
         }
     }
 
@@ -297,16 +316,26 @@ impl CommitDetailsPanel {
     pub(crate) fn set_range(
         &mut self,
         repository: &Entity<Repository>,
-        older: Oid,
         newer: Oid,
+        range: CommitRange,
         cx: &mut Context<Self>,
     ) {
         self.ref_names.clear();
-        let shown = self.sha == Some(newer) && self.range.as_ref().is_some_and(|range| range.older == older);
-        if shown && self.repository == repository.downgrade() {
+        let older = range.older;
+        // The same range again (e.g. after its refs moved): only the refs are taken.
+        if self.sha == Some(newer)
+            && self.repository == repository.downgrade()
+            && let Some(shown) = self.range.as_mut().filter(|shown| shown.older == older)
+        {
+            let nearest = (shown.older_refs.nearest.take(), shown.newer_refs.nearest.take());
+            shown.older_refs = RangeEndRefs { nearest: nearest.0, ..range.older_refs };
+            shown.newer_refs = RangeEndRefs { nearest: nearest.1, ..range.newer_refs };
+            self.load_nearest_branches(cx);
+            cx.notify();
             return;
         }
-        self.reset(repository, newer, Some(CommitRange::unloaded(older)));
+        self.reset(repository, newer, Some(range));
+        self.load_nearest_branches(cx);
         let range_task =
             repository.update(cx, |repo, cx| repo.load_commit_range(older.to_string(), newer.to_string(), cx));
         self.diff_task = Some(cx.spawn(async move |this, cx| {
@@ -343,7 +372,48 @@ impl CommitDetailsPanel {
     ) {
         self.ref_names.clear();
         self.reset(repository, newer, Some(range));
+        self.load_nearest_branches(cx);
         self.set_diff(diff, cx);
+    }
+
+    /// Names the ends no ref points at after their closest branch, so both lines show.
+    fn load_nearest_branches(&mut self, cx: &Context<Self>) {
+        let (Some(newer), Some(range), Some(repository)) = (self.sha, &self.range, self.repository.upgrade()) else {
+            return;
+        };
+        let older = range.older;
+        let unnamed = |refs: &RangeEndRefs| refs.names.is_empty() && refs.nearest.is_none();
+        let ends = [(older, unnamed(&range.older_refs)), (newer, unnamed(&range.newer_refs))];
+        let lookups: Vec<_> = ends
+            .into_iter()
+            .filter(|(_, unnamed)| *unnamed)
+            .map(|(sha, _)| (sha, repository.read(cx).nearest_branch(sha.to_string(), cx)))
+            .collect();
+        if lookups.is_empty() {
+            return;
+        }
+        self.nearest_branch_task = Some(cx.spawn(async move |this, cx| {
+            for (sha, lookup) in lookups {
+                let nearest = match lookup.await {
+                    Ok(nearest) => nearest,
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        continue;
+                    }
+                };
+                this.update(cx, |this, cx| {
+                    let Some(range) = this.range.as_mut().filter(|range| range.older == older) else {
+                        return;
+                    };
+                    if this.sha == Some(newer) {
+                        let refs = if sha == older { &mut range.older_refs } else { &mut range.newer_refs };
+                        refs.nearest = nearest.map(SharedString::from);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        }));
     }
 
     /// The range shown, with its commits once `diff` is there.
@@ -747,14 +817,39 @@ impl CommitDetailsPanel {
             })
     }
 
-    fn render_range_header(&self, sha: Oid, range: &CommitRange) -> impl IntoElement {
+    /// Both ends with their branches and tags, newer first as in the graph.
+    fn render_range_header(&self, sha: Oid, range: &CommitRange, cx: &App) -> impl IntoElement {
+        let head_branch_name: Option<SharedString> = self.repository.upgrade().and_then(|repository| {
+            repository.read(cx).branch.as_ref().map(|branch| SharedString::from(branch.name().to_owned()))
+        });
+        let background = theme::theme().colors().editor_background;
+        let end = |title: &'static str, sha: Oid, refs: &RangeEndRefs| {
+            h_flex()
+                .w_full()
+                .gap_1p5()
+                .flex_wrap()
+                .child(div().w(gpui::rems(2.)).child(Label::new(title).size(LabelSize::Small).color(Color::Muted)))
+                .child(Label::new(sha.display_short()).size(LabelSize::Small))
+                .children(refs.names.iter().map(|name| {
+                    ref_chip(name.clone(), refs.color, is_head_ref(name, head_branch_name.as_ref()), background)
+                }))
+                // No ref of its own: the closest branch, muted as it only locates the commit.
+                .children(refs.names.is_empty().then(|| refs.nearest.clone()).flatten().map(|nearest| {
+                    Chip::new(nearest)
+                        .label_size(LabelSize::Small)
+                        .label_color(Color::Muted)
+                        .truncate()
+                        .icon(icons::GIT_BRANCH)
+                        .icon_color(Color::Muted)
+                }))
+        };
         v_flex()
             .w_full()
             .p_2()
-            .py_3()
-            .items_center()
-            .child(Label::new(range.summary()))
-            .child(Label::new(range.label(&sha.to_string())).color(Color::Muted).size(LabelSize::Small))
+            .gap_1p5()
+            .child(h_flex().w_full().py_1().justify_center().child(Label::new(range.summary())))
+            .child(end("to", sha, &range.newer_refs))
+            .child(end("from", range.older, &range.older_refs))
     }
 
     /// The commits a range sums up, in place of a message; a click goes to that commit.
@@ -1000,7 +1095,7 @@ impl Render for CommitDetailsPanel {
             .size_full()
             .map(|this| match self.range.clone() {
                 Some(range) => this
-                    .child(self.render_range_header(sha, &range))
+                    .child(self.render_range_header(sha, &range, cx))
                     .child(Divider::horizontal())
                     .child(self.render_range_commits(&range, window, cx)),
                 None => this
@@ -1634,6 +1729,7 @@ mod tests {
         let mut range = super::CommitRange::unloaded(older);
         assert_eq!(range.label(newer), "1111111..2222222");
         assert_eq!(range.summary(), "Loading…");
+        assert!(range.older_refs.names.is_empty() && range.newer_refs.names.is_empty());
 
         range.commits = vec![older].into();
         assert_eq!(range.summary(), "1 commit");

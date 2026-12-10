@@ -669,9 +669,9 @@ impl CommitView {
                             cx.background_spawn(async move {
                                 let loaded = loaded.await?;
                                 let range = CommitRange {
-                                    older: range.older,
                                     commits: loaded.commits.into(),
                                     is_compare: loaded.is_compare,
+                                    ..range
                                 };
                                 Ok((Arc::new(loaded.diff), Some(range)))
                             })
