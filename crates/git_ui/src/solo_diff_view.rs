@@ -17,6 +17,7 @@ use editor::actions::GoToPreviousHunk;
 use exception::Exception;
 use exception::exception;
 use git::Commit;
+use git::Oid;
 use git::RepoPath;
 use git::StageAndNext;
 use git::StageFile;
@@ -84,6 +85,7 @@ use workspace::notifications::NotifyTaskExt as _;
 use workspace::searchable::Direction;
 use workspace::searchable::SearchableItemHandle;
 
+use crate::commit_details_panel::CommitRange;
 use crate::file_list::GitStatusEntry;
 
 pub(crate) struct SoloDiffView {
@@ -103,8 +105,21 @@ pub(crate) struct SoloDiffView {
 /// A commit's file shown in a solo diff: read-only, in a history pane.
 pub(crate) struct CommitFileSource {
     pub(crate) sha: SharedString,
+    /// Set when the file's diff is a range's, not the commit's own.
+    pub(crate) range: Option<CommitRange>,
     /// Lines added and removed by the commit in this file.
     pub(crate) diff_stat: (usize, usize),
+}
+
+impl CommitFileSource {
+    fn older(&self) -> Option<Oid> {
+        self.range.as_ref().map(|range| range.older)
+    }
+
+    /// A range's file diff is named by the range: the commit's name is its revision tab's.
+    fn tab_name(&self, file_name: &str) -> Option<String> {
+        self.range.as_ref().map(|range| format!("{} - {file_name}", range.label(&self.sha)))
+    }
 }
 
 impl SoloDiffView {
@@ -169,7 +184,7 @@ impl SoloDiffView {
         cx: &mut App,
     ) -> Entity<Self> {
         let existing = workspace.update(cx, |workspace, cx| {
-            Self::focus_commit_file(workspace, &repository, &repo_path, &source.sha, window, cx)
+            Self::focus_commit_file(workspace, &repository, &repo_path, &source.sha, source.older(), window, cx)
         });
         if let Some(existing) = existing {
             return existing;
@@ -190,19 +205,21 @@ impl SoloDiffView {
         view
     }
 
-    /// Brings forward the file diff already showing `repo_path` at commit `sha`, if any.
+    /// Brings forward the file diff already showing `repo_path` at commit `sha`
+    /// (of the range from `older`, if given), if any.
     pub(crate) fn focus_commit_file(
         workspace: &mut Workspace,
         repository: &Entity<Repository>,
         repo_path: &RepoPath,
         sha: &str,
+        older: Option<Oid>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Option<Entity<Self>> {
         let (pane, existing) = workspace.git_history_panes().into_iter().find_map(|pane| {
             pane.read(cx)
                 .items_of_type::<SoloDiffView>()
-                .find(|item| item.read(cx).matches(repository, repo_path, Some(sha), cx))
+                .find(|item| item.read(cx).matches(repository, repo_path, Some((sha, older)), cx))
                 .map(|item| (pane.clone(), item))
         })?;
         workspace.reveal_git_history_pane(&pane, window, cx);
@@ -336,12 +353,18 @@ impl SoloDiffView {
         cx.notify();
     }
 
-    /// Whether this shows `repo_path` of `repository`, at commit `sha` or, for
-    /// `None`, in the working tree.
-    fn matches(&self, repository: &Entity<Repository>, repo_path: &RepoPath, sha: Option<&str>, cx: &App) -> bool {
+    /// Whether this shows `repo_path` of `repository`, at a commit (with its
+    /// range's older end, if any) or, for `None`, in the working tree.
+    fn matches(
+        &self,
+        repository: &Entity<Repository>,
+        repo_path: &RepoPath,
+        commit: Option<(&str, Option<Oid>)>,
+        cx: &App,
+    ) -> bool {
         self.repository_id == repository.read(cx).id
             && &self.repo_path == repo_path
-            && self.commit.as_ref().map(|commit| commit.sha.as_ref()) == sha
+            && self.commit.as_ref().map(|commit| (commit.sha.as_ref(), commit.older())) == commit
     }
 
     pub(crate) const fn repository_id(&self) -> RepositoryId {
@@ -362,7 +385,22 @@ impl SoloDiffView {
 
     /// Opens this commit file's commit diff, scrolled to the file.
     fn show_in_commit_diff(&self, window: &Window, cx: &App) {
-        if let Some(commit) = &self.commit {
+        let Some(commit) = &self.commit else {
+            return;
+        };
+        if let Some(older) = commit.older() {
+            // lint: expect(module_cycle) a commit diff opens its file diffs, which lead back to it
+            crate::commit_view::CommitView::open_range(
+                commit.sha.to_string(),
+                CommitRange::unloaded(older),
+                self.repository.downgrade(),
+                self.workspace.clone(),
+                Some((self.repo_path.clone(), false)),
+                None,
+                window,
+                cx,
+            );
+        } else {
             // lint: expect(module_cycle) a commit diff opens its file diffs, which lead back to it
             crate::commit_view::CommitView::open_at_file(
                 commit.sha.to_string(),
@@ -483,6 +521,10 @@ impl Item for SoloDiffView {
     }
 
     fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {
+        let range_name = self.commit.as_ref().and_then(|commit| commit.tab_name(self.repo_path.file_name()?));
+        if let Some(range_name) = range_name {
+            return range_name.into();
+        }
         self.buffer
             .read(cx)
             .file()
@@ -851,5 +893,24 @@ impl Render for SoloDiffGitToolbar {
                     })),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CommitFileSource;
+    use super::CommitRange;
+
+    #[test]
+    fn commit_file_source_names_a_range_by_its_ends() {
+        let older = "1111111111111111111111111111111111111111".parse().unwrap();
+        let sha = "2222222222222222222222222222222222222222".into();
+        let mut source = CommitFileSource { sha, range: None, diff_stat: (0, 0) };
+        assert_eq!(source.older(), None);
+        assert_eq!(source.tab_name("a.txt"), None);
+
+        source.range = Some(CommitRange::unloaded(older));
+        assert_eq!(source.older(), Some(older));
+        assert_eq!(source.tab_name("a.txt").as_deref(), Some("1111111..2222222 - a.txt"));
     }
 }

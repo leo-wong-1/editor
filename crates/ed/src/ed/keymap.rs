@@ -659,6 +659,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("shift-tab", git_ui::git_graph::FocusPreviousTabStop);
     k.bind("cmd-f", actions::buffer_search::Deploy::default());
     k.bind("cmd-r", git_ui::git_graph::Refresh);
+    k.bind("shift-up", git_ui::git_graph::ExtendSelectionUp);
+    k.bind("shift-down", git_ui::git_graph::ExtendSelectionDown);
 
     k.group(Some("GitGraphSearchBar > Editor"));
     k.bind("tab", git_ui::git_graph::FocusNextTabStop);

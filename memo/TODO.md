@@ -7,9 +7,6 @@
 # run
 - support run http script (shell script is supported) in markdown? or just something like httpie or curl is good enough
 
-# git history
-- select multiple revision, merge the file change into one?
-
 # language
 - support text objects and select? (seems not useful in agent era)
 - merge lsp and lsp_types?

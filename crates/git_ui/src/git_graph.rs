@@ -90,6 +90,7 @@ use project::git_store::initial_head_scan_done;
 use project::git_store::initial_stash_scan_done;
 use rustc_hash::FxBuildHasher;
 use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use smallvec::smallvec;
 use theme::AccentColors;
@@ -151,6 +152,7 @@ use crate::commit_context_menu::commit_context_menu;
 use crate::commit_context_menu::open_commit_tag_picker;
 use crate::commit_details_panel::CommitDetailsEvent;
 use crate::commit_details_panel::CommitDetailsPanel;
+use crate::commit_details_panel::CommitRange;
 use crate::commit_details_panel::ToggleChangedFilesView;
 use crate::commit_details_panel::format_timestamp;
 use crate::commit_details_panel::is_head_ref;
@@ -318,6 +320,10 @@ actions!(
         ScrollDown,
         /// Rereads the repository's refs and reloads the commits.
         pub Refresh,
+        /// Extends the selection to the commit above, for a combined diff.
+        pub ExtendSelectionUp,
+        /// Extends the selection to the commit below, for a combined diff.
+        pub ExtendSelectionDown,
     ]
 );
 
@@ -1193,6 +1199,10 @@ struct GitGraph {
     table_interaction_state: Entity<TableInteractionState>,
     column_widths: Entity<RedistributableColumnsState>,
     selected_entry_idx: Option<usize>,
+    /// The other end of a range selection; `selected_entry_idx` is the end that moves.
+    range_anchor_idx: Option<usize>,
+    /// The rows a range's combined diff sums up: its two ends until it has loaded.
+    range_rows: Rc<FxHashSet<usize>>,
     hovered_entry_idx: Option<usize>,
     graph_canvas_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     log_source: LogSource,
@@ -1248,6 +1258,9 @@ impl GitGraph {
             self.graph_data.commits.first().map(|commit| commit.data.sha).or(self.previous_newest_sha);
         self.new_commit_count = 0;
         self.selected_entry_idx = None;
+        // Rows shift on a reload: a range collapses to the commit last picked.
+        self.range_anchor_idx = None;
+        self.range_rows = Rc::default();
         self.invalidate_state(cx);
     }
 
@@ -1493,6 +1506,14 @@ impl GitGraph {
         };
         let commit_details = cx.new(|cx| CommitDetailsPanel::new(Some(languages), cx));
         cx.subscribe_in(&commit_details, window, Self::handle_commit_details_event).detach();
+        // A range's commits arrive with its diff: highlight them once they do.
+        cx.observe(&commit_details, |this, _, cx| {
+            if this.range_anchor_idx.is_some() {
+                this.sync_range_rows(cx);
+                cx.notify();
+            }
+        })
+        .detach();
 
         let mut this = GitGraph {
             focus_handle,
@@ -1509,6 +1530,8 @@ impl GitGraph {
             table_interaction_state,
             column_widths,
             selected_entry_idx: None,
+            range_anchor_idx: None,
+            range_rows: Rc::default(),
             hovered_entry_idx: None,
             graph_canvas_bounds: Rc::new(Cell::new(None)),
             log_source,
@@ -1821,7 +1844,7 @@ impl GitGraph {
                     author_name = None;
                 }
 
-                let is_selected = self.selected_entry_idx == Some(idx);
+                let is_selected = self.selected_entry_idx == Some(idx) || self.range_rows.contains(&idx);
                 let is_matched = self.search_state.matches.contains(&commit.data.sha);
                 let column_label = |label: SharedString| {
                     Label::new(label).when(!is_selected, |c| c.color(Color::Muted)).truncate().into_any_element()
@@ -1894,6 +1917,19 @@ impl GitGraph {
                 };
                 // A click keeps focus in the sidebar, which is the commit view's from then on.
                 let focus_sidebar = matches!(event, CommitDetailsEvent::OpenFile(_));
+                if let Some(range) = self.commit_details.read(cx).range().cloned() {
+                    CommitView::open_range(
+                        sha.to_string(),
+                        range,
+                        repository.downgrade(),
+                        self.workspace.clone(),
+                        Some((repo_path.clone(), focus_sidebar)),
+                        self.commit_details.read(cx).diff(),
+                        window,
+                        cx,
+                    );
+                    return;
+                }
                 CommitView::open_at_file(
                     sha.to_string(),
                     repository.downgrade(),
@@ -1916,6 +1952,7 @@ impl GitGraph {
                 let file_diff = matches!(event, CommitDetailsEvent::OpenFileDiff(_));
                 open_commit_file(
                     sha.to_string().into(),
+                    details.range().cloned(),
                     repository,
                     self.workspace.clone(),
                     repo_path.clone(),
@@ -1937,6 +1974,7 @@ impl GitGraph {
             }
             // The graph shows no file: only opening one leaves it.
             CommitDetailsEvent::SelectFile(_) => {}
+            CommitDetailsEvent::SelectCommit(sha) => self.select_commit_by_sha(*sha, cx),
         }
     }
 
@@ -2115,10 +2153,55 @@ impl GitGraph {
     }
 
     fn select_entry(&mut self, idx: usize, scroll_strategy: ScrollStrategy, cx: &mut Context<Self>) {
-        if self.selected_entry_idx == Some(idx) || idx >= self.graph_data.commits.len() {
+        let unchanged = self.selected_entry_idx == Some(idx) && self.range_anchor_idx.is_none();
+        if unchanged || idx >= self.graph_data.commits.len() {
             return;
         }
+        self.range_anchor_idx = None;
+        self.move_selection(idx, scroll_strategy, cx);
+    }
 
+    /// Moves the selection to `idx` keeping its other end, so the sidebar shows
+    /// the combined diff of the commits between the two.
+    fn extend_selection(&mut self, idx: usize, scroll_strategy: ScrollStrategy, cx: &mut Context<Self>) {
+        if idx >= self.graph_data.commits.len() {
+            return;
+        }
+        let anchor = self.range_anchor_idx.or(self.selected_entry_idx).unwrap_or(idx);
+        self.range_anchor_idx = (anchor != idx).then_some(anchor);
+        self.move_selection(idx, scroll_strategy, cx);
+    }
+
+    fn extend_selection_up(&mut self, _: &ExtendSelectionUp, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(idx) = self.selected_entry_idx {
+            self.extend_selection(idx.saturating_sub(1), ScrollStrategy::Nearest, cx);
+        }
+    }
+
+    fn extend_selection_down(&mut self, _: &ExtendSelectionDown, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(idx) = self.selected_entry_idx {
+            self.extend_selection(idx.saturating_add(1), ScrollStrategy::Nearest, cx);
+        }
+    }
+
+    /// The rows of the range's ends until it has loaded, then of every commit it sums up.
+    fn sync_range_rows(&mut self, cx: &App) {
+        let Some((newer, older)) = range_ends(self.range_anchor_idx, self.selected_entry_idx) else {
+            self.range_rows = Rc::default();
+            return;
+        };
+        let commits = self.commit_details.read(cx).range().map(|range| Arc::clone(&range.commits));
+        let repository = self.get_repository(cx);
+        let graph_data =
+            repository.as_ref().and_then(|repo| repo.read(cx).get_graph_data(self.data_source(), self.log_order));
+        let rows = range_row_set(newer, older, commits.as_deref().unwrap_or_default(), |oid| {
+            let data = graph_data?;
+            data.commit_oid_to_index.get(oid).copied()
+        });
+        self.range_rows = Rc::new(rows);
+    }
+
+    fn move_selection(&mut self, idx: usize, scroll_strategy: ScrollStrategy, cx: &mut Context<Self>) {
         if idx < self.new_commit_count {
             self.new_commit_count = 0;
         }
@@ -2142,13 +2225,22 @@ impl GitGraph {
             .copied()
             .unwrap_or_else(|| accent_colors.0.first().copied().unwrap_or_default());
         let history_path = history_reveal_path(&self.log_source);
+        let range_shas = range_ends(self.range_anchor_idx, Some(idx)).and_then(|(newer, older)| {
+            let commits = &self.graph_data.commits;
+            Some((commits.get(newer)?.data.sha, commits.get(older)?.data.sha))
+        });
         self.commit_details.update(cx, |details, cx| {
-            details.set_commit(&repository, sha, ref_names, ref_color, cx);
-            details.load_diff(cx);
+            if let Some((newer, older)) = range_shas {
+                details.set_range(&repository, older, newer, cx);
+            } else {
+                details.set_commit(&repository, sha, ref_names, ref_color, cx);
+                details.load_diff(cx);
+            }
             if let Some(path) = history_path {
                 details.reveal_file(&path, cx);
             }
         });
+        self.sync_range_rows(cx);
 
         cx.emit(ItemEvent::Edit);
         cx.notify();
@@ -2212,6 +2304,23 @@ impl GitGraph {
         let Some(selected_entry_index) = self.selected_entry_idx else {
             return;
         };
+        let details = self.commit_details.read(cx);
+        if self.range_anchor_idx.is_some()
+            && let (Some(sha), Some(range), Some(repository)) =
+                (details.sha(), details.range(), self.get_repository(cx))
+        {
+            CommitView::open_range(
+                sha.to_string(),
+                range.clone(),
+                repository.downgrade(),
+                self.workspace.clone(),
+                history_reveal_path(&self.log_source).map(|path| (path, false)),
+                details.diff(),
+                window,
+                cx,
+            );
+            return;
+        }
 
         self.open_commit_view(selected_entry_index, window, cx);
     }
@@ -2243,7 +2352,18 @@ impl GitGraph {
         cx.write_to_clipboard(ClipboardItem::new_string(commit.data.sha.display_short()));
     }
 
+    /// What git takes for the selected range, e.g. in `git diff`.
+    fn selected_range_revision(&self, cx: &App) -> Option<String> {
+        self.range_anchor_idx?;
+        let details = self.commit_details.read(cx);
+        Some(details.range()?.revision(&details.sha()?.display_short()))
+    }
+
     fn copy_selected_commit_sha(&mut self, _: &CopyCommitSha, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(revision) = self.selected_range_revision(cx) {
+            cx.write_to_clipboard(ClipboardItem::new_string(revision));
+            return;
+        }
         let Some(selected_entry_index) = self.selected_entry_idx else {
             return;
         };
@@ -2270,7 +2390,7 @@ impl GitGraph {
     }
 
     fn copy_selected_commit_tag(&mut self, _: &CopyCommitTag, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(selected_entry_index) = self.selected_entry_idx else {
+        let (Some(selected_entry_index), None) = (self.selected_entry_idx, self.range_anchor_idx) else {
             return;
         };
         self.copy_commit_tag(selected_entry_index, window, cx);
@@ -2313,6 +2433,23 @@ impl GitGraph {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // On a commit of the selected range, the menu is the range's.
+        if self.range_rows.contains(&index)
+            && let Some(revision) = self.selected_range_revision(cx)
+        {
+            let header = self.commit_details.read(cx).range().map_or_default(CommitRange::summary);
+            let context_menu = ContextMenu::build(window, cx, |menu, _, _| {
+                menu.context(self.focus_handle.clone())
+                    .header(header)
+                    .action("Open Diff", Box::new(OpenCommitView))
+                    .separator()
+                    .entry("Copy SHA Range", Some(Box::new(CopyCommitSha)), move |_, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(revision.clone()));
+                    })
+            });
+            self.set_context_menu(context_menu, position, None, window, cx);
+            return;
+        }
         let Some(commit) = self.graph_data.commits.get(index) else {
             return;
         };
@@ -2674,6 +2811,7 @@ impl GitGraph {
 
         let hovered_entry_idx = self.hovered_entry_idx;
         let selected_entry_idx = self.selected_entry_idx;
+        let range_rows = Rc::clone(&self.range_rows);
         let context_menu_target_index = self.context_menu.as_ref().and_then(|menu| menu.target_entry_index);
         let is_focused = self.focus_handle.is_focused(window) || table_state.focus_handle.is_focused(window);
         let graph_canvas_bounds = Rc::clone(&self.graph_canvas_bounds);
@@ -2695,7 +2833,8 @@ impl GitGraph {
                     for visible_row_idx in 0..rows.len() {
                         let absolute_row_idx = first_visible_row + visible_row_idx;
                         let is_hovered = hovered_entry_idx == Some(absolute_row_idx);
-                        let is_selected = selected_entry_idx == Some(absolute_row_idx);
+                        let is_selected =
+                            selected_entry_idx == Some(absolute_row_idx) || range_rows.contains(&absolute_row_idx);
                         let is_context_menu_target = context_menu_target_index == Some(absolute_row_idx);
 
                         if is_hovered || is_selected || is_context_menu_target {
@@ -2756,6 +2895,7 @@ impl GitGraph {
                         // Match the node halo to the row's effective background so
                         // the ring blends seamlessly on hovered/selected rows.
                         let node_background = if selected_entry_idx == Some(absolute_row_idx)
+                            || range_rows.contains(&absolute_row_idx)
                             || context_menu_target_index == Some(absolute_row_idx)
                         {
                             background.blend(selected_bg)
@@ -2819,7 +2959,9 @@ impl GitGraph {
         // the labels render on top of them.
         let mut elements = Vec::with_capacity(viewport_range.len());
         for absolute_idx in viewport_range.clone() {
-            let is_selected = selected_entry_idx == Some(absolute_idx) || context_menu_entry_idx == Some(absolute_idx);
+            let is_selected = selected_entry_idx == Some(absolute_idx)
+                || self.range_rows.contains(&absolute_idx)
+                || context_menu_entry_idx == Some(absolute_idx);
             let is_hovered = hovered_entry_idx == Some(absolute_idx);
             if !is_selected && !is_hovered {
                 continue;
@@ -2928,10 +3070,16 @@ impl GitGraph {
             focus_handle.focus(window, cx);
         }
 
-        self.select_entry(entry_idx, scroll_strategy, cx);
+        // Shift or cmd picks the other end of a range.
+        let modifiers = event.modifiers();
+        if modifiers.shift || modifiers.platform {
+            self.extend_selection(entry_idx, scroll_strategy, cx);
+        } else {
+            self.select_entry(entry_idx, scroll_strategy, cx);
+        }
 
         if event.click_count() >= 2 {
-            self.open_commit_view(entry_idx, window, cx);
+            self.open_selected_commit_view(window, cx);
         }
     }
 
@@ -3035,6 +3183,8 @@ static GIT_GRAPH_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitGraph>> = std
     t.add(GitGraph::select_prev);
     t.add(GitGraph::select_next);
     t.add(GitGraph::select_last);
+    t.add(GitGraph::extend_selection_up);
+    t.add(GitGraph::extend_selection_down);
     t.add(GitGraph::scroll_up);
     t.add(GitGraph::scroll_down);
     t.add(GitGraph::confirm);
@@ -3147,6 +3297,7 @@ impl Render for GitGraph {
                     .child({
                         let row_height = Self::row_height(window, cx);
                         let selected_entry_idx = self.selected_entry_idx;
+                        let range_rows = Rc::clone(&self.range_rows);
                         let hovered_entry_idx = self.hovered_entry_idx;
                         let context_menu_target_index =
                             self.context_menu.as_ref().and_then(|menu| menu.target_entry_index);
@@ -3166,7 +3317,7 @@ impl Render for GitGraph {
                             .hide_row_hover()
                             .width_config(table_width_config)
                             .map_row(move |(index, row), window, _| {
-                                let is_selected = selected_entry_idx == Some(index);
+                                let is_selected = selected_entry_idx == Some(index) || range_rows.contains(&index);
                                 let is_hovered = hovered_entry_idx == Some(index);
                                 let is_context_menu_target = context_menu_target_index == Some(index);
                                 let table_focus_handle = table_focus_handle.clone();
@@ -3426,6 +3577,22 @@ impl Item for GitGraph {
     }
 }
 
+/// The rows of a range selection, newer (upper) first; `None` for a single commit.
+fn range_ends(anchor: Option<usize>, selected: Option<usize>) -> Option<(usize, usize)> {
+    let (anchor, selected) = (anchor?, selected?);
+    (anchor != selected).then(|| (anchor.min(selected), anchor.max(selected)))
+}
+
+/// The rows highlighted for a range: its ends and the loaded `commits` that have a row.
+fn range_row_set(
+    newer: usize,
+    older: usize,
+    commits: &[Oid],
+    row_of: impl Fn(&Oid) -> Option<usize>,
+) -> FxHashSet<usize> {
+    [newer, older].into_iter().chain(commits.iter().filter_map(row_of)).collect()
+}
+
 /// The commit to select when nothing is selected yet: the newest one, unless a
 /// specific commit is still being loaded for selection.
 fn newest_commit_to_select(selected: Option<usize>, has_pending: bool, commit_count: usize) -> Option<usize> {
@@ -3467,6 +3634,8 @@ mod tests {
     use super::point;
     use super::prioritize_head_ref;
     use super::px;
+    use super::range_ends;
+    use super::range_row_set;
     use super::search_text_style;
     use super::smallvec;
     use super::step_match_index;
@@ -3624,6 +3793,37 @@ mod tests {
         assert_eq!(commit_graph_repo(Some(b), None), Some(b));
         assert_eq!(commit_graph_repo(None, Some(a)), Some(a));
         assert_eq!(commit_graph_repo(None, None), None);
+    }
+
+    #[test]
+    fn range_ends_orders_the_rows_newer_first() {
+        assert_eq!(range_ends(Some(5), Some(2)), Some((2, 5)));
+        assert_eq!(range_ends(Some(2), Some(5)), Some((2, 5)));
+        assert_eq!(range_ends(Some(3), Some(3)), None);
+        assert_eq!(range_ends(None, Some(3)), None);
+        assert_eq!(range_ends(Some(3), None), None);
+    }
+
+    #[test]
+    fn range_row_set_has_the_ends_and_the_commits_with_a_row() {
+        let oid = |hex: char| hex.to_string().repeat(40).parse::<Oid>().unwrap();
+        let (a, b, unknown) = (oid('a'), oid('b'), oid('c'));
+        let row_of = |commit: &Oid| {
+            if *commit == a {
+                Some(4)
+            } else if *commit == b {
+                Some(9)
+            } else {
+                None
+            }
+        };
+
+        let rows = range_row_set(1, 6, &[], row_of);
+        assert_eq!(rows, [1, 6].into_iter().collect());
+
+        // A row between the ends that the diff doesn't sum up (3) stays out.
+        let rows = range_row_set(1, 6, &[a, b, unknown], row_of);
+        assert_eq!(rows, [1, 4, 6, 9].into_iter().collect());
     }
 
     #[test]

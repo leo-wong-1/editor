@@ -184,6 +184,16 @@ pub struct CommitDiff {
     pub is_shallow_boundary: bool,
 }
 
+/// The combined diff of the commits between two picked in the history.
+#[derive(Debug)]
+pub struct CommitRangeDiff {
+    /// The commits the diff sums up, newest first: only the two picked for `is_compare`.
+    pub commits: Vec<Oid>,
+    /// The older commit is not an ancestor of the newer: the diff compares their trees.
+    pub is_compare: bool,
+    pub diff: CommitDiff,
+}
+
 #[derive(Debug)]
 pub struct CommitFile {
     pub path: RepoPath,
@@ -1931,6 +1941,27 @@ impl Repository {
             let _permit = object_read_limiter.acquire_arc().await;
             let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
             backend.load_commit(commit, ignore_shallow_boundary, cx.clone()).await.map(decode_commit_diff)
+        })
+    }
+
+    /// The changes from before `older` up to `newer`: see `GitRepository::load_commit_range`.
+    pub fn load_commit_range(
+        &self,
+        older: String,
+        newer: String,
+        cx: &App,
+    ) -> Task<Result<CommitRangeDiff, Exception>> {
+        let repository_state = self.state.clone();
+        let object_read_limiter = Arc::clone(&self.object_read_limiter);
+        cx.spawn(async move |cx| {
+            let _permit = object_read_limiter.acquire_arc().await;
+            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            let range = backend.load_commit_range(older, newer, cx.clone()).await?;
+            Ok(CommitRangeDiff {
+                commits: range.commits,
+                is_compare: range.is_compare,
+                diff: decode_commit_diff(range.diff),
+            })
         })
     }
 

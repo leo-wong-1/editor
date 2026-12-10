@@ -163,6 +163,33 @@ no language server, so they never mix into editor panes.
 - In a file history graph the sidebar reveals that file in each commit, and
   opening the commit scrolls to it.
 
+### Commit range
+
+A combined diff of several commits, picked by its two ends. Only ranges: there
+is no tree for an arbitrary set of commits without replaying them.
+
+- In the graph, shift-click or cmd-click a second commit, or `shift-up` /
+  `shift-down`, to pick the other end; a plain click or arrow goes back to one
+  commit. A reload collapses the range to the commit last picked.
+- The diff is the tree before the older end against the newer end (the empty
+  tree for a root commit), so every file has two real sides and all the
+  changed files operations work: "Open Revision" is the file at the newer end,
+  "Open File Diff" the older side against it.
+- When the older end is not an ancestor of the newer (two branches), the two
+  trees are compared instead, shown as `older ↔ newer`.
+- The graph highlights the commits the diff sums up (`older^..newer`), not the
+  rows between the ends: rows of another branch stay unhighlighted, and merged
+  side branches are included. Until the range has loaded only the ends show.
+- The sidebar shows the commit count and `older..newer` in place of the commit
+  header, and the list of commits in place of the message; clicking one goes
+  to that commit (in the graph: selects it; in a range diff: opens its diff).
+- `enter` or a double click opens the range diff tab, titled `older..newer`,
+  reused per repository + both ends. File diff tabs are per range too, named
+  `older..newer - file`; revision tabs are shared with the newer commit's.
+- Range menu (right-click a highlighted commit): "Open Diff" | "Copy SHA
+  Range" (`older^..newer`, what `git diff` / `git log` take). Tag entries are
+  single-commit only.
+
 ### Changed files menu
 
 Shared by the sidebar and the commit diff's buffer header: open | copy |
