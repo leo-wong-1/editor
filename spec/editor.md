@@ -295,6 +295,13 @@
   `editor::ToggleInlayHints` / `editor::ToggleSemanticHighlights` action or
   keybinding. The per-kind `inlay_hints.show_*`
   filters, background and debounce settings remain.
+- Servers send full hint labels (rust-analyzer's `inlayHints.maxLength` is
+  off) and the editor elides them: past 25 characters the rest of each
+  enclosing bracket group becomes `…` (`Result<Result<(Connection, …), …>, …>`).
+  A hint that ends its line gets 60 characters instead, whatever the line's
+  length or the pane's width. Hovering an
+  elided hint shows the full label in the hover popover, above the hint's own
+  tooltip; label parts before the elision keep their links and commands.
 - Inlay hints are fetched per 50-row chunk and cached without limit until an
   edit or a server refresh invalidates them. Singleton buffers of up to 1000
   rows fetch every chunk (on open and on each invalidation); larger buffers

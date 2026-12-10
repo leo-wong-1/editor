@@ -159,7 +159,7 @@ fn show_keyboard_hover(editor: &mut Editor, window: &Window, cx: &mut Context<Ed
 
 pub(crate) struct InlayHover {
     pub(crate) range: InlayHighlight,
-    pub(crate) tooltip: HoverBlock,
+    pub(crate) blocks: Vec<HoverBlock>,
 }
 
 pub(crate) fn hover_at_inlay(
@@ -186,7 +186,7 @@ pub(crate) fn hover_at_inlay(
     Some(cx.spawn_in(window, async move |editor, cx| {
         cx.background_executor().timer(HOVER_POPOVER_DELAY).await;
         let language_registry = project.read_with(cx, |project, _| Arc::clone(project.languages()));
-        let parsed_content = parse_blocks(&[inlay_hover.tooltip], Some(&language_registry), None, cx);
+        let parsed_content = parse_blocks(&inlay_hover.blocks, Some(&language_registry), None, cx);
 
         editor
             .update(cx, |editor, cx| {

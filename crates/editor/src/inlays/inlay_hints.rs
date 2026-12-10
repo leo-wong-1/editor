@@ -41,6 +41,7 @@ use rustc_hash::FxHashSet;
 use sum_tree::Bias;
 use text::BufferId;
 use text::ToOffset as _;
+use text::ToPoint as _;
 
 use super::Inlay;
 use super::InlayId;
@@ -298,38 +299,60 @@ impl Editor {
             let original_text = cached_hint.text();
             let actual_left_padding = if cached_hint.padding_left && !original_text.starts_with(" ") { 1 } else { 0 };
             let actual_right_padding = if cached_hint.padding_right && !original_text.ends_with(" ") { 1 } else { 0 };
+            // An elided hint shows its full label on hover, above any tooltip of its own.
+            let full_label = original_text.to_string();
+            let displayed_text = hovered_hint.text().to_string();
+            let elided_at =
+                displayed_text.get(actual_left_padding..).and_then(|label| elided_prefix_len(label, &full_label));
+            let mut blocks = Vec::new();
+            if elided_at.is_some() {
+                let language = editor
+                    .buffer
+                    .read(cx)
+                    .buffer(buffer_id)
+                    .and_then(|buffer| Some(buffer.read(cx).language()?.name()));
+                blocks.push(full_label_block(&full_label, language.as_ref().map(|name| name.0.as_ref())));
+            }
+            let whole_label = InlayHighlight {
+                inlay: hovered_hint.id,
+                inlay_position: hovered_hint.position,
+                range: actual_left_padding..displayed_text.len().saturating_sub(actual_right_padding),
+            };
             match cached_hint.label {
                 InlayHintLabel::String(_) => {
-                    if let Some(tooltip) = cached_hint.tooltip {
+                    blocks.extend(cached_hint.tooltip.map(|tooltip| match tooltip {
+                        InlayHintTooltip::String(text) => HoverBlock { text, kind: HoverBlockKind::PlainText },
+                        InlayHintTooltip::MarkupContent(content) => {
+                            HoverBlock { text: content.value, kind: content.kind }
+                        }
+                    }));
+                    if !blocks.is_empty() {
                         hover_task = hover_popover::hover_at_inlay(
                             editor,
-                            InlayHover {
-                                tooltip: match tooltip {
-                                    InlayHintTooltip::String(text) => {
-                                        HoverBlock { text, kind: HoverBlockKind::PlainText }
-                                    }
-                                    InlayHintTooltip::MarkupContent(content) => {
-                                        HoverBlock { text: content.value, kind: content.kind }
-                                    }
-                                },
-                                range: InlayHighlight {
-                                    inlay: hovered_hint.id,
-                                    inlay_position: hovered_hint.position,
-                                    range: actual_left_padding..hovered_hint.text().len() - actual_right_padding,
-                                },
-                            },
+                            InlayHover { blocks, range: whole_label },
                             window,
                             cx,
                         );
                     }
                 }
                 InlayHintLabel::LabelParts(label_parts) => {
-                    if let Some(offset_in_label) = offset_in_hint.checked_sub(actual_left_padding)
-                        && let Some((hovered_hint_part, part_range)) =
-                            find_hovered_hint_part(label_parts, offset_in_label)
-                    {
+                    // Past the elision the displayed text no longer lines up with the label parts.
+                    let hovered_part = offset_in_hint
+                        .checked_sub(actual_left_padding)
+                        .filter(|offset_in_label| elided_at.is_none_or(|elided_at| *offset_in_label < elided_at))
+                        .and_then(|offset_in_label| find_hovered_hint_part(label_parts, offset_in_label));
+                    if hovered_part.is_none() && !blocks.is_empty() {
+                        hover_task = hover_popover::hover_at_inlay(
+                            editor,
+                            InlayHover { blocks: mem::take(&mut blocks), range: whole_label },
+                            window,
+                            cx,
+                        );
+                    }
+                    if let Some((hovered_hint_part, part_range)) = hovered_part {
                         let highlight_start = actual_left_padding + part_range.start;
-                        let highlight_end = actual_left_padding + part_range.end;
+                        let highlight_end =
+                            actual_left_padding + elided_at.map_or(part_range.end, |at| part_range.end.min(at));
                         let highlight = InlayHighlight {
                             inlay: hovered_hint.id,
                             inlay_position: hovered_hint.position,
@@ -350,20 +373,18 @@ impl Editor {
                                 },
                             });
                         }
-                        if let Some(tooltip) = hovered_hint_part.tooltip {
+                        blocks.extend(hovered_hint_part.tooltip.map(|tooltip| match tooltip {
+                            InlayHintLabelPartTooltip::String(text) => {
+                                HoverBlock { text, kind: HoverBlockKind::PlainText }
+                            }
+                            InlayHintLabelPartTooltip::MarkupContent(content) => {
+                                HoverBlock { text: content.value, kind: content.kind }
+                            }
+                        }));
+                        if !blocks.is_empty() {
                             hover_task = hover_popover::hover_at_inlay(
                                 editor,
-                                InlayHover {
-                                    tooltip: match tooltip {
-                                        InlayHintLabelPartTooltip::String(text) => {
-                                            HoverBlock { text, kind: HoverBlockKind::PlainText }
-                                        }
-                                        InlayHintLabelPartTooltip::MarkupContent(content) => {
-                                            HoverBlock { text: content.value, kind: content.kind }
-                                        }
-                                    },
-                                    range: highlight.clone(),
-                                },
+                                InlayHover { blocks, range: highlight.clone() },
                                 window,
                                 cx,
                             );
@@ -1117,7 +1138,11 @@ impl Editor {
                     .text_anchors_to_visible_anchors(new_hints.iter().map(|(_, h)| h.position))
                     .into_iter()
                     .zip(&new_hints)
-                    .filter_map(|(position, (hint_id, hint))| Some(Inlay::hint(*hint_id, position?, hint))),
+                    .filter_map(|(position, (hint_id, hint))| {
+                        let point = hint.position.to_point(&buffer_snapshot);
+                        let max_chars = hint_max_chars(point.column == buffer_snapshot.line_len(point.row));
+                        Some(Inlay::hint(*hint_id, position?, hint, max_chars))
+                    }),
             )
             .collect();
 
@@ -1191,6 +1216,32 @@ const MAX_ROWS_TO_FETCH_WHOLE: u32 = 1000;
 
 const fn hint_query_range(visible: Range<usize>, buffer_len: usize, max_row: u32, is_singleton: bool) -> Range<usize> {
     if is_singleton && max_row <= MAX_ROWS_TO_FETCH_WHOLE { 0..buffer_len } else { visible }
+}
+
+/// A hint that ends its line pushes no code away, so it may run longer than one inside a line.
+const MAX_HINT_CHARS: usize = 25;
+const MAX_LINE_END_HINT_CHARS: usize = 60;
+
+const fn hint_max_chars(at_line_end: bool) -> usize {
+    if at_line_end { MAX_LINE_END_HINT_CHARS } else { MAX_HINT_CHARS }
+}
+
+/// Where the `displayed` label stops matching the `full` one, `None` if it shows all of it.
+fn elided_prefix_len(displayed: &str, full: &str) -> Option<usize> {
+    if displayed.starts_with(full) {
+        return None;
+    }
+    let differing = displayed.char_indices().zip(full.chars()).find(|((_, shown), full)| shown != full);
+    Some(differing.map_or_else(|| displayed.len().min(full.len()), |((index, _), _)| index))
+}
+
+/// The full label as a hover block, for a hint whose displayed label is elided.
+fn full_label_block(label: &str, language: Option<&str>) -> HoverBlock {
+    let text = label.trim_start_matches([':', ' ']).trim_end().to_owned();
+    match language {
+        Some(language) => HoverBlock { text, kind: HoverBlockKind::Code { language: language.to_owned() } },
+        None => HoverBlock { text, kind: HoverBlockKind::PlainText },
+    }
 }
 
 fn label_part_has_command(hint: &InlayHint, offset_in_hint: usize) -> bool {
@@ -1278,8 +1329,35 @@ fn find_hovered_hint_part(
 
 #[cfg(test)]
 mod tests {
+    use project::HoverBlockKind;
+
     use super::MAX_ROWS_TO_FETCH_WHOLE;
+    use super::elided_prefix_len;
+    use super::full_label_block;
+    use super::hint_max_chars;
     use super::hint_query_range;
+
+    #[test]
+    fn hint_max_chars_is_longer_at_line_end() {
+        assert_eq!(hint_max_chars(false), 25);
+        assert_eq!(hint_max_chars(true), 60);
+    }
+
+    #[test]
+    fn elided_prefix_len_finds_elision() {
+        assert_eq!(elided_prefix_len(": Vec<u8> ", ": Vec<u8>"), None);
+        assert_eq!(elided_prefix_len(": Vec<…> ", ": Vec<Option<u8>>"), Some(6));
+        assert_eq!(elided_prefix_len(": é<…>", ": é<u8>"), Some(5));
+        assert_eq!(elided_prefix_len(": Ve", ": Vec"), Some(4));
+    }
+
+    #[test]
+    fn full_label_block_trims_label() {
+        let block = full_label_block(": Vec<u8> ", Some("Rust"));
+        assert_eq!(block.text, "Vec<u8>");
+        assert_eq!(block.kind, HoverBlockKind::Code { language: "Rust".into() });
+        assert_eq!(full_label_block("-> u8", None).kind, HoverBlockKind::PlainText);
+    }
 
     #[test]
     fn hint_query_range_works() {

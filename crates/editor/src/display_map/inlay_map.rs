@@ -66,8 +66,12 @@ pub(crate) enum InlayContent {
 }
 
 impl Inlay {
-    pub(crate) fn hint(id: InlayId, position: Anchor, hint: &InlayHint) -> Self {
+    /// Shows the label elided to about `max_chars`; the full one stays on the cached `hint`.
+    pub(crate) fn hint(id: InlayId, position: Anchor, hint: &InlayHint, max_chars: usize) -> Self {
         let mut text = hint.text();
+        if let Some(elided) = elide_hint_label(&text.to_string(), max_chars) {
+            text = Rope::from(elided.as_str());
+        }
         let needs_right_padding = hint.padding_right && !text.ends_with(" ");
         let needs_left_padding = hint.padding_left && !text.starts_with(" ");
         if needs_right_padding {
@@ -90,6 +94,65 @@ impl Inlay {
             InlayContent::Color(_) => COLOR_TEXT.get_or_init(|| Rope::from("◼")),
         }
     }
+}
+
+/// Past `max_chars`, replaces the rest of each enclosing bracket group with `…`, as in
+/// `Result<Result<(Connection, …), …>, …>`. `None` if nothing was elided.
+fn elide_hint_label(label: &str, max_chars: usize) -> Option<String> {
+    if label.chars().count() <= max_chars {
+        return None;
+    }
+    let mut elided = String::new();
+    let mut emitted = 0;
+    let mut at_item_start = false;
+    let mut previous = None;
+    let mut changed = false;
+    let mut rest = label;
+    while let Some(char) = rest.chars().next() {
+        if at_item_start && emitted >= max_chars && !is_group_closer(char, previous) {
+            elided.push('…');
+            changed = true;
+            at_item_start = false;
+            match group_end(rest) {
+                Some(end) => rest = &rest[end..],
+                None => break,
+            }
+            continue;
+        }
+        elided.push(char);
+        emitted += 1;
+        at_item_start = matches!(char, '<' | '(' | '[' | '{') || (char == ' ' && previous == Some(','));
+        previous = Some(char);
+        rest = &rest[char.len_utf8()..];
+    }
+    changed.then_some(elided)
+}
+
+/// The `>` of `->` and `=>` closes nothing.
+const fn is_group_closer(char: char, previous: Option<char>) -> bool {
+    match char {
+        ')' | ']' | '}' => true,
+        '>' => !matches!(previous, Some('-' | '=')),
+        _ => false,
+    }
+}
+
+/// Byte offset of the closer of the bracket group `text` starts inside of.
+fn group_end(text: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut previous = None;
+    for (index, char) in text.char_indices() {
+        if matches!(char, '<' | '(' | '[' | '{') {
+            depth += 1;
+        } else if is_group_closer(char, previous) {
+            if depth == 0 {
+                return Some(index);
+            }
+            depth -= 1;
+        }
+        previous = Some(char);
+    }
+    None
 }
 
 pub(crate) struct InlayMap {
@@ -1203,5 +1266,42 @@ fn push_isomorphic(sum_tree: &mut SumTree<Transform>, summary: MBTextSummary) {
 
     if let Some(summary) = summary {
         sum_tree.push(Transform::Isomorphic(summary), ());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::elide_hint_label;
+    use super::group_end;
+    use super::is_group_closer;
+
+    #[test]
+    fn elide_hint_label_elides_bracket_groups() {
+        let label = ": Result<Result<(Connection, bool), SendError>, Elapsed>";
+        assert_eq!(elide_hint_label(label, 25).as_deref(), Some(": Result<Result<(Connection, …), …>, …>"));
+        assert_eq!(elide_hint_label(label, 10).as_deref(), Some(": Result<Result<…>, …>"));
+        assert_eq!(elide_hint_label(label, 200), None);
+        assert_eq!(elide_hint_label(": Vec<u8>", 9), None);
+        // Nothing to elide without a group boundary past the limit.
+        assert_eq!(elide_hint_label("a_very_long_parameter_name:", 5), None);
+        assert_eq!(elide_hint_label("impl Fn(A) -> Option<Bbbbbbbb>", 9).as_deref(), Some("impl Fn(A) -> Option<…>"));
+        assert_eq!(elide_hint_label("(Aaaaaa, Bbbbbb), Cccccc", 5).as_deref(), Some("(Aaaaaa, …), …"));
+        assert_eq!(elide_hint_label("Foo<>, (é, ü)", 3).as_deref(), Some("Foo<>, …"));
+    }
+
+    #[test]
+    fn is_group_closer_skips_arrows() {
+        assert!(is_group_closer('>', Some('8')));
+        assert!(is_group_closer(')', None));
+        assert!(!is_group_closer('>', Some('-')));
+        assert!(!is_group_closer('>', Some('=')));
+        assert!(!is_group_closer('<', None));
+    }
+
+    #[test]
+    fn group_end_finds_enclosing_closer() {
+        assert_eq!(group_end("bool), SendError>"), Some(4));
+        assert_eq!(group_end("Vec<(u8, u8)>, fn() -> u8>"), Some(25));
+        assert_eq!(group_end("Elapsed"), None);
     }
 }

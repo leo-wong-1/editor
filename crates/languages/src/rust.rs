@@ -542,6 +542,8 @@ fn initialization_options(paths: &[PathBuf]) -> serde_json::Value {
         "rustfmt": { "extraArgs": ["+nightly"] },
         "check": { "command": "clippy" },
         "cargo": { "features": "all" },
+        // The editor elides long hints itself, so it can still show the full label on hover.
+        "inlayHints": { "maxLength": null },
     });
     if !paths.is_empty() {
         options["vfs"] = json!({ "extraIncludes": paths });
@@ -743,6 +745,7 @@ mod tests {
             "rustfmt": { "extraArgs": ["+nightly"] },
             "check": { "command": "clippy" },
             "cargo": { "features": "all" },
+            "inlayHints": { "maxLength": null },
         });
         assert_eq!(initialization_options(&[]), base);
 
