@@ -34,6 +34,33 @@ source of ideas and fixes, not something to stay in sync with.
 - The app version stays at the snapshot's version unless it's deliberately
   bumped.
 
+## Sources
+
+There are two upstreams, each reviewed in its own pass with its own marker in
+Status:
+
+- `upstream` (`zed-industries/zed`): the editor, and gpui up to the move.
+- `gpui` (`zed-industries/gpui`): gpui and the crates that moved with it
+  (`gpui_macros`, `refineable`, `sum_tree`, the platform crates), since Zed
+  #68052. Zed now takes them by git revision, so gpui changes no longer show
+  in Zed's log; a pin bump there is a version bump and is skipped.
+
+The fork's gpui stays its own diverged copy and is never replaced by the
+repository's crates. gpui changes are ported under the same rules as the rest.
+
+- The gpui repository's history is a rewrite of Zed's: the same changes
+  under different hashes, with Zed's PR numbers in the subjects. Its first
+  own commit follows `72729192ef` (`gpui/import/gpui`).
+- Its own PR numbers restart from 1 and collide with old Zed numbers. A port
+  from it writes `(gpui#286)` in the subject and "Idea from gpui #286" in
+  the body. A bare `#12345` always means Zed.
+- Crate names differ: the fork's `gpui_macos` is upstream's
+  `gpui_platform_macos` with `gpui_platform_apple`. Upstream's
+  `gpui_scheduler`, `gpui_util`, `gpui_shared_string`, `http_client` and
+  the other platform and renderer crates have no fork counterpart.
+- Skip packaging there too: crates.io metadata and renames, release notes,
+  docs, website, CI and agent skills.
+
 ## Subsystems
 
 Skip upstream changes that only touch areas the fork removed. The current
@@ -85,8 +112,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed upstream commit: `278361180c` (2026-12-07). The next pass
-  starts at `git log --reverse 278361180c..upstream/main`.
+- Last reviewed Zed commit: `1ca4abb38f` (2026-12-09). The next pass
+  starts at `git log --reverse 1ca4abb38f..upstream/main`.
+- Last reviewed gpui commit: `4ad1a2253d` (2026-12-10). The next pass
+  starts at `git log --reverse 4ad1a2253d..gpui/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -170,5 +199,19 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   parent origin) and #60933 (an editor line wider than the content starts at
   the content origin; the fork clamps right alignment too, upstream only
   centered). Open candidate: #67801 (preselected LSP completions).
+- From the `1ca4abb38f` pass: #68016 is ported (`Rope::push` returns early
+  on empty text instead of copying the right spine of a shared tree). Open
+  candidate: the local half of #68008 (image files must be
+  regular files under a size cap; in the fork that is `load_image` in
+  `image_cache.rs`, and there are no remote images). Not applicable: #68028
+  (Tailwind settings panic; the fork has no Tailwind adapter) and #68076
+  (`chacha20` is not in the fork's lockfile).
+- From the gpui `4ad1a2253d` pass (the first): nothing to take. Everything
+  after the import is packaging, renames, docs, CI or Windows. Not taken:
+  gpui#286 (macros expand to `::gpui::` paths, for applications that use
+  gpui as a library; the fork owns every caller) and gpui#297 (`smol`
+  removal; the fork has no `smol`). Watch its unmerged branches:
+  `gpui-scene-replay-fast-path`, `gpui-text-merge-runs-at-spaces`,
+  `gpui-text-paint-line-hoist` and `limit-decoded-image-size`.
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
