@@ -7,8 +7,5 @@ description = "Pure Mermaid-to-SVG compiler: preprocessing, parsing, layout, and
 [lib]
 doctest = false
 
-[dev-dependencies]
-util.workspace = true
-
 [lints]
 workspace = true

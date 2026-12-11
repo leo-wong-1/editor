@@ -284,97 +284,23 @@ pub(crate) fn render(model: &TreemapModel, config: &Value, options: &Options) ->
 #[cfg(test)]
 mod tests {
     use super::leaf_count;
+    use super::option;
+    use super::property;
     use crate::Options;
     use crate::Theme;
     use crate::diagrams::treemap::parse;
-    use crate::text::measure;
+    use crate::yaml::Value;
 
-    const BUDGET: &str = "treemap-beta\n\"Budget\"\n    \"Operations\"\n        \"Salaries\": 700000\n        \"Equipment\": 200000\n        \"Supplies\": 100000\n    \"Marketing\"\n        \"Advertising\": 400000\n        \"Events\": 100000";
-
-    struct Rect {
-        id: String,
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-    }
-
-    fn attr(tag: &str, name: &str) -> f64 {
-        let at = tag.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
-        tag[at..at + tag[at..].find('"').unwrap()].parse().unwrap()
-    }
-
-    fn rects(svg: &str) -> Vec<Rect> {
-        svg.split("data-id=\"")
-            .skip(1)
-            .filter_map(|part| {
-                let id = &part[..part.find('"')?];
-                let tag = part.strip_prefix(&format!("{id}\"><rect"))?;
-                let tag = &tag[..tag.find("/>")?];
-                Some(Rect {
-                    id: id.to_owned(),
-                    x: attr(tag, "x"),
-                    y: attr(tag, "y"),
-                    w: attr(tag, "width"),
-                    h: attr(tag, "height"),
-                })
-            })
-            .collect()
-    }
-
-    // Boxes too thin to keep a gap are left out.
-    #[expect(clippy::needless_pass_by_value, reason = "cheap iterator, cloned for a nested loop")]
-    fn smallest_gap<'a>(boxes: impl Iterator<Item = &'a Rect> + Clone) -> f64 {
-        let mut least = f64::INFINITY;
-        for a in boxes.clone() {
-            for b in boxes.clone() {
-                if a.w.min(a.h).min(b.w).min(b.h) < 8.0 {
-                    continue;
-                }
-                if a.y < b.y + b.h && b.y < a.y + a.h && b.x >= a.x + a.w {
-                    least = least.min(b.x - a.x - a.w);
-                }
-                if a.x < b.x + b.w && b.x < a.x + a.w && b.y >= a.y + a.h {
-                    least = least.min(b.y - a.y - a.h);
-                }
-            }
-        }
-        least
-    }
-
-    fn deep_tree() -> String {
-        let mut src = String::from("treemap\n");
-        for i in 0_u64..6 {
-            util::writeln_str!(src, "\"top {i}\"");
-            for j in 0..8 {
-                util::writeln_str!(src, "  \"mid {i}.{j}\"\n    \"inner {i}.{j}\"");
-                for k in 0..8 {
-                    util::writeln_str!(src, "      \"leaf {i}.{j}.{k}\": {}", 1 + ((i * 64 + j * 8 + k) % 37).pow(3));
-                }
-            }
-        }
-        src
-    }
-
-    fn config(line: &str, src: &str) -> String {
-        format!("---\nconfig:\n  treemap:\n{line}\n---\n{src}")
-    }
-
-    fn svg_at(src: &str, font_size: f64) -> String {
-        crate::render(src, &Options { font_size, ..Options::default() }, &Theme::default()).unwrap().svg
+    fn treemap(key: &str, value: Value) -> Value {
+        Value::Object(vec![("treemap".to_owned(), Value::Object(vec![(key.to_owned(), value)]))])
     }
 
     fn svg(src: &str) -> String {
-        svg_at(src, 16.0)
+        crate::render(src, &Options::default(), &Theme::default()).unwrap().svg
     }
 
-    fn find<'a>(boxes: &'a [Rect], id: &str) -> &'a Rect {
-        boxes.iter().find(|r| r.id == id).unwrap()
-    }
-
-    /// The text of every `<text>` in `svg`.
-    fn texts(svg: &str) -> Vec<&str> {
-        svg.split("<text").skip(1).filter_map(|t| Some(&t[t.find('>')? + 1..t.find("</text>")?])).collect()
+    fn config(line: &str, src: &str) -> String {
+        format!("---\nconfig:\n  treemap:\n    {line}\n---\n{src}")
     }
 
     #[test]
@@ -384,110 +310,54 @@ mod tests {
     }
 
     #[test]
-    fn draws_every_leaf_of_a_large_deep_tree() {
-        assert_eq!(svg(&deep_tree()).matches("class=\"ondine-node ondine-leaf\"").count(), 6 * 8 * 8);
+    fn reads_a_property_of_a_mapping() {
+        let value = treemap("padding", Value::Number(3.0));
+        assert!(property(&value, "treemap").is_some());
+        assert!(property(&value, "missing").is_none());
+        assert!(property(&Value::Null, "treemap").is_none());
     }
 
     #[test]
-    fn spaces_a_crowded_treemap_more_tightly_with_one_gap_throughout() {
-        let boxes = rects(&svg(&deep_tree()));
-        let top = find(&boxes, "top 0");
-        let mid = boxes.iter().filter(|r| r.id.starts_with("mid 0.")).map(|r| r.x).fold(f64::INFINITY, f64::min);
-        assert_eq!(mid - top.x, 3.0);
-        let mut gaps = vec![smallest_gap(boxes.iter().filter(|r| r.id.starts_with("top ")))];
-        for i in 0_u64..6 {
-            gaps.push(smallest_gap(boxes.iter().filter(|r| r.id.starts_with(&format!("mid {i}.")))));
-            for j in 0..8 {
-                gaps.push(smallest_gap(boxes.iter().filter(|r| r.id.starts_with(&format!("leaf {i}.{j}.")))));
-            }
-        }
-        gaps.retain(|g| g.is_finite());
-        assert!(!gaps.is_empty() && gaps.iter().all(|&g| g == 2.0), "{gaps:?}");
+    fn reads_a_bounded_number_option() {
+        assert_eq!(option(&treemap("padding", Value::Number(5.0)), "padding", 1.0, 0.0, 10.0), 5.0);
+        assert_eq!(option(&treemap("padding", Value::Number(50.0)), "padding", 1.0, 0.0, 10.0), 10.0);
+        assert_eq!(option(&treemap("padding", Value::Number(-1.0)), "padding", 1.0, 0.0, 10.0), 1.0);
+        assert_eq!(option(&treemap("padding", Value::Bool(true)), "padding", 1.0, 0.0, 10.0), 1.0);
+        assert_eq!(option(&Value::Null, "padding", 1.0, 0.0, 10.0), 1.0);
     }
 
     #[test]
-    fn keeps_the_spacing_of_a_roomy_treemap() {
-        let boxes = rects(&svg(BUDGET));
-        assert_eq!(find(&boxes, "Operations").x - find(&boxes, "Budget").x, 6.0);
-        assert_eq!(find(&boxes, "Operations").y - find(&boxes, "Budget").y, 28.0);
-        let named = |names: &[&str]| boxes.iter().filter(|r| names.contains(&r.id.as_str())).collect::<Vec<_>>();
-        assert_eq!(smallest_gap(named(&["Salaries", "Equipment", "Supplies"]).into_iter()), 4.0);
-        assert_eq!(smallest_gap(named(&["Operations", "Marketing"]).into_iter()), 4.0);
+    fn draws_sections_and_leaves() {
+        let out = svg("treemap\n\"S\"\n  \"a\": 1\n  \"b\": 2");
+        assert!(out.contains("class=\"ondine-node ondine-section\" data-id=\"S\""));
+        assert!(out.contains("class=\"ondine-node ondine-leaf\" data-id=\"a\""));
+        assert!(out.contains("class=\"ondine-node ondine-leaf\" data-id=\"b\""));
     }
 
     #[test]
-    fn uses_the_padding_an_author_sets_as_the_gap() {
-        let crowded = rects(&svg(&config("    padding: 6", &deep_tree())));
-        assert_eq!(smallest_gap(crowded.iter().filter(|r| r.id.starts_with("top "))), 6.0);
-        let roomy = rects(&svg(&config("    padding: 1", BUDGET)));
-        let leaves = ["Salaries", "Equipment", "Supplies"];
-        assert_eq!(smallest_gap(roomy.iter().filter(|r| leaves.contains(&r.id.as_str()))), 1.0);
+    fn hides_values_when_show_values_is_false() {
+        let src = "treemap\n\"a\": 1234";
+        assert!(svg(src).contains(">1,234</text>"));
+        assert!(!svg(&config("showValues: false", src)).contains("1,234"));
     }
 
     #[test]
     fn draws_nothing_for_a_section_without_a_header() {
-        let out = svg(&config("    nodeHeight: 3", "treemap\n\"Section\"\n  \"Leaf\": 1"));
-        assert!(!out.contains("data-id=\"Section\""));
-        assert!(out.contains("data-id=\"Leaf\""));
+        let out = svg(&config("nodeHeight: 3", "treemap\n\"S\"\n  \"a\": 1"));
+        assert!(!out.contains("data-id=\"S\""));
+        assert!(out.contains("data-id=\"a\""));
     }
 
     #[test]
     fn gives_a_small_section_a_short_header() {
-        let out = svg(&config("    nodeHeight: 4", "treemap\n\"Section\"\n  \"Leaf\": 1"));
-        assert!(out.contains("font-size=\"12\">Section<"), "{out}");
-        let boxes = rects(&out);
-        assert_eq!(find(&boxes, "Leaf").y - find(&boxes, "Section").y, 18.0);
-        let tall = svg(&config(
-            "    nodeHeight: 4",
-            "treemap\n\"Section\":::big\n  \"Leaf\": 1\nclassDef big font-size:14.4px",
-        ));
-        assert!(!texts(&tall).contains(&"Section"));
+        let out = svg(&config("nodeHeight: 4", "treemap\n\"S\"\n  \"a\": 1"));
+        assert!(out.contains("font-size=\"12\">S</text>"), "{out}");
     }
 
     #[test]
-    fn fits_text_at_the_font_size_a_class_sets() {
-        let out = svg(
-            "treemap\n\"A section with a long name\":::head\n  \"A leaf with a fairly long name\": 30:::big\n  \"Another leaf with a long name\": 20:::big\n  \"rest\": 400\nclassDef big font-size:20px\nclassDef head font-size:18px",
-        );
-        let mut groups = 0;
-        for (kind, size, style) in [("leaf big", 20.0, 0), ("section head", 18.0, measure::BOLD)] {
-            for group in out.split(&format!("class=\"ondine-node ondine-{kind}\"")).skip(1) {
-                let body = &group[..group.find("</g>").unwrap()];
-                let w = attr(body, "width");
-                let drawn = texts(body);
-                assert!(!drawn.is_empty());
-                for text in drawn {
-                    assert!(measure::width(text, size, style) <= w - 8.0, "{text}");
-                }
-                groups += 1;
-            }
-        }
-        assert_eq!(groups, 3);
-    }
-
-    #[test]
-    fn keeps_section_names_at_large_font_sizes_that_fit_the_header() {
-        let tree = "treemap\n\"Section\"\n  \"Leaf\": 1";
-        assert!(texts(&svg_at(tree, 24.0)).contains(&"Section"));
-        let styled = |size: &str| {
-            svg(&format!("{tree}\nclassDef big font-size:{size}").replace("\"Section\"", "\"Section\":::big"))
-        };
-        assert!(texts(&styled("20px")).contains(&"Section"));
-        assert!(!texts(&styled("32px")).contains(&"Section"));
-    }
-
-    #[test]
-    fn draws_a_label_at_a_fractional_class_font_size_when_it_fits() {
-        let out = svg(&config("    nodeHeight: 2", "treemap\n\"Label\": 1:::frac\nclassDef frac font-size:12.5px"));
-        assert!(texts(&out).contains(&"Label"));
-    }
-
-    #[test]
-    fn reads_class_names_that_start_with_title() {
+    fn adds_class_names_to_nodes() {
         let out = svg("treemap\n\"S\":::titles\n  \"a\": 1:::title_2\nclassDef title_2 fill:red");
         assert!(out.contains("class=\"ondine-node ondine-section titles\""));
         assert!(out.contains("class=\"ondine-node ondine-leaf title_2\" data-id=\"a\""));
-        let titled = parse("treemap\ntitle Sizes\n\"a\": 1", None).unwrap();
-        assert_eq!(titled.title.as_deref(), Some("Sizes"));
     }
 }

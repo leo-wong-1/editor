@@ -1975,9 +1975,6 @@ dependencies = [
 [[package]]
 name = "mermaid"
 version = "0.0.0"
-dependencies = [
- "util",
-]
 
 [[package]]
 name = "miniz_oxide"
