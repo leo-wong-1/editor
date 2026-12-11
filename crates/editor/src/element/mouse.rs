@@ -29,7 +29,7 @@ use gpui::px;
 use multi_buffer::MultiBufferRow;
 use rustc_hash::FxHashMap;
 use sum_tree::Bias;
-use util::RangeExt as _;
+use util::range::RangeExt as _;
 
 use super::EditorElement;
 use super::EditorLayout;

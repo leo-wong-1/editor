@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use rope::Point;
 use rustc_hash::FxHashMap;
 use text::Anchor;
-use util::RangeExt as _;
+use util::range::RangeExt as _;
 
 use crate::BufferRow;
 

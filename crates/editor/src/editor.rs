@@ -525,7 +525,7 @@ use ui::IconSize;
 use ui::Tooltip;
 use ui::font::observe_buffer_font_size_adjustment;
 use ui::scrollbars::ScrollbarAutoHide;
-use util::RangeExt;
+use util::range::RangeExt;
 use workspace::Item as WorkspaceItem;
 use workspace::ItemNavHistory;
 use workspace::NavigationEntry;

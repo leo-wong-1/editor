@@ -133,7 +133,7 @@ use ui::h_flex;
 use ui::utils;
 use ui::utils::ui_text_style;
 use ui::v_flex;
-use util::RangeExt as _;
+use util::range::RangeExt as _;
 use workspace::CopyPath;
 use workspace::CopyRelativePath;
 use workspace::OpenInTerminal;
