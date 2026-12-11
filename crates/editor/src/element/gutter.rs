@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::ops::Range;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -387,7 +386,7 @@ impl EditorElement {
                 return None;
             }
 
-            write!(&mut line_number, "{number}").expect("writing to a String can't fail");
+            util::write_str!(&mut line_number, "{number}");
 
             let spec = active_rows.get(&display_row);
             let color = LineNumberStyle::new(spec.is_some(), row_info.diff_status).color(theme::theme().colors());

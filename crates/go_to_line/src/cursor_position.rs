@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -238,14 +237,14 @@ fn write_selection_stats(stats: SelectionStats, text: &mut String) {
         // Nothing to display.
         return;
     }
-    write!(text, " (").expect("writing to a String can't fail");
+    util::write_str!(text, " (");
     let mut wrote_once = false;
     for (count, name) in [selections, lines, characters].into_iter().flatten() {
         if wrote_once {
-            write!(text, ", ").expect("writing to a String can't fail");
+            util::write_str!(text, ", ");
         }
         let plural_suffix = if count > 1 { "s" } else { "" };
-        write!(text, "{count} {name}{plural_suffix}").expect("writing to a String can't fail");
+        util::write_str!(text, "{count} {name}{plural_suffix}");
         wrote_once = true;
     }
     text.push(')');

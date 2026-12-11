@@ -12,6 +12,7 @@ heapless.workspace = true
 log.workspace = true
 sum_tree.workspace = true
 unicode-segmentation.workspace = true
+util.workspace = true
 
 [lints]
 workspace = true

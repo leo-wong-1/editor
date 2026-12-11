@@ -1,5 +1,4 @@
 use std::fmt;
-use std::fmt::Write as _;
 use std::fs;
 use std::sync::Arc;
 
@@ -374,15 +373,19 @@ fn memory_layout_text(nodes: &[MemoryLayoutNode]) -> String {
         };
         let indent = depth * 4;
         if depth == 0 {
-            writeln!(text, "{}  (size {}, align {})", node.typename, node.size, node.alignment)
+            util::writeln_str!(text, "{}  (size {}, align {})", node.typename, node.size, node.alignment);
         } else {
-            writeln!(
+            util::writeln_str!(
                 text,
                 "{:indent$}+{}  {}: {}  (size {}, align {})",
-                "", node.offset, node.item_name, node.typename, node.size, node.alignment
-            )
+                "",
+                node.offset,
+                node.item_name,
+                node.typename,
+                node.size,
+                node.alignment
+            );
         }
-        .expect("writing to a string never fails");
         let Ok(start) = usize::try_from(node.children_start) else {
             return;
         };

@@ -7,5 +7,8 @@ edition.workspace = true
 doctest = false
 path = "src/exception.rs"
 
+[dependencies]
+util.workspace = true
+
 [lints]
 workspace = true

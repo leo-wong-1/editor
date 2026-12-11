@@ -1,7 +1,6 @@
 #![expect(clippy::print_stdout, clippy::print_stderr, reason = "command line tool")]
 
 use std::env;
-use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::net::UnixStream;
@@ -363,7 +362,7 @@ impl Client {
             (_, None) => {
                 let mut message = format!("{} matches {}; pass --nth:", matches.len(), describe_target(target));
                 for (ix, found) in matches.iter().enumerate() {
-                    write!(message, "\n  {ix}: {} {}", found.label, format_rect(&found.rect))?;
+                    util::write_str!(message, "\n  {ix}: {} {}", found.label, format_rect(&found.rect));
                 }
                 return Err(exception!("{message}"));
             }
@@ -418,7 +417,7 @@ impl Client {
             if Instant::now() >= deadline {
                 let mut message = format!("timed out waiting for {}", server.unwrap_or("language servers"));
                 for status in &servers {
-                    write!(message, "\n  {}: {}", status.name, status.work.join(", "))?;
+                    util::write_str!(message, "\n  {}: {}", status.name, status.work.join(", "));
                 }
                 return Err(exception!("{message}"));
             }
@@ -506,45 +505,45 @@ fn format_perf(perf: &Perf) -> String {
     let per_frame = |value: f64| if frames.frames > 0 { value / frames.frames as f64 } else { 0. };
     let mut out = String::new();
     let durations = |out: &mut String, name: &str, durations: &Durations| {
-        writeln!(
+        util::writeln_str!(
             out,
             "  {name:<8} total {:>9.2}  mean {:>7.3}  p50 {:>7.3}  p95 {:>7.3}  max {:>7.3}",
-            durations.total_ms, durations.mean_ms, durations.p50_ms, durations.p95_ms, durations.max_ms
-        )
-        .ok();
+            durations.total_ms,
+            durations.mean_ms,
+            durations.p50_ms,
+            durations.p95_ms,
+            durations.max_ms
+        );
     };
-    writeln!(out, "wall {:.0} ms", cpu.wall_ms).ok();
-    writeln!(
+    util::writeln_str!(out, "wall {:.0} ms", cpu.wall_ms);
+    util::writeln_str!(
         out,
         "process cpu {:.1} ms ({:.1}% of a core; user {:.1}, system {:.1})",
         process_ms,
         percent(process_ms),
         cpu.process_user_ms,
         cpu.process_system_ms
-    )
-    .ok();
-    writeln!(out, "main thread cpu {:.1} ms ({:.1}%)", cpu.main_thread_ms, percent(cpu.main_thread_ms)).ok();
-    writeln!(
+    );
+    util::writeln_str!(out, "main thread cpu {:.1} ms ({:.1}%)", cpu.main_thread_ms, percent(cpu.main_thread_ms));
+    util::writeln_str!(
         out,
         "instructions {} ({:.0} per frame), cycles {}",
         cpu.instructions,
         per_frame(cpu.instructions as f64),
         cpu.cycles
-    )
-    .ok();
-    writeln!(out, "frames {} drawn, {} presented (ms)", frames.frames, frames.presents).ok();
+    );
+    util::writeln_str!(out, "frames {} drawn, {} presented (ms)", frames.frames, frames.presents);
     durations(&mut out, "draw", &frames.draw);
     durations(&mut out, "build", &frames.build);
     durations(&mut out, "paint", &frames.paint);
     durations(&mut out, "present", &frames.present);
-    writeln!(
+    util::writeln_str!(
         out,
         "lines shaped {} ({:.1} per frame, max {})",
         frames.shaped_lines,
         per_frame(frames.shaped_lines as f64),
         frames.shaped_lines_max
-    )
-    .ok();
+    );
     out
 }
 

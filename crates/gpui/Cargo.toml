@@ -54,6 +54,7 @@ taffy = {
 }
 skrifa = { version = "0.50", default-features = false, features = ["std"] }
 usvg.workspace = true
+util.workspace = true
 
 [lints]
 workspace = true

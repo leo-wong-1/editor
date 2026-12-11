@@ -532,12 +532,10 @@ impl fmt::Display for Rope {
 
 impl fmt::Debug for Rope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use std::fmt::Write as _;
-
         write!(f, "\"")?;
         let mut format_string = String::new();
         for chunk in self.chunks() {
-            write!(&mut format_string, "{chunk:?}")?;
+            util::write_str!(&mut format_string, "{chunk:?}");
             write!(f, "{}", &format_string[1..format_string.len() - 1])?;
             format_string.clear();
         }

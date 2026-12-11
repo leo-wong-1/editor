@@ -3,7 +3,6 @@ use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Display;
 use std::fmt::Formatter;
-use std::fmt::Write as _;
 use std::panic::Location;
 
 /// Declare each code once as a `const`, in the `error_code` module of its crate.
@@ -39,13 +38,13 @@ impl Exception {
             if index > 0 {
                 trace.push('\n');
             }
-            write!(trace, "{index}: ").expect("writing to a String cannot fail");
+            util::write_str!(trace, "{index}: ");
             if let Some(code) = exception.code {
-                write!(trace, "[{code}] ").expect("writing to a String cannot fail");
+                util::write_str!(trace, "[{code}] ");
             }
             trace.push_str(&exception.message);
             if let Some(location) = exception.location {
-                write!(trace, " at {location}").expect("writing to a String cannot fail");
+                util::write_str!(trace, " at {location}");
             }
             index += 1;
             current = exception.source.as_deref();

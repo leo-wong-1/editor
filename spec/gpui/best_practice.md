@@ -267,8 +267,7 @@ impl BufferedComponent {
         self.buffer.clear();  // Reuse allocation
 
         for item in data {
-            use std::fmt::Write;
-            write!(&mut self.buffer, "{}\n", item.name).ok();
+            util::writeln_str!(&mut self.buffer, "{}", item.name);
         }
 
         &self.buffer

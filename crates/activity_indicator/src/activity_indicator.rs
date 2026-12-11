@@ -1,6 +1,5 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -314,7 +313,7 @@ impl ActivityIndicator {
                 let mut message = progress.title.clone().unwrap_or_else(|| progress_token.to_string());
 
                 if let Some(percentage) = progress.percentage {
-                    write!(&mut message, " ({percentage}%)").expect("writing to a String can't fail");
+                    util::write_str!(&mut message, " ({percentage}%)");
                 }
 
                 if let Some(progress_message) = progress.message.as_ref() {
@@ -324,7 +323,7 @@ impl ActivityIndicator {
 
                 let additional_work_count = pending_work.count();
                 if additional_work_count > 0 {
-                    write!(&mut message, " + {additional_work_count} more").expect("writing to a String can't fail");
+                    util::write_str!(&mut message, " + {additional_work_count} more");
                 }
 
                 return Some(Content {

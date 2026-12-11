@@ -415,6 +415,7 @@ dependencies = [
  "exception",
  "serde",
  "serde_json",
+ "util",
 ]
 
 [[package]]
@@ -717,6 +718,9 @@ dependencies = [
 [[package]]
 name = "exception"
 version = "0.1.0"
+dependencies = [
+ "util",
+]
 
 [[package]]
 name = "fancy-regex"
@@ -1181,6 +1185,7 @@ dependencies = [
  "text",
  "theme",
  "ui",
+ "util",
  "workspace",
 ]
 
@@ -1214,6 +1219,7 @@ dependencies = [
  "sum_tree",
  "taffy",
  "usvg",
+ "util",
 ]
 
 [[package]]
@@ -1969,6 +1975,9 @@ dependencies = [
 [[package]]
 name = "mermaid"
 version = "0.0.0"
+dependencies = [
+ "util",
+]
 
 [[package]]
 name = "miniz_oxide"
@@ -2702,6 +2711,7 @@ dependencies = [
  "log",
  "sum_tree",
  "unicode-segmentation",
+ "util",
 ]
 
 [[package]]

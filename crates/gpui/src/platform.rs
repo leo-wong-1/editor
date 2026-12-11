@@ -1179,8 +1179,7 @@ impl ClipboardItem {
                 if let ClipboardEntry::ExternalPaths(paths) = entry {
                     // lint: expect(module_cycle)
                     for path in &paths.0 {
-                        use std::fmt::Write as _;
-                        _ = write!(answer, "{}", path.display());
+                        util::write_str!(answer, "{}", path.display());
                     }
                 }
             }

@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::iter;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -166,7 +165,7 @@ impl LspAdapter for TyLspAdapter {
 
         let mut text = label.clone();
         if let Some(completion_details) = item.label_details.as_ref().and_then(|details| details.detail.as_ref()) {
-            write!(&mut text, " {completion_details}").ok();
+            util::write_str!(&mut text, " {completion_details}");
         }
 
         Some(language::CodeLabel::filtered(

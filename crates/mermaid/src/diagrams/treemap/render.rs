@@ -283,8 +283,6 @@ pub(crate) fn render(model: &TreemapModel, config: &Value, options: &Options) ->
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
-
     use super::leaf_count;
     use crate::Options;
     use crate::Theme;
@@ -347,11 +345,11 @@ mod tests {
     fn deep_tree() -> String {
         let mut src = String::from("treemap\n");
         for i in 0_u64..6 {
-            writeln!(src, "\"top {i}\"").unwrap();
+            util::writeln_str!(src, "\"top {i}\"");
             for j in 0..8 {
-                writeln!(src, "  \"mid {i}.{j}\"\n    \"inner {i}.{j}\"").unwrap();
+                util::writeln_str!(src, "  \"mid {i}.{j}\"\n    \"inner {i}.{j}\"");
                 for k in 0..8 {
-                    writeln!(src, "      \"leaf {i}.{j}.{k}\": {}", 1 + ((i * 64 + j * 8 + k) % 37).pow(3)).unwrap();
+                    util::writeln_str!(src, "      \"leaf {i}.{j}.{k}\": {}", 1 + ((i * 64 + j * 8 + k) % 37).pow(3));
                 }
             }
         }
