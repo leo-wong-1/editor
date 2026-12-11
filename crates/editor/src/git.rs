@@ -357,6 +357,10 @@ impl Editor {
             let destination = Point::new(row.0, 0);
             let autoscroll = Autoscroll::center();
 
+            // A folded file hides its hunks: open it, or the cursor lands in text that is not shown.
+            for buffer_id in snapshot.buffer_snapshot().buffer_ids_for_range(destination..destination) {
+                self.unfold_buffer(buffer_id, cx);
+            }
             self.unfold_ranges(&[destination..destination], false, false, cx);
             self.change_selections(SelectionEffects::scroll(autoscroll), window, cx, |s| {
                 s.select_ranges([destination..destination]);

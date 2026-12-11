@@ -201,12 +201,12 @@
 - No sticky scroll: enclosing outline items are never pinned to the top of
   the editor (removed with its `sticky_scroll` setting). Multibuffer sticky
   buffer headers are a separate feature and remain.
-- A multibuffer header is a flat row, not a card: one editor line on the
-  editor background, with a 1px `border` rule under it across the gutter and
-  text. A filled card was a third surface inside the pane's card. The fold
-  chevron sits in the gutter column and the file icon starts at the code's
-  text column. The row takes the hover tint; a folded, selected header in a
-  focused editor draws its rule in `border_focused`. Trade-off: the row
+- A multibuffer header is a filled row: one editor line on
+  `panel_background` (the chrome colour of the panels and tab bar), with a 1px `border` rule under it across the
+  gutter and text. On the editor background it read as another line of code.
+  The fold chevron sits in the gutter column and the file icon starts at the
+  code's text column. The row has no hover tint, like a tab; a folded,
+  selected header in a focused editor draws its rule in `border_focused`. Trade-off: the row
   follows the buffer line height, not the UI font, so a buffer font much
   smaller than the UI font crowds its 20px buttons.
 - A header block is 2 rows, a blank row then the header line, so files are
@@ -218,6 +218,9 @@
   header. The sticky header is the header line only: it stays on its own
   line until that reaches the top, pins flush there, and the next header
   block pushes it out (`sticky_header_top`).
+- Go to next/previous hunk unfolds the file the hunk is in; other folded
+  files stay folded. A folded file hides its hunks but they still count, so
+  without this the cursor moved into text that is not shown.
 - Gutter expand-excerpt buttons are line-number dim at rest and take the
   default text colour on hover.
 - A multibuffer header shows one hover control, the "⋮" menu button (it also

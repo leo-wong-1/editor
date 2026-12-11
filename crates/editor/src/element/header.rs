@@ -340,7 +340,7 @@ pub(crate) fn render_buffer_header(
         )
     };
 
-    // No card: one line with a rule on the block's last row. Opaque so a sticky header masks code under it
+    // A filled line with a rule on the block's last row. Opaque so a sticky header masks code under it
     // and the split divider stops at it.
     let header = v_flex()
         .id(("buffer-header", buffer_id.as_u64()))
@@ -365,7 +365,7 @@ pub(crate) fn render_buffer_header(
                 .h(window.line_height())
                 .pl(BUFFER_HEADER_PADDING)
                 .pr_2()
-                .hover(|s| s.bg(colors.element_hover))
+                .bg(colors.panel_background)
                 .child(
                     h_flex()
                         .flex_none()
