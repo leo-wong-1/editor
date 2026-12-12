@@ -947,7 +947,7 @@ pub struct Editor {
     /// Map of how text in the buffer should be displayed.
     /// Handles soft wraps, folds, fake inlay text insertions, etc.
     pub display_map: Entity<DisplayMap>,
-    placeholder_display_map: Option<Entity<DisplayMap>>,
+    placeholder_text: Option<SharedString>,
     pub selections: SelectionsCollection,
     /// Prefer the existing scroll APIs over touching the scroll manager directly.
     scroll_manager: ScrollManager,
@@ -1156,7 +1156,7 @@ pub struct EditorSnapshot {
     show_runnables: Option<bool>,
     git_blame_gutter_max_author_length: Option<usize>,
     display_snapshot: DisplaySnapshot,
-    placeholder_display_snapshot: Option<DisplaySnapshot>,
+    placeholder_text: Option<SharedString>,
     scroll_anchor: SharedScrollAnchor,
     gutter_hovered: bool,
 }
@@ -1705,7 +1705,7 @@ impl Editor {
             last_focused_descendant: None,
             buffer,
             display_map,
-            placeholder_display_map: None,
+            placeholder_text: None,
             selections: SelectionsCollection::new(),
             scroll_manager: ScrollManager::new(cx),
             columnar_selection_state: None,
@@ -2331,28 +2331,13 @@ impl Editor {
         self.semantics_provider = provider;
     }
 
-    pub fn placeholder_text(&self, cx: &mut App) -> Option<String> {
-        self.placeholder_display_map.as_ref().map(|display_map| display_map.update(cx, DisplayMap::snapshot).text())
+    pub const fn placeholder_text(&self) -> Option<&SharedString> {
+        self.placeholder_text.as_ref()
     }
 
-    pub fn set_placeholder_text(&mut self, placeholder_text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let multibuffer = cx.new(|cx| MultiBuffer::singleton(cx.new(|cx| Buffer::local(placeholder_text, cx)), cx));
-
-        let style = window.text_style();
-
-        self.placeholder_display_map = Some(cx.new(|cx| {
-            DisplayMap::new(
-                multibuffer,
-                style.font(),
-                style.font_size.to_pixels(window.rem_size()),
-                None,
-                FILE_HEADER_HEIGHT,
-                MULTI_BUFFER_EXCERPT_HEADER_HEIGHT,
-                FoldPlaceholder::default(),
-                None,
-                cx,
-            )
-        }));
+    /// Shown while the editor is empty, one row per `\n`; a row wider than the editor is clipped.
+    pub fn set_placeholder_text(&mut self, placeholder_text: &str, cx: &mut Context<Self>) {
+        self.placeholder_text = Some(SharedString::new(placeholder_text));
         cx.notify();
     }
 

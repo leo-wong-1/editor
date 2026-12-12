@@ -14,7 +14,6 @@ use super::Editor;
 use super::EditorSnapshot;
 use super::GutterDimensions;
 use super::MIN_LINE_NUMBER_DIGITS;
-use crate::DisplayMap;
 use crate::display_map::DisplayRow;
 use crate::display_map::DisplaySnapshot;
 // lint: expect(module_cycle)
@@ -54,10 +53,7 @@ impl Editor {
             // lint: expect(module_cycle)
             scroll_anchor: self.scroll_manager.shared_scroll_anchor(cx),
             display_snapshot,
-            placeholder_display_snapshot: self
-                .placeholder_display_map
-                .as_ref()
-                .map(|display_map| display_map.update(cx, DisplayMap::snapshot)),
+            placeholder_text: self.placeholder_text.clone(),
             gutter_hovered: self.gutter_hovered,
         }
     }
@@ -162,10 +158,6 @@ impl EditorSnapshot {
         }
 
         Some(new_display_row)
-    }
-
-    pub(crate) fn placeholder_text(&self) -> Option<String> {
-        self.placeholder_display_snapshot.as_ref().map(DisplaySnapshot::text)
     }
 
     // lint: expect(module_cycle)

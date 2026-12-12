@@ -1460,7 +1460,7 @@ impl GitGraph {
 
         let search_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text("Find in commits", window, cx);
+            editor.set_placeholder_text("Find in commits", cx);
             editor.set_text_style_refinement(search_text_style(None));
             editor
         });

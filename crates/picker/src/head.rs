@@ -36,10 +36,10 @@ impl Head {
         editor: Entity<Editor>,
         placeholder_text: &str,
         edit_handler: impl FnMut(&mut V, &Entity<Editor>, &EditorEvent, &mut Window, &mut Context<V>) + 'static,
-        window: &mut Window,
+        window: &Window,
         cx: &mut Context<V>,
     ) -> Self {
-        editor.update(cx, |editor, cx| editor.set_placeholder_text(placeholder_text, window, cx));
+        editor.update(cx, |editor, cx| editor.set_placeholder_text(placeholder_text, cx));
         cx.subscribe_in(&editor, window, edit_handler).detach();
         Self::Editor(editor)
     }

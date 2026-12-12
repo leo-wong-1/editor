@@ -1006,7 +1006,7 @@ impl OutlinePanel {
         cx.new(|cx| {
             let filter_editor = cx.new(|cx| {
                 let mut editor = Editor::single_line(window, cx);
-                editor.set_placeholder_text("Search buffer symbols…", window, cx);
+                editor.set_placeholder_text("Search buffer symbols…", cx);
                 editor
             });
             cx.subscribe_in(&filter_editor, window, |outline_panel: &mut Self, _, event, window, cx| {

@@ -195,13 +195,13 @@ impl Render for BufferSearchBar {
         let docked = self.docked;
         let placeholder = if find_in_results { "Find in results" } else { "Find" };
         self.query_editor.update(cx, |query_editor, cx| {
-            if query_editor.placeholder_text(cx).as_deref() != Some(placeholder) {
-                query_editor.set_placeholder_text(placeholder, window, cx);
+            if query_editor.placeholder_text().is_none_or(|text| text.as_ref() != placeholder) {
+                query_editor.set_placeholder_text(placeholder, cx);
             }
         });
         self.replacement_editor.update(cx, |editor, cx| {
-            if editor.placeholder_text(cx).is_none() {
-                editor.set_placeholder_text("Replace with", window, cx);
+            if editor.placeholder_text().is_none() {
+                editor.set_placeholder_text("Replace with", cx);
             }
         });
 

@@ -266,7 +266,7 @@ impl EditorElement {
                     let block_text = if selection.cursor_shape == CursorShape::Block
                         && let Some(text) = snapshot.grapheme_at(cursor_position).or_else(|| {
                             if snapshot.is_empty() {
-                                let s = snapshot.placeholder_text()?;
+                                let s = snapshot.placeholder_text.as_ref()?;
                                 s.graphemes(true).next().map(|s| s.to_owned().into())
                             } else {
                                 None

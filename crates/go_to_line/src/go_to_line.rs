@@ -118,7 +118,7 @@ impl GoToLine {
 
         let line_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text(&format!("{line}{FILE_ROW_COLUMN_DELIMITER}{column}"), window, cx);
+            editor.set_placeholder_text(&format!("{line}{FILE_ROW_COLUMN_DELIMITER}{column}"), cx);
             editor
         });
         cx.subscribe_in(&line_editor, window, Self::on_line_editor_event).detach();
@@ -140,7 +140,7 @@ impl GoToLine {
     /// input propagates Tab, so it reaches this view.
     fn accept_placeholder(&mut self, _: &Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.line_editor.update(cx, |editor, cx| {
-            if let Some(placeholder_text) = editor.placeholder_text(cx)
+            if let Some(placeholder_text) = editor.placeholder_text().cloned()
                 && editor.text(cx).is_empty()
             {
                 editor.set_text(placeholder_text, window, cx);

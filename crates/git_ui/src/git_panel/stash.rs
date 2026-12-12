@@ -66,7 +66,7 @@ impl StashMessageModal {
     fn new(panel: WeakEntity<GitPanel>, kind: StashKind, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text("Optionally provide a stash message", window, cx);
+            editor.set_placeholder_text("Optionally provide a stash message", cx);
             editor
         });
         Self { editor, panel, kind }

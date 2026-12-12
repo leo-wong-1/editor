@@ -1727,10 +1727,6 @@ impl DisplaySnapshot {
         self.wrap_snapshot().soft_wrap_indent(wrap_row)
     }
 
-    pub(crate) fn text(&self) -> String {
-        self.text_chunks(DisplayRow(0)).collect()
-    }
-
     fn line_indent_for_buffer_row(&self, buffer_row: MultiBufferRow) -> LineIndent {
         self.buffer_snapshot().line_indent_for_row(buffer_row)
     }

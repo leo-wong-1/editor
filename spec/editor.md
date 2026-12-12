@@ -63,6 +63,9 @@
   what its kind adds, so construction never takes a mode to decide what to
   build. `EditorMode` is fixed at construction and carries no options
   (`Full` has none); it only tells layout and key contexts which kind this is.
+- The placeholder of an empty editor is a plain string, one row per `\n`. It
+  is never soft wrapped: a row wider than the editor is clipped, so callers
+  keep placeholders short enough for the narrowest width they are shown at.
 - An auto-height editor sizes itself by its content within its line limits,
   unless its parent gives it a height (a flex row stretching it), which it
   then fills. That is how the commit box fills the git panel without

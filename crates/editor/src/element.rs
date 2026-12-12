@@ -541,18 +541,7 @@ impl EditorElement {
         if snapshot.is_empty() {
             let font_size = style.text.font_size.to_pixels(window.rem_size());
             let placeholder_color = theme::theme().colors().text_placeholder;
-            let placeholder_text = snapshot.placeholder_text();
-
-            let placeholder_lines =
-                placeholder_text.as_ref().map_or(Vec::new(), |text| text.split('\n').collect::<Vec<_>>());
-
-            let placeholder_line_count = placeholder_lines.len();
-
-            placeholder_lines
-                .into_iter()
-                .skip(rows.start.0 as usize)
-                .chain(iter::repeat(""))
-                .take(cmp::max(rows.len(), placeholder_line_count))
+            placeholder_rows(snapshot.placeholder_text.as_deref(), rows)
                 .map(move |line| {
                     let run = TextRun {
                         len: line.len(),
@@ -2575,6 +2564,18 @@ fn wrap_guide_x(
     (x >= content_left && x <= content_right).then_some(x)
 }
 
+/// The placeholder's text for `rows`, one row per `\n`: it is never soft wrapped, so a row
+/// wider than the editor is clipped. Rows past the visible ones are kept, blank ones padded.
+fn placeholder_rows(placeholder: Option<&str>, rows: Range<DisplayRow>) -> impl Iterator<Item = &str> {
+    let line_count = placeholder.map_or(0, |text| text.split('\n').count());
+    placeholder
+        .into_iter()
+        .flat_map(|text| text.split('\n'))
+        .skip(rows.start.0 as usize)
+        .chain(iter::repeat(""))
+        .take(cmp::max(rows.len(), line_count))
+}
+
 /// The layout of `row` among `lines`, which were laid out from `start_row` on.
 fn visible_line<L>(lines: &[L], start_row: DisplayRow, row: DisplayRow) -> Option<&L> {
     lines.get(row.0.checked_sub(start_row.0)? as usize)
@@ -2891,11 +2892,22 @@ mod tests {
     use super::EditorElement;
     use super::ScrollbarLayoutInformation;
     use super::mark_active_rows;
+    use super::placeholder_rows;
     use super::point;
     use super::px;
     use super::size;
     use super::visible_line;
     use super::wrap_guide_x;
+
+    #[test]
+    fn placeholder_rows_split_on_newlines_only() {
+        let rows = |placeholder, rows| placeholder_rows(placeholder, rows).collect::<Vec<_>>();
+        let long = "a placeholder far wider than any editor is never wrapped";
+        assert_eq!(rows(Some(long), DisplayRow(0)..DisplayRow(1)), [long]);
+        assert_eq!(rows(Some("one\ntwo"), DisplayRow(0)..DisplayRow(1)), ["one", "two"]);
+        assert_eq!(rows(Some("one\ntwo"), DisplayRow(1)..DisplayRow(4)), ["two", "", ""]);
+        assert_eq!(rows(None, DisplayRow(0)..DisplayRow(2)), ["", ""]);
+    }
 
     #[test]
     fn visible_line_indexes_from_the_start_row() {

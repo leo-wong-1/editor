@@ -479,7 +479,7 @@ fn commit_message_editor(
     let mut commit_editor =
         Editor::auto_height(MAX_PANEL_EDITOR_LINES, Some(MAX_PANEL_EDITOR_LINES), buffer, window, cx);
     let placeholder = placeholder.unwrap_or_else(|| "Enter commit message".into());
-    commit_editor.set_placeholder_text(&placeholder, window, cx);
+    commit_editor.set_placeholder_text(&placeholder, cx);
     commit_editor.set_custom_context_menu(|editor, _point, window, cx| {
         let has_selection = editor.has_non_empty_selection(&editor.display_snapshot(cx));
         let focus_handle = editor.focus_handle(cx);
@@ -1129,7 +1129,7 @@ impl GitPanel {
         let suggested_commit_message = self.suggest_commit_message(cx);
         let placeholder_text = suggested_commit_message.unwrap_or_else(|| "Enter commit message".into());
 
-        self.commit_editor.update(cx, |editor, cx| editor.set_placeholder_text(&placeholder_text, window, cx));
+        self.commit_editor.update(cx, |editor, cx| editor.set_placeholder_text(&placeholder_text, cx));
 
         cx.notify();
     }

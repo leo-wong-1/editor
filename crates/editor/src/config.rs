@@ -41,10 +41,7 @@ impl Editor {
         if !self.mode.is_minimap() {
             let font = style.text.font();
             let font_size = style.text.font_size.to_pixels(window.rem_size());
-            let display_map =
-                self.placeholder_display_map.as_ref().filter(|_| self.is_empty(cx)).unwrap_or(&self.display_map);
-
-            if display_map.update(cx, |map, cx| map.set_font(font, font_size, cx)) {
+            if self.display_map.update(cx, |map, cx| map.set_font(font, font_size, cx)) {
                 self.inlay_hint_visibility_changed(cx);
             }
         }
@@ -110,13 +107,7 @@ impl Editor {
     // Called by the element. This method is not designed to be called outside of the editor
     // element's layout code because it does not notify when rewrapping is computed synchronously.
     pub(super) fn set_wrap_width(&mut self, width: Option<Pixels>, cx: &mut Context<Self>) -> bool {
-        let changed = if self.is_empty(cx) {
-            self.placeholder_display_map
-                .as_ref()
-                .is_some_and(|display_map| display_map.update(cx, |map, cx| map.set_wrap_width(width, cx)))
-        } else {
-            self.display_map.update(cx, |map, cx| map.set_wrap_width(width, cx))
-        };
+        let changed = self.display_map.update(cx, |map, cx| map.set_wrap_width(width, cx));
         if changed {
             self.inlay_hint_visibility_changed(cx);
         }

@@ -752,7 +752,7 @@ impl<D: PickerDelegate> Picker<D> {
             Head::Editor(editor) => {
                 let placeholder = self.delegate.placeholder_text(window, cx);
 
-                editor.update(cx, |editor, cx| editor.set_placeholder_text(&placeholder, window, cx));
+                editor.update(cx, |editor, cx| editor.set_placeholder_text(&placeholder, cx));
                 cx.notify();
             }
             Head::Empty(_) => {}
