@@ -1077,7 +1077,7 @@ impl Render for LspLogToolbarItemView {
 fn initialize_new_editor(content: String, move_to_end: bool, window: &mut Window, cx: &mut App) -> Entity<Editor> {
     cx.new(|cx| {
         let mut editor = Editor::multi_line(window, cx);
-        editor.hide_minimap_by_default(window, cx);
+        editor.disable_minimap();
         editor.set_text(content, window, cx);
         editor.set_show_git_diff_gutter(false, cx);
         editor.set_show_runnables(false, cx);

@@ -51,7 +51,9 @@
   one is found off-screen (to keep the horizontal scrollbar shown), not for
   every cursor on every frame. In files longer than
   the minimap, off-screen markers scroll in with the minimap. Editors without
-  a minimap have no vertical scroll widget.
+  a minimap have no vertical scroll widget. The minimap cannot be toggled:
+  every full single-buffer editor has one unless it was built with
+  `disable_minimap` (split diff sides, the LSP log).
 - Fixed editor behaviour, with no settings: blinking bar cursor with movement
   animation; full-width current-line highlight; rounded selections (editor
   and terminal); selected-text occurrence highlights on; 75ms LSP document

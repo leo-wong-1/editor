@@ -257,7 +257,6 @@ pub(crate) use actions::ToggleComments;
 pub(crate) use actions::ToggleDiagnostics;
 pub(crate) use actions::ToggleFold;
 pub(crate) use actions::ToggleFoldAll;
-pub(crate) use actions::ToggleMinimap;
 pub(crate) use actions::ToggleSelectedDiffHunks;
 pub(crate) use actions::ToggleSoftWrap;
 pub(crate) use actions::Undo;
@@ -813,40 +812,6 @@ impl ScrollbarMarkerState {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum MinimapVisibility {
-    Disabled,
-    Enabled { visible: bool },
-}
-
-impl MinimapVisibility {
-    const fn for_mode(mode: &EditorMode) -> MinimapVisibility {
-        if mode.is_full() { MinimapVisibility::Enabled { visible: true } } else { MinimapVisibility::Disabled }
-    }
-
-    const fn hidden(self) -> MinimapVisibility {
-        match self {
-            MinimapVisibility::Enabled { .. } => MinimapVisibility::Enabled { visible: false },
-            MinimapVisibility::Disabled => MinimapVisibility::Disabled,
-        }
-    }
-
-    const fn disabled(self) -> bool {
-        matches!(self, MinimapVisibility::Disabled)
-    }
-
-    const fn visible(self) -> bool {
-        matches!(self, MinimapVisibility::Enabled { visible: true })
-    }
-
-    const fn toggle_visibility(self) -> MinimapVisibility {
-        match self {
-            MinimapVisibility::Enabled { visible } => MinimapVisibility::Enabled { visible: !visible },
-            MinimapVisibility::Disabled => MinimapVisibility::Disabled,
-        }
-    }
-}
-
 /// Addons allow storing per-editor state in other crates (e.g. Vim).
 pub trait Addon: 'static {
     fn render_buffer_header_controls(
@@ -1053,7 +1018,6 @@ pub struct Editor {
     mode: EditorMode,
     show_gutter: bool,
     show_horizontal_scrollbar: bool,
-    minimap_visibility: MinimapVisibility,
     offset_content: bool,
     disable_expand_excerpt_buttons: bool,
     delegate_expand_excerpts: bool,
@@ -1939,7 +1903,6 @@ impl Editor {
             cursor_motions: CursorMotionStates::default(),
             show_local_selections: true,
             show_horizontal_scrollbar: full_mode,
-            minimap_visibility: MinimapVisibility::for_mode(&mode),
             offset_content: !matches!(mode, EditorMode::SingleLine),
             show_gutter: full_mode,
             search_results_hold: None,
@@ -2933,16 +2896,6 @@ impl Editor {
         window.show_character_palette();
     }
 
-    fn supports_minimap(&self, cx: &App) -> bool {
-        !self.minimap_visibility.disabled() && self.buffer_kind(cx) == ItemBufferKind::Singleton
-    }
-
-    fn toggle_minimap(&mut self, _: &ToggleMinimap, window: &mut Window, cx: &mut Context<Editor>) {
-        if self.supports_minimap(cx) {
-            self.set_minimap_visibility(self.minimap_visibility.toggle_visibility(), window, cx);
-        }
-    }
-
     fn transact(
         &mut self,
         window: &mut Window,
@@ -3109,8 +3062,8 @@ impl Editor {
         cx.new(|_| minimap)
     }
 
-    fn minimap(&self) -> Option<&Entity<Self>> {
-        self.minimap.as_ref().filter(|_| self.minimap_visibility.visible())
+    const fn minimap(&self) -> Option<&Entity<Self>> {
+        self.minimap.as_ref()
     }
 
     fn insert_uuid_v4(&mut self, _: &InsertUuidV4, window: &mut Window, cx: &mut Context<Self>) {
@@ -3735,8 +3688,6 @@ mod tests {
     use super::ColumnarMode;
     use super::DiffViewStyle;
     use super::Editor;
-    use super::EditorMode;
-    use super::MinimapVisibility;
     use super::ScrollbarMarkerState;
 
     #[test]
@@ -3752,22 +3703,6 @@ mod tests {
         assert!(state.finish_refresh(Arc::from(vec![quad(1.)]), track_size));
         assert!(!state.finish_refresh(Arc::from(vec![quad(1.)]), track_size));
         assert!(state.finish_refresh(Arc::from(vec![quad(2.)]), track_size));
-    }
-
-    #[test]
-    fn minimap_visible_by_default_only_in_full_editors() {
-        assert!(MinimapVisibility::for_mode(&EditorMode::full()).visible());
-        assert!(MinimapVisibility::for_mode(&EditorMode::SingleLine).disabled());
-    }
-
-    #[test]
-    fn minimap_toggle_and_hide() {
-        let shown = MinimapVisibility::for_mode(&EditorMode::full());
-        let hidden = shown.hidden();
-        assert!(!hidden.visible());
-        assert!(!hidden.disabled());
-        assert!(hidden.toggle_visibility().visible());
-        assert!(!shown.toggle_visibility().visible());
     }
 
     #[test]
@@ -3793,14 +3728,6 @@ mod tests {
     #[test]
     fn diff_view_style_defaults_to_split() {
         assert_eq!(DiffViewStyle::default(), DiffViewStyle::Split);
-    }
-
-    #[test]
-    fn disabled_minimap_stays_disabled() {
-        let disabled = MinimapVisibility::Disabled;
-        assert!(!disabled.visible());
-        assert!(disabled.hidden().disabled());
-        assert!(disabled.toggle_visibility().disabled());
     }
 
     #[test]

@@ -6,7 +6,6 @@ use super::EditorStyle;
 use super::HighlightKey;
 // lint: expect(module_cycle)
 use super::LineCache;
-use super::MinimapVisibility;
 use super::Pixels;
 use super::Point;
 use super::SmallVec;
@@ -85,23 +84,9 @@ impl Editor {
         cx.notify();
     }
 
-    pub(crate) fn set_minimap_visibility(
-        &mut self,
-        minimap_visibility: MinimapVisibility,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.minimap_visibility != minimap_visibility {
-            if minimap_visibility.visible() && self.minimap.is_none() {
-                self.minimap = self.create_minimap(window, cx);
-            }
-            self.minimap_visibility = minimap_visibility;
-            cx.notify();
-        }
-    }
-
-    pub fn hide_minimap_by_default(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_minimap_visibility(self.minimap_visibility.hidden(), window, cx);
+    /// For editors that must not show one; call while building the editor.
+    pub fn disable_minimap(&mut self) {
+        self.minimap = None;
     }
 
     pub fn set_show_git_diff_gutter(&mut self, show_git_diff_gutter: bool, cx: &mut Context<Self>) {

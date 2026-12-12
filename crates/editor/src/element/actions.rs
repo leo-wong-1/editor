@@ -321,7 +321,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add_if(is_multibuffer, Editor::expand_excerpts_down);
     t.add_if(Editor::can_accept_inlay_hint, Editor::accept_inlay_hint);
     t.add_if(|editor, _| editor.lsp_data_enabled(), Editor::toggle_diagnostics);
-    t.add_if(Editor::supports_minimap, Editor::toggle_minimap);
     // The blame handlers propagate when the cursor is not on a blamed line.
     let has_blame = |editor: &Editor, _: &App| editor.blame().is_some();
     t.add_if(has_blame, Editor::open_git_blame_commit);

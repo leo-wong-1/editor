@@ -685,8 +685,6 @@ actions!(
         pub(crate) BlamePreviousRevision,
         /// Toggles all diagnostics in this editor: underlines, inline messages, and navigation.
         pub(crate) ToggleDiagnostics,
-        /// Toggles the minimap display.
-        pub(crate) ToggleMinimap,
         /// Swaps the start and end of the current selection.
         pub(crate) SwapSelectionEnds,
         /// Sets a mark at the current position.
