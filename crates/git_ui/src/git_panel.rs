@@ -478,10 +478,6 @@ fn commit_message_editor(
     let buffer = cx.new(|cx| MultiBuffer::singleton(commit_message_buffer, cx));
     let mut commit_editor =
         Editor::auto_height(MAX_PANEL_EDITOR_LINES, Some(MAX_PANEL_EDITOR_LINES), buffer, window, cx);
-    commit_editor.set_use_autoclose(false);
-    commit_editor.set_show_gutter(false, cx);
-    commit_editor.set_show_wrap_guides(false, cx);
-    commit_editor.set_show_indent_guides(false, cx);
     let placeholder = placeholder.unwrap_or_else(|| "Enter commit message".into());
     commit_editor.set_placeholder_text(&placeholder, window, cx);
     commit_editor.set_custom_context_menu(|editor, _point, window, cx| {

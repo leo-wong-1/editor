@@ -56,7 +56,8 @@
   editor, builds one. Multibuffers, diff sides (single-file ones included)
   and the LSP log use the other constructors and have none.
 - An editor is built by one of four constructors, each for one kind:
-  `single_line` and `auto_height` (inputs: no gutter, LSP or project),
+  `single_line` and `auto_height` (inputs: no gutter, LSP or project;
+  `auto_height` is a prose input, so also no autoclose, wrap guides or indent guides),
   `full` (the full editor, over any multibuffer) and `single_file` (full, plus minimap).
   They share one base state that branches on nothing; each constructor sets
   what its kind adds, so construction never takes a mode to decide what to

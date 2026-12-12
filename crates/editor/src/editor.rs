@@ -994,7 +994,7 @@ pub struct Editor {
     show_git_diff_gutter: Option<bool>,
     show_code_actions: Option<bool>,
     show_runnables: Option<bool>,
-    show_wrap_guides: Option<bool>,
+    show_wrap_guides: bool,
     show_indent_guides: bool,
     highlight_order: usize,
     highlighted_rows: HashMap<TypeId, Vec<RowHighlight>, TypeIdHashBuilder>,
@@ -1562,6 +1562,9 @@ impl Editor {
     ) -> Self {
         let display_map = Self::new_display_map(&buffer, None, window, cx);
         let mut editor = Self::base(EditorMode::AutoHeight { min_lines, max_lines }, buffer, display_map, cx);
+        editor.use_autoclose = false;
+        editor.show_wrap_guides = false;
+        editor.show_indent_guides = false;
         editor.enable_spell_check(cx);
         editor.activate(window, cx);
         editor
@@ -1742,7 +1745,7 @@ impl Editor {
             show_git_diff_gutter: None,
             show_code_actions: None,
             show_runnables: None,
-            show_wrap_guides: None,
+            show_wrap_guides: true,
             show_indent_guides: true,
             highlight_order: 0,
             highlighted_rows: HashMap::default(),
