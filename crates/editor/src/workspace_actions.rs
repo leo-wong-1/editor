@@ -94,7 +94,7 @@ impl Editor {
         cx.spawn_in(window, async move |workspace, cx| {
             let buffer = create.await?;
             workspace.update_in(cx, |workspace, window, cx| {
-                let editor = cx.new(|cx| Editor::for_buffer(buffer, Some(project.clone()), window, cx));
+                let editor = cx.new(|cx| Editor::single_file(buffer, Some(project.clone()), window, cx));
                 workspace.add_item_to_active_pane(Box::new(editor.clone()), None, true, window, cx);
                 editor
             })
@@ -142,7 +142,7 @@ impl Editor {
             workspace.update_in(cx, move |workspace, window, cx| {
                 workspace.split_item(
                     direction,
-                    Box::new(cx.new(|cx| Editor::for_buffer(buffer, Some(project.clone()), window, cx))),
+                    Box::new(cx.new(|cx| Editor::single_file(buffer, Some(project.clone()), window, cx))),
                     window,
                     cx,
                 );
@@ -286,7 +286,7 @@ impl Editor {
 
         workspace.update_in(cx, |workspace, window, cx| {
             let project = workspace.project().clone();
-            let editor = cx.new(|cx| Editor::for_multibuffer(excerpt_buffer, Some(project), window, cx));
+            let editor = cx.new(|cx| Editor::full(excerpt_buffer, Some(project), window, cx));
             workspace.add_item_to_active_pane(Box::new(editor.clone()), None, true, window, cx);
             editor.update(cx, |editor, cx| {
                 editor.highlight_background(

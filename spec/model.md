@@ -287,3 +287,5 @@ downcasts to the item types it cares about, and (re)subscribes to that item.
 - An item persists by returning its state from `SerializableItem::serialize`;
   events it marks with `should_serialize` (and pane, dock and window changes)
   schedule a debounced rewrite of the whole `.ed/workspace.json`.
+- An editor tab persists only as the path of its file on disk, never its
+  content: untitled buffers, log tabs and git revision tabs are not restored.

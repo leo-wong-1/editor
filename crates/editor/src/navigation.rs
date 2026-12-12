@@ -1871,7 +1871,7 @@ impl Editor {
         let was_existing = existing.is_some();
         let editor = existing.unwrap_or_else(|| {
             cx.new(|cx| {
-                let mut editor = Editor::for_multibuffer(excerpt_buffer, Some(workspace.project().clone()), window, cx);
+                let mut editor = Editor::full(excerpt_buffer, Some(workspace.project().clone()), window, cx);
                 editor.lookup_key = Some(Box::new(key));
                 if mark_tests {
                     editor.reference_results = Some(ReferenceResults::new(reference_files, title));

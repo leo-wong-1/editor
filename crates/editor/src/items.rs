@@ -492,18 +492,17 @@ impl SerializableItem for Editor {
                     .map_err(|error| exception!(source = error, "Failed to open buffer for {abs_path:?}"))?,
             };
 
-            cx.update(|window, cx| cx.new(|cx| Editor::for_buffer(buffer, Some(project), window, cx)))
+            cx.update(|window, cx| cx.new(|cx| Editor::single_file(buffer, Some(project), window, cx)))
         })
     }
 
     fn serialize(&self, _workspace: &Workspace, cx: &App) -> Option<serde_json::Value> {
-        if !self.serialize_buffer {
-            return None;
-        }
         let project = self.project.clone()?;
         let buffer = self.buffer().read(cx).as_singleton()?.read(cx);
-        // Untitled buffers aren't kept: closing the window prompts to save them.
+        // Only tabs of files on disk are kept: untitled buffers prompt to save on
+        // close, and log or git revision tabs have nothing to reopen.
         let file = buffer.file()?;
+        file.as_local()?;
         let worktree_id = file.worktree_id(cx);
         let abs_path = project
             .read(cx)
@@ -526,7 +525,7 @@ impl SerializableItem for Editor {
     fn should_serialize(&self, event: &Self::Event) -> bool {
         // A tab serializes to its file's path, so only gaining or changing a file
         // (an untitled buffer saved, a file renamed) changes `workspace.json`.
-        self.serialize_buffer && matches!(event, EditorEvent::Saved | EditorEvent::FileHandleChanged)
+        matches!(event, EditorEvent::Saved | EditorEvent::FileHandleChanged)
     }
 }
 
@@ -556,7 +555,7 @@ impl ProjectItem for Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut editor = Self::for_buffer(buffer.clone(), Some(project), window, cx);
+        let mut editor = Self::single_file(buffer.clone(), Some(project), window, cx);
         let multibuffer_snapshot = editor.buffer().read(cx).snapshot(cx);
 
         if let Some(buffer_snapshot) = editor.buffer().read(cx).snapshot(cx).as_singleton()

@@ -82,7 +82,7 @@ impl LanguageTest {
                 return;
             };
             this.update_in(cx, |this, window, cx| {
-                this.editor = Some(cx.new(|cx| Editor::for_buffer(buffer, Some(this.project.clone()), window, cx)));
+                this.editor = Some(cx.new(|cx| Editor::single_file(buffer, Some(this.project.clone()), window, cx)));
                 cx.notify();
             })
             .ok();

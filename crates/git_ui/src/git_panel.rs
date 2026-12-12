@@ -8,7 +8,6 @@ use actions::IncreaseBufferFontSize;
 use actions::ResetBufferFontSize;
 use actions::menu;
 use editor::Editor;
-use editor::EditorMode;
 use editor::EditorStyle;
 use editor::actions::Copy;
 use editor::actions::Cut;
@@ -477,16 +476,10 @@ fn commit_message_editor(
     cx: &mut Context<Editor>,
 ) -> Editor {
     let buffer = cx.new(|cx| MultiBuffer::singleton(commit_message_buffer, cx));
-    let mut commit_editor = Editor::new(
-        EditorMode::AutoHeight { min_lines: MAX_PANEL_EDITOR_LINES, max_lines: Some(MAX_PANEL_EDITOR_LINES) },
-        buffer,
-        None,
-        window,
-        cx,
-    );
+    let mut commit_editor =
+        Editor::auto_height(MAX_PANEL_EDITOR_LINES, Some(MAX_PANEL_EDITOR_LINES), buffer, window, cx);
     commit_editor.set_use_autoclose(false);
     commit_editor.set_show_gutter(false, cx);
-    commit_editor.set_use_modal_editing(true);
     commit_editor.set_show_wrap_guides(false, cx);
     commit_editor.set_show_indent_guides(false, cx);
     let placeholder = placeholder.unwrap_or_else(|| "Enter commit message".into());

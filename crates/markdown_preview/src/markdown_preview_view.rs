@@ -292,7 +292,7 @@ impl MarkdownPreviewView {
             workspace
                 .update_in(cx, |workspace, window, cx| {
                     let project = workspace.project().clone();
-                    let editor = cx.new(|cx| Editor::for_buffer(buffer, Some(project), window, cx));
+                    let editor = cx.new(|cx| Editor::single_file(buffer, Some(project), window, cx));
                     let preview = Self::create_markdown_view(workspace, editor, window, cx);
                     workspace.shown_pane().update(cx, |pane, cx| {
                         pane.add_item(Box::new(preview), true, true, None, window, cx);
@@ -922,7 +922,7 @@ fn open_markdown_link_in_preview(
                 return;
             }
 
-            let editor = cx.new(|cx| Editor::for_buffer(buffer, Some(workspace.project().clone()), window, cx));
+            let editor = cx.new(|cx| Editor::single_file(buffer, Some(workspace.project().clone()), window, cx));
             let preview = MarkdownPreviewView::create_markdown_view(workspace, editor, window, cx);
             let pane = source_view
                 .as_ref()
@@ -1410,7 +1410,7 @@ impl SerializableItem for MarkdownPreviewView {
 
             cx.update(|window, cx| {
                 let language_registry = Arc::clone(project.read(cx).languages());
-                let editor = cx.new(|cx| Editor::for_buffer(buffer, Some(project.clone()), window, cx));
+                let editor = cx.new(|cx| Editor::single_file(buffer, Some(project.clone()), window, cx));
                 MarkdownPreviewView::new(editor, workspace, language_registry, window, cx)
             })
         })

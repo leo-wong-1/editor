@@ -124,7 +124,6 @@ use crate::Point;
 use crate::RowExt as _;
 use crate::RowRangeExt as _;
 use crate::Selection;
-use crate::SizingBehavior;
 use crate::SoftWrap;
 use crate::TABSTOP_CORNER_RADIUS;
 use crate::code_context_menus::CodeActionsMenu;
@@ -785,13 +784,10 @@ impl EditorElement {
             window.paint_quad(fill(layout.gutter_hitbox.bounds, gutter_bg));
             window.paint_quad(fill(layout.position_map.text_hitbox.bounds, self.style.background));
 
-            if matches!(layout.mode, EditorMode::Full { .. } | EditorMode::Minimap { .. }) {
+            if matches!(layout.mode, EditorMode::Full | EditorMode::Minimap { .. }) {
                 // The parent marks the cursor row on its minimap; a minimap that drew it
                 // too would have to be redrawn on every cursor move.
-                let show_active_line_background = match layout.mode {
-                    EditorMode::Full { show_active_line_background, .. } => show_active_line_background,
-                    EditorMode::SingleLine | EditorMode::AutoHeight { .. } | EditorMode::Minimap { .. } => false,
-                };
+                let show_active_line_background = layout.mode.is_full();
                 let mut active_rows = layout.active_rows.iter().peekable();
                 while let Some((start_row, contains_non_empty_selection)) = active_rows.next() {
                     let mut end_row = start_row.0;
@@ -1181,7 +1177,7 @@ impl EditorElement {
     /// Lets UI elements scale with `buffer_font_size`.
     fn rem_size(&self, cx: &App) -> Option<Pixels> {
         match self.editor.read(cx).mode {
-            EditorMode::Full { scale_ui_elements_with_buffer_font_size: true, .. } | EditorMode::Minimap { .. } => {
+            EditorMode::Full | EditorMode::Minimap { .. } => {
                 let buffer_font_size = self.style.text.font_size;
                 match buffer_font_size {
                     AbsoluteLength::Pixels(pixels) => {
@@ -1205,7 +1201,7 @@ impl EditorElement {
                 }
             }
             // Scaling single-line and auto-height editors (used in UI) with the buffer font looks off.
-            EditorMode::SingleLine | EditorMode::AutoHeight { .. } | EditorMode::Full { .. } => None,
+            EditorMode::SingleLine | EditorMode::AutoHeight { .. } => None,
         }
     }
 
@@ -2250,8 +2246,12 @@ impl Element for EditorElement {
                         let measure = Rc::new(AutoHeightMeasure::new(editor, min_lines, max_lines, window, cx));
                         // Retained with the layout node, so it must not keep the editor alive.
                         let editor_handle = cx.weak_entity();
+                        // Full width like the other modes, so a parent that stretches the
+                        // editor's height (a flex row) still gives it a width to measure with.
+                        let mut style = Style::default();
+                        style.size.width = relative(1.).into();
                         let (layout_id, _) = window.request_retained_measured_layout(
-                            &Style::default(),
+                            &style,
                             |kept: &AutoHeightMeasure| *kept == *measure,
                             || {
                                 (
@@ -2281,23 +2281,10 @@ impl Element for EditorElement {
                         );
                         layout_id
                     }
-                    EditorMode::Minimap { .. } => {
+                    EditorMode::Minimap { .. } | EditorMode::Full => {
                         let mut style = Style::default();
                         style.size.width = relative(1.).into();
                         style.size.height = relative(1.).into();
-                        window.request_layout(&style, None, cx)
-                    }
-                    EditorMode::Full { sizing_behavior, .. } => {
-                        let mut style = Style::default();
-                        style.size.width = relative(1.).into();
-                        if sizing_behavior == SizingBehavior::SizeByContent {
-                            let snapshot = editor.snapshot(cx);
-                            let line_height = self.style.text.line_height_in_pixels(window.rem_size());
-                            let scroll_height = (snapshot.max_point().row().next_row().0 as f32) * line_height;
-                            style.size.height = scroll_height.into();
-                        } else {
-                            style.size.height = relative(1.).into();
-                        }
                         window.request_layout(&style, None, cx)
                     }
                 };

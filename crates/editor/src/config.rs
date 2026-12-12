@@ -84,11 +84,6 @@ impl Editor {
         cx.notify();
     }
 
-    /// For editors that must not show one; call while building the editor.
-    pub fn disable_minimap(&mut self) {
-        self.minimap = None;
-    }
-
     pub fn set_show_git_diff_gutter(&mut self, show_git_diff_gutter: bool, cx: &mut Context<Self>) {
         self.show_git_diff_gutter = Some(show_git_diff_gutter);
         cx.notify();

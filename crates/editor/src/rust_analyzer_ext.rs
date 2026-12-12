@@ -17,7 +17,6 @@ use language::OutlineItem;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
 use lsp_types::request::Request;
-use multi_buffer::MultiBuffer;
 use project::Project;
 use project::lsp_store::lsp_ext_command;
 use project::lsp_store::lsp_ext_command::ExpandMacro;
@@ -350,10 +349,10 @@ async fn open_read_only(
             buffer.set_text(text, cx);
             buffer.set_capability(Capability::ReadOnly, cx);
         });
-        let multibuffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx).with_title(title));
         workspace.add_item_to_active_pane(
             Box::new(cx.new(|cx| {
-                let mut editor = Editor::for_multibuffer(multibuffer, None, window, cx);
+                let mut editor = Editor::single_file(buffer, None, window, cx);
+                editor.buffer().update(cx, |buffer, cx| buffer.set_title(title, cx));
                 editor.set_read_only(true);
                 editor
             })),

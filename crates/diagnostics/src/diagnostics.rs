@@ -184,7 +184,7 @@ impl ProjectDiagnosticsEditor {
 
         let excerpts = cx.new(|_| MultiBuffer::new(language::Capability::ReadWrite));
         let editor = cx.new(|cx| {
-            let mut editor = Editor::for_multibuffer(excerpts.clone(), Some(project_handle.clone()), window, cx);
+            let mut editor = Editor::full(excerpts.clone(), Some(project_handle.clone()), window, cx);
             editor.set_vertical_scroll_margin(5, cx);
             editor.disable_inline_diagnostics();
             editor.set_max_diagnostics_severity(Some(lsp_types::DiagnosticSeverity::WARNING), cx);

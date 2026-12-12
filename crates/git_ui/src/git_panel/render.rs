@@ -51,7 +51,7 @@ use gpui::Rems;
 use gpui::Render;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
-use gpui::Styled as _;
+use gpui::Styled;
 use gpui::Window;
 use gpui::anchored;
 use gpui::deferred;
@@ -720,6 +720,9 @@ impl GitPanel {
                                         .px_2()
                                         .h_full()
                                         .flex_grow_1()
+                                        // A row stretches the editor to the card's height, which
+                                        // an auto-height editor takes over its own line limits.
+                                        .when(self.commit_editor_expanded, Styled::flex)
                                         .cursor_text()
                                         .action_table(&cx.entity(), &COMMIT_EDITOR_ACTIONS)
                                         .child(EditorElement::new(&self.commit_editor, panel_editor_style)),

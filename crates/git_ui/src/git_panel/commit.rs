@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
 use editor::Editor;
-use editor::EditorMode;
 use editor::RewrapOptions;
-use editor::SizingBehavior;
 use editor::actions::SelectAll;
 use exception::Exception;
 use exception::exception;
@@ -30,7 +28,6 @@ use language::Buffer;
 use multi_buffer::MultiBufferOffset;
 
 use super::GitPanel;
-use super::MAX_PANEL_EDITOR_LINES;
 use super::commit_message_editor;
 
 impl GitPanel {
@@ -102,7 +99,7 @@ impl GitPanel {
             buffer.set_language(git_commit_language, cx);
             buffer
         });
-        let editor = cx.new(|cx| Editor::for_buffer(buffer, None, window, cx));
+        let editor = cx.new(|cx| Editor::single_file(buffer, None, window, cx));
         let wrapped_message = editor.update(cx, |editor, cx| {
             editor.select_all(&SelectAll, window, cx);
             editor.rewrap(
@@ -410,21 +407,6 @@ impl GitPanel {
         cx: &mut Context<Self>,
     ) {
         self.commit_editor_expanded = !self.commit_editor_expanded;
-        self.commit_editor.update(cx, |editor, _cx| {
-            if self.commit_editor_expanded {
-                editor.set_mode(EditorMode::Full {
-                    scale_ui_elements_with_buffer_font_size: false,
-                    show_active_line_background: false,
-                    sizing_behavior: SizingBehavior::ExcludeOverscrollMargin,
-                });
-            } else {
-                editor.set_mode(EditorMode::AutoHeight {
-                    min_lines: MAX_PANEL_EDITOR_LINES,
-                    max_lines: Some(MAX_PANEL_EDITOR_LINES),
-                });
-            }
-        });
-
         cx.notify();
     }
 

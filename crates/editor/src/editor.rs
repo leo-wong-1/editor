@@ -663,52 +663,18 @@ pub(crate) enum SelectMode {
     All,
 }
 
-#[derive(Copy, Clone, Default, PartialEq, Eq, Debug)]
-pub enum SizingBehavior {
-    /// The editor will layout itself using `size_full` and will include the vertical
-    /// scroll margin as requested by user settings.
-    #[default]
-    Default,
-    /// The editor will layout itself using `size_full`, but will not have any
-    /// vertical overscroll.
-    ExcludeOverscrollMargin,
-    /// The editor will request a vertical size according to its content and will be
-    /// layouted without a vertical scroll margin.
-    SizeByContent,
-}
-
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EditorMode {
     SingleLine,
-    AutoHeight {
-        min_lines: usize,
-        max_lines: Option<usize>,
-    },
-    Full {
-        /// When set to `true`, the editor will scale its UI elements with the buffer font size.
-        scale_ui_elements_with_buffer_font_size: bool,
-        /// When set to `true`, the editor will render a background for the active line.
-        show_active_line_background: bool,
-        /// Determines the sizing behavior for this editor.
-        sizing_behavior: SizingBehavior,
-    },
-    Minimap {
-        parent: WeakEntity<Editor>,
-    },
+    AutoHeight { min_lines: usize, max_lines: Option<usize> },
+    Full,
+    Minimap { parent: WeakEntity<Editor> },
 }
 
 impl EditorMode {
-    const fn full() -> Self {
-        Self::Full {
-            scale_ui_elements_with_buffer_font_size: true,
-            show_active_line_background: true,
-            sizing_behavior: SizingBehavior::Default,
-        }
-    }
-
     #[inline]
     pub const fn is_full(&self) -> bool {
-        matches!(self, Self::Full { .. })
+        matches!(self, Self::Full)
     }
 
     #[inline]
@@ -1066,7 +1032,6 @@ pub struct Editor {
     workspace: Option<WeakEntity<Workspace>>,
     input_enabled: bool,
     expects_character_input: bool,
-    use_modal_editing: bool,
     read_only: bool,
 
     hover_state: HoverState,
@@ -1093,7 +1058,6 @@ pub struct Editor {
     auto_replace_emoji_shortcode: bool,
     jsx_tag_auto_close_enabled_buffers: FxHashSet<BufferId>,
     show_git_blame_gutter: bool,
-    serialize_buffer: bool,
     blame: Option<Entity<GitBlame>>,
     blame_subscription: Option<Subscription>,
     #[allow(clippy::type_complexity)]
@@ -1586,56 +1550,113 @@ impl Editor {
     pub fn single_line(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let buffer = cx.new(|cx| Buffer::local("", cx));
         let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx));
-        Self::new(EditorMode::SingleLine, buffer, None, window, cx)
+        let display_map = Self::new_display_map(&buffer, None, window, cx);
+        let mut editor = Self::base(EditorMode::SingleLine, buffer, display_map, cx);
+        editor.soft_wrap_mode_override = Some(false);
+        editor.offset_content = false;
+        editor.show_indent_guides = false;
+        editor.activate(window, cx);
+        editor
     }
 
-    pub fn multi_line(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let buffer = cx.new(|cx| Buffer::local("", cx));
-        let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx));
-        Self::new(EditorMode::full(), buffer, None, window, cx)
+    pub fn auto_height(
+        min_lines: usize,
+        max_lines: Option<usize>,
+        buffer: Entity<MultiBuffer>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let display_map = Self::new_display_map(&buffer, None, window, cx);
+        let mut editor = Self::base(EditorMode::AutoHeight { min_lines, max_lines }, buffer, display_map, cx);
+        editor.enable_spell_check(cx);
+        editor.activate(window, cx);
+        editor
     }
 
-    pub fn for_buffer(
+    /// The single-file editor, and the only constructor that gives the editor a minimap.
+    pub fn single_file(
         buffer: Entity<Buffer>,
         project: Option<Entity<Project>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx));
-        Self::new(EditorMode::full(), buffer, project, window, cx)
+        let mut editor = Self::full(buffer, project, window, cx);
+        editor.minimap = Some(editor.new_minimap(cx));
+        editor
     }
 
-    pub fn for_multibuffer(
-        buffer: Entity<MultiBuffer>,
-        project: Option<Entity<Project>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self::new(EditorMode::full(), buffer, project, window, cx)
-    }
-
-    pub fn new(
-        mode: EditorMode,
-        buffer: Entity<MultiBuffer>,
-        project: Option<Entity<Project>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Editor::new_internal(mode, buffer, project, None, window, cx)
-    }
-
+    /// The full editor: gutter, diagnostics and, with a project, its language servers and git.
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
-    fn new_internal(
-        mode: EditorMode,
-        multi_buffer: Entity<MultiBuffer>,
+    pub fn full(
+        buffer: Entity<MultiBuffer>,
         project: Option<Entity<Project>>,
-        display_map: Option<Entity<DisplayMap>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let full_mode = mode.is_full();
-        let is_minimap = mode.is_minimap();
-        let diagnostics_max_severity = full_mode.then_some(lsp_types::DiagnosticSeverity::HINT);
+        let diagnostics_max_severity = Some(lsp_types::DiagnosticSeverity::HINT);
+        let display_map = Self::new_display_map(&buffer, diagnostics_max_severity, window, cx);
+        let mut editor = Self::base(EditorMode::Full, buffer, display_map, cx);
+        editor.diagnostics_max_severity = diagnostics_max_severity;
+        editor.show_horizontal_scrollbar = true;
+        editor.show_gutter = true;
+        editor.show_line_numbers = true;
+        editor.enable_lsp_data = true;
+        editor.needs_initial_data_update = true;
+        editor.enable_runnables = true;
+        editor.inline_diagnostics_enabled = true;
+        editor.diagnostics_enabled = true;
+        editor.word_completions_enabled = true;
+        editor.disable_expand_excerpt_buttons = false;
+        if let Some(project) = &project {
+            editor.attach_project(project, window, cx);
+        }
+        editor.enable_spell_check(cx);
+        editor.activate(window, cx);
+
+        let should_auto_hide_scrollbars = cx.should_auto_hide_scrollbars();
+        cx.set_global(ScrollbarAutoHide(should_auto_hide_scrollbars));
+
+        editor.colors = Some(LspColorData::new());
+        editor.use_document_folding_ranges = true;
+        editor.inlay_hints = Some(LspInlayHintData::new(INLAY_HINTS));
+
+        if let Some(buffer) = editor.buffer.read(cx).as_singleton() {
+            editor.register_buffer(buffer.read(cx).buffer_id(), cx);
+        }
+
+        editor
+    }
+
+    /// A read-only miniature of this editor, sharing its buffer and display map.
+    fn new_minimap(&self, cx: &mut Context<Self>) -> Entity<Self> {
+        const MINIMAP_FONT_WEIGHT: gpui::FontWeight = gpui::FontWeight::BLACK;
+
+        let mode = EditorMode::Minimap { parent: cx.weak_entity() };
+        let mut minimap = Self::base(mode, self.buffer.clone(), self.display_map.clone(), cx);
+        minimap.blink_manager.update(cx, BlinkManager::disable);
+        minimap.show_indent_guides = false;
+        minimap.searchable = false;
+        minimap.input_enabled = false;
+        minimap.expects_character_input = false;
+        minimap.read_only = true;
+        let my_snapshot = self.display_snapshot(cx);
+        let minimap_snapshot = minimap.display_map.update(cx, DisplayMap::snapshot);
+        minimap.scroll_manager.clone_state(&self.scroll_manager, &my_snapshot, &minimap_snapshot, cx);
+        minimap.set_text_style_refinement(TextStyleRefinement {
+            font_size: Some(MINIMAP_FONT_SIZE),
+            font_weight: Some(MINIMAP_FONT_WEIGHT),
+            ..Default::default()
+        });
+        cx.new(|_| minimap)
+    }
+
+    fn new_display_map(
+        buffer: &Entity<MultiBuffer>,
+        diagnostics_max_severity: Option<lsp_types::DiagnosticSeverity>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<DisplayMap> {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         let editor = cx.entity().downgrade();
@@ -1660,221 +1681,35 @@ impl Editor {
             merge_adjacent: true,
             ..FoldPlaceholder::default()
         };
-        let display_map = display_map.unwrap_or_else(|| {
-            cx.new(|cx| {
-                DisplayMap::new(
-                    multi_buffer.clone(),
-                    style.font(),
-                    font_size,
-                    None,
-                    FILE_HEADER_HEIGHT,
-                    MULTI_BUFFER_EXCERPT_HEADER_HEIGHT,
-                    fold_placeholder,
-                    diagnostics_max_severity,
-                    cx,
-                )
-            })
-        });
+        cx.new(|cx| {
+            DisplayMap::new(
+                buffer.clone(),
+                style.font(),
+                font_size,
+                None,
+                FILE_HEADER_HEIGHT,
+                MULTI_BUFFER_EXCERPT_HEADER_HEIGHT,
+                fold_placeholder,
+                diagnostics_max_severity,
+                cx,
+            )
+        })
+    }
 
-        let selections = SelectionsCollection::new();
-
-        let blink_manager = cx.new(|cx| {
-            let mut blink_manager = BlinkManager::new(CURSOR_BLINK_INTERVAL, true);
-            if is_minimap {
-                blink_manager.disable(cx);
-            }
-            blink_manager
-        });
-
-        let soft_wrap_mode_override = matches!(mode, EditorMode::SingleLine).then_some(false);
-
-        let mut project_subscriptions = Vec::new();
-        if full_mode && let Some(project) = project.as_ref() {
-            project_subscriptions.push(cx.subscribe_in(project, window, |editor, _, event, window, cx| match event {
-                project::Event::RefreshDocumentColors { .. } => {
-                    editor.refresh_document_colors(None, window, cx);
-                }
-                project::Event::RefreshDocumentLinks { .. } => {
-                    editor.refresh_document_links(None, cx);
-                }
-                project::Event::RefreshDocumentHighlights { server_id } => {
-                    editor.refresh_document_highlights_for_server(*server_id, cx);
-                }
-                project::Event::RefreshFoldingRanges { .. } => {
-                    editor.refresh_folding_ranges(None, window, cx);
-                }
-                project::Event::RefreshDocumentSymbols { .. } => {
-                    editor.refresh_document_symbols(None, cx);
-                }
-                project::Event::RefreshInlayHints { server_id } => {
-                    editor.refresh_inlay_hints(&InlayHintRefreshReason::RefreshRequested { server_id: *server_id }, cx);
-                    // A server asks for this once it has loaded the project, which is
-                    // when its runnables become available.
-                    editor.refresh_lsp_runnables(window, cx);
-                }
-                project::Event::RefreshSemanticTokens { .. } => {
-                    editor.refresh_semantic_tokens(None, true, cx);
-                }
-                project::Event::LanguageServerRemoved(_) => {
-                    editor.registered_buffers.clear();
-                    editor.register_visible_buffers(cx);
-                    editor.invalidate_semantic_tokens(None);
-                    editor.refresh_runnables(None, window, cx);
-                    editor.update_lsp_data(None, window, cx);
-                    editor.refresh_inlay_hints(&InlayHintRefreshReason::ServerRemoved, cx);
-                    editor.refresh_document_highlights(cx);
-                }
-                project::Event::SnippetEdit(id, snippet_edits) => {
-                    // The text is already in the buffer; only the focused single-buffer editor
-                    // takes the tabstops.
-                    if let Some(buffer) = editor.buffer.read(cx).as_singleton()
-                        && buffer.read(cx).buffer_id() == *id
-                        && editor.focus_handle(cx).is_focused(window)
-                    {
-                        let snapshot = buffer.read(cx).snapshot();
-                        // Undo returns to the selection from before the tabstop took it.
-                        if let Some(transaction_id) = editor.buffer.read(cx).last_transaction_id(cx) {
-                            editor.selection_history.insert_missing_transaction(
-                                transaction_id,
-                                editor.selections.disjoint_anchors_arc(),
-                                editor.add_selections_state.clone(),
-                            );
-                        }
-                        for (start, snippet) in snippet_edits {
-                            editor.activate_snippet(
-                                &[MultiBufferOffset(text::ToOffset::to_offset(start, &snapshot))],
-                                snippet,
-                                window,
-                                cx,
-                            );
-                        }
-                    }
-                }
-                project::Event::TriggerRename(id) => {
-                    if editor.buffer.read(cx).as_singleton().is_some_and(|buffer| buffer.read(cx).buffer_id() == *id)
-                        && editor.focus_handle(cx).is_focused(window)
-                        && let Some(rename) = editor.rename(&Rename, window, cx)
-                    {
-                        cx.spawn(async move |_, _| {
-                            if let Err(error) = rename.await {
-                                log::error!("{error:#}");
-                            }
-                        })
-                        .detach();
-                    }
-                }
-                project::Event::LanguageServerBufferRegistered { buffer_id, .. } => {
-                    let buffer_id = *buffer_id;
-                    if editor.buffer().read(cx).buffer(buffer_id).is_some() {
-                        editor.register_buffer(buffer_id, cx);
-                        editor.refresh_runnables(Some(buffer_id), window, cx);
-                        editor.invalidate_semantic_tokens(Some(buffer_id));
-                        editor.update_lsp_data(Some(buffer_id), window, cx);
-                        editor.refresh_inlay_hints(&InlayHintRefreshReason::LanguageServerRegistered, cx);
-                        refresh_linked_ranges(editor, window, cx);
-                        editor.refresh_code_actions_for_selection(window, cx);
-                        editor.refresh_document_highlights(cx);
-                    }
-                }
-
-                project::Event::EntryRenamed { transaction, new_project_path, new_abs_path, .. } => {
-                    let Some(workspace) = editor.workspace() else {
-                        return;
-                    };
-                    let Some(active_editor) = workspace.read(cx).active_item_as::<Self>(cx) else {
-                        return;
-                    };
-
-                    if active_editor.entity_id() == cx.entity_id() {
-                        let entity_id = cx.entity_id();
-                        workspace.update(cx, |this, cx| {
-                            this.panes_mut().iter_mut().filter(|pane| pane.entity_id() != entity_id).for_each(|p| {
-                                p.update(cx, |pane, _| {
-                                    pane.nav_history_mut().rename_item(
-                                        entity_id,
-                                        new_project_path.clone(),
-                                        new_abs_path.clone().into(),
-                                    );
-                                });
-                            });
-                        });
-
-                        Self::open_transaction_for_hidden_buffers(
-                            workspace,
-                            transaction.clone(),
-                            "Rename".to_owned(),
-                            window,
-                            cx,
-                        );
-                    }
-                }
-
-                project::Event::WorkspaceEditApplied(transaction) => {
-                    let Some(workspace) = editor.workspace() else {
-                        return;
-                    };
-                    let Some(active_editor) = workspace.read(cx).active_item_as::<Self>(cx) else {
-                        return;
-                    };
-
-                    if active_editor.entity_id() == cx.entity_id() {
-                        Self::open_transaction_for_hidden_buffers(
-                            workspace,
-                            transaction.clone(),
-                            "LSP Edit".to_owned(),
-                            window,
-                            cx,
-                        );
-                    }
-                }
-
-                // lint: expect(wildcard_match) only some variants matter here
-                _ => {}
-            }));
-
-            let git_store = project.read(cx).git_store().clone();
-            let project = project.clone();
-            project_subscriptions.push(cx.subscribe(&git_store, move |this, _, event, cx| {
-                if !matches!(event, GitStoreEvent::RepositoryAdded) {
-                    return;
-                }
-                let buffers = this.buffer.read(cx).all_buffers();
-                if buffers.is_empty() {
-                    return;
-                }
-                let task = this.update_uncommitted_diff_for_buffer(&project, buffers, cx);
-                this.load_diff_task = Some(task.shared());
-            }));
-        }
-
-        let focus_handle = cx.focus_handle();
-        if !is_minimap {
-            cx.on_focus(&focus_handle, window, Self::handle_focus).detach();
-            cx.on_focus_in(&focus_handle, window, Self::handle_focus_in).detach();
-            cx.on_focus_out(&focus_handle, window, Self::handle_focus_out).detach();
-            cx.on_blur(&focus_handle, window, Self::handle_blur).detach();
-            cx.observe_pending_input(window, Self::observe_pending_input).detach();
-        }
-
-        let show_indent_guides = !matches!(mode, EditorMode::SingleLine | EditorMode::Minimap { .. });
-
-        let mut code_action_providers = Vec::new();
-        if let Some(project) = project.clone() {
-            code_action_providers.push(Rc::new(project) as Rc<_>);
-        }
-        let spell_check = spell_check::SpellCheckState::for_mode(&mode);
-        if let Some(spell_check) = &spell_check {
-            code_action_providers
-                .push(Rc::new(spell_check.code_actions(cx.entity().downgrade(), project.is_some())) as Rc<_>);
-        }
-
-        let mut editor = Self {
-            focus_handle,
+    /// The state every editor starts from; it branches on nothing, each constructor adds its own part.
+    fn base(
+        mode: EditorMode,
+        buffer: Entity<MultiBuffer>,
+        display_map: Entity<DisplayMap>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            focus_handle: cx.focus_handle(),
             last_focused_descendant: None,
-            buffer: multi_buffer.clone(),
-            display_map: display_map.clone(),
+            buffer,
+            display_map,
             placeholder_display_map: None,
-            selections,
+            selections: SelectionsCollection::new(),
             scroll_manager: ScrollManager::new(cx),
             columnar_selection_state: None,
             add_selections_state: None,
@@ -1890,34 +1725,31 @@ impl Editor {
             active_diagnostics: ActiveDiagnostic::None,
             inline_diagnostics_update: Task::ready(()),
             inline_diagnostics: Vec::new(),
-            soft_wrap_mode_override,
-            diagnostics_max_severity,
+            soft_wrap_mode_override: None,
+            diagnostics_max_severity: None,
             hard_wrap: None,
-            completion_provider: project.clone().map(|project| Rc::new(project) as Rc<dyn CompletionProvider>),
-            semantics_provider: project
-                .as_ref()
-                .map(|project| Rc::new(project.downgrade()) as Rc<dyn SemanticsProvider>),
-
-            project,
-            blink_manager: blink_manager.clone(),
+            completion_provider: None,
+            semantics_provider: None,
+            project: None,
+            blink_manager: cx.new(|_| BlinkManager::new(CURSOR_BLINK_INTERVAL, true)),
             cursor_motions: CursorMotionStates::default(),
             show_local_selections: true,
-            show_horizontal_scrollbar: full_mode,
-            offset_content: !matches!(mode, EditorMode::SingleLine),
-            show_gutter: full_mode,
+            show_horizontal_scrollbar: false,
+            offset_content: true,
+            show_gutter: false,
             search_results_hold: None,
-            show_line_numbers: full_mode,
-            disable_expand_excerpt_buttons: !full_mode,
+            show_line_numbers: false,
+            disable_expand_excerpt_buttons: true,
             delegate_expand_excerpts: false,
             delegate_open_excerpts: false,
-            enable_lsp_data: full_mode,
-            needs_initial_data_update: full_mode,
-            enable_runnables: full_mode,
+            enable_lsp_data: false,
+            needs_initial_data_update: false,
+            enable_runnables: false,
             show_git_diff_gutter: None,
             show_code_actions: None,
             show_runnables: None,
             show_wrap_guides: None,
-            show_indent_guides,
+            show_indent_guides: true,
             highlight_order: 0,
             highlighted_rows: HashMap::default(),
             background_highlights: FxHashMap::default(),
@@ -1932,7 +1764,7 @@ impl Editor {
             completion_tasks: Vec::new(),
             find_all_references_task_sources: Vec::new(),
             next_completion_id: 0,
-            code_action_providers,
+            code_action_providers: Vec::new(),
             code_actions_for_selection: CodeActionsForSelection::None,
             runnables_for_selection_toggle: Task::ready(()),
             quick_selection_highlight_task: None,
@@ -1941,16 +1773,15 @@ impl Editor {
             document_highlights_task: None,
             linked_editing_range_task: None,
             pending_rename: None,
-            searchable: !is_minimap,
+            searchable: true,
             cursor_shape: CursorShape::Bar,
             cursor_offset_on_selection: false,
             autoindent_mode: Some(AutoindentMode::EachLine),
             collapse_matches: false,
             workspace: None,
-            input_enabled: !is_minimap,
-            expects_character_input: !is_minimap,
-            use_modal_editing: full_mode,
-            read_only: is_minimap,
+            input_enabled: true,
+            expects_character_input: true,
+            read_only: false,
             use_autoclose: true,
             use_auto_surround: true,
             use_selection_highlight: true,
@@ -1962,9 +1793,9 @@ impl Editor {
             prev_pressure_stage: None,
             hovered_link_state: None,
 
-            inline_diagnostics_enabled: full_mode,
-            diagnostics_enabled: full_mode,
-            word_completions_enabled: full_mode,
+            inline_diagnostics_enabled: false,
+            diagnostics_enabled: false,
+            word_completions_enabled: false,
             gutter_hovered: false,
             pixel_position_of_newest_cursor: None,
             last_bounds: None,
@@ -1981,24 +1812,13 @@ impl Editor {
             in_leading_whitespace: false,
             custom_context_menu: None,
             show_git_blame_gutter: false,
-            serialize_buffer: !is_minimap,
             blame: None,
             blame_subscription: None,
 
             gutter_hover_button: (None, None),
             gutter_copied_row: (None, None),
             hovered_diff_hunk_row: None,
-            subscriptions: if is_minimap {
-                Vec::default()
-            } else {
-                vec![
-                    cx.observe(&multi_buffer, Self::on_buffer_changed),
-                    cx.subscribe_in(&multi_buffer, window, Self::on_buffer_event),
-                    cx.observe_in(&display_map, window, Self::on_display_map_changed),
-                    cx.observe(&blink_manager, |_, _, cx| cx.notify()),
-                    observe_buffer_font_size_adjustment(cx, |_, cx| cx.notify()),
-                ]
-            },
+            subscriptions: Vec::new(),
             runnables: RunnableData::new(),
             lsp_data_tasks: FxHashMap::default(),
             offscreen_lsp_data_tasks: FxHashMap::default(),
@@ -2039,24 +1859,204 @@ impl Editor {
             refresh_document_symbols_tasks: FxHashMap::default(),
             lsp_document_links: LspDocumentLinks::default(),
             lsp_document_symbols: FxHashMap::default(),
-            spell_check,
-        };
-
-        if let Some(project) = editor.project.clone() {
-            editor.load_diff_task = Some(
-                editor.update_uncommitted_diff_for_buffer(&project, multi_buffer.read(cx).all_buffers(), cx).shared(),
-            );
+            spell_check: None,
         }
+    }
 
-        if is_minimap {
-            return editor;
-        }
+    fn attach_project(&mut self, project: &Entity<Project>, window: &Window, cx: &mut Context<Self>) {
+        self.completion_provider = Some(Rc::new(project.clone()) as Rc<dyn CompletionProvider>);
+        self.semantics_provider = Some(Rc::new(project.downgrade()) as Rc<dyn SemanticsProvider>);
+        self.code_action_providers.push(Rc::new(project.clone()) as Rc<_>);
+        self.project = Some(project.clone());
 
-        editor.applicable_language_settings = editor.fetch_applicable_language_settings(cx);
+        self.subscriptions.push(cx.subscribe_in(project, window, |editor, _, event, window, cx| match event {
+            project::Event::RefreshDocumentColors { .. } => {
+                editor.refresh_document_colors(None, window, cx);
+            }
+            project::Event::RefreshDocumentLinks { .. } => {
+                editor.refresh_document_links(None, cx);
+            }
+            project::Event::RefreshDocumentHighlights { server_id } => {
+                editor.refresh_document_highlights_for_server(*server_id, cx);
+            }
+            project::Event::RefreshFoldingRanges { .. } => {
+                editor.refresh_folding_ranges(None, window, cx);
+            }
+            project::Event::RefreshDocumentSymbols { .. } => {
+                editor.refresh_document_symbols(None, cx);
+            }
+            project::Event::RefreshInlayHints { server_id } => {
+                editor.refresh_inlay_hints(&InlayHintRefreshReason::RefreshRequested { server_id: *server_id }, cx);
+                // A server asks for this once it has loaded the project, which is
+                // when its runnables become available.
+                editor.refresh_lsp_runnables(window, cx);
+            }
+            project::Event::RefreshSemanticTokens { .. } => {
+                editor.refresh_semantic_tokens(None, true, cx);
+            }
+            project::Event::LanguageServerRemoved(_) => {
+                editor.registered_buffers.clear();
+                editor.register_visible_buffers(cx);
+                editor.invalidate_semantic_tokens(None);
+                editor.refresh_runnables(None, window, cx);
+                editor.update_lsp_data(None, window, cx);
+                editor.refresh_inlay_hints(&InlayHintRefreshReason::ServerRemoved, cx);
+                editor.refresh_document_highlights(cx);
+            }
+            project::Event::SnippetEdit(id, snippet_edits) => {
+                // The text is already in the buffer; only the focused single-buffer editor
+                // takes the tabstops.
+                if let Some(buffer) = editor.buffer.read(cx).as_singleton()
+                    && buffer.read(cx).buffer_id() == *id
+                    && editor.focus_handle(cx).is_focused(window)
+                {
+                    let snapshot = buffer.read(cx).snapshot();
+                    // Undo returns to the selection from before the tabstop took it.
+                    if let Some(transaction_id) = editor.buffer.read(cx).last_transaction_id(cx) {
+                        editor.selection_history.insert_missing_transaction(
+                            transaction_id,
+                            editor.selections.disjoint_anchors_arc(),
+                            editor.add_selections_state.clone(),
+                        );
+                    }
+                    for (start, snippet) in snippet_edits {
+                        editor.activate_snippet(
+                            &[MultiBufferOffset(text::ToOffset::to_offset(start, &snapshot))],
+                            snippet,
+                            window,
+                            cx,
+                        );
+                    }
+                }
+            }
+            project::Event::TriggerRename(id) => {
+                if editor.buffer.read(cx).as_singleton().is_some_and(|buffer| buffer.read(cx).buffer_id() == *id)
+                    && editor.focus_handle(cx).is_focused(window)
+                    && let Some(rename) = editor.rename(&Rename, window, cx)
+                {
+                    cx.spawn(async move |_, _| {
+                        if let Err(error) = rename.await {
+                            log::error!("{error:#}");
+                        }
+                    })
+                    .detach();
+                }
+            }
+            project::Event::LanguageServerBufferRegistered { buffer_id, .. } => {
+                let buffer_id = *buffer_id;
+                if editor.buffer().read(cx).buffer(buffer_id).is_some() {
+                    editor.register_buffer(buffer_id, cx);
+                    editor.refresh_runnables(Some(buffer_id), window, cx);
+                    editor.invalidate_semantic_tokens(Some(buffer_id));
+                    editor.update_lsp_data(Some(buffer_id), window, cx);
+                    editor.refresh_inlay_hints(&InlayHintRefreshReason::LanguageServerRegistered, cx);
+                    refresh_linked_ranges(editor, window, cx);
+                    editor.refresh_code_actions_for_selection(window, cx);
+                    editor.refresh_document_highlights(cx);
+                }
+            }
 
-        editor.subscriptions.extend(project_subscriptions);
+            project::Event::EntryRenamed { transaction, new_project_path, new_abs_path, .. } => {
+                let Some(workspace) = editor.workspace() else {
+                    return;
+                };
+                let Some(active_editor) = workspace.read(cx).active_item_as::<Self>(cx) else {
+                    return;
+                };
 
-        editor.subscriptions.push(cx.subscribe_in(&cx.entity(), window, |editor, _, e: &EditorEvent, window, cx| {
+                if active_editor.entity_id() == cx.entity_id() {
+                    let entity_id = cx.entity_id();
+                    workspace.update(cx, |this, cx| {
+                        this.panes_mut().iter_mut().filter(|pane| pane.entity_id() != entity_id).for_each(|p| {
+                            p.update(cx, |pane, _| {
+                                pane.nav_history_mut().rename_item(
+                                    entity_id,
+                                    new_project_path.clone(),
+                                    new_abs_path.clone().into(),
+                                );
+                            });
+                        });
+                    });
+
+                    Self::open_transaction_for_hidden_buffers(
+                        workspace,
+                        transaction.clone(),
+                        "Rename".to_owned(),
+                        window,
+                        cx,
+                    );
+                }
+            }
+
+            project::Event::WorkspaceEditApplied(transaction) => {
+                let Some(workspace) = editor.workspace() else {
+                    return;
+                };
+                let Some(active_editor) = workspace.read(cx).active_item_as::<Self>(cx) else {
+                    return;
+                };
+
+                if active_editor.entity_id() == cx.entity_id() {
+                    Self::open_transaction_for_hidden_buffers(
+                        workspace,
+                        transaction.clone(),
+                        "LSP Edit".to_owned(),
+                        window,
+                        cx,
+                    );
+                }
+            }
+
+            // lint: expect(wildcard_match) only some variants matter here
+            _ => {}
+        }));
+
+        let git_store = project.read(cx).git_store().clone();
+        let diff_project = project.clone();
+        self.subscriptions.push(cx.subscribe(&git_store, move |this, _, event, cx| {
+            if !matches!(event, GitStoreEvent::RepositoryAdded) {
+                return;
+            }
+            let buffers = this.buffer.read(cx).all_buffers();
+            if buffers.is_empty() {
+                return;
+            }
+            let task = this.update_uncommitted_diff_for_buffer(&diff_project, buffers, cx);
+            this.load_diff_task = Some(task.shared());
+        }));
+
+        let buffers = self.buffer.read(cx).all_buffers();
+        self.load_diff_task = Some(self.update_uncommitted_diff_for_buffer(project, buffers, cx).shared());
+    }
+
+    fn enable_spell_check(&mut self, cx: &Context<Self>) {
+        let spell_check = spell_check::SpellCheckState::default();
+        self.code_action_providers
+            .push(Rc::new(spell_check.code_actions(cx.entity().downgrade(), self.project.is_some())) as Rc<_>);
+        self.spell_check = Some(spell_check);
+    }
+
+    /// Wires up focus, input and change tracking; every editor but a minimap ends its construction here.
+    fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus_handle = self.focus_handle.clone();
+        cx.on_focus(&focus_handle, window, Self::handle_focus).detach();
+        cx.on_focus_in(&focus_handle, window, Self::handle_focus_in).detach();
+        cx.on_focus_out(&focus_handle, window, Self::handle_focus_out).detach();
+        cx.on_blur(&focus_handle, window, Self::handle_blur).detach();
+        cx.observe_pending_input(window, Self::observe_pending_input).detach();
+
+        let buffer = self.buffer.clone();
+        self.subscriptions.extend([
+            cx.observe(&buffer, Self::on_buffer_changed),
+            cx.subscribe_in(&buffer, window, Self::on_buffer_event),
+            cx.observe_in(&self.display_map, window, Self::on_display_map_changed),
+            cx.observe(&self.blink_manager, |_, _, cx| cx.notify()),
+            observe_buffer_font_size_adjustment(cx, |_, cx| cx.notify()),
+        ]);
+
+        self.applicable_language_settings = self.fetch_applicable_language_settings(cx);
+
+        self.subscriptions.push(cx.subscribe_in(&cx.entity(), window, |editor, _, e: &EditorEvent, window, cx| {
             match e {
                 EditorEvent::ScrollPositionChanged { local, .. } => {
                     if *local {
@@ -2090,28 +2090,12 @@ impl Editor {
         }));
 
         // skip adding the initial selection to selection history
-        editor.selection_history.mode = SelectionHistoryMode::Skipping;
-        editor.end_selection(window, cx);
-        editor.selection_history.mode = SelectionHistoryMode::Normal;
+        self.selection_history.mode = SelectionHistoryMode::Skipping;
+        self.end_selection(window, cx);
+        self.selection_history.mode = SelectionHistoryMode::Normal;
 
-        editor.scroll_manager.show_scrollbars(window, cx);
-        jsx_tag_auto_close::refresh_enabled_in_any_buffer(&mut editor, &multi_buffer, cx);
-
-        if full_mode {
-            let should_auto_hide_scrollbars = cx.should_auto_hide_scrollbars();
-            cx.set_global(ScrollbarAutoHide(should_auto_hide_scrollbars));
-
-            editor.minimap = editor.create_minimap(window, cx);
-            editor.colors = Some(LspColorData::new());
-            editor.use_document_folding_ranges = true;
-            editor.inlay_hints = Some(LspInlayHintData::new(INLAY_HINTS));
-
-            if let Some(buffer) = multi_buffer.read(cx).as_singleton() {
-                editor.register_buffer(buffer.read(cx).buffer_id(), cx);
-            }
-        }
-
-        editor
+        self.scroll_manager.show_scrollbars(window, cx);
+        jsx_tag_auto_close::refresh_enabled_in_any_buffer(self, &buffer, cx);
     }
 
     pub fn display_snapshot(&self, cx: &mut App) -> DisplaySnapshot {
@@ -2140,7 +2124,7 @@ impl Editor {
             EditorMode::SingleLine => "single_line",
             EditorMode::AutoHeight { .. } => "auto_height",
             EditorMode::Minimap { .. } => "minimap",
-            EditorMode::Full { .. } => "full",
+            EditorMode::Full => "full",
         };
 
         key_context.set("mode", mode);
@@ -2286,12 +2270,6 @@ impl Editor {
         &self.mode
     }
 
-    pub fn set_mode(&mut self, mode: EditorMode) {
-        self.mode = mode;
-        // Rows are laid out with whitespace markers in a full editor only.
-        self.line_cache = LineCache::default();
-    }
-
     pub const fn set_in_project_search(&mut self, in_project_search: bool) {
         self.in_project_search = in_project_search;
     }
@@ -2414,14 +2392,6 @@ impl Editor {
 
     pub const fn set_use_selection_highlight(&mut self, highlight: bool) {
         self.use_selection_highlight = highlight;
-    }
-
-    pub const fn set_should_serialize(&mut self, should_serialize: bool) {
-        self.serialize_buffer = should_serialize;
-    }
-
-    pub const fn set_use_modal_editing(&mut self, to: bool) {
-        self.use_modal_editing = to;
     }
 
     /// Inserted text is normalized to LF line endings before being applied.
@@ -3036,32 +3006,6 @@ impl Editor {
         });
     }
 
-    fn create_minimap(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Self>> {
-        (self.buffer_kind(cx) == ItemBufferKind::Singleton).then(|| self.initialize_new_minimap(window, cx))
-    }
-
-    fn initialize_new_minimap(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<Self> {
-        const MINIMAP_FONT_WEIGHT: gpui::FontWeight = gpui::FontWeight::BLACK;
-
-        let mut minimap = Editor::new_internal(
-            EditorMode::Minimap { parent: cx.weak_entity() },
-            self.buffer.clone(),
-            None,
-            Some(self.display_map.clone()),
-            window,
-            cx,
-        );
-        let my_snapshot = self.display_snapshot(cx);
-        let minimap_snapshot = minimap.display_map.update(cx, DisplayMap::snapshot);
-        minimap.scroll_manager.clone_state(&self.scroll_manager, &my_snapshot, &minimap_snapshot, cx);
-        minimap.set_text_style_refinement(TextStyleRefinement {
-            font_size: Some(MINIMAP_FONT_SIZE),
-            font_weight: Some(MINIMAP_FONT_WEIGHT),
-            ..Default::default()
-        });
-        cx.new(|_| minimap)
-    }
-
     const fn minimap(&self) -> Option<&Entity<Self>> {
         self.minimap.as_ref()
     }
@@ -3301,7 +3245,7 @@ impl Editor {
                 line_height: relative(BUFFER_LINE_HEIGHT),
                 ..Default::default()
             },
-            EditorMode::Full { .. } | EditorMode::Minimap { .. } => TextStyle {
+            EditorMode::Full | EditorMode::Minimap { .. } => TextStyle {
                 color: theme::theme().colors().editor_foreground,
                 font_family: font::buffer_font().family.clone(),
                 font_features: font::buffer_font().features.clone(),
@@ -3317,7 +3261,7 @@ impl Editor {
 
         let background = match self.mode {
             EditorMode::SingleLine | EditorMode::AutoHeight { .. } => theme::theme().system().transparent,
-            EditorMode::Full { .. } => theme::theme().colors().editor_background,
+            EditorMode::Full => theme::theme().colors().editor_background,
             EditorMode::Minimap { .. } => theme::theme().colors().editor_background.opacity(0.7),
         };
 

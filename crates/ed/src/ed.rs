@@ -64,7 +64,6 @@ use image_viewer::ImageInfo;
 use language::Capability;
 use language_tools::lsp_button::LspButton;
 use language_tools::lsp_log_view::LspLogToolbarItemView;
-use multi_buffer::MultiBuffer;
 use outline_panel::OutlinePanel;
 use project_panel::ProjectPanel;
 use search::project_search::ProjectSearchBar;
@@ -555,11 +554,10 @@ fn open_log_file(window: &Window, cx: &Context<Workspace>) {
                 buffer.set_text(log, cx);
             });
 
-            let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx).with_title("Log".into()));
-
             let editor = cx
                 .new_window_entity(|window, cx| {
-                    let mut editor = Editor::for_multibuffer(buffer, Some(project), window, cx);
+                    let mut editor = Editor::single_file(buffer, Some(project), window, cx);
+                    editor.buffer().update(cx, |buffer, cx| buffer.set_title("Log".into(), cx));
                     editor.set_read_only(true);
                     let last_multi_buffer_offset = editor.buffer().read(cx).len(cx);
                     editor.change_selections(editor::SelectionEffects::default(), window, cx, |s| {
@@ -636,13 +634,12 @@ fn open_bundled_file(
                 buffer.set_text(text.into_owned(), cx);
                 buffer.set_capability(Capability::ReadOnly, cx);
             });
-            let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx).with_title(title.into()));
             workspace.update_in(cx, |workspace, window, cx| {
                 workspace.add_item_to_active_pane(
                     Box::new(cx.new(|cx| {
-                        let mut editor = Editor::for_multibuffer(buffer, Some(project.clone()), window, cx);
+                        let mut editor = Editor::single_file(buffer, Some(project.clone()), window, cx);
+                        editor.buffer().update(cx, |buffer, cx| buffer.set_title(title.into(), cx));
                         editor.set_read_only(true);
-                        editor.set_should_serialize(false);
                         editor
                     })),
                     None,

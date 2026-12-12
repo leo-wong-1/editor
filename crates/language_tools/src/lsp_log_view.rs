@@ -33,6 +33,7 @@ use lsp_types::MessageType;
 use lsp_types::SetTraceParams;
 use lsp_types::TraceValue;
 use lsp_types::notification::SetTrace;
+use multi_buffer::MultiBuffer;
 use multi_buffer::MultiBufferOffset;
 use project::LanguageServerStatus;
 use project::Project;
@@ -1076,8 +1077,9 @@ impl Render for LspLogToolbarItemView {
 
 fn initialize_new_editor(content: String, move_to_end: bool, window: &mut Window, cx: &mut App) -> Entity<Editor> {
     cx.new(|cx| {
-        let mut editor = Editor::multi_line(window, cx);
-        editor.disable_minimap();
+        let buffer = cx.new(|cx| language::Buffer::local("", cx));
+        let buffer = cx.new(|cx| MultiBuffer::singleton(buffer, cx));
+        let mut editor = Editor::full(buffer, None, window, cx);
         editor.set_text(content, window, cx);
         editor.set_show_git_diff_gutter(false, cx);
         editor.set_show_runnables(false, cx);

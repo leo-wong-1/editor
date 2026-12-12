@@ -51,9 +51,25 @@
   one is found off-screen (to keep the horizontal scrollbar shown), not for
   every cursor on every frame. In files longer than
   the minimap, off-screen markers scroll in with the minimap. Editors without
-  a minimap have no vertical scroll widget. The minimap cannot be toggled:
-  every full single-buffer editor has one unless it was built with
-  `disable_minimap` (split diff sides, the LSP log).
+  a minimap have no vertical scroll widget. The minimap cannot be toggled
+  and is opt-in at construction: only `Editor::single_file`, the single-file
+  editor, builds one. Multibuffers, diff sides (single-file ones included)
+  and the LSP log use the other constructors and have none.
+- An editor is built by one of four constructors, each for one kind:
+  `single_line` and `auto_height` (inputs: no gutter, LSP or project),
+  `full` (the full editor, over any multibuffer) and `single_file` (full, plus minimap).
+  They share one base state that branches on nothing; each constructor sets
+  what its kind adds, so construction never takes a mode to decide what to
+  build. `EditorMode` is fixed at construction and carries no options
+  (`Full` has none); it only tells layout and key contexts which kind this is.
+- An auto-height editor sizes itself by its content within its line limits,
+  unless its parent gives it a height (a flex row stretching it), which it
+  then fills. That is how the commit box fills the git panel without
+  changing mode.
+- The buffer search bar writes a seeded or recalled query straight into the
+  query buffer and closes that undo step, so typing right after starts its
+  own step (the query editor recorded no selections for the seed, and a
+  grouped step would log a transaction it did not start).
 - Fixed editor behaviour, with no settings: blinking bar cursor with movement
   animation; full-width current-line highlight; rounded selections (editor
   and terminal); selected-text occurrence highlights on; 75ms LSP document

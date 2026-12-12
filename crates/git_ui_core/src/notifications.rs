@@ -29,7 +29,7 @@ pub fn open_output(
         buffer.set_capability(language::Capability::ReadOnly, cx);
     });
     let editor = cx.new(|cx| {
-        let mut editor = Editor::for_buffer(buffer, None, window, cx);
+        let mut editor = Editor::single_file(buffer, None, window, cx);
         editor.buffer().update(cx, |buffer, cx| {
             buffer.set_title(format!("Output from git {operation}"), cx);
         });

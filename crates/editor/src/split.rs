@@ -468,11 +468,10 @@ impl SplittableEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let rhs_editor = cx.new(|cx| {
-            let mut editor = Editor::for_multibuffer(rhs_multibuffer.clone(), Some(project.clone()), window, cx);
+            let mut editor = Editor::full(rhs_multibuffer.clone(), Some(project.clone()), window, cx);
             editor.set_expand_all_diff_hunks(cx);
             editor.disable_runnables();
             editor.disable_inline_diagnostics();
-            editor.disable_minimap();
             editor.set_diff_hunk_renderer(Some(Arc::new(DefaultDiffHunkRenderer)), cx);
             editor
         });
@@ -565,7 +564,7 @@ impl SplittableEditor {
         let splittable = cx.weak_entity();
         let rhs_editor = self.rhs_editor.downgrade();
         let lhs_editor = cx.new(|cx| {
-            let mut editor = Editor::for_multibuffer(lhs_multibuffer.clone(), Some(project.clone()), window, cx);
+            let mut editor = Editor::full(lhs_multibuffer.clone(), Some(project.clone()), window, cx);
             editor.set_number_deleted_lines(true, cx);
             editor.set_delegate_expand_excerpts(true);
             editor.set_diff_hunk_renderer(
@@ -577,7 +576,6 @@ impl SplittableEditor {
             editor.disable_lsp_data();
             editor.disable_runnables();
             editor.disable_diagnostics(cx);
-            editor.disable_minimap();
             editor
         });
 

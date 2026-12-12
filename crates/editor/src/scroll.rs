@@ -35,7 +35,6 @@ use crate::EditorEvent;
 use crate::EditorMode;
 use crate::RowExt as _;
 use crate::SelectionEffects;
-use crate::SizingBehavior;
 use crate::display_map::DisplaySnapshot;
 use crate::display_map::ToDisplayPoint as _;
 use crate::hover_popover::hide_hover;
@@ -548,10 +547,7 @@ impl Editor {
 
     /// Whether the editor can scroll one page beyond its last line.
     pub(crate) const fn scroll_beyond_last_line(&self) -> bool {
-        matches!(
-            self.mode,
-            EditorMode::Minimap { .. } | EditorMode::Full { sizing_behavior: SizingBehavior::Default, .. }
-        )
+        matches!(self.mode, EditorMode::Minimap { .. } | EditorMode::Full)
     }
 
     pub fn set_vertical_scroll_margin(&mut self, margin_rows: usize, cx: &mut Context<Self>) {

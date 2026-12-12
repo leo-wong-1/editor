@@ -28,7 +28,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
 use gpui::rems;
-use multi_buffer::MultiBuffer;
 use project::git_store::Repository;
 use ui::ContextMenu;
 use ui::h_flex;
@@ -291,14 +290,12 @@ fn open_buffer_blame_at_revision(
                     }
 
                     let project = workspace.project().clone();
-                    let multi_buffer = cx.new(|cx| MultiBuffer::singleton(buffer.clone(), cx));
                     let editor = cx.new(|cx| {
-                        let mut editor =
-                            Editor::for_multibuffer(multi_buffer.clone(), Some(project.clone()), window, cx);
+                        let mut editor = Editor::single_file(buffer.clone(), Some(project.clone()), window, cx);
                         editor.set_read_only(true);
-                        editor.set_should_serialize(false);
                         editor
                     });
+                    let multi_buffer = editor.read(cx).buffer().clone();
                     let git_blame = cx.new(|cx| {
                         GitBlame::new_static(multi_buffer, project, repository, [(buffer, blame)], Some(revision), cx)
                     });

@@ -85,7 +85,9 @@
   icon; with nothing staged the button reads "Commit Tracked".
 - Click opens the project diff; secondary-click the single-file diff.
 - The commit editor is a card like the editor panes, starts expanded, and has
-  one button to fill the panel (accent coloured while filled). No commit
+  one button to fill the panel (accent coloured while filled). Filled or not
+  it is the same auto-height editor with the same key bindings; only the
+  layout around it changes. No commit
   modal: `git::Commit` / `git::Amend` focus the panel's editor.
 - A resolved conflict can't be unstaged from its checkbox
   (`git::UnstageFile` can).

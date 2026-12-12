@@ -395,7 +395,7 @@ impl LanguageServerState {
                                     window_handle.update(cx, |_, window, cx| {
                                         workspace.add_item_to_active_pane(
                                             Box::new(cx.new(|cx| {
-                                                let mut editor = Editor::for_buffer(buffer, None, window, cx);
+                                                let mut editor = Editor::single_file(buffer, None, window, cx);
                                                 editor.set_read_only(true);
                                                 editor
                                             })),

@@ -41,7 +41,6 @@ use text::OffsetRangeExt as _;
 
 use crate::CodeActionProvider;
 use crate::Editor;
-use crate::EditorMode;
 use crate::HighlightKey;
 
 const DEBOUNCE: Duration = Duration::from_millis(50);
@@ -74,10 +73,6 @@ enum CheckMode {
 }
 
 impl SpellCheckState {
-    pub(crate) fn for_mode(mode: &EditorMode) -> Option<Self> {
-        matches!(mode, EditorMode::Full { .. } | EditorMode::AutoHeight { .. }).then(Self::default)
-    }
-
     pub(crate) fn code_actions(&self, editor: WeakEntity<Editor>, has_project: bool) -> SpellCheckActions {
         SpellCheckActions { editor, misspellings: Rc::clone(&self.misspellings), has_project }
     }
