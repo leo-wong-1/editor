@@ -19,7 +19,6 @@ mod biome;
 mod buffer_store;
 mod color_extractor;
 pub mod git_store;
-pub mod image_store;
 pub mod library;
 pub mod lsp_store;
 mod manifest_tree;
@@ -76,10 +75,6 @@ use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-pub use image_store::ImageItem;
-use image_store::ImageItemEvent;
-pub(crate) use image_store::ImageStore;
-use image_store::ImageStoreEvent;
 use language::Buffer;
 use language::BufferEvent;
 use language::CodeLabel;
@@ -187,7 +182,6 @@ pub struct Project {
     worktree_store: Entity<WorktreeStore>,
     buffer_store: Entity<BufferStore>,
 
-    image_store: Entity<ImageStore>,
     lsp_store: Entity<LspStore>,
     buffers_needing_diff: FxHashSet<WeakEntity<Buffer>>,
     terminals: Terminals,
@@ -812,9 +806,6 @@ impl Project {
             let buffer_store = cx.new(|cx| BufferStore::local(worktree_store.clone(), cx));
             cx.subscribe(&buffer_store, Self::on_buffer_store_event).detach();
 
-            let image_store = cx.new(|cx| ImageStore::local(worktree_store.clone(), cx));
-            cx.subscribe(&image_store, Self::on_image_store_event).detach();
-
             let git_store = cx.new(|cx| {
                 GitStore::local(&worktree_store, buffer_store.clone(), environment.clone(), Arc::clone(&fs), cx)
             });
@@ -837,7 +828,6 @@ impl Project {
             Self {
                 worktree_store,
                 buffer_store,
-                image_store,
                 lsp_store,
 
                 git_store,
@@ -1327,28 +1317,9 @@ impl Project {
         .detach();
     }
 
-    pub fn open_image(
-        &mut self,
-        path: impl Into<ProjectPath>,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<Entity<ImageItem>, Exception>> {
-        self.image_store.update(cx, |image_store, cx| image_store.open_image(path.into(), cx))
-    }
-
     fn on_buffer_store_event(&mut self, _: Entity<BufferStore>, event: &BufferStoreEvent, cx: &mut Context<Self>) {
         if let BufferStoreEvent::Added(buffer) = event {
             self.register_buffer(buffer, cx);
-        }
-    }
-
-    fn on_image_store_event(&mut self, _: Entity<ImageStore>, event: &ImageStoreEvent, cx: &mut Context<Self>) {
-        match event {
-            ImageStoreEvent::ImageAdded(image) => {
-                cx.subscribe(image, |this, image, event, cx| {
-                    this.on_image_event(image, event, cx);
-                })
-                .detach();
-            }
         }
     }
 
@@ -1461,20 +1432,6 @@ impl Project {
 
         if matches!(event, BufferEvent::ReloadNeeded) {
             let task = self.reload_buffers(std::iter::once(buffer).collect(), true, cx);
-            cx.spawn(async move |_, _| {
-                if let Err(error) = task.await {
-                    log::error!("{error:#}");
-                }
-            })
-            .detach();
-        }
-
-        None
-    }
-
-    fn on_image_event(&self, image: Entity<ImageItem>, event: &ImageItemEvent, cx: &mut Context<Self>) -> Option<()> {
-        if matches!(event, ImageItemEvent::ReloadNeeded) {
-            let task = self.reload_images(std::iter::once(image).collect(), cx);
             cx.spawn(async move |_, _| {
                 if let Err(error) = task.await {
                     log::error!("{error:#}");
@@ -1605,14 +1562,6 @@ impl Project {
         cx: &mut Context<Self>,
     ) -> Task<Result<ProjectTransaction, Exception>> {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.reload_buffers(buffers, push_to_history, cx))
-    }
-
-    fn reload_images(
-        &self,
-        images: FxHashSet<Entity<ImageItem>>,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), Exception>> {
-        self.image_store.update(cx, |image_store, cx| image_store.reload_images(images, cx))
     }
 
     pub fn format(

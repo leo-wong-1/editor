@@ -1486,6 +1486,7 @@ dependencies = [
  "git",
  "gpui",
  "icons",
+ "image",
  "language",
  "log",
  "path",
@@ -1494,7 +1495,9 @@ dependencies = [
  "serde_json",
  "theme",
  "ui",
+ "usvg",
  "workspace",
+ "worktree",
 ]
 
 [[package]]
@@ -2479,7 +2482,6 @@ dependencies = [
  "git",
  "globset",
  "gpui",
- "image",
  "indexmap",
  "language",
  "log",
@@ -2498,7 +2500,6 @@ dependencies = [
  "task",
  "terminal",
  "text",
- "usvg",
  "util",
  "watch",
  "which",

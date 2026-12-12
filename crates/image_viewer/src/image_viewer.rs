@@ -8,6 +8,7 @@ use git::status::FileStatus;
 use workspace::item::ItemBufferKind;
 use workspace::item::ItemEvent;
 mod image_info;
+mod image_item;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -65,10 +66,8 @@ use gpui::relative;
 use gpui::size;
 use language::File as _;
 use path::PathExt as _;
-use project::ImageItem;
 use project::Project;
 use project::ProjectPath;
-use project::image_store::ImageItemEvent;
 use ui::ButtonCommon as _;
 use ui::Clickable as _;
 use ui::Icon;
@@ -93,6 +92,8 @@ use workspace::item::SerializableItem;
 use workspace::item::TabContentParams;
 
 pub use crate::image_info::ImageInfo;
+use crate::image_item::ImageItem;
+use crate::image_item::ImageItemEvent;
 
 actions!(
     image_viewer,
@@ -200,16 +201,11 @@ impl ImageView {
         this
     }
 
-    fn on_image_event(&mut self, _: Entity<ImageItem>, event: &ImageItemEvent, cx: &mut Context<Self>) {
-        match event {
-            ImageItemEvent::FileHandleChanged | ImageItemEvent::Reloaded => {
-                let metadata = self.image_item.read(cx).image_metadata;
-                self.image_size = (metadata.width, metadata.height);
-                cx.emit(ImageViewEvent::TitleChanged);
-                cx.notify();
-            }
-            ImageItemEvent::ReloadNeeded => {}
-        }
+    fn on_image_event(&mut self, _: Entity<ImageItem>, _: &ImageItemEvent, cx: &mut Context<Self>) {
+        let metadata = self.image_item.read(cx).image_metadata;
+        self.image_size = (metadata.width, metadata.height);
+        cx.emit(ImageViewEvent::TitleChanged);
+        cx.notify();
     }
 
     fn zoom_in(&mut self, _: &ZoomIn, _window: &mut Window, cx: &mut Context<Self>) {
@@ -250,9 +246,8 @@ impl ImageView {
     }
 
     fn reveal_in_file_manager(&mut self, _: &RevealInFileManager, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = self.image_item.read(cx).abs_path(cx) {
-            self.project.update(cx, |project, cx| project.reveal_path(&path, cx));
-        }
+        let path = self.image_item.read(cx).abs_path(cx);
+        self.project.update(cx, |project, cx| project.reveal_path(&path, cx));
     }
 
     fn set_zoom(&mut self, new_zoom: f32, zoom_center: Option<Point<Pixels>>, cx: &mut Context<Self>) {
@@ -489,7 +484,7 @@ impl Item for ImageView {
     }
 
     fn tab_tooltip_text(&self, cx: &App) -> Option<SharedString> {
-        let abs_path = self.image_item.read(cx).abs_path(cx)?;
+        let abs_path = self.image_item.read(cx).abs_path(cx);
         let file_path = abs_path.compact().to_string_lossy().into_owned();
         Some(file_path.into())
     }
@@ -521,7 +516,7 @@ impl Item for ImageView {
     }
 
     fn tab_icon(&self, _: &Window, cx: &App) -> Option<Icon> {
-        let path = self.image_item.read(cx).abs_path(cx)?;
+        let path = self.image_item.read(cx).abs_path(cx);
         Some(Icon::new(FileIcons::get_icon(&path)))
     }
 
@@ -557,14 +552,14 @@ impl SerializableItem for ImageView {
 
             let project_path = ProjectPath { worktree_id, path: relative_path };
 
-            let image_item = project.update(cx, |project, cx| project.open_image(project_path, cx)).await?;
+            let image_item = cx.update(|_, cx| ImageItem::open(&project, &project_path, cx))?.await?;
 
             cx.update(|window, cx| Ok(cx.new(|cx| ImageView::new(image_item, project, window, cx))))?
         })
     }
 
     fn serialize(&self, _workspace: &Workspace, cx: &App) -> Option<serde_json::Value> {
-        let abs_path = self.image_item.read(cx).abs_path(cx)?;
+        let abs_path = self.image_item.read(cx).abs_path(cx);
         match serde_json::to_value(SerializedImageView { abs_path }) {
             Ok(value) => Some(value),
             Err(error) => {

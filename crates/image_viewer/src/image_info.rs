@@ -7,9 +7,7 @@ use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::Window;
 use gpui::div;
-use project::image_store::ImageFormat;
-use project::image_store::ImageMetadata;
-use project::image_store::RasterImageFormat;
+use image::ImageFormat as RasterImageFormat;
 use ui::Label;
 use ui::LabelCommon as _;
 use ui::LabelSize;
@@ -18,6 +16,8 @@ use workspace::StatusItemView;
 use workspace::Workspace;
 
 use crate::ImageView;
+use crate::image_item::ImageFormat;
+use crate::image_item::ImageMetadata;
 
 pub struct ImageInfo {
     metadata: Option<ImageMetadata>,

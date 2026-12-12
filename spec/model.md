@@ -94,13 +94,12 @@ each an entity with its own event enum:
 |---|---|
 | `WorktreeStore` | `Worktree`s (root folders, file trees, fs scanning) |
 | `BufferStore` | open text `Buffer`s, keyed by path / id |
-| `ImageStore` | open `ImageItem`s |
 | `LspStore` | language servers, diagnostics, LSP requests |
 | `GitStore` | `Repository`s and their status, buffer diffs |
 | `ProjectEnvironment` | shell environment per worktree |
 
 - Stores reference each other directly (`LspStore`, `GitStore`,
-  `BufferStore`, `ImageStore` all subscribe to `WorktreeStore`; `LspStore` and
+  `BufferStore` all subscribe to `WorktreeStore`; `LspStore` and
   `GitStore` subscribe to `BufferStore`), not through `Project`.
 - `Project` subscribes to its stores and re-emits a flattened
   `project::Event` (worktree added/removed/updated, diagnostics, toasts,
@@ -115,8 +114,12 @@ each an entity with its own event enum:
   text) is UTF-8 without a BOM. Nothing records the original encoding, so
   saving a non-UTF-8 file converts it; there is no way to pick the encoding.
 - A model a view shows (a `Buffer`, an `ImageItem`) implements
-  `project::ProjectItem` (`try_open` from a `ProjectPath`). The model is shared:
-  one `Buffer` per file however many views read it.
+  `project::ProjectItem` (`try_open` from a `ProjectPath`). A model several
+  views read is shared through a store: one `Buffer` per file. A model only
+  its own tab reads stays out of `Project`: `ImageItem` lives in
+  `image_viewer`, loads from its worktree, and follows its own file there
+  (rename, delete, reload on change). No store dedupes it; the workspace
+  already keeps one tab per file.
 
 ## Views: workspace tree
 
@@ -267,8 +270,8 @@ downcasts to the item types it cares about, and (re)subscribes to that item.
    tried newest first; each `project::ProjectItem::try_open` returns `None`
    if it can't open that path (so images go to `ImageView`, everything else
    falls through to `Editor`).
-2. The model is loaded through `Project` → store (`BufferStore` /
-   `ImageStore`), which dedupes by path.
+2. A `Buffer` is loaded through `Project` → `BufferStore`, which dedupes by
+   path; an `ImageItem` loads itself from the worktree.
 3. `workspace::ProjectItem::for_project_item` builds the view for that model,
    and the pane adds it as an item (or reveals the existing tab for it).
 
