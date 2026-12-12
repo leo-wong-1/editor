@@ -80,7 +80,6 @@ use project::Project;
 use project::ProjectPath;
 use project::git_store::GitStoreEvent;
 use project::git_store::RepositoryEvent;
-use project::project_settings::GoToDiagnosticSeverityFilter;
 use rustc_hash::FxHashMap;
 use svg_preview::svg_preview_view::SvgPreviewView;
 use ui::Color;
@@ -379,23 +378,13 @@ pub struct Delete {
 }
 gpui::action!(project_panel, Delete);
 
-/// Selects the next entry with diagnostics.
-#[derive(PartialEq, Eq, Clone, Default)]
-struct SelectNextDiagnostic {
-    severity: GoToDiagnosticSeverityFilter,
-}
-gpui::action!(project_panel, SelectNextDiagnostic);
-
-/// Selects the previous entry with diagnostics.
-#[derive(PartialEq, Eq, Clone, Default)]
-struct SelectPrevDiagnostic {
-    severity: GoToDiagnosticSeverityFilter,
-}
-gpui::action!(project_panel, SelectPrevDiagnostic);
-
 actions!(
     project_panel,
     [
+        /// Selects the next entry with diagnostics.
+        SelectNextDiagnostic,
+        /// Selects the previous entry with diagnostics.
+        SelectPrevDiagnostic,
         /// Toggles the project panel.
         pub(crate) Toggle,
         /// Toggles focus on the project panel.
@@ -2080,7 +2069,7 @@ impl ProjectPanel {
         }
     }
 
-    fn select_prev_diagnostic(&mut self, action: &SelectPrevDiagnostic, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_prev_diagnostic(&mut self, _: &SelectPrevDiagnostic, window: &mut Window, cx: &mut Context<Self>) {
         let selection = self.find_entry(
             self.selection.as_ref(),
             true,
@@ -2088,10 +2077,7 @@ impl ProjectPanel {
                 self.selection.is_none_or(|selection| {
                     if selection.worktree_id == worktree_id { selection.entry_id != entry.id } else { true }
                 }) && entry.is_file()
-                    && self
-                        .diagnostics
-                        .get(&(worktree_id, Arc::clone(&entry.path)))
-                        .is_some_and(|severity| action.severity.matches(*severity))
+                    && self.diagnostics.contains_key(&(worktree_id, Arc::clone(&entry.path)))
             },
             cx,
         );
@@ -2104,7 +2090,7 @@ impl ProjectPanel {
         }
     }
 
-    fn select_next_diagnostic(&mut self, action: &SelectNextDiagnostic, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_next_diagnostic(&mut self, _: &SelectNextDiagnostic, window: &mut Window, cx: &mut Context<Self>) {
         let selection = self.find_entry(
             self.selection.as_ref(),
             false,
@@ -2112,10 +2098,7 @@ impl ProjectPanel {
                 self.selection.is_none_or(|selection| {
                     if selection.worktree_id == worktree_id { selection.entry_id != entry.id } else { true }
                 }) && entry.is_file()
-                    && self
-                        .diagnostics
-                        .get(&(worktree_id, Arc::clone(&entry.path)))
-                        .is_some_and(|severity| action.severity.matches(*severity))
+                    && self.diagnostics.contains_key(&(worktree_id, Arc::clone(&entry.path)))
             },
             cx,
         );

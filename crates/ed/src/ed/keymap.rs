@@ -287,24 +287,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
         editor::actions::ToggleComments { advance_downwards: false, comment_empty_lines: true, ..Default::default() },
     );
     k.bind("shift-alt-a", editor::actions::ToggleBlockComments);
-    k.bind(
-        "f8",
-        editor::actions::GoToDiagnostic {
-            severity: project::project_settings::GoToDiagnosticSeverityFilter::Range {
-                min: project::project_settings::GoToDiagnosticSeverity::Hint,
-                max: project::project_settings::GoToDiagnosticSeverity::Error,
-            },
-        },
-    );
-    k.bind(
-        "shift-f8",
-        editor::actions::GoToPreviousDiagnostic {
-            severity: project::project_settings::GoToDiagnosticSeverityFilter::Range {
-                min: project::project_settings::GoToDiagnosticSeverity::Hint,
-                max: project::project_settings::GoToDiagnosticSeverity::Error,
-            },
-        },
-    );
+    k.bind("f8", editor::actions::GoToDiagnostic);
+    k.bind("shift-f8", editor::actions::GoToPreviousDiagnostic);
     k.bind("f2", editor::actions::Rename);
     k.bind("f12", editor::actions::GoToDefinition::default());
     k.bind("cmd-f12", editor::actions::GoToTypeDefinition::default());

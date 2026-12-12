@@ -474,7 +474,6 @@ use project::git_store::GitStoreEvent;
 use project::lsp_store::CompletionDocumentation;
 use project::lsp_store::OpenLspBufferHandle;
 use project::project_settings::DiagnosticSeverity;
-use project::project_settings::GoToDiagnosticSeverityFilter;
 use refineable::Refineable as _;
 use regex::Regex;
 use rope::OffsetUtf16;

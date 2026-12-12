@@ -22,7 +22,6 @@ use super::EditorSnapshot;
 use super::Entity;
 use super::FxHashSet;
 use super::GoToDiagnostic;
-use super::GoToDiagnosticSeverityFilter;
 use super::GoToPreviousDiagnostic;
 use super::INLINE_DIAGNOSTICS_DEBOUNCE;
 use super::LanguageRegistry;
@@ -102,17 +101,17 @@ pub(super) enum ActiveDiagnostic {
 }
 
 impl Editor {
-    pub(crate) fn go_to_diagnostic(&mut self, action: &GoToDiagnostic, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn go_to_diagnostic(&mut self, _: &GoToDiagnostic, window: &mut Window, cx: &mut Context<Self>) {
         if !self.diagnostics_enabled() {
             return;
         }
 
-        self.go_to_diagnostic_at_cursor(Direction::Next, action.severity, window, cx);
+        self.go_to_diagnostic_at_cursor(Direction::Next, window, cx);
     }
 
     pub(crate) fn go_to_prev_diagnostic(
         &mut self,
-        action: &GoToPreviousDiagnostic,
+        _: &GoToPreviousDiagnostic,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -120,18 +119,16 @@ impl Editor {
             return;
         }
 
-        self.go_to_diagnostic_at_cursor(Direction::Prev, action.severity, window, cx);
+        self.go_to_diagnostic_at_cursor(Direction::Prev, window, cx);
     }
 
     fn diagnostics_before_cursor(
         buffer: &MultiBufferSnapshot,
         cursor: MultiBufferOffset,
-        severity: GoToDiagnosticSeverityFilter,
     ) -> impl Iterator<Item = DiagnosticEntryRef<'_, MultiBufferOffset>> {
         buffer
             .diagnostics_in_range(MultiBufferOffset(0)..cursor)
             .filter(move |entry| entry.range.start <= cursor)
-            .filter(move |entry| severity.matches(entry.diagnostic.severity))
             .filter(|entry| entry.range.start != entry.range.end)
             .filter(|entry| !entry.diagnostic.is_unnecessary)
     }
@@ -139,30 +136,22 @@ impl Editor {
     fn diagnostics_after_cursor(
         buffer: &MultiBufferSnapshot,
         cursor: MultiBufferOffset,
-        severity: GoToDiagnosticSeverityFilter,
     ) -> impl Iterator<Item = DiagnosticEntryRef<'_, MultiBufferOffset>> {
         buffer
             .diagnostics_in_range(cursor..buffer.len())
             .filter(move |entry| entry.range.start >= cursor)
-            .filter(move |entry| severity.matches(entry.diagnostic.severity))
             .filter(|entry| entry.range.start != entry.range.end)
             .filter(|entry| !entry.diagnostic.is_unnecessary)
     }
 
     /// Falls back to the next or previous diagnostic, per `direction`, when none is at the cursor.
-    pub fn go_to_diagnostic_at_cursor(
-        &mut self,
-        direction: Direction,
-        severity: GoToDiagnosticSeverityFilter,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn go_to_diagnostic_at_cursor(&mut self, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
         let snapshot = self.display_snapshot(cx);
         let buffer = snapshot.buffer_snapshot();
         let selection = self.selections.newest::<MultiBufferOffset>(&snapshot);
 
-        let before = Self::diagnostics_before_cursor(buffer, selection.start, severity);
-        let after = Self::diagnostics_after_cursor(buffer, selection.start, severity);
+        let before = Self::diagnostics_before_cursor(buffer, selection.start);
+        let after = Self::diagnostics_after_cursor(buffer, selection.start);
         let active_group_id = match &self.active_diagnostics {
             ActiveDiagnostic::Group(group) => Some(group.group_id),
             ActiveDiagnostic::None | ActiveDiagnostic::All => None,
@@ -188,7 +177,7 @@ impl Editor {
 
         match (target, cursor_on_active) {
             (Some(diagnostic), false) => self.activate_diagnostic(buffer, &diagnostic, window, cx),
-            _ => self.go_to_diagnostic_in_direction(buffer, &selection, direction, severity, window, cx),
+            _ => self.go_to_diagnostic_in_direction(buffer, &selection, direction, window, cx),
         }
     }
 
@@ -221,7 +210,6 @@ impl Editor {
         buffer: &MultiBufferSnapshot,
         selection: &Selection<MultiBufferOffset>,
         direction: Direction,
-        severity: GoToDiagnosticSeverityFilter,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -234,8 +222,8 @@ impl Editor {
             ActiveDiagnostic::None | ActiveDiagnostic::All | ActiveDiagnostic::Group(..) => None,
         };
 
-        let before = Self::diagnostics_before_cursor(buffer, selection.start, severity);
-        let after = Self::diagnostics_after_cursor(buffer, selection.start, severity);
+        let before = Self::diagnostics_before_cursor(buffer, selection.start);
+        let after = Self::diagnostics_after_cursor(buffer, selection.start);
 
         let mut found: Option<DiagnosticEntryRef<MultiBufferOffset>> = None;
         if direction == Direction::Prev {

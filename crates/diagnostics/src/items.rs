@@ -17,7 +17,6 @@ use gpui::WeakEntity;
 use gpui::Window;
 use language::Diagnostic;
 use multi_buffer::MultiBufferOffset;
-use project::project_settings::GoToDiagnosticSeverityFilter;
 use ui::Button;
 use ui::ButtonCommon as _;
 use ui::ButtonLike;
@@ -84,7 +83,7 @@ impl Render for DiagnosticIndicator {
                     .label_size(LabelSize::Small)
                     .truncate(true)
                     .tab_index(0_isize)
-                    .tooltip(move |_window, cx| Tooltip::for_action(tooltip, &GoToDiagnostic::default(), cx))
+                    .tooltip(move |_window, cx| Tooltip::for_action(tooltip, &GoToDiagnostic, cx))
                     .on_click(cx.listener(|this, _, window, cx| this.go_to_next_diagnostic(window, cx))),
             )
         } else {
@@ -165,12 +164,7 @@ impl DiagnosticIndicator {
     fn go_to_next_diagnostic(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = self.active_editor.as_ref().and_then(WeakEntity::upgrade) {
             editor.update(cx, |editor, cx| {
-                editor.go_to_diagnostic_at_cursor(
-                    workspace::searchable::Direction::Next,
-                    GoToDiagnosticSeverityFilter::default(),
-                    window,
-                    cx,
-                );
+                editor.go_to_diagnostic_at_cursor(workspace::searchable::Direction::Next, window, cx);
             });
         }
     }

@@ -1,6 +1,5 @@
 //! This module contains all actions supported by [`Editor`].
 use gpui::actions;
-use project::project_settings::GoToDiagnosticSeverityFilter;
 
 use super::Debug;
 use super::DisplayRow;
@@ -268,22 +267,6 @@ pub(crate) struct SplitSelectionIntoLines {
 }
 gpui::action!(editor, SplitSelectionIntoLines);
 
-/// Expands the diagnostic under the cursor, if any, in case diagnostics are not
-/// yet active. Otherwise, goes to the next diagnostic in the file.
-#[derive(PartialEq, Eq, Clone, Default)]
-pub struct GoToDiagnostic {
-    pub severity: GoToDiagnosticSeverityFilter,
-}
-gpui::action!(editor, GoToDiagnostic);
-
-/// Expands the diagnostic under the cursor, if any, in case diagnostics are not
-/// yet active. Otherwise, goes to the previous diagnostic in the file.
-#[derive(PartialEq, Eq, Clone, Default)]
-pub struct GoToPreviousDiagnostic {
-    pub severity: GoToDiagnosticSeverityFilter,
-}
-gpui::action!(editor, GoToPreviousDiagnostic);
-
 /// Adds a cursor above the current selection.
 #[derive(PartialEq, Eq, Clone)]
 pub struct AddSelectionAbove {
@@ -476,6 +459,12 @@ actions!(
         /// Formats only the selected text; hidden when the language server lacks range formatting.
         /// Biome formats the whole buffer and drops edits outside the selections; external commands are skipped.
         pub(crate) FormatSelections,
+        /// Expands the diagnostic under the cursor, if any, in case diagnostics are not
+        /// yet active. Otherwise, goes to the next diagnostic in the file.
+        pub GoToDiagnostic,
+        /// Expands the diagnostic under the cursor, if any, in case diagnostics are not
+        /// yet active. Otherwise, goes to the previous diagnostic in the file.
+        pub GoToPreviousDiagnostic,
         /// Goes to the next diff hunk.
         pub GoToHunk,
         /// Goes to the previous diff hunk.

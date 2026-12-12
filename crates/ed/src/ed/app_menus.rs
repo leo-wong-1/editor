@@ -131,8 +131,8 @@ pub(super) fn app_menus(_cx: &mut App) -> Vec<Menu> {
                 MenuItem::action("Go to Type Definition", actions::GoToTypeDefinition::default()),
                 MenuItem::action("Find All References", actions::FindAllReferences::default()),
                 MenuItem::separator(),
-                MenuItem::action("Next Problem", actions::GoToDiagnostic::default()),
-                MenuItem::action("Previous Problem", actions::GoToPreviousDiagnostic::default()),
+                MenuItem::action("Next Problem", actions::GoToDiagnostic),
+                MenuItem::action("Previous Problem", actions::GoToPreviousDiagnostic),
             ],
         },
         Menu {
