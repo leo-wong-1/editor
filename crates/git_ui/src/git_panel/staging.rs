@@ -284,10 +284,6 @@ impl GitPanel {
         .detach();
     }
 
-    pub(crate) const fn total_staged_count(&self) -> usize {
-        self.staged_count
-    }
-
     pub(super) fn toggle_staged_for_selected(
         &mut self,
         _: &git::ToggleStaged,

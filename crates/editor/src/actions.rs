@@ -593,8 +593,6 @@ actions!(
         pub(crate) RestartLanguageServer,
         /// Reloads the file from disk.
         pub(crate) ReloadFile,
-        /// Rewraps text to fit within the preferred line length.
-        pub(crate) Rewrap,
         /// Scrolls the cursor to the bottom of the viewport.
         pub(crate) ScrollCursorBottom,
         /// Scrolls the cursor to the center of the viewport.

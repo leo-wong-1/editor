@@ -89,7 +89,7 @@ impl Default for DiffOptions {
 
 /// Computes a diff between two strings, using a specific language scope's
 /// word characters for word-level diffing.
-pub fn text_diff_with_options(old_text: &str, new_text: &str, options: &DiffOptions) -> Vec<(Range<usize>, Arc<str>)> {
+fn text_diff_with_options(old_text: &str, new_text: &str, options: &DiffOptions) -> Vec<(Range<usize>, Arc<str>)> {
     let empty: Arc<str> = Arc::default();
     let mut edits = Vec::new();
     let mut hunk_input = InternedInput::default();

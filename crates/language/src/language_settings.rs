@@ -81,8 +81,6 @@ pub struct LanguageSettings {
     pub ensure_final_newline_on_save: bool,
     /// Whether outlines and breadcrumbs use LSP document symbols; without them only Markdown has an outline.
     pub lsp_document_symbols: bool,
-    /// Where the `editor::Rewrap` action is allowed.
-    pub allow_rewrap: RewrapBehavior,
     /// Whether to format on LSP on-type-format trigger characters.
     pub use_on_type_format: bool,
     /// Whether indentation of pasted content is adjusted to the context.
@@ -131,7 +129,6 @@ impl LanguageSettings {
             remove_trailing_whitespace_on_save: true,
             ensure_final_newline_on_save: true,
             lsp_document_symbols: true,
-            allow_rewrap: RewrapBehavior::InComments,
             use_on_type_format: true,
             auto_indent_on_paste: true,
             word_completions: WordsCompletionMode::Fallback,
@@ -224,14 +221,6 @@ pub enum LanguageServerFormatterSpecifier {
     },
     #[default]
     Current,
-}
-
-/// Where `editor::Rewrap` is allowed.
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
-pub enum RewrapBehavior {
-    #[default]
-    InComments,
-    Anywhere,
 }
 
 /// How buffer words are offered as completions.

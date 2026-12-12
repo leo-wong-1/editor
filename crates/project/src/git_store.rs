@@ -105,7 +105,6 @@ use path::rel_path::RelPath;
 use pending_op::PendingOp;
 use pending_op::PendingOpId;
 use pending_op::PendingOps;
-use pending_op::PendingOpsSummary;
 use rustc_hash::FxHashMap;
 use shell::Shell;
 use sum_tree::Bias;
@@ -297,7 +296,6 @@ pub struct RepositoryId(pub u64);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MergeDetails {
     merge_heads_by_conflicted_path: TreeMap<RepoPath, Vec<Option<SharedString>>>,
-    pub message: Option<SharedString>,
     /// A rebase is stopped on conflicts, waiting to be continued or aborted.
     pub rebase_in_progress: bool,
 }
@@ -1433,7 +1431,6 @@ impl MergeDetails {
         current_conflicted_paths: Vec<RepoPath>,
     ) -> bool {
         log::debug!("load merge details");
-        self.message = backend.merge_message().await.map(SharedString::from);
         let heads = backend
             .revparse_batch(vec![
                 "MERGE_HEAD".into(),
@@ -1481,14 +1478,6 @@ impl MergeDetails {
 impl Repository {
     pub fn snapshot(&self) -> RepositorySnapshot {
         self.snapshot.clone()
-    }
-
-    pub fn pending_ops(&self) -> impl Iterator<Item = PendingOps> + '_ {
-        self.pending_ops.iter().cloned()
-    }
-
-    pub fn pending_ops_summary(&self) -> PathSummary<PendingOpsSummary> {
-        self.pending_ops.summary().clone()
     }
 
     pub fn pending_ops_for_path(&self, path: &RepoPath) -> Option<PendingOps> {

@@ -59,7 +59,6 @@ mod lsp_data;
 mod markdown_actions;
 mod navigation;
 mod references;
-mod rewrap;
 mod selection;
 mod semantics_provider;
 mod snapshot;
@@ -79,7 +78,6 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::collections::hash_map;
 use std::mem;
-use std::num::NonZeroU32;
 use std::ops::Deref;
 use std::ops::DerefMut;
 use std::ops::Not;
@@ -204,7 +202,6 @@ pub(crate) use actions::Paste;
 pub(crate) use actions::Redo;
 pub(crate) use actions::RedoSelection;
 pub(crate) use actions::Rename;
-pub(crate) use actions::Rewrap;
 pub(crate) use actions::SaveLocation;
 pub(crate) use actions::ScrollCursorBottom;
 pub(crate) use actions::ScrollCursorCenter;
@@ -414,10 +411,8 @@ use language::CharScopeContext;
 use language::CodeLabel;
 use language::CursorShape;
 use language::DiagnosticEntryRef;
-use language::DiffOptions;
 use language::IndentKind;
 use language::IndentSize;
-use language::Language;
 use language::LanguageName;
 use language::LanguageRegistry;
 use language::LanguageScope;
@@ -426,10 +421,8 @@ use language::OutlineItem;
 use language::WordsQuery;
 use language::language_settings::INLAY_HINTS;
 use language::language_settings::LanguageSettings;
-use language::language_settings::RewrapBehavior;
 use language::language_settings::WordsCompletionMode;
 use language::point_to_lsp;
-use language::text_diff_with_options;
 pub(crate) use linked_editing_ranges::LinkedEdits;
 use linked_editing_ranges::refresh_linked_ranges;
 use lsp::LanguageServerId;
@@ -962,15 +955,16 @@ pub struct Editor {
     snippet_stack: InvalidationStack<SnippetState>,
     select_syntax_node_history: SelectSyntaxNodeHistory,
     ime_transaction: Option<TransactionId>,
+
     diagnostics_max_severity: Option<lsp_types::DiagnosticSeverity>,
     active_diagnostics: ActiveDiagnostic,
     inline_diagnostics_update: Task<()>,
     inline_diagnostics_enabled: bool,
     diagnostics_enabled: bool,
-    word_completions_enabled: bool,
     inline_diagnostics: Vec<(Anchor, InlineDiagnostic)>,
+
+    word_completions_enabled: bool,
     soft_wrap_mode_override: Option<bool>,
-    hard_wrap: Option<usize>,
     project: Option<Entity<Project>>,
     semantics_provider: Option<Rc<dyn SemanticsProvider>>,
     completion_provider: Option<Rc<dyn CompletionProvider>>,
@@ -1524,13 +1518,6 @@ pub(crate) enum MultibufferSelectionMode {
     All,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct RewrapOptions {
-    pub override_language_settings: bool,
-    pub preserve_existing_whitespace: bool,
-    pub line_length: Option<usize>,
-}
-
 impl Editor {
     pub(crate) fn text_layout_details(&self, window: &Window, cx: &App) -> TextLayoutDetails {
         TextLayoutDetails {
@@ -1724,7 +1711,6 @@ impl Editor {
             inline_diagnostics: Vec::new(),
             soft_wrap_mode_override: None,
             diagnostics_max_severity: None,
-            hard_wrap: None,
             completion_provider: None,
             semantics_provider: None,
             project: None,
@@ -2238,10 +2224,6 @@ impl Editor {
 
     pub fn title<'a>(&self, cx: &'a App) -> Cow<'a, str> {
         self.buffer().read(cx).title(cx)
-    }
-
-    pub fn language_at<T: ToOffset>(&self, point: T, cx: &App) -> Option<Arc<Language>> {
-        self.buffer.read(cx).language_at(point, cx)
     }
 
     pub fn file_at<T: ToOffset>(&self, point: T, cx: &App) -> Option<Arc<dyn language::File>> {

@@ -14,12 +14,6 @@ brackets = [
     { start = "*", end = "*", close = false, newline = false, surround = true },
     { start = "~", end = "~", close = false, newline = false, surround = true },
 ]
-rewrap_prefixes = [
-    "[-*+]\\s+",
-    "\\d+\\.\\s+",
-    ">\\s*",
-    "[-*+]\\s+\\[[\\sx]\\]\\s+"
-]
 unordered_list = ["- ", "* ", "+ "]
 ordered_list = [{ pattern = "(\\d+)\\. ", format = "{1}. " }]
 task_list = { prefixes = ["- [ ] ", "- [x] ", "- [X] "], continuation = "- [ ] " }

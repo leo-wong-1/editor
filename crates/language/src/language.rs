@@ -108,7 +108,6 @@ pub use manifest::ManifestQuery;
 pub use outline::Outline;
 pub use outline::OutlineItem;
 pub use outline::highlight_ranges_from_text;
-use regex::Regex;
 use rope::PointUtf16;
 use rope::Unclipped;
 use rustc_hash::FxHashMap;
@@ -125,7 +124,6 @@ use text::Anchor;
 pub use text_diff::DiffOptions;
 pub use text_diff::line_diff;
 pub use text_diff::text_diff;
-pub use text_diff::text_diff_with_options;
 pub use text_diff::word_diff_ranges;
 pub use worktree_id::WorktreeId;
 
@@ -613,11 +611,6 @@ impl LanguageScope {
     /// Returns configuration for task list continuation, if any (e.g., `- [x] ` continues as `- [ ] `).
     pub fn task_list(&self) -> Option<&TaskListConfig> {
         self.language.config.task_list.as_ref()
-    }
-
-    /// Paragraph and comment prefixes are boundaries by default.
-    pub fn rewrap_prefixes(&self) -> &[Regex] {
-        &self.language.config.rewrap_prefixes
     }
 
     /// Extra word characters beyond alphanumerics and '_', for word motions and whole-word search.

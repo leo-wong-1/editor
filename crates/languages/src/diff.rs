@@ -2,7 +2,6 @@ use std::num::NonZeroU32;
 
 use language::language_settings::Formatter;
 use language::language_settings::LanguageSettings;
-use language::language_settings::RewrapBehavior;
 use language::language_settings::WordsCompletionMode;
 use rustc_hash::FxHashMap;
 
@@ -21,7 +20,6 @@ pub(crate) fn settings() -> LanguageSettings {
         remove_trailing_whitespace_on_save: false,
         ensure_final_newline_on_save: false,
         lsp_document_symbols: true,
-        allow_rewrap: RewrapBehavior::InComments,
         use_on_type_format: true,
         auto_indent_on_paste: true,
         word_completions: WordsCompletionMode::Fallback,

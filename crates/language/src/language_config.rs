@@ -58,9 +58,6 @@ pub struct LanguageConfig {
     /// Several markers map to one continuation prefix (e.g. `- [x] ` continues as `- [ ] `).
     #[serde(default)]
     pub task_list: Option<TaskListConfig>,
-    /// Extra rewrap boundaries beyond paragraph and comment prefixes (e.g. markdown list items).
-    #[serde(default, deserialize_with = "deserialize_regex_vec")]
-    pub rewrap_prefixes: Vec<Regex>,
     #[serde(default)]
     pub overrides: FxHashMap<String, LanguageConfigOverride>,
     /// Extra word characters for word motions and whole-word search.
@@ -108,7 +105,6 @@ impl Default for LanguageConfig {
             unordered_list: Vec::new(),
             ordered_list: Vec::new(),
             task_list: None,
-            rewrap_prefixes: Vec::new(),
             overrides: FxHashMap::default(),
             word_characters: FxHashSet::default(),
             wrap_characters: None,
@@ -308,11 +304,6 @@ where
         Some(regex) => serializer.serialize_str(regex.as_str()),
         None => serializer.serialize_none(),
     }
-}
-
-fn deserialize_regex_vec<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Regex>, D::Error> {
-    let sources = Vec::<String>::deserialize(d)?;
-    sources.into_iter().map(|source| Regex::new(&source)).collect::<Result<_, _>>().map_err(de::Error::custom)
 }
 
 #[cfg(test)]

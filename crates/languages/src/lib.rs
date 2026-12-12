@@ -126,7 +126,6 @@ fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App)
 #[cfg(test)]
 mod tests {
     use language::language_settings::Formatter;
-    use language::language_settings::RewrapBehavior;
     use language::language_settings::WordsCompletionMode;
 
     use super::*;
@@ -197,11 +196,9 @@ mod tests {
         let markdown = markdown::settings();
         assert!(markdown.soft_wrap);
         assert_eq!(markdown.word_completions, WordsCompletionMode::Disabled);
-        assert_eq!(markdown.allow_rewrap, RewrapBehavior::Anywhere);
 
         for settings in [plain_text::settings(), git_commit::settings()] {
             assert!(settings.soft_wrap);
-            assert_eq!(settings.allow_rewrap, RewrapBehavior::Anywhere);
         }
 
         assert!(matches!(python::settings().formatter, Formatter::LanguageServer(_)));

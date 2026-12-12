@@ -747,8 +747,6 @@ pub trait GitRepository: Send + Sync {
 
     fn load_revisions(&self, revisions: Vec<String>) -> BoxFuture<'_, Result<Vec<Option<Vec<u8>>>, Exception>>;
 
-    fn merge_message(&self) -> BoxFuture<'_, Option<String>>;
-
     fn status(&self, path_prefixes: &[RepoPath]) -> Task<Result<GitStatus, Exception>>;
     fn diff_tree(&self, request: DiffTreeType) -> BoxFuture<'_, Result<TreeDiff, Exception>>;
 
@@ -809,10 +807,6 @@ pub trait GitRepository: Send + Sync {
     fn blame(&self, path: RepoPath, content: Rope, line_ending: LineEnding) -> BoxFuture<'_, Result<Blame, Exception>>;
 
     fn blame_at_revision(&self, path: RepoPath, revision: Oid) -> BoxFuture<'_, Result<Blame, Exception>>;
-
-    /// Returns the absolute path to the repository. For worktrees, this will be the path to the
-    /// worktree's gitdir within the main repository (typically `.git/worktrees/<name>`).
-    fn path(&self) -> PathBuf;
 
     /// Paths deleted from the worktree are removed from the index.
     fn stage_paths(
@@ -1071,10 +1065,6 @@ fn parse_remote_urls(stdout: &str) -> FxHashMap<String, String> {
 }
 
 impl GitRepository for RealGitRepository {
-    fn path(&self) -> PathBuf {
-        self.git_dir.clone()
-    }
-
     fn show(&self, commit: String) -> BoxFuture<'_, Result<CommitDetails, Exception>> {
         let git = self.git_binary();
         self.executor
@@ -1487,11 +1477,6 @@ impl GitRepository for RealGitRepository {
                 Ok(results)
             })
             .boxed()
-    }
-
-    fn merge_message(&self) -> BoxFuture<'_, Option<String>> {
-        let path = self.path().join("MERGE_MSG");
-        self.executor.spawn(async move { path.is_file().then(|| fs::read_to_string(&path).ok()).flatten() }).boxed()
     }
 
     fn status(&self, path_prefixes: &[RepoPath]) -> Task<Result<GitStatus, Exception>> {

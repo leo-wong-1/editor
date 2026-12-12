@@ -89,6 +89,9 @@
   it is the same auto-height editor with the same key bindings; only the
   layout around it changes. No commit
   modal: `git::Commit` / `git::Amend` focus the panel's editor.
+- The commit message is exactly what was typed (or a commit template), with
+  no rewrapping: nothing is suggested from the changed files or `MERGE_MSG`,
+  and a blank message disables the commit button.
 - A resolved conflict can't be unstaged from its checkbox
   (`git::UnstageFile` can).
 - Removing untracked files says "Delete" everywhere, never "Trash".

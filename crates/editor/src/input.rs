@@ -61,7 +61,6 @@ use super::Pixels;
 use super::Point;
 use super::Range;
 use super::Regex;
-use super::RewrapOptions;
 use super::RowExt as _;
 use super::ScrollOffset;
 use super::SelectToBeginningOfLine;
@@ -335,22 +334,6 @@ impl Editor {
             }
 
             let trigger_in_words = true;
-            if this.hard_wrap.is_some() {
-                let latest: Range<Point> = this.selections.newest(&map).range();
-                // `map` is still current: only selections moved since the edit.
-                if latest.is_empty()
-                    && map.buffer_snapshot().line_len(MultiBufferRow(latest.start.row)) == latest.start.column
-                {
-                    this.rewrap(
-                        RewrapOptions {
-                            override_language_settings: true,
-                            preserve_existing_whitespace: true,
-                            line_length: None,
-                        },
-                        cx,
-                    );
-                }
-            }
             this.trigger_completion_on_input(&text, trigger_in_words, window, cx);
             refresh_linked_ranges(this, window, cx);
 

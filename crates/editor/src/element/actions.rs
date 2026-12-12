@@ -381,9 +381,6 @@ fn add_edit_actions(t: &mut Editable) {
     t.add(Editor::move_line_up);
     t.add(Editor::move_line_down);
     t.add(Editor::transpose);
-    t.add(|editor, _: &crate::Rewrap, _, cx| {
-        editor.rewrap(crate::RewrapOptions::default(), cx);
-    });
     t.add(Editor::cut);
     t.add(Editor::kill_ring_cut);
     t.add(Editor::kill_ring_yank);

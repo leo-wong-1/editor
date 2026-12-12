@@ -47,7 +47,7 @@
     size, hard tabs, soft wrap (off or at the editor width), preferred line
     length, wrap guides, formatter (auto or a language server), code actions on
     format, trailing whitespace / final newline on save, LSP document
-    symbols or none, rewrap scope (comments or anywhere), on-type formatting,
+    symbols or none, on-type formatting,
     auto-indent on paste, and word completions (fallback or disabled). The
     types live in `language::language_settings`; there is no
     `settings_content` crate.

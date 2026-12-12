@@ -26,7 +26,7 @@ pub(crate) enum JobStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingOps {
-    pub repo_path: RepoPath,
+    pub(crate) repo_path: RepoPath,
     pub ops: Vec<PendingOp>,
 }
 
@@ -40,7 +40,7 @@ pub struct PendingOp {
 #[derive(Clone, Debug)]
 pub struct PendingOpsSummary {
     staged_count: usize,
-    pub staging_count: usize,
+    staging_count: usize,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

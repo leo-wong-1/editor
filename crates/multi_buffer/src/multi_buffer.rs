@@ -61,7 +61,6 @@ use language::CharKind;
 use language::CharScopeContext;
 use language::File;
 use language::IndentGuideSettings;
-use language::Language;
 use language::LanguageAwareStyling;
 use language::language_settings::AllLanguageSettings;
 use language::language_settings::LanguageSettings;
@@ -1290,11 +1289,6 @@ impl MultiBuffer {
 
     pub fn buffer(&self, buffer_id: BufferId) -> Option<Entity<Buffer>> {
         self.buffers.get(&buffer_id).map(|state| state.buffer.clone())
-    }
-
-    pub fn language_at<T: ToOffset>(&self, point: T, cx: &App) -> Option<Arc<Language>> {
-        let (buffer, offset) = self.point_to_buffer_offset(point, cx)?;
-        buffer.read(cx).language_at(offset)
     }
 
     pub fn language_settings(&self, cx: &App) -> Arc<LanguageSettings> {

@@ -8,7 +8,6 @@ use language::FoundRunnable;
 use language::RunContext;
 use language::language_settings::Formatter;
 use language::language_settings::LanguageSettings;
-use language::language_settings::RewrapBehavior;
 use language::language_settings::WordsCompletionMode;
 use rustc_hash::FxHashMap;
 use task::SpawnInTerminal;
@@ -103,7 +102,6 @@ pub(crate) fn settings() -> LanguageSettings {
         ensure_final_newline_on_save: true,
         // No markdown language server; outline and breadcrumbs come from the headings.
         lsp_document_symbols: false,
-        allow_rewrap: RewrapBehavior::Anywhere,
         use_on_type_format: false,
         auto_indent_on_paste: false,
         word_completions: WordsCompletionMode::Disabled,

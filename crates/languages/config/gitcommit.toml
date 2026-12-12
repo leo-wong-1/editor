@@ -16,9 +16,3 @@ brackets = [
   { start = "{", end = "}", close = true, newline = false, surround = true },
   { start = "[", end = "]", close = true, newline = false, surround = true },
 ]
-rewrap_prefixes = [
-    "[-*+]\\s+",
-    "\\d+\\.\\s+",
-    ">\\s*",
-    "[-*+]\\s+\\[[\\sx]\\]\\s+"
-]

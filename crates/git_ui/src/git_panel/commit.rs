@@ -1,8 +1,5 @@
 use std::sync::Arc;
 
-use editor::Editor;
-use editor::RewrapOptions;
-use editor::actions::SelectAll;
 use exception::Exception;
 use exception::exception;
 use git::Amend;
@@ -25,7 +22,6 @@ use gpui::SharedString;
 use gpui::Task;
 use gpui::Window;
 use language::Buffer;
-use multi_buffer::MultiBufferOffset;
 
 use super::GitPanel;
 use super::commit_message_editor;
@@ -86,47 +82,8 @@ impl GitPanel {
         .detach();
     }
 
-    fn custom_or_suggested_commit_message(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
-        let git_commit_language = self.commit_editor.read(cx).language_at(MultiBufferOffset(0), cx);
-        let message = self.commit_editor.read(cx).text(cx);
-        if message.is_empty() {
-            return self.suggest_commit_message(cx).filter(|message| !message.trim().is_empty());
-        } else if message.trim().is_empty() {
-            return None;
-        }
-        let buffer = cx.new(|cx| {
-            let mut buffer = Buffer::local(message, cx);
-            buffer.set_language(git_commit_language, cx);
-            buffer
-        });
-        let editor = cx.new(|cx| Editor::single_file(buffer, None, window, cx));
-        let wrapped_message = editor.update(cx, |editor, cx| {
-            editor.select_all(&SelectAll, window, cx);
-            editor.rewrap(
-                RewrapOptions {
-                    override_language_settings: false,
-                    preserve_existing_whitespace: true,
-                    line_length: None,
-                },
-                cx,
-            );
-            editor.text(cx)
-        });
-        if wrapped_message.trim().is_empty() {
-            return None;
-        }
-        Some(wrapped_message)
-    }
-
     fn has_commit_message(&self, cx: &Context<Self>) -> bool {
-        let text = self.commit_editor.read(cx).text(cx);
-        if !text.trim().is_empty() {
-            true
-        } else if text.is_empty() {
-            self.suggest_commit_message(cx).is_some_and(|text| !text.trim().is_empty())
-        } else {
-            false
-        }
+        !self.commit_editor.read(cx).text(cx).trim().is_empty()
     }
 
     pub(crate) const fn commit_options(&self) -> CommitOptions {
@@ -158,12 +115,10 @@ impl GitPanel {
             return;
         }
 
-        let commit_message = self.custom_or_suggested_commit_message(window, cx);
-
-        let Some(message) = commit_message else {
-            self.commit_editor.read(cx).focus_handle(cx).focus(window, cx);
+        let message = self.commit_editor.read(cx).text(cx);
+        if message.trim().is_empty() {
             return;
-        };
+        }
 
         let task = if self.has_staged_changes() {
             // Repository serializes all git operations, so we can just send a commit immediately
@@ -280,39 +235,6 @@ impl GitPanel {
         }
     }
 
-    /// Suggests a commit message based on the changed files and their statuses.
-    pub(crate) fn suggest_commit_message(&self, cx: &App) -> Option<String> {
-        if let Some(merge_message) =
-            self.active_repository.as_ref().and_then(|repo| repo.read(cx).merge.message.as_ref())
-        {
-            return Some(merge_message.to_string());
-        }
-
-        let git_status_entry = if let Some(staged_entry) = &self.single_staged_entry {
-            Some(staged_entry)
-        } else if self.total_staged_count() == 0
-            && let Some(single_tracked_entry) = &self.single_tracked_entry
-        {
-            Some(single_tracked_entry)
-        } else {
-            None
-        }?;
-
-        let action_text = if git_status_entry.status.is_deleted() {
-            Some("Delete")
-        } else if git_status_entry.status.is_created() {
-            Some("Create")
-        } else if git_status_entry.status.is_modified() {
-            Some("Update")
-        } else {
-            None
-        }?;
-
-        let file_name = git_status_entry.repo_path.file_name().unwrap_or_default().to_owned();
-
-        Some(format!("{action_text} {file_name}"))
-    }
-
     pub(super) fn reopen_commit_buffer(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(active_repo) = self.active_repository.as_ref() else {
             self.reopen_commit_buffer_task = Task::ready(());
@@ -331,14 +253,7 @@ impl GitPanel {
                 let buffer = load_buffer.await?;
                 git_panel.update_in(cx, |git_panel, window, cx| {
                     if git_panel.commit_editor.read(cx).buffer().read(cx).as_singleton().as_ref() != Some(&buffer) {
-                        git_panel.commit_editor = cx.new(|cx| {
-                            commit_message_editor(
-                                buffer.clone(),
-                                git_panel.suggest_commit_message(cx).map(SharedString::from),
-                                window,
-                                cx,
-                            )
-                        });
+                        git_panel.commit_editor = cx.new(|cx| commit_message_editor(buffer.clone(), window, cx));
                     }
                 })?;
 

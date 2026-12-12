@@ -61,7 +61,6 @@ use project::git_store::GitStoreEvent;
 use project::git_store::Repository;
 use project::git_store::RepositoryEvent;
 use project::git_store::pending_op;
-use project::git_store::pending_op::PendingOps;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use theme::built_in::BUFFER_LINE_HEIGHT;
@@ -431,8 +430,6 @@ pub struct GitPanel {
     view_mode: GitPanelViewMode,
     tree_expanded_dirs: FxHashMap<RepoPath, bool>,
     entry_index_by_path: FxHashMap<RepoPath, usize>,
-    single_staged_entry: Option<GitStatusEntry>,
-    single_tracked_entry: Option<GitStatusEntry>,
     focus_handle: FocusHandle,
     new_count: usize,
     entry_count: usize,
@@ -471,15 +468,13 @@ const MAX_PANEL_EDITOR_LINES: usize = 6;
 
 fn commit_message_editor(
     commit_message_buffer: Entity<Buffer>,
-    placeholder: Option<SharedString>,
     window: &mut Window,
     cx: &mut Context<Editor>,
 ) -> Editor {
     let buffer = cx.new(|cx| MultiBuffer::singleton(commit_message_buffer, cx));
     let mut commit_editor =
         Editor::auto_height(MAX_PANEL_EDITOR_LINES, Some(MAX_PANEL_EDITOR_LINES), buffer, window, cx);
-    let placeholder = placeholder.unwrap_or_else(|| "Enter commit message".into());
-    commit_editor.set_placeholder_text(&placeholder, cx);
+    commit_editor.set_placeholder_text("Enter commit message", cx);
     commit_editor.set_custom_context_menu(|editor, _point, window, cx| {
         let has_selection = editor.has_non_empty_selection(&editor.display_snapshot(cx));
         let focus_handle = editor.focus_handle(cx);
@@ -548,7 +543,7 @@ impl GitPanel {
             // just to let us render a placeholder editor.
             // Once the active git repo is set, this buffer will be replaced.
             let temporary_buffer = cx.new(|cx| Buffer::local(initial_commit_message, cx));
-            let commit_editor = cx.new(|cx| commit_message_editor(temporary_buffer, None, window, cx));
+            let commit_editor = cx.new(|cx| commit_message_editor(temporary_buffer, window, cx));
 
             let scroll_handle = UniformListScrollHandle::new();
 
@@ -602,8 +597,6 @@ impl GitPanel {
                 original_commit_message,
                 signoff_enabled,
                 skip_hooks_enabled: false,
-                single_staged_entry: None,
-                single_tracked_entry: None,
                 project,
                 scroll_handle,
                 max_width_item_index: None,
@@ -934,8 +927,6 @@ impl GitPanel {
         }
         self.entries.clear();
         self.entry_index_by_path.clear();
-        self.single_staged_entry.take();
-        self.single_tracked_entry.take();
         self.staged_count = 0;
         self.changes_count = 0;
         self.diff_stat_total = DiffStat::default();
@@ -962,10 +953,6 @@ impl GitPanel {
         }
 
         let mut entries = Vec::new();
-        let mut has_conflict = false;
-        let mut tracked_entries = Vec::new();
-        let mut single_staged_entry = None;
-        let mut staged_count = 0;
         let mut seen_directories = FxHashSet::default();
         let mut max_width_estimate = 0_usize;
         let mut max_width_item_index = None;
@@ -982,8 +969,6 @@ impl GitPanel {
 
         for status_entry in repo.cached_status() {
             self.changes_count += 1;
-            let is_conflict = repo.had_conflict_on_last_merge_head_change(&status_entry.repo_path);
-            let is_new = status_entry.status.is_created();
             let staging = status_entry.status.staging();
 
             if let Some(pending) = repo.pending_ops_for_path(&status_entry.repo_path)
@@ -999,44 +984,7 @@ impl GitPanel {
                 diff_stat: status_entry.diff_stat,
             };
 
-            if !is_conflict && !is_new {
-                tracked_entries.push(entry.clone());
-            }
-
-            if staging.has_staged() {
-                staged_count += 1;
-                single_staged_entry = Some(entry.clone());
-            }
-
-            has_conflict |= is_conflict;
             entries.push(entry);
-        }
-
-        if !has_conflict {
-            if staged_count == 1
-                && let Some(entry) = single_staged_entry.as_ref()
-            {
-                if let Some(ops) = repo.pending_ops_for_path(&entry.repo_path) {
-                    if ops.staged() {
-                        self.single_staged_entry = single_staged_entry;
-                    }
-                } else {
-                    self.single_staged_entry = single_staged_entry;
-                }
-            } else if repo.pending_ops_summary().item_summary.staging_count == 1
-                && let Some(ops) = repo.pending_ops().find(PendingOps::staging)
-            {
-                self.single_staged_entry = repo.status_for_path(&ops.repo_path).map(|status| GitStatusEntry {
-                    repo_path: ops.repo_path.clone(),
-                    status: status.status,
-                    staging: StageStatus::Staged,
-                    diff_stat: status.diff_stat,
-                });
-            }
-        }
-
-        if tracked_entries.len() == 1 {
-            self.single_tracked_entry = tracked_entries.pop();
         }
 
         if !is_tree_view {
@@ -1125,11 +1073,6 @@ impl GitPanel {
         }
         self.select_first_entry_if_none(window, cx);
         self.select_last_entry_if_out_of_bounds(window, cx);
-
-        let suggested_commit_message = self.suggest_commit_message(cx);
-        let placeholder_text = suggested_commit_message.unwrap_or_else(|| "Enter commit message".into());
-
-        self.commit_editor.update(cx, |editor, cx| editor.set_placeholder_text(&placeholder_text, cx));
 
         cx.notify();
     }
