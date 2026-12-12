@@ -312,6 +312,8 @@ fn theme_colors(p: &Palette) -> ThemeColors {
         editor_gutter_background: color(p.card),
         editor_active_line_background: color(p.border).alpha(0.5),
         editor_highlighted_line_background: color(p.highlight),
+        editor_header_background: color(p.border),
+        editor_header_border: color(p.highlight),
         editor_line_number: color(p.faint),
         editor_active_line_number: color(p.text),
         editor_hover_line_number: color(p.text_soft),
@@ -654,6 +656,22 @@ mod tests {
             // The card is further from the text than the chrome is.
             assert_eq!(colors.editor_background.l > colors.panel_background.l, appearance.is_light());
             assert_eq!(colors.text.l < colors.editor_background.l, appearance.is_light());
+        }
+    }
+
+    #[test]
+    fn file_header_is_stronger_than_the_active_line() {
+        for appearance in [Appearance::Dark, Appearance::Light] {
+            let colors = theme_for(appearance).colors();
+            let card = colors.editor_background;
+            let active_line = card.blend(colors.editor_active_line_background);
+            let header = colors.editor_header_background;
+            assert!(header.is_opaque());
+            // Card, active line, header, rule: each step is further from the card.
+            let steps = [active_line, header, colors.editor_header_border].map(|step| (step.l - card.l).abs());
+            assert!(steps[0] > 0.03, "{steps:?}");
+            assert!(steps[1] - steps[0] > 0.03, "{steps:?}");
+            assert!(steps[2] > steps[1], "{steps:?}");
         }
     }
 

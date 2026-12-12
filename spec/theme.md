@@ -34,6 +34,9 @@
   matching bracket use `symbol`, between the active line and the selection in
   strength; filled-element hover uses `hover`, which is visible on the chrome
   in both appearances.
+- A multibuffer file header is filled with `border` and ruled with
+  `highlight`: card, active line, header, rule step away from the card in
+  that order in both appearances (editor.md).
 - Accepted gap: dark Nord red and deep blue are below `MINIMUM_CONTRAST` on
   the card, so the terminal lightens them while the editor shows them as they
   are.

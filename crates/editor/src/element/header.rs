@@ -278,7 +278,7 @@ pub(crate) fn render_buffer_header(
     let rule_color = if is_selected && is_folded && focus_handle.contains_focused(window, cx) {
         colors.border_focused
     } else {
-        colors.border
+        colors.editor_header_border
     };
     // Lines the file icon up with the code's text column.
     let rem_size = window.rem_size();
@@ -365,7 +365,7 @@ pub(crate) fn render_buffer_header(
                 .h(window.line_height())
                 .pl(BUFFER_HEADER_PADDING)
                 .pr_2()
-                .bg(colors.panel_background)
+                .bg(colors.editor_header_background)
                 .child(
                     h_flex()
                         .flex_none()

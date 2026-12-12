@@ -202,8 +202,11 @@
   the editor (removed with its `sticky_scroll` setting). Multibuffer sticky
   buffer headers are a separate feature and remain.
 - A multibuffer header is a filled row: one editor line on
-  `panel_background` (the chrome colour of the panels and tab bar), with a 1px `border` rule under it across the
-  gutter and text. On the editor background it read as another line of code.
+  `editor_header_background`, with a 1px `editor_header_border` rule under
+  it across the gutter and text. The fill is the active line's tint at full
+  strength and the rule one step stronger, so a highlighted first line under
+  the header reads as weaker than it; on the chrome colour the two merged
+  into one band.
   The fold chevron sits in the gutter column and the file icon starts at the
   code's text column. The row has no hover tint, like a tab; a folded,
   selected header in a focused editor draws its rule in `border_focused`. Trade-off: the row

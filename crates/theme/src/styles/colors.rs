@@ -126,6 +126,10 @@ pub struct ThemeColors {
     pub editor_gutter_background: Hsla,
     pub editor_active_line_background: Hsla,
     pub editor_highlighted_line_background: Hsla,
+    /// Fill of a multibuffer file header, stronger than the active line under it.
+    pub editor_header_background: Hsla,
+    /// Rule under a multibuffer file header.
+    pub editor_header_border: Hsla,
     /// Text Color. Used for the text of the line number in the editor gutter.
     pub editor_line_number: Hsla,
     /// Text Color. Used for the text of the line number in the editor gutter when the line is highlighted.
