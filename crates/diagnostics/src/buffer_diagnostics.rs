@@ -45,7 +45,6 @@ use project::Event;
 use project::Project;
 use project::ProjectItem;
 use project::ProjectPath;
-use project::project_settings::DiagnosticSeverity;
 use rope::Point;
 use rustc_hash::FxHashMap;
 use text::Anchor;
@@ -174,7 +173,7 @@ impl BufferDiagnosticsEditor {
             let mut editor = Editor::for_multibuffer(multibuffer.clone(), Some(project_handle.clone()), window, cx);
             editor.set_vertical_scroll_margin(5, cx);
             editor.disable_inline_diagnostics();
-            editor.set_max_diagnostics_severity(DiagnosticSeverity::Warning, cx);
+            editor.set_max_diagnostics_severity(Some(lsp_types::DiagnosticSeverity::WARNING), cx);
             editor.set_all_diagnostics_active(cx);
             editor
         });

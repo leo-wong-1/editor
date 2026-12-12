@@ -473,7 +473,6 @@ use project::ProjectTransaction;
 use project::git_store::GitStoreEvent;
 use project::lsp_store::CompletionDocumentation;
 use project::lsp_store::OpenLspBufferHandle;
-use project::project_settings::DiagnosticSeverity;
 use refineable::Refineable as _;
 use regex::Regex;
 use rope::OffsetUtf16;
@@ -1035,7 +1034,7 @@ pub struct Editor {
     snippet_stack: InvalidationStack<SnippetState>,
     select_syntax_node_history: SelectSyntaxNodeHistory,
     ime_transaction: Option<TransactionId>,
-    diagnostics_max_severity: DiagnosticSeverity,
+    diagnostics_max_severity: Option<lsp_types::DiagnosticSeverity>,
     active_diagnostics: ActiveDiagnostic,
     inline_diagnostics_update: Task<()>,
     inline_diagnostics_enabled: bool,
@@ -1673,7 +1672,7 @@ impl Editor {
     ) -> Self {
         let full_mode = mode.is_full();
         let is_minimap = mode.is_minimap();
-        let diagnostics_max_severity = if full_mode { DiagnosticSeverity::Hint } else { DiagnosticSeverity::Off };
+        let diagnostics_max_severity = full_mode.then_some(lsp_types::DiagnosticSeverity::HINT);
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         let editor = cx.entity().downgrade();
@@ -2421,7 +2420,7 @@ impl Editor {
                 FILE_HEADER_HEIGHT,
                 MULTI_BUFFER_EXCERPT_HEADER_HEIGHT,
                 FoldPlaceholder::default(),
-                DiagnosticSeverity::Off,
+                None,
                 cx,
             )
         }));

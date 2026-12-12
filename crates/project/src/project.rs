@@ -23,7 +23,6 @@ pub mod library;
 pub mod lsp_store;
 mod manifest_tree;
 mod project_search;
-pub mod project_settings;
 mod runnables;
 pub mod search;
 mod terminals;

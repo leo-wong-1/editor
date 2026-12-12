@@ -16,7 +16,6 @@ use super::Context;
 use super::CustomBlockId;
 use super::Debug;
 use super::DiagnosticEntryRef;
-use super::DiagnosticSeverity;
 use super::Editor;
 use super::EditorSnapshot;
 use super::Entity;
@@ -272,7 +271,7 @@ impl Editor {
 
     pub(crate) fn disable_diagnostics(&mut self, cx: &mut Context<Self>) {
         self.diagnostics_enabled = false;
-        self.set_max_diagnostics_severity(DiagnosticSeverity::Off, cx);
+        self.set_max_diagnostics_severity(None, cx);
         self.dismiss_diagnostics(cx);
         self.inline_diagnostics_update = Task::ready(());
         self.inline_diagnostics.clear();
@@ -286,19 +285,18 @@ impl Editor {
         self.inline_diagnostics_enabled && self.diagnostics_enabled()
     }
 
-    pub fn set_max_diagnostics_severity(&mut self, severity: DiagnosticSeverity, cx: &mut App) {
-        self.diagnostics_max_severity = if self.diagnostics_enabled() { severity } else { DiagnosticSeverity::Off };
+    pub fn set_max_diagnostics_severity(&mut self, severity: Option<lsp_types::DiagnosticSeverity>, cx: &mut App) {
+        self.diagnostics_max_severity = severity.filter(|_| self.diagnostics_enabled());
         self.display_map.update(cx, |display_map, _| {
             display_map.diagnostics_max_severity = self.diagnostics_max_severity;
         });
     }
 
     pub(crate) fn toggle_diagnostics(&mut self, _: &ToggleDiagnostics, window: &mut Window, cx: &mut Context<Editor>) {
-        let diagnostics_enabled =
-            self.diagnostics_enabled() && self.diagnostics_max_severity != DiagnosticSeverity::Off;
+        let diagnostics_enabled = self.diagnostics_enabled() && self.diagnostics_max_severity.is_some();
         self.diagnostics_enabled = !diagnostics_enabled;
 
-        let new_severity = if self.diagnostics_enabled { DiagnosticSeverity::Hint } else { DiagnosticSeverity::Off };
+        let new_severity = self.diagnostics_enabled.then_some(lsp_types::DiagnosticSeverity::HINT);
         self.set_max_diagnostics_severity(new_severity, cx);
         if self.diagnostics_enabled {
             self.active_diagnostics = ActiveDiagnostic::None;

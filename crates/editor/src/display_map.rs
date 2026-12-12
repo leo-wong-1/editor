@@ -101,7 +101,6 @@ use multi_buffer::ToOffset;
 use multi_buffer::ToPoint as _;
 use project::InlayId;
 use project::lsp_store::LspFoldingRange;
-use project::project_settings::DiagnosticSeverity;
 use rope::Point;
 use rustc_hash::FxBuildHasher;
 use rustc_hash::FxHashMap;
@@ -234,7 +233,7 @@ pub struct DisplayMap {
     crease_map: CreaseMap,
     fold_placeholder: FoldPlaceholder,
     clip_at_line_ends: bool,
-    pub(crate) diagnostics_max_severity: DiagnosticSeverity,
+    pub(crate) diagnostics_max_severity: Option<lsp_types::DiagnosticSeverity>,
     companion: Option<(WeakEntity<DisplayMap>, Entity<Companion>)>,
     lsp_folding_crease_ids: FxHashMap<BufferId, Vec<CreaseId>>,
 }
@@ -361,7 +360,7 @@ impl DisplayMap {
         buffer_header_height: u32,
         excerpt_header_height: u32,
         fold_placeholder: FoldPlaceholder,
-        diagnostics_max_severity: DiagnosticSeverity,
+        diagnostics_max_severity: Option<lsp_types::DiagnosticSeverity>,
         cx: &mut Context<Self>,
     ) -> Self {
         let tab_size = Self::tab_size(&buffer, cx);
@@ -1147,7 +1146,7 @@ pub struct DisplaySnapshot {
     inlay_highlights: InlayHighlights,
     semantic_token_highlights: SemanticTokensHighlights,
     clip_at_line_ends: bool,
-    diagnostics_max_severity: DiagnosticSeverity,
+    diagnostics_max_severity: Option<lsp_types::DiagnosticSeverity>,
     pub(crate) fold_placeholder: FoldPlaceholder,
     /// When true, LSP folding ranges are used via the crease map and the
     /// indent-based fallback in `crease_for_buffer_row` is skipped.
@@ -1222,11 +1221,7 @@ impl DisplaySnapshot {
     }
 
     pub(crate) const fn diagnostics_visible(&self) -> bool {
-        self.diagnostics_max_severity.into_lsp().is_some()
-    }
-
-    fn diagnostic_severity_is_visible(&self, severity: lsp_types::DiagnosticSeverity) -> bool {
-        self.diagnostics_max_severity.into_lsp().is_some_and(|max_severity| severity <= max_severity)
+        self.diagnostics_max_severity.is_some()
     }
 
     pub(crate) fn diagnostic_underline_style(
@@ -1238,7 +1233,7 @@ impl DisplaySnapshot {
     ) -> Option<UnderlineStyle> {
         (underline
             && editor_style.show_underlines
-            && self.diagnostic_severity_is_visible(severity)
+            && diagnostic_severity_is_visible(self.diagnostics_max_severity, severity)
             && !(is_unnecessary && severity > lsp_types::DiagnosticSeverity::WARNING))
             .then(|| UnderlineStyle {
                 color: Some(diagnostic_style(severity, &editor_style.status)),
@@ -1484,8 +1479,9 @@ impl DisplaySnapshot {
                             current_diagnostic_severity,
                         )
                     } else {
-                        let severity =
-                            chunk.diagnostic_severity.filter(|severity| self.diagnostic_severity_is_visible(*severity));
+                        let severity = chunk.diagnostic_severity.filter(|severity| {
+                            diagnostic_severity_is_visible(self.diagnostics_max_severity, *severity)
+                        });
                         let highlight = severity.map(|severity| HighlightStyle {
                             fade_out: chunk.is_unnecessary.then_some(editor_style.unnecessary_code_fade),
                             underline: self.diagnostic_underline_style(
@@ -1887,6 +1883,14 @@ impl DisplaySnapshot {
     }
 }
 
+// `max_severity` is the least severe level still shown; `None` hides every diagnostic.
+fn diagnostic_severity_is_visible(
+    max_severity: Option<lsp_types::DiagnosticSeverity>,
+    severity: lsp_types::DiagnosticSeverity,
+) -> bool {
+    max_severity.is_some_and(|max_severity| severity <= max_severity)
+}
+
 const fn diagnostic_style(severity: lsp_types::DiagnosticSeverity, colors: &StatusColors) -> Hsla {
     match severity {
         lsp_types::DiagnosticSeverity::ERROR => colors.error,
@@ -2105,6 +2109,7 @@ mod tests {
     use super::HighlightKey;
     use super::TextHighlights;
     use super::consolidate_edits;
+    use super::diagnostic_severity_is_visible;
     use super::same_text_highlights;
 
     fn highlights(entries: Vec<(HighlightKey, Option<gpui::Hsla>)>) -> TextHighlights {
@@ -2132,6 +2137,16 @@ mod tests {
         ));
         assert!(!same_text_highlights(&a, &highlights(vec![(HighlightKey::BufferSearchHighlights, None)])));
         assert!(!same_text_highlights(&a, &highlights(Vec::new())));
+    }
+
+    #[test]
+    fn max_severity_bounds_which_diagnostics_show() {
+        use lsp_types::DiagnosticSeverity as Severity;
+        let all = [Severity::ERROR, Severity::WARNING, Severity::INFORMATION, Severity::HINT];
+        let visible = |max| all.map(|severity| diagnostic_severity_is_visible(max, severity));
+        assert_eq!(visible(None), [false; 4]);
+        assert_eq!(visible(Some(Severity::WARNING)), [true, true, false, false]);
+        assert_eq!(visible(Some(Severity::HINT)), [true; 4]);
     }
 
     fn edit(old: Range<u32>, new: Range<u32>) -> text::Edit<u32> {
