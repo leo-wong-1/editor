@@ -822,6 +822,9 @@ impl BufferSearchBar {
                 query_editor.buffer().update(cx, |query_buffer, cx| {
                     let len = query_buffer.len(cx);
                     query_buffer.edit([(MultiBufferOffset(0)..len, query)], None, cx);
+                    // The editor recorded no selections for this edit, so typing right after
+                    // must start its own undo step instead of being grouped into this one.
+                    query_buffer.finalize_last_transaction(cx);
                 });
                 query_editor.request_autoscroll(Autoscroll::fit(), cx);
             });
