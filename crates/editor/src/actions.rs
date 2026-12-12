@@ -673,8 +673,6 @@ actions!(
         pub(crate) ToggleDiagnostics,
         /// Swaps the start and end of the current selection.
         pub(crate) SwapSelectionEnds,
-        /// Sets a mark at the current position.
-        pub(crate) SetMark,
         /// Toggles diff display for selected hunks.
         pub ToggleSelectedDiffHunks,
         /// Toggles soft wrap mode.

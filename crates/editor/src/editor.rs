@@ -1079,7 +1079,6 @@ pub struct Editor {
     load_diff_task: Option<Shared<Task<()>>>,
     diff_hunk_renderer: Option<Arc<dyn DiffHunkRenderer>>,
     diff_hunk_action_target: Option<WeakEntity<Editor>>,
-    selection_mark_mode: bool,
     toggle_fold_multiple_buffers: Task<()>,
     scroll_cursor_center_top_bottom_task: Task<()>,
     minimap: Option<Entity<Self>>,
@@ -1814,7 +1813,6 @@ impl Editor {
             addons: HashMap::default(),
             registered_buffers: FxHashMap::default(),
             scroll_cursor_center_top_bottom_task: Task::ready(()),
-            selection_mark_mode: false,
             toggle_fold_multiple_buffers: Task::ready(()),
             text_style_refinement: None,
             load_diff_task: None,
@@ -2152,10 +2150,6 @@ impl Editor {
             key_context.add("in_leading_whitespace");
         }
 
-        if self.selection_mark_mode {
-            key_context.add("selection_mode");
-        }
-
         let disjoint = self.selections.disjoint_anchors();
         if disjoint.len() > 1 {
             key_context.add("multiple_selections");
@@ -2380,8 +2374,6 @@ impl Editor {
         reason = "the path form fails the higher-ranked closure bound"
     )]
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
-        self.selection_mark_mode = false;
-
         if self.dismiss_menus_and_popups(true, window, cx) {
             cx.notify();
             return;

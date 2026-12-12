@@ -254,7 +254,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::unfold_recursive);
     t.add(Editor::unfold_all);
     t.add(Editor::fold_selected_ranges);
-    t.add(Editor::set_mark);
     t.add(Editor::save_location);
     t.add(Editor::swap_selection_ends);
     t.add(Editor::show_completions);

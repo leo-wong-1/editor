@@ -135,18 +135,6 @@ impl Editor {
         self.selections.pending_anchor().is_some() || self.columnar_selection_state.is_some()
     }
 
-    pub(crate) fn set_mark(&mut self, _: &actions::SetMark, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selection_mark_mode {
-            self.change_selections(SelectionEffects::no_scroll(), window, cx, |s| {
-                s.move_with(&mut |_, sel| {
-                    sel.collapse_to(sel.head(), SelectionGoal::None);
-                });
-            });
-        }
-        self.selection_mark_mode = true;
-        cx.notify();
-    }
-
     pub(crate) fn swap_selection_ends(
         &mut self,
         _: &actions::SwapSelectionEnds,
