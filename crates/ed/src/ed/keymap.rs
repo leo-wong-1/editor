@@ -524,9 +524,6 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("alt-enter", picker::ConfirmInput { secondary: false });
     k.bind("cmd-alt-enter", picker::ConfirmInput { secondary: true });
 
-    k.group(Some("LspCommandSelector > Picker > Editor"));
-    k.bind("tab", lsp_command_selector::ToggleArgumentsFocus);
-
     k.group(Some("Finder || (Finder > Picker > Editor)"));
     k.bind("cmd-shift-i", actions::search::ToggleIncludeIgnored);
 

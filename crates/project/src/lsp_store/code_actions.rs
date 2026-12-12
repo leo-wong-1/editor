@@ -369,37 +369,6 @@ impl LspStore {
         })
     }
 
-    pub fn execute_lsp_command(
-        &self,
-        server_id: LanguageServerId,
-        command: String,
-        arguments: Vec<serde_json::Value>,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<Option<serde_json::Value>, Exception>> {
-        let Some(server) = self.language_server_for_id(server_id) else {
-            return Task::ready(Err(exception!("language server {server_id} not found")));
-        };
-        let available_commands =
-            server.capabilities().execute_command_provider.as_ref().map_or_default(|options| options.commands.clone());
-        if !available_commands.contains(&command) {
-            return Task::ready(Err(exception!("command {command} is not advertised by the language server")));
-        }
-        let request_timeout = LSP_REQUEST_TIMEOUT;
-        cx.background_spawn(async move {
-            server
-                .request::<ExecuteCommand>(
-                    lsp_types::ExecuteCommandParams {
-                        command,
-                        arguments,
-                        ..lsp_types::ExecuteCommandParams::default()
-                    },
-                    request_timeout,
-                )
-                .await
-                .into_response()
-        })
-    }
-
     pub(crate) fn apply_code_action_kind(
         &self,
         buffers: FxHashSet<Entity<Buffer>>,

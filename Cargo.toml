@@ -39,7 +39,6 @@ language_tools = { path = "crates/language_tools" }
 languages = { path = "crates/languages" }
 lexer = { path = "crates/lexer" }
 lsp = { path = "crates/lsp" }
-lsp_command_selector = { path = "crates/lsp_command_selector" }
 lsp_locations = { path = "crates/lsp_locations" }
 lsp_types = { path = "crates/lsp_types" }
 markdown = { path = "crates/markdown" }

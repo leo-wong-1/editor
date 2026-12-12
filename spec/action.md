@@ -96,9 +96,7 @@ the workspace rebuilt all of its handlers on every frame.
   - blame actions: blame is on, not the entry under the cursor;
   - wrap in tag, format selections: the editor is editable;
   - file history, file diff (workspace): there is an active repository, not
-    the active file's status;
-  - LSP command selector: the active item is an editor, not whether its
-    servers offer commands.
+    the active file's status.
 - A condition may read a flag the view's render keeps, when the check cannot
   be made at the point of query (the pane's preview actions: the editor
   context menu asks for them while the editor is being updated).

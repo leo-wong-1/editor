@@ -37,7 +37,6 @@ language_tools.workspace = true
 languages.workspace = true
 libc.workspace = true
 log.workspace = true
-lsp_command_selector.workspace = true
 lsp_locations.workspace = true
 markdown.workspace = true
 markdown_preview.workspace = true

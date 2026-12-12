@@ -244,7 +244,6 @@ fn main() {
         });
         terminal_view::init(&mut workspace_actions, cx);
         language_selector::init(&mut workspace_actions);
-        lsp_command_selector::init(&mut workspace_actions);
         language_tools::init(&mut workspace_actions, cx);
 
         title_bar::init(&mut workspace_actions, cx);

@@ -2236,7 +2236,10 @@ impl LspStore {
         })
     }
 
-    pub fn language_server_ids_for_opened_buffer(&self, buffer_id: BufferId) -> Option<&FxHashSet<LanguageServerId>> {
+    pub(crate) fn language_server_ids_for_opened_buffer(
+        &self,
+        buffer_id: BufferId,
+    ) -> Option<&FxHashSet<LanguageServerId>> {
         self.local.buffers_opened_in_servers.get(&buffer_id)
     }
 

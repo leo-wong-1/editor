@@ -555,7 +555,6 @@ dependencies = [
  "languages",
  "libc",
  "log",
- "lsp_command_selector",
  "lsp_locations",
  "markdown",
  "markdown_preview",
@@ -1808,25 +1807,6 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "lsp_command_selector"
-version = "0.1.0"
-dependencies = [
- "editor",
- "fuzzy",
- "gpui",
- "language",
- "log",
- "lsp",
- "picker",
- "project",
- "serde_json",
- "theme",
- "ui",
- "workspace",
- "worktree",
 ]
 
 [[package]]
