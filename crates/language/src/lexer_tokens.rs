@@ -524,6 +524,10 @@ mod tests {
         Language::new(LanguageConfig { name: LanguageName::new(name), ..Default::default() })
     }
 
+    fn id(name: &str) -> HighlightId {
+        highlight_id_for_name(name).unwrap()
+    }
+
     #[test]
     fn new_joins_regions_and_keeps_prose_and_defined_names() {
         let source = "let a = \"x\\ny\"; // c\n/* d */";
@@ -540,13 +544,10 @@ mod tests {
 
     #[test]
     fn new_highlights_runs_and_comment_keywords() {
-        let theme = theme::theme().syntax();
         let source = "// TODO: x\n/* a */ fn main() { let s = \"a\\n\"; }\n";
         let tokens = tokens(source);
-        let runs = tokens
-            .highlight_runs(0..source.len())
-            .map(|(range, id)| (&source[range], theme.get_capture_name(id).unwrap()))
-            .collect::<Vec<_>>();
+        let runs = tokens.highlight_runs(0..source.len()).map(|(range, id)| (&source[range], id)).collect::<Vec<_>>();
+        assert_ne!(id("string.escape"), id("string"));
         let expected = [
             ("// ", "comment"),
             ("TODO", "comment.todo"),
@@ -559,8 +560,8 @@ mod tests {
             ("\\n", "string.escape"),
             ("\"", "string"),
         ];
-        for run in expected {
-            assert!(runs.contains(&run), "{run:?}: {runs:?}");
+        for (text, name) in expected {
+            assert!(runs.contains(&(text, id(name))), "{text:?} {name}: {runs:?}");
         }
         // Runs are clipped to the range.
         let clipped = tokens.highlight_runs(1..2).collect::<Vec<_>>();
@@ -610,22 +611,21 @@ mod tests {
 
     #[test]
     fn runs_split_plain_comments_around_the_keyword() {
-        let theme = theme::theme().syntax();
         let runs = |source: &'static str| {
             let mut pushed = Vec::new();
-            let mut runs = Runs::new(source, |range: Range<usize>, id| {
-                pushed.push((&source[range], theme.get_capture_name(id).unwrap()));
-            });
+            let mut runs = Runs::new(source, |range: Range<usize>, id| pushed.push((&source[range], id)));
             lexer::grammar("rust").unwrap().lex_regions(source, &mut |token| runs.token(&token), &mut |_, _, _| {});
             runs.finish();
             pushed
         };
         // No empty run after a keyword that ends the comment.
-        assert_eq!(runs("// TODO"), [("// ", "comment"), ("TODO", "comment.todo")]);
-        assert_eq!(runs("/* TODO a */"), [("/* ", "comment"), ("TODO", "comment.todo"), (" a */", "comment")]);
-        assert_eq!(runs("// see TODO"), [("// see TODO", "comment")]);
+        let (comment, todo, doc) = (id("comment"), id("comment.todo"), id("comment.doc"));
+        assert!(comment != todo && comment != doc);
+        assert_eq!(runs("// TODO"), [("// ", comment), ("TODO", todo)]);
+        assert_eq!(runs("/* TODO a */"), [("/* ", comment), ("TODO", todo), (" a */", comment)]);
+        assert_eq!(runs("// see TODO"), [("// see TODO", comment)]);
         // Doc comments are left alone.
-        assert_eq!(runs("/// TODO"), [("/// TODO", "comment.doc")]);
+        assert_eq!(runs("/// TODO"), [("/// TODO", doc)]);
     }
 
     #[test]

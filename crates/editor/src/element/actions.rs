@@ -268,7 +268,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::copy_relative_path);
     t.add(Editor::copy_file_name);
     t.add(Editor::copy_file_name_without_extension);
-    t.add(Editor::copy_highlight_json);
     t.add(Editor::copy_file_location);
     t.add(Editor::toggle_git_blame);
     t.add(Editor::toggle_selected_diff_hunks);

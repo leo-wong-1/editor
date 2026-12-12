@@ -716,18 +716,6 @@ mod tests {
     }
 
     #[test]
-    fn syntax_highlight_ids_match_across_appearances() {
-        // Grammar highlight maps are resolved once, so an id must mean the same capture in both.
-        let (dark, light) = (syntax_theme(&DARK), syntax_theme(&LIGHT));
-        let mut id = 0_usize;
-        while let Some(name) = dark.get_capture_name(id) {
-            assert_eq!(light.get_capture_name(id), Some(name));
-            id += 1;
-        }
-        assert!(id > 0 && light.get_capture_name(id).is_none());
-    }
-
-    #[test]
     fn theme_for_is_one_static_instance_per_appearance() {
         assert!(std::ptr::eq(theme_for(Appearance::Dark), theme_for(Appearance::Dark)));
         assert!(std::ptr::eq(theme_for(Appearance::Light), theme_for(Appearance::Light)));

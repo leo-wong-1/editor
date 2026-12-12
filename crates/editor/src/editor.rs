@@ -115,7 +115,6 @@ pub(crate) use actions::ContextMenuNext;
 pub(crate) use actions::ContextMenuPrevious;
 pub(crate) use actions::Copy;
 pub(crate) use actions::CopyFileLocation;
-pub(crate) use actions::CopyHighlightJson;
 pub(crate) use actions::Cut;
 pub(crate) use actions::CutToEndOfLine;
 pub(crate) use actions::Delete;
@@ -419,7 +418,6 @@ use language::DiffOptions;
 use language::IndentKind;
 use language::IndentSize;
 use language::Language;
-use language::LanguageAwareStyling;
 use language::LanguageName;
 use language::LanguageRegistry;
 use language::LanguageScope;
@@ -3079,84 +3077,6 @@ impl Editor {
                     ..snapshot.clip_offset_utf16(selection.end, Bias::Right)
             })
             .collect()
-    }
-
-    /// Copy the highlighted chunks to the clipboard as JSON. The format is an array of lines,
-    /// with each line being an array of {text, highlight} objects.
-    fn copy_highlight_json(&mut self, _: &CopyHighlightJson, _: &mut Window, cx: &mut Context<Self>) {
-        #[derive(Serialize)]
-        struct Chunk<'a> {
-            text: String,
-            highlight: Option<&'a str>,
-        }
-
-        let display_snapshot = self.display_snapshot(cx);
-        let snapshot = display_snapshot.buffer_snapshot();
-        let mut selection = self.selections.newest::<Point>(&display_snapshot);
-        let max_point = snapshot.max_point();
-
-        let range = if self.selections.line_mode() {
-            selection.start = Point::new(selection.start.row, 0);
-            selection.end = cmp::min(max_point, Point::new(selection.end.row + 1, 0));
-            selection.goal = SelectionGoal::None;
-            selection.range()
-        } else if selection.is_empty() {
-            Point::new(0, 0)..max_point
-        } else {
-            selection.range()
-        };
-
-        let chunks = snapshot.chunks(range, LanguageAwareStyling { syntax: true, diagnostics: true });
-        let mut lines = Vec::new();
-        let mut line: VecDeque<Chunk> = VecDeque::new();
-
-        let Some(style) = self.style.as_ref() else {
-            return;
-        };
-
-        for chunk in chunks {
-            let highlight = chunk.syntax_highlight_id.and_then(|id| style.syntax.get_capture_name(id));
-
-            let mut chunk_lines = chunk.text.split('\n').peekable();
-            while let Some(text) = chunk_lines.next() {
-                let merged_with_last_token = if let Some(last_token) = line.back_mut()
-                    && last_token.highlight == highlight
-                {
-                    last_token.text.push_str(text);
-                    true
-                } else {
-                    false
-                };
-
-                if !merged_with_last_token {
-                    line.push_back(Chunk { text: text.into(), highlight });
-                }
-
-                if chunk_lines.peek().is_some() {
-                    if line.len() > 1 && line.front().expect("line is non-empty").text.is_empty() {
-                        line.pop_front();
-                    }
-                    if line.len() > 1 && line.back().expect("line is non-empty").text.is_empty() {
-                        line.pop_back();
-                    }
-
-                    lines.push(mem::take(&mut line));
-                }
-            }
-        }
-
-        if line.iter().any(|chunk| !chunk.text.is_empty()) {
-            lines.push(line);
-        }
-
-        let lines = match serde_json::to_string_pretty(&lines) {
-            Ok(lines) => lines,
-            Err(error) => {
-                log::error!("{error:#}");
-                return;
-            }
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(lines));
     }
 
     fn open_context_menu(&mut self, _: &OpenContextMenu, window: &mut Window, cx: &mut Context<Self>) {

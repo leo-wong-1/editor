@@ -402,8 +402,6 @@ actions!(
         pub Copy,
         /// Copies the current file location to the clipboard.
         pub(crate) CopyFileLocation,
-        /// Copies the highlighted text as JSON.
-        pub(crate) CopyHighlightJson,
         /// Copies the current file name to the clipboard.
         pub(crate) CopyFileName,
         /// Copies the file name without extension to the clipboard.

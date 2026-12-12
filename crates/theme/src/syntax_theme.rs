@@ -34,11 +34,6 @@ impl SyntaxTheme {
         self.capture_name_map.get(name).map(|highlight_idx| self.highlights[*highlight_idx])
     }
 
-    pub fn get_capture_name(&self, idx: impl Into<usize>) -> Option<&str> {
-        let idx = idx.into();
-        self.capture_name_map.iter().find(|(_, value)| **value == idx).map(|(key, _)| key.as_ref())
-    }
-
     pub fn highlight_id(&self, capture_name: &str) -> Option<u32> {
         self.capture_name_map
             .range::<str, _>((
@@ -57,11 +52,21 @@ impl SyntaxTheme {
 #[cfg(test)]
 mod tests {
     use super::SyntaxTheme;
+    use crate::Appearance;
+    use crate::built_in::theme_for;
 
     #[test]
     fn empty_is_shared_and_has_no_styles() {
         assert!(std::ptr::eq(SyntaxTheme::empty(), SyntaxTheme::empty()));
         assert_eq!(SyntaxTheme::empty(), &SyntaxTheme::default());
         assert!(SyntaxTheme::empty().style_for_name("keyword").is_none());
+    }
+
+    #[test]
+    fn built_in_highlight_ids_match_across_appearances() {
+        // Grammar highlight maps are resolved once, so an id must mean the same capture in both.
+        let (dark, light) = (theme_for(Appearance::Dark).syntax(), theme_for(Appearance::Light).syntax());
+        assert!(!dark.capture_name_map.is_empty());
+        assert_eq!(dark.capture_name_map, light.capture_name_map);
     }
 }

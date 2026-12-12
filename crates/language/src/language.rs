@@ -789,14 +789,15 @@ mod tests {
 
     #[test]
     fn build_highlight_map_resolves_captures_against_the_theme() {
-        let syntax = theme::theme().syntax();
         let map = build_highlight_map(&["keyword", "string.escape.unicode", "no_such_capture"]);
-        let name = |capture| syntax.get_capture_name(map.get(CaptureId(capture))?);
-        assert_eq!(name(0), Some("keyword"));
+        let id = |capture| map.get(CaptureId(capture));
+        assert!(id(0).is_some());
+        assert_eq!(id(0), highlight_id_for_name("keyword"));
         // Falls back to the closest parent capture the theme styles.
-        assert_eq!(name(1), Some("string.escape"));
-        assert_eq!(name(2), None);
-        assert_eq!(name(3), None);
+        assert_eq!(id(1), highlight_id_for_name("string.escape"));
+        assert_ne!(id(1), highlight_id_for_name("string"));
+        assert_eq!(id(2), None);
+        assert_eq!(id(3), None);
     }
 
     fn language(name: &str, quote_not_in: &[&str], overrides: &[&str]) -> Arc<Language> {
