@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use exception::Exception;
@@ -22,7 +21,7 @@ use crate::lsp_store::lsp_command::LspFoldingRange;
 use crate::lsp_store::missing_servers_to_query;
 use crate::lsp_store::next_lsp_fetch_id;
 
-type FoldingRangeTask = Shared<Task<Result<Vec<LspFoldingRange>, Arc<Exception>>>>;
+type FoldingRangeTask = Shared<Task<Result<Vec<LspFoldingRange>, Exception>>>;
 
 #[derive(Debug, Default)]
 pub(super) struct FoldingRangeData {
@@ -113,11 +112,9 @@ impl LspStore {
                     let fetched = lsp_store
                         .update(cx, |lsp_store, cx| {
                             lsp_store.fetch_folding_ranges_for_buffer(&buffer, servers_to_query.as_ref(), cx)
-                        })
-                        .map_err(Arc::new)?
+                        })?
                         .await
-                        .map_err(|error| exception!(source = error, "fetching folding ranges"))
-                        .map_err(Arc::new);
+                        .map_err(|error| exception!(source = error, "fetching folding ranges"));
 
                     let fetched = match fetched {
                         Ok(fetched) => fetched,
@@ -135,29 +132,27 @@ impl LspStore {
                         }
                     };
 
-                    lsp_store
-                        .update(cx, |lsp_store, cx| {
-                            let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
-                            let folding = lsp_data.folding_ranges.get_or_insert_default();
+                    lsp_store.update(cx, |lsp_store, cx| {
+                        let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
+                        let folding = lsp_data.folding_ranges.get_or_insert_default();
 
-                            if RunningFetch::take_finished(&mut folding.ranges_update, fetch_id)
-                                && let Some(fetched_ranges) = fetched
-                            {
-                                if lsp_data.buffer_version == query_version {
-                                    folding.ranges.extend(fetched_ranges);
-                                    folding.fetched_servers.extend(queried_servers);
-                                } else if !lsp_data.buffer_version.changed_since(&query_version) {
-                                    lsp_data.buffer_version = query_version;
-                                    folding.ranges = fetched_ranges;
-                                    folding.fetched_servers = queried_servers;
-                                }
+                        if RunningFetch::take_finished(&mut folding.ranges_update, fetch_id)
+                            && let Some(fetched_ranges) = fetched
+                        {
+                            if lsp_data.buffer_version == query_version {
+                                folding.ranges.extend(fetched_ranges);
+                                folding.fetched_servers.extend(queried_servers);
+                            } else if !lsp_data.buffer_version.changed_since(&query_version) {
+                                lsp_data.buffer_version = query_version;
+                                folding.ranges = fetched_ranges;
+                                folding.fetched_servers = queried_servers;
                             }
-                            let snapshot = buffer.read(cx).snapshot();
-                            let mut ranges = folding.ranges.values().flatten().cloned().collect::<Vec<_>>();
-                            ranges.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
-                            ranges
-                        })
-                        .map_err(Arc::new)
+                        }
+                        let snapshot = buffer.read(cx).snapshot();
+                        let mut ranges = folding.ranges.values().flatten().cloned().collect::<Vec<_>>();
+                        ranges.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                        ranges
+                    })
                 }
             })
             .shared();

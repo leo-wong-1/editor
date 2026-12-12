@@ -43,6 +43,7 @@ use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::PathPromptOptions;
 use gpui::Render;
+use gpui::RenderImage;
 use gpui::SharedString;
 use gpui::Size;
 use gpui::Styled as _;
@@ -373,7 +374,7 @@ fn initialize_pane(workspace: &Workspace, pane: &Entity<Pane>, window: &mut Wind
 fn open_about_window(cx: &mut App) {
     struct AboutWindow {
         ok_focus_handle: FocusHandle,
-        app_icon: Arc<Image>,
+        app_icon: Arc<RenderImage>,
         message: SharedString,
     }
 
@@ -386,10 +387,9 @@ fn open_about_window(cx: &mut App) {
 
             Self {
                 ok_focus_handle: cx.focus_handle(),
-                app_icon: Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    include_bytes!("../resources/app-icon.png").to_vec(),
-                )),
+                app_icon: Image::from_bytes(ImageFormat::Png, include_bytes!("../resources/app-icon.png").to_vec())
+                    .to_render_image(&cx.svg_renderer())
+                    .expect("the bundled app icon decodes"),
                 message,
             }
         }

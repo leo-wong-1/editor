@@ -34,7 +34,7 @@ use crate::ResolveState;
 use crate::lsp_store::lsp_command::InlayHints;
 
 pub type CacheInlayHints = FxHashMap<LanguageServerId, Vec<(InlayId, InlayHint)>>;
-pub(crate) type CacheInlayHintsTask = Shared<Task<Result<CacheInlayHints, Arc<Exception>>>>;
+pub(crate) type CacheInlayHintsTask = Shared<Task<Result<CacheInlayHints, Exception>>>;
 
 pub(super) fn hints_in_range(
     mut hints: Vec<InlayHint>,

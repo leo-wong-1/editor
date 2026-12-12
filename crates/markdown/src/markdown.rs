@@ -1,6 +1,5 @@
 use std::hash::DefaultHasher;
 
-use base64::prelude::BASE64_STANDARD;
 mod builder;
 mod element;
 pub mod parser;
@@ -23,7 +22,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
-use base64::Engine as _;
 pub(crate) use builder::AnyDiv;
 use builder::CheckboxToggleCallback;
 use builder::MarkdownElementBuilder;
@@ -51,9 +49,6 @@ use gpui::GlobalElementId;
 use gpui::Hitbox;
 use gpui::HitboxBehavior;
 use gpui::Hsla;
-use gpui::Image;
-use gpui::ImageFormat;
-use gpui::ImageSource;
 use gpui::InputHandler;
 use gpui::KeyContext;
 use gpui::Length;
@@ -79,8 +74,6 @@ use gpui::UTF16Selection;
 use gpui::Window;
 use gpui::WrappedLineLayout;
 use gpui::actions;
-use gpui::canvas;
-use gpui::img;
 use gpui::point;
 use gpui::quad;
 use gpui::size;
@@ -96,7 +89,6 @@ use parser::parse_markdown_with_options;
 use pulldown_cmark::Alignment;
 use pulldown_cmark::BlockQuoteKind;
 use rendered_text::RenderedFootnoteRef;
-use rendered_text::RenderedImageLink;
 use rendered_text::RenderedLine;
 use rendered_text::RenderedLineElement;
 use rendered_text::RenderedLink;
@@ -123,7 +115,6 @@ use ui::Checkbox;
 use ui::CopyButton;
 use ui::ScrollAxes;
 use ui::Scrollbars;
-use ui::Tooltip;
 use ui::utils::ensure_highlight_contrast;
 use ui::utils::merge_highlight_backgrounds;
 
@@ -140,7 +131,6 @@ pub struct Markdown {
     pending_autoscroll: Option<usize>,
     active_root_block: Option<usize>,
     parsed: Arc<ParsedMarkdown>,
-    images_by_source_offset: FxHashMap<usize, Arc<Image>>,
     should_reparse: bool,
     pending_parse: Option<Task<()>>,
     focus_handle: FocusHandle,
@@ -304,7 +294,6 @@ impl Markdown {
             pending_autoscroll: None,
             active_root_block: None,
             should_reparse: false,
-            images_by_source_offset: FxHashMap::default(),
             parsed: Arc::default(),
             pending_parse: None,
             focus_handle,
@@ -568,7 +557,6 @@ impl Markdown {
             self.pending_autoscroll = None;
             self.parsed = Arc::new(ParsedMarkdown { source: self.source.clone(), ..Default::default() });
             self.active_root_block = None;
-            self.images_by_source_offset.clear();
             Self::notify_parsed(cx);
             return;
         }
@@ -598,7 +586,6 @@ impl Markdown {
             let footnote_definitions = parsed.footnote_definitions;
             let link_definition_spans = parsed.link_definition_spans;
             let has_untagged_code_block = parsed.has_untagged_code_block;
-            let mut images_by_source_offset = FxHashMap::default();
             let mut languages_by_name = TreeMap::default();
             let mut languages_by_path = TreeMap::default();
             let mut fallback_code_block_language = None;
@@ -624,32 +611,6 @@ impl Markdown {
                 }
             }
 
-            for (range, event) in &events {
-                if let MarkdownEvent::Start(MarkdownTag::Image { dest_url, .. }) = event
-                    && let Some(data_url) = dest_url.strip_prefix("data:")
-                {
-                    let Some((mime_info, data)) = data_url.split_once(',') else {
-                        continue;
-                    };
-                    let Some((mime_type, encoding)) = mime_info.split_once(';') else {
-                        continue;
-                    };
-                    let Some(format) = ImageFormat::from_mime_type(mime_type) else {
-                        continue;
-                    };
-                    let is_base64 = encoding == "base64";
-                    if is_base64 {
-                        match BASE64_STANDARD.decode(data) {
-                            Ok(bytes) => {
-                                let image = Arc::new(Image::from_bytes(format, bytes));
-                                images_by_source_offset.insert(range.start, image);
-                            }
-                            Err(error) => log::debug!("{error:#}"),
-                        }
-                    }
-                }
-            }
-
             let blocks = render_blocks(&source, &events);
             let mut parsed = ParsedMarkdown {
                 source,
@@ -666,17 +627,16 @@ impl Markdown {
                 code_block_highlights: Arc::default(),
             };
             parsed.code_block_highlights = Arc::new(compute_code_block_highlights(&parsed));
-            (parsed, images_by_source_offset)
+            parsed
         });
 
         cx.spawn(async move |this, cx| {
-            let (parsed, images_by_source_offset) = parsed.await;
+            let parsed = parsed.await;
 
             this.update(cx, |this, cx| {
                 let code_block_starts = parsed.code_blocks().map(|block| block.source_offset).collect::<FxHashSet<_>>();
                 this.code_block_scroll_handles.retain(|start, _| code_block_starts.contains(start));
                 this.parsed = Arc::new(parsed);
-                this.images_by_source_offset = images_by_source_offset;
                 if this.active_root_block.is_some_and(|block_index| block_index >= this.parsed.root_block_starts.len())
                 {
                     this.active_root_block = None;
@@ -906,28 +866,18 @@ impl ParsedMarkdown {
 
     fn non_rendered_source_ranges(&self) -> Vec<Range<usize>> {
         let mut ranges = Vec::new();
-        let mut active_link = None;
-        let mut active_image: Option<Range<usize>> = None;
+        // The outermost link or image and how far its visible text reaches; nested ones only add text.
+        let mut active_link: Option<(Range<usize>, usize)> = None;
+        let mut nested_links = 0_usize;
 
         for (event_range, event) in self.events.iter() {
-            // Nothing inside an image is on-screen text; skipping it also keeps the alt text from
-            // advancing the enclosing link's cursor and carving it out of the link's non-rendered span.
-            if let Some(image_range) = &active_image {
-                if matches!(event, MarkdownEvent::End(MarkdownTagEnd::Image)) && event_range.end >= image_range.end {
-                    active_image = None;
-                }
-                continue;
-            }
-
             match event {
-                MarkdownEvent::Start(MarkdownTag::Image { .. }) => {
-                    active_image = Some(event_range.clone());
-                    if active_link.is_none() {
-                        ranges.push(event_range.clone());
+                MarkdownEvent::Start(MarkdownTag::Link { .. } | MarkdownTag::Image { .. }) => {
+                    if active_link.is_some() {
+                        nested_links += 1;
+                    } else {
+                        active_link = Some((event_range.clone(), event_range.start));
                     }
-                }
-                MarkdownEvent::Start(MarkdownTag::Link { .. }) => {
-                    active_link = Some((event_range.clone(), event_range.start));
                 }
                 MarkdownEvent::Text
                 | MarkdownEvent::SubstitutedText(_)
@@ -943,8 +893,10 @@ impl ParsedMarkdown {
                     }
                     *cursor = (*cursor).max(visible_end);
                 }
-                MarkdownEvent::End(MarkdownTagEnd::Link) => {
-                    if let Some((link_range, cursor)) = active_link.take()
+                MarkdownEvent::End(MarkdownTagEnd::Link | MarkdownTagEnd::Image) => {
+                    if nested_links > 0 {
+                        nested_links -= 1;
+                    } else if let Some((link_range, cursor)) = active_link.take()
                         && cursor < link_range.end
                     {
                         ranges.push(cursor..link_range.end);
@@ -969,24 +921,13 @@ impl ParsedMarkdown {
         ranges
     }
 
-    /// Derived from the events alone (no layout), with a newline between blocks; image alt text
-    /// is left out since images render as images.
+    /// Derived from the events alone (no layout), with a newline between blocks; an image is its alt text.
     pub(crate) fn text_for_range(&self, range: Range<usize>) -> String {
         let mut text = String::new();
         let mut pending_newline = false;
-        let mut image_depth = 0_usize;
         for (event_range, event) in self.events.iter() {
             let intersects = event_range.start < range.end && event_range.end > range.start;
             let fragment = match event {
-                MarkdownEvent::Start(MarkdownTag::Image { .. }) => {
-                    image_depth += 1;
-                    None
-                }
-                MarkdownEvent::End(MarkdownTagEnd::Image) => {
-                    image_depth = image_depth.saturating_sub(1);
-                    None
-                }
-                _ if image_depth > 0 => None,
                 MarkdownEvent::Text | MarkdownEvent::Code if intersects => {
                     let start = event_range.start.max(range.start);
                     let end = event_range.end.min(range.end);
@@ -1005,7 +946,8 @@ impl ParsedMarkdown {
                     | MarkdownTag::Strikethrough
                     | MarkdownTag::Superscript
                     | MarkdownTag::Subscript
-                    | MarkdownTag::Link { .. },
+                    | MarkdownTag::Link { .. }
+                    | MarkdownTag::Image { .. },
                 )
                 | MarkdownEvent::End(
                     MarkdownTagEnd::Emphasis
@@ -1013,7 +955,8 @@ impl ParsedMarkdown {
                     | MarkdownTagEnd::Strikethrough
                     | MarkdownTagEnd::Superscript
                     | MarkdownTagEnd::Subscript
-                    | MarkdownTagEnd::Link,
+                    | MarkdownTagEnd::Link
+                    | MarkdownTagEnd::Image,
                 ) => None,
                 MarkdownEvent::HardBreak | MarkdownEvent::Rule | MarkdownEvent::Start(_) | MarkdownEvent::End(_) => {
                     pending_newline = true;
@@ -1219,8 +1162,30 @@ mod tests {
     fn text_for_range_joins_blocks() {
         let source = "# Title\n\nSome **bold** `code`\nwrapped.\n\n![alt](img.png)\n\n- item\n";
         let parsed = parse(source);
-        assert_eq!(parsed.text_for_range(0..source.len()), "Title\nSome bold code wrapped.\nitem");
+        assert_eq!(parsed.text_for_range(0..source.len()), "Title\nSome bold code wrapped.\nalt\nitem");
         let bold = source.find("bold").unwrap();
         assert_eq!(parsed.text_for_range(bold + 1..bold + 3), "ol");
+    }
+
+    #[test]
+    fn partial_image_selection_copies_balanced_markdown() {
+        let copy = |source: &str, end: &str| {
+            parse(source).rebalanced_markdown_for_selection(0..source.find(end).unwrap() + end.len())
+        };
+        assert_eq!(copy("A ![badge](a.svg) B", "bad"), "A ![bad](a.svg)");
+        assert_eq!(copy("A [![badge](a.svg)](outer) B", "bad"), "A [![bad](a.svg)](outer)");
+        assert_eq!(copy("A ![badge](a.svg) B", " B"), "A ![badge](a.svg) B");
+    }
+
+    #[test]
+    fn images_read_as_links() {
+        let source = "![alt](a.png) [![badge](b.svg)](https://x.y) ![](c.png \"title\")";
+        let parsed = parse(source);
+        assert_eq!(parsed.text_for_range(0..source.len()), "alt badge ");
+        let alt = source.find("alt").unwrap();
+        assert_eq!(parsed.text_for_range(0..alt + 2), "al");
+
+        let hidden = parsed.non_rendered_source_ranges().iter().map(|range| &source[range.clone()]).collect::<Vec<_>>();
+        assert_eq!(hidden, ["![", "](a.png)", "[![", "](b.svg)](https://x.y)", "![](c.png \"title\")"]);
     }
 }

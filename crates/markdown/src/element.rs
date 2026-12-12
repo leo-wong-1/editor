@@ -13,7 +13,6 @@ use gpui::ListState;
 use gpui::ParentElement as _;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled;
-use gpui::StyledImage as _;
 use gpui::div;
 use gpui::list;
 use gpui::px;
@@ -52,14 +51,11 @@ use super::EntityId;
 use super::FocusHandle;
 use super::FontStyle;
 use super::FontWeight;
-use super::FxHashMap;
 use super::GlobalElementId;
 use super::HeadingLevelStyles;
 use super::Hitbox;
 use super::HitboxBehavior;
 use super::Hsla;
-use super::Image;
-use super::ImageSource;
 use super::InputHandler;
 use super::KeyContext;
 use super::Markdown;
@@ -95,11 +91,8 @@ use super::StrikethroughStyle;
 use super::StyleRefinement;
 use super::TextAlign;
 use super::TextStyleRefinement;
-use super::Tooltip;
 use super::UTF16Selection;
 use super::Window;
-use super::canvas;
-use super::img;
 use super::point;
 use super::size;
 
@@ -135,14 +128,12 @@ struct BlockRenderer {
     on_url_click: Option<Rc<dyn Fn(SharedString, &mut Window, &mut App)>>,
     on_checkbox_toggle: Option<CheckboxToggleCallback>,
     #[allow(clippy::type_complexity)]
-    image_resolver: Option<Box<dyn Fn(&str, &App) -> Option<ImageSource>>>,
     show_root_block_markers: bool,
 }
 
 /// The parse state a frame renders from, shared by all of its blocks.
 struct RenderFrame {
     parsed: Arc<ParsedMarkdown>,
-    images: FxHashMap<usize, Arc<Image>>,
     active_root_block: Option<usize>,
 }
 
@@ -229,7 +220,6 @@ impl MarkdownElement {
                 render_code_block: None,
                 on_url_click: None,
                 on_checkbox_toggle: None,
-                image_resolver: None,
                 show_root_block_markers: false,
             }),
             input_focus_handle: None,
@@ -281,11 +271,6 @@ impl MarkdownElement {
 
     pub fn on_checkbox_toggle(mut self, handler: impl Fn(Range<usize>, bool, &mut Window, &mut App) + 'static) -> Self {
         self.renderer_mut().on_checkbox_toggle = Some(Rc::new(handler));
-        self
-    }
-
-    pub fn image_resolver(mut self, resolver: impl Fn(&str, &App) -> Option<ImageSource> + 'static) -> Self {
-        self.renderer_mut().image_resolver = Some(Box::new(resolver));
         self
     }
 
@@ -437,15 +422,9 @@ impl MarkdownElement {
                     let source_index = is_hitbox_hovered
                         .then(|| rendered_text.source_index_for_position(event.position).ok())
                         .flatten();
-                    let hovered_url = is_hitbox_hovered
-                        .then(|| rendered_text.image_link_for_position(event.position))
-                        .flatten()
-                        .map(|image| image.destination_url.clone())
-                        .or_else(|| {
-                            source_index
-                                .and_then(|source_index| rendered_text.link_for_source_index(source_index))
-                                .map(|link| link.destination_url.clone())
-                        });
+                    let hovered_url = source_index
+                        .and_then(|source_index| rendered_text.link_for_source_index(source_index))
+                        .map(|link| link.destination_url.clone());
                     let is_hovering_clickable = hovered_url.is_some()
                         || source_index.is_some_and(|source_index| {
                             rendered_text.footnote_ref_for_source_index(source_index).is_some()
@@ -552,72 +531,6 @@ impl BlockRenderer {
         builder.push_text_style(code_style);
         builder.push_code_chip_text(text, range, chip_background);
         builder.pop_text_style();
-    }
-
-    fn push_markdown_image(
-        &self,
-        builder: &mut MarkdownElementBuilder,
-        range: &Range<usize>,
-        source: ImageSource,
-        dest_url: SharedString,
-        alt_text: Option<SharedString>,
-    ) {
-        let enclosing_link_url = (builder.link_depth > 0)
-            .then(|| builder.rendered_links.last())
-            .flatten()
-            .map(|link| link.destination_url.clone());
-        let fallback_opens_image_url = enclosing_link_url.is_none();
-
-        let image_element = {
-            let wrapper = div().id(("markdown-image-link", range.start)).min_w_0();
-            let wrapper = if !self.style.prevent_mouse_interaction
-                && let Some(url) = enclosing_link_url
-            {
-                let click_url = url.clone();
-                let markdown = self.markdown.clone();
-                let url_click = self.on_url_click.clone();
-                let bounds = Rc::new(Cell::new(None));
-                builder.push_image_link(url.clone(), Rc::clone(&bounds));
-                wrapper
-                    .relative()
-                    .cursor_pointer()
-                    .child(
-                        canvas(move |image_bounds, _window, _cx| bounds.set(Some(image_bounds)), |_, (), _, _| {})
-                            .size_full()
-                            .absolute()
-                            .top_0()
-                            .left_0(),
-                    )
-                    .on_click(move |_, window, cx| {
-                        if let Some(ref on_url_click) = url_click {
-                            on_url_click(click_url.clone(), window, cx);
-                        } else {
-                            cx.open_url(&click_url);
-                        }
-                    })
-                    .capture_any_mouse_down(move |event, _window, cx| {
-                        if event.button == MouseButton::Right {
-                            markdown.update(cx, |md, _| md.capture_for_context_menu(Some(url.clone()), None));
-                        }
-                    })
-            } else {
-                wrapper
-            };
-            wrapper.child(
-                img(source)
-                    .id(("markdown-image", range.start))
-                    .min_w_0()
-                    .max_w_full()
-                    .rounded_md()
-                    .mr_1()
-                    .mb_1()
-                    .with_fallback(move || {
-                        image_fallback_element(dest_url.clone(), alt_text.clone(), fallback_opens_image_url)
-                    }),
-            )
-        };
-
-        builder.push_image_child(image_element);
     }
 
     fn push_markdown_paragraph(
@@ -860,11 +773,10 @@ impl BlockRenderer {
 
         let is_hovering_clickable = hitbox.is_hovered(window)
             && !self.markdown.read(cx).selection.pending
-            && (rendered_text.image_link_for_position(window.mouse_position()).is_some()
-                || rendered_text.source_index_for_position(window.mouse_position()).is_ok_and(|source_index| {
-                    rendered_text.link_for_source_index(source_index).is_some()
-                        || rendered_text.footnote_ref_for_source_index(source_index).is_some()
-                }));
+            && rendered_text.source_index_for_position(window.mouse_position()).is_ok_and(|source_index| {
+                rendered_text.link_for_source_index(source_index).is_some()
+                    || rendered_text.footnote_ref_for_source_index(source_index).is_some()
+            });
 
         if is_hovering_clickable {
             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
@@ -900,15 +812,10 @@ impl BlockRenderer {
             builder,
             markdown_end: parsed.events.last().map_or(0, |(range, _)| range.end),
             code_block_text: None,
-            image_range: None,
             skip_until: None,
         };
 
         for (index, (range, event)) in parsed.events.iter().enumerate().take(events.end).skip(events.start) {
-            // Skip alt text for images that rendered
-            if pass.image_range.as_ref().is_some_and(|image_range| image_range.end > range.end) {
-                continue;
-            }
             if let Some(skip_until) = &pass.skip_until {
                 if let MarkdownEvent::End(end) = event
                     && end == skip_until
@@ -1063,8 +970,6 @@ struct RenderPass<'a> {
     markdown_end: usize,
     /// The text of the code block being rendered, for its copy button.
     code_block_text: Option<String>,
-    /// The image being rendered, whose alt text events are skipped.
-    image_range: Option<Range<usize>>,
     /// A container rendered as a whole (a custom code block, a metadata
     /// block), whose events are skipped up to its end.
     skip_until: Option<MarkdownTagEnd>,
@@ -1134,7 +1039,6 @@ impl RenderPass<'_> {
         let markdown_end = self.markdown_end;
         let builder = &mut self.builder;
         match tag {
-            MarkdownTag::Image { dest_url, .. } => self.start_image(index, range, dest_url, cx),
             MarkdownTag::Paragraph => {
                 let text_align_override = builder.table.current_cell_alignment().and_then(alignment_to_text_align);
                 renderer.push_markdown_paragraph(builder, range, markdown_end, text_align_override);
@@ -1166,17 +1070,9 @@ impl RenderPass<'_> {
                 strikethrough: Some(StrikethroughStyle { thickness: px(1.), color: None }),
                 ..Default::default()
             }),
-            MarkdownTag::Link { dest_url, .. } => {
+            MarkdownTag::Link { dest_url, .. } | MarkdownTag::Image { dest_url, .. } => {
                 if builder.code_block_stack.is_empty() {
-                    builder.link_depth += 1;
-                    builder.push_link(dest_url.clone(), range.clone());
-                    let style = renderer
-                        .style
-                        .link_callback
-                        .as_ref()
-                        .and_then(|callback| callback(dest_url, cx))
-                        .unwrap_or_else(|| renderer.style.link.clone());
-                    builder.push_text_style(style);
+                    self.start_link(range, dest_url, cx);
                 }
             }
             MarkdownTag::FootnoteDefinition(label) => self.start_footnote_definition(range, label),
@@ -1205,9 +1101,6 @@ impl RenderPass<'_> {
         let renderer = self.renderer;
         let builder = &mut self.builder;
         match tag {
-            MarkdownTagEnd::Image => {
-                self.image_range.take();
-            }
             MarkdownTagEnd::Paragraph => renderer.pop_markdown_paragraph(builder),
             MarkdownTagEnd::Heading(_) => renderer.pop_markdown_heading(builder),
             MarkdownTagEnd::BlockQuote(_kind) => renderer.pop_markdown_block_quote(builder),
@@ -1221,7 +1114,7 @@ impl RenderPass<'_> {
             MarkdownTagEnd::Emphasis | MarkdownTagEnd::Strong | MarkdownTagEnd::Strikethrough => {
                 builder.pop_text_style();
             }
-            MarkdownTagEnd::Link => {
+            MarkdownTagEnd::Link | MarkdownTagEnd::Image => {
                 if builder.code_block_stack.is_empty() {
                     builder.link_depth = builder.link_depth.saturating_sub(1);
                     builder.pop_text_style();
@@ -1292,18 +1185,18 @@ impl RenderPass<'_> {
         }
     }
 
-    fn start_image(&mut self, index: usize, range: &Range<usize>, dest_url: &SharedString, cx: &App) {
-        let parsed = &self.frame.parsed;
-        let source = if let Some(image) = self.frame.images.get(&range.start) {
-            Some(Arc::clone(image).into())
-        } else {
-            self.renderer.image_resolver.as_ref().and_then(|resolve| resolve(dest_url.as_ref(), cx))
-        };
-        if let Some(source) = source {
-            let alt_text = collect_image_alt_text(&parsed.events[index..], &parsed.source);
-            self.image_range = Some(range.clone());
-            self.renderer.push_markdown_image(&mut self.builder, range, source, dest_url.clone(), alt_text);
-        }
+    /// Also starts an image, which is a link to its destination showing the alt text.
+    fn start_link(&mut self, range: &Range<usize>, dest_url: &SharedString, cx: &App) {
+        let renderer = self.renderer;
+        self.builder.link_depth += 1;
+        self.builder.push_link(dest_url.clone(), range.clone());
+        let style = renderer
+            .style
+            .link_callback
+            .as_ref()
+            .and_then(|callback| callback(dest_url, cx))
+            .unwrap_or_else(|| renderer.style.link.clone());
+        self.builder.push_text_style(style);
     }
 
     fn start_code_block(
@@ -1545,11 +1438,7 @@ impl Element for MarkdownElement {
     ) -> (gpui::LayoutId, Self::RequestLayoutState) {
         let frame = {
             let markdown = self.renderer.markdown.read(cx);
-            RenderFrame {
-                parsed: Arc::clone(&markdown.parsed),
-                images: markdown.images_by_source_offset.clone(),
-                active_root_block: markdown.active_root_block,
-            }
+            RenderFrame { parsed: Arc::clone(&markdown.parsed), active_root_block: markdown.active_root_block }
         };
 
         let Some(list_state) = &self.list_state else {
@@ -1697,41 +1586,6 @@ impl Element for MarkdownElement {
             window.handle_input(&input_focus_handle, MarkdownInputHandler::new(markdown, rendered_text), cx);
         }
     }
-}
-
-fn collect_image_alt_text(
-    events_from_image_start: &[(Range<usize>, MarkdownEvent)],
-    source: &str,
-) -> Option<SharedString> {
-    let mut alt_text = String::new();
-    for (range, event) in events_from_image_start.iter().skip(1) {
-        match event {
-            MarkdownEvent::End(MarkdownTagEnd::Image) => break,
-            MarkdownEvent::Text => alt_text.push_str(&source[range.clone()]),
-            MarkdownEvent::SubstitutedText(text) => alt_text.push_str(text),
-            // lint: expect(wildcard_match) only some variants matter here
-            _ => {}
-        }
-    }
-    if alt_text.is_empty() { None } else { Some(alt_text.into()) }
-}
-
-fn image_fallback_element(
-    dest_url: SharedString,
-    alt_text: Option<SharedString>,
-    open_image_url_on_click: bool,
-) -> AnyElement {
-    let link_label = alt_text.filter(|alt| !alt.is_empty()).unwrap_or_else(|| dest_url.clone());
-
-    let label = format!("Failed to Load: {link_label}");
-
-    div()
-        .id("image-fallback")
-        .min_w_0()
-        .child(Label::new(label).color(Color::Warning).underline())
-        .tooltip(Tooltip::text("Image failed to load. Open `ed: log` for more details."))
-        .when(open_image_url_on_click, |this| this.cursor_pointer().on_click(move |_, _, cx| cx.open_url(&dest_url)))
-        .into_any_element()
 }
 
 fn apply_heading_style(

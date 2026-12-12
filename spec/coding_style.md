@@ -8,17 +8,12 @@
 - Deferring (e.g. `window.defer`) to dodge re-entrancy is a hack, not a fix.
 - Locks are sync (`parking_lot`) and never held across an `.await`: do the async work unlocked, then lock to apply. Work that must run in order is chained explicitly, not serialized by an async mutex. Async primitives are for waiting that is the point (the git object read `Semaphore`).
 - Prefer strict code over defensive design. A state unreachable by design panics (plain indexing, `unwrap`/`expect`) instead of taking a fallback branch; no untestable dead fallback code.
-- Log a swallowed error where it is handled, with plain `match` / `if let Err` and `log::error!("{error:#}")`; no logging extension traits on `Result` or `Task`. A detached task logs its own error inside its body before `detach`.
 
 ## Errors
 
 - `exception::Exception` is the only error type; `anyhow` and `thiserror` are gone from the workspace. It is a stack of causes, each with an optional `ErrorCode`, message and the location where it was raised. `{error}` is the messages of the stack, one per line, for anything shown to the user; `{error:#}` and `{error:?}` are the backtrace with codes and locations, for the log.
 - Explicit over magic: signatures spell out `Result<T, Exception>` (no alias), and `exception!` is the only way to raise one: `return Err(exception!("..."))`, no `bail!`/`ensure!`. The message is a format string with its arguments, as in `format!`, so a literal `{` is written `{{`; the options `code = `, `source = ` come before it, in that order. It carries no severity: the site that handles the error picks the log level.
-- No `.context()`: put what the reader needs in the message, or stack a new exception on the cause with `exception!(source = error, "...")` when the cause alone does not say which item failed. `Option` uses `.ok_or_else(|| exception!(...))`.
-- No error enums: return the exception from where the failure happens. When a caller must tell one failure apart, give it a code, declared once as a `const ErrorCode` in the crate's `error_code` module, and match `error.code`. An exception stacked on top without a code of its own inherits its source's code, so the top level `code` is always the one to compare.
-- `?` converts a std error into an exception that keeps the message and source chain and records the location of the `?`, but not the type, so check `io::ErrorKind` or other typed errors before converting. `fs` codes `NOT_FOUND` and `ALREADY_EXISTS` on the operations callers check (create, rename, load); `lsp` codes server error responses by kind.
-- `Display`/`Debug` print the message, then the whole stack, also in UI text (toasts, prompts): the first line is the message.
-- A shared task's error is `Arc<Exception>`; turn it back with `Arc::unwrap_or_clone` instead of formatting it into a new message.
+- `Exception` is `Clone`, so a shared task, watch channel or asset carries it as is: no `Arc<Exception>`.
 
 ## Lint
 

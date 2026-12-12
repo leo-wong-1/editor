@@ -56,7 +56,6 @@ use crate::AnyWindowHandle;
 use crate::AppContext;
 use crate::Arena;
 use crate::ArenaBox;
-use crate::Asset;
 use crate::BackgroundExecutor;
 use crate::Bounds;
 use crate::ClipboardItem;
@@ -101,8 +100,6 @@ use crate::WindowHandle;
 use crate::WindowId;
 // lint: expect(module_cycle)
 use crate::WindowInvalidator;
-use crate::asset_cache::CachedLoad;
-use crate::hash;
 use crate::init_app_menus;
 
 mod async_context;
@@ -227,8 +224,6 @@ pub struct App {
     // marked cancelled.
     globals_by_type: HashMap<TypeId, Box<dyn Any>, TypeIdHashBuilder>,
 
-    // assets
-    loading_assets: FxHashMap<(TypeId, u64), Box<dyn Any>>,
     pub(crate) svg_renderer: SvgRenderer,
 
     // below is plain data, the drop order is insignificant here
@@ -277,7 +272,6 @@ impl App {
                 background_executor,
                 foreground_executor,
                 svg_renderer: SvgRenderer::new(),
-                loading_assets: FxHashMap::default(),
                 globals_by_type: HashMap::default(),
                 entities,
                 new_entity_observers: SubscriberSet::new(),
@@ -1274,30 +1268,6 @@ impl App {
         } else {
             false
         }
-    }
-
-    /// Remove an asset from GPUI's cache.
-    pub(crate) fn remove_asset<A: Asset>(&mut self, source: &A::Source) {
-        let asset_id = (TypeId::of::<A>(), hash(source));
-        self.loading_assets.remove(&asset_id);
-    }
-
-    /// Pending loads and results stay cached until [`Self::remove_asset`]; doesn't subscribe a view to completion.
-    pub(crate) fn fetch_asset<A: Asset>(&mut self, source: &A::Source) -> Option<A::Output> {
-        self.asset_entry::<A>(source).get()
-    }
-
-    pub(crate) fn asset_entry<A: Asset>(&mut self, source: &A::Source) -> &CachedLoad<A::Output> {
-        let asset_id = (TypeId::of::<A>(), hash(source));
-        if !self.loading_assets.contains_key(&asset_id) {
-            let future = A::load(source.clone(), self);
-            let entry = CachedLoad::new(future, self);
-            self.loading_assets.insert(asset_id, Box::new(entry));
-        }
-        self.loading_assets
-            .get(&asset_id)
-            .and_then(|entry| entry.downcast_ref())
-            .expect("asset cache entries are keyed by their asset type")
     }
 
     /// Obtain a new [`FocusHandle`], which allows you to track and manipulate the keyboard focus

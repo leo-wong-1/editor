@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use editor::GotoDefinitionKind;
 use editor::RenameTarget;
@@ -334,7 +333,7 @@ impl SemanticsProvider for RevisionSemanticsProvider {
         &self,
         buffer: Entity<Buffer>,
         cx: &mut App,
-    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>> {
+    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Exception>>>> {
         self.project.semantic_tokens(buffer, cx)
     }
 

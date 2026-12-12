@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use exception::Exception;
 use futures::future::Shared;
@@ -68,7 +67,7 @@ pub trait SemanticsProvider {
         &self,
         buffer: Entity<Buffer>,
         cx: &mut App,
-    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>>;
+    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Exception>>>>;
 
     fn supports_inlay_hints(&self, buffer: &Entity<Buffer>, cx: &mut App) -> bool;
 
@@ -219,7 +218,7 @@ impl SemanticsProvider for WeakEntity<Project> {
         &self,
         buffer: Entity<Buffer>,
         cx: &mut App,
-    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>> {
+    ) -> Option<Shared<Task<Result<BufferSemanticTokens, Exception>>>> {
         self.update(cx, |this, cx| this.lsp_store().update(cx, |lsp_store, cx| lsp_store.semantic_tokens(buffer, cx)))
             .ok()
     }

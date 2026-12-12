@@ -19,7 +19,6 @@ use gpui::ElementId;
 use gpui::Entity;
 use gpui::FluentBuilder as _;
 use gpui::Hsla;
-use gpui::ImageSource;
 use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
@@ -32,7 +31,6 @@ use gpui::Size;
 use gpui::Stateful;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
-use gpui::StyledImage as _;
 use gpui::StyledText;
 use gpui::Task;
 use gpui::Window;
@@ -249,8 +247,7 @@ impl MermaidDiagrams {
                 } else {
                     let scroll_handle = self.scroll_handle(source_offset);
                     let display_size = mermaid_display_size(&image);
-                    let image_element = img(ImageSource::Render(image))
-                        .with_fallback(|| Label::new("Failed to Load Mermaid Diagram").into_any_element());
+                    let image_element = img(image);
                     let body = scroll_container(source_offset, &scroll_handle)
                         .child(image_element.w(display_size.width).h(display_size.height))
                         .into_any_element();

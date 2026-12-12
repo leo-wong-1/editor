@@ -3,7 +3,7 @@ use gpui::Div;
 use gpui::ElementId;
 use gpui::FluentBuilder as _;
 use gpui::InteractiveElement as _;
-use gpui::IntoElement;
+use gpui::IntoElement as _;
 use gpui::ParentElement;
 use gpui::Stateful;
 use gpui::Styled;
@@ -18,18 +18,15 @@ use ui::h_flex;
 use super::Alignment;
 use super::AnyElement;
 use super::Arc;
-use super::Bounds;
 use super::Cell;
 use super::Checkbox;
 use super::HighlightRuns;
 use super::Hsla;
 use super::Language;
 use super::Length;
-use super::Pixels;
 use super::Range;
 use super::Rc;
 use super::RenderedFootnoteRef;
-use super::RenderedImageLink;
 use super::RenderedLine;
 use super::RenderedLineElement;
 use super::RenderedLink;
@@ -68,8 +65,7 @@ pub(crate) struct MarkdownElementBuilder {
     folded_divs: usize,
     rendered_lines: Vec<Rc<RenderedLine>>,
     pending_line: PendingLine,
-    pub(crate) rendered_links: Vec<RenderedLink>,
-    rendered_image_links: Vec<RenderedImageLink>,
+    rendered_links: Vec<RenderedLink>,
     rendered_footnote_refs: Vec<RenderedFootnoteRef>,
     current_source_index: usize,
     /// The source offset of the first rendered block, whose top margin is removed.
@@ -183,7 +179,6 @@ impl MarkdownElementBuilder {
             rendered_lines: Vec::new(),
             pending_line: PendingLine::default(),
             rendered_links: Vec::new(),
-            rendered_image_links: Vec::new(),
             rendered_footnote_refs: Vec::new(),
             current_source_index: 0,
             first_block_start,
@@ -271,33 +266,6 @@ impl MarkdownElementBuilder {
     pub(crate) fn push_root_block(&mut self, range: &Range<usize>, markdown_end: usize) {
         self.push_div(div().group("markdown-root-block").relative(), range, markdown_end);
         self.push_div(div().pl_4(), range, markdown_end);
-    }
-
-    pub(crate) fn push_image_child(&mut self, child: impl IntoElement) {
-        let text_align = self.text_style().text_align;
-        let table_cell_alignment = self.table.in_cell.then(|| self.table.current_cell_alignment());
-        self.modify_current_div(|el| {
-            let el = el.flex().flex_row().flex_wrap();
-            // Cells align via a column-direction container; switching it to a row swaps the axes,
-            // so the alignment has to be restated for the row.
-            if let Some(alignment) = table_cell_alignment {
-                let el = el.items_center().content_center();
-                match alignment {
-                    Some(Alignment::Center) => el.justify_center(),
-                    Some(Alignment::Right) => el.justify_end(),
-                    _ => el.justify_start(),
-                }
-            } else {
-                let el = el.items_start();
-                match text_align {
-                    TextAlign::Left => el.justify_start(),
-                    TextAlign::Center => el.justify_center(),
-                    TextAlign::Right => el.justify_end(),
-                }
-            }
-        });
-        self.div_stack.last_mut().expect("div stack is never empty").line_break_mode = LineBreakMode::FlexWrap;
-        self.append_child(child.into_any_element());
     }
 
     pub(crate) fn push_line_break(&mut self, source_range: Range<usize>) {
@@ -397,10 +365,6 @@ impl MarkdownElementBuilder {
 
     pub(crate) fn push_link(&mut self, destination_url: SharedString, source_range: Range<usize>) {
         self.rendered_links.push(RenderedLink { source_range, destination_url });
-    }
-
-    pub(crate) fn push_image_link(&mut self, destination_url: SharedString, bounds: Rc<Cell<Option<Bounds<Pixels>>>>) {
-        self.rendered_image_links.push(RenderedImageLink { bounds, destination_url });
     }
 
     pub(crate) fn push_footnote_ref(&mut self, label: SharedString, source_range: Range<usize>) {
@@ -577,7 +541,6 @@ impl MarkdownElementBuilder {
             text: RenderedText {
                 lines: self.rendered_lines.into(),
                 links: self.rendered_links.into(),
-                image_links: self.rendered_image_links.into(),
                 footnote_refs: self.rendered_footnote_refs.into(),
                 document_end: None,
             },

@@ -1833,33 +1833,31 @@ impl LspStore {
                         lsp_store.fetch_inlay_hints(servers_to_query.as_ref(), &buffer, range_to_query, cx)
                     })?;
                     match new_fetch_task.await {
-                        Ok(new_hints_by_server) => lsp_store
-                            .update(cx, |lsp_store, cx| {
-                                let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
-                                // `chunk` indexes the fetch's buffer version; a newer version rebuilt the cache, maybe
-                                // with fewer chunks.
-                                if lsp_data.buffer_version != query_version {
-                                    return CacheInlayHints::default();
+                        Ok(new_hints_by_server) => lsp_store.update(cx, |lsp_store, cx| {
+                            let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
+                            // `chunk` indexes the fetch's buffer version; a newer version rebuilt the cache, maybe
+                            // with fewer chunks.
+                            if lsp_data.buffer_version != query_version {
+                                return CacheInlayHints::default();
+                            }
+                            if new_hints_by_server.is_empty() {
+                                lsp_data.inlay_hints.invalidate_for_chunk(chunk);
+                            } else {
+                                for (server_id, new_hints) in new_hints_by_server {
+                                    let new_hints = new_hints
+                                        .into_iter()
+                                        .map(|new_hint| {
+                                            (
+                                                InlayId::Hint(next_hint_id.fetch_add(1, atomic::Ordering::AcqRel)),
+                                                new_hint,
+                                            )
+                                        })
+                                        .collect::<Vec<_>>();
+                                    lsp_data.inlay_hints.insert_new_hints(chunk, server_id, new_hints);
                                 }
-                                if new_hints_by_server.is_empty() {
-                                    lsp_data.inlay_hints.invalidate_for_chunk(chunk);
-                                } else {
-                                    for (server_id, new_hints) in new_hints_by_server {
-                                        let new_hints = new_hints
-                                            .into_iter()
-                                            .map(|new_hint| {
-                                                (
-                                                    InlayId::Hint(next_hint_id.fetch_add(1, atomic::Ordering::AcqRel)),
-                                                    new_hint,
-                                                )
-                                            })
-                                            .collect::<Vec<_>>();
-                                        lsp_data.inlay_hints.insert_new_hints(chunk, server_id, new_hints);
-                                    }
-                                }
-                                lsp_data.inlay_hints.cached_hints(&chunk).cloned().unwrap_or_default()
-                            })
-                            .map_err(Arc::new),
+                            }
+                            lsp_data.inlay_hints.cached_hints(&chunk).cloned().unwrap_or_default()
+                        }),
                         Err(e) => {
                             lsp_store
                                 .update(cx, |lsp_store, cx| {
@@ -1871,7 +1869,7 @@ impl LspStore {
                                     }
                                 })
                                 .ok();
-                            Err(Arc::new(e))
+                            Err(e)
                         }
                     }
                 })
@@ -1886,9 +1884,7 @@ impl LspStore {
             .map(|(row_range, chunk_fetch)| {
                 let task = match chunk_fetch {
                     ChunkFetch::Cached(hints) => Task::ready(Ok(hints)),
-                    ChunkFetch::Running(hints_fetch) => {
-                        cx.spawn(async move |_, _| hints_fetch.await.map_err(Arc::unwrap_or_clone))
-                    }
+                    ChunkFetch::Running(hints_fetch) => cx.spawn(async move |_, _| hints_fetch.await),
                 };
                 (row_range, task)
             })

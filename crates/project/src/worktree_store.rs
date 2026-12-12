@@ -67,7 +67,7 @@ pub struct WorktreeStore {
     shown_libraries: FxHashSet<WorktreeId>,
     scanning_enabled: bool,
     #[allow(clippy::type_complexity)]
-    loading_worktrees: FxHashMap<Arc<SanitizedPath>, Shared<Task<Result<Entity<Worktree>, Arc<Exception>>>>>,
+    loading_worktrees: FxHashMap<Arc<SanitizedPath>, Shared<Task<Result<Entity<Worktree>, Exception>>>>,
     initial_scan_complete: (watch::Sender<bool>, watch::Receiver<bool>),
     fs: Arc<Fs>,
 }
@@ -421,7 +421,7 @@ impl WorktreeStore {
             }
         }
         let task = self.loading_worktrees[&abs_path].clone();
-        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
+        cx.background_spawn(task)
     }
 
     fn create_local_worktree(
@@ -431,7 +431,7 @@ impl WorktreeStore {
         visible: bool,
         library_name: Option<Arc<str>>,
         cx: &Context<Self>,
-    ) -> Task<Result<Entity<Worktree>, Arc<Exception>>> {
+    ) -> Task<Result<Entity<Worktree>, Exception>> {
         let next_entry_id = Arc::clone(&self.next_entry_id);
         let scanning_enabled = self.scanning_enabled;
 

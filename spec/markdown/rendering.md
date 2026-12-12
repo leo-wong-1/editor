@@ -14,6 +14,11 @@
 - HTML is not rendered anywhere: HTML blocks and inline tags show as their
   raw source text, except that HTML comments are hidden and `<code>` spans
   render as inline code.
+- Images are not rendered (a document with images belongs in HTML): an image
+  is a link to its destination, showing the alt text; without alt text it
+  shows nothing, like a link without text. Inside a link, the enclosing link's
+  destination wins. Find, Copy and Copy as Markdown treat the alt text as
+  link text.
 - The preview is virtualized (`MarkdownElement::virtualized`): the element is
   its own scroll container (a `gpui::list`) whose items are the top-level
   blocks, so only visible blocks are built and laid out each frame. A reparse

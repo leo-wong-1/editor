@@ -456,7 +456,6 @@ pub(crate) struct RenderedMarkdown {
 pub(crate) struct RenderedText {
     pub(crate) lines: Rc<[Rc<RenderedLine>]>,
     pub(crate) links: Rc<[RenderedLink]>,
-    pub(crate) image_links: Rc<[RenderedImageLink]>,
     pub(crate) footnote_refs: Rc<[RenderedFootnoteRef]>,
     /// Where selecting all ends, when the lines don't cover the whole document.
     pub(crate) document_end: Option<usize>,
@@ -475,14 +474,6 @@ pub(crate) struct RenderedLink {
     pub(crate) destination_url: SharedString,
 }
 
-#[derive(Clone)]
-pub(crate) struct RenderedImageLink {
-    // Populated once the image's `canvas` overlay is painted; images aren't part of the
-    // text layout, so their hit-test region can't be derived from a source range.
-    pub(crate) bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    pub(crate) destination_url: SharedString,
-}
-
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(crate) struct RenderedFootnoteRef {
     pub(crate) source_range: Range<usize>,
@@ -496,7 +487,6 @@ impl RenderedText {
         Self {
             lines: texts.iter().flat_map(|text| text.lines.iter().cloned()).collect(),
             links: texts.iter().flat_map(|text| text.links.iter().cloned()).collect(),
-            image_links: texts.iter().flat_map(|text| text.image_links.iter().cloned()).collect(),
             footnote_refs: texts.iter().flat_map(|text| text.footnote_refs.iter().cloned()).collect(),
             document_end: Some(document_end),
         }
@@ -769,10 +759,6 @@ impl RenderedText {
 
     pub(crate) fn link_for_source_index(&self, source_index: usize) -> Option<&RenderedLink> {
         self.links.iter().find(|link| link.source_range.contains(&source_index))
-    }
-
-    pub(crate) fn image_link_for_position(&self, position: Point<Pixels>) -> Option<&RenderedImageLink> {
-        self.image_links.iter().find(|image| image.bounds.get().is_some_and(|bounds| bounds.contains(&position)))
     }
 
     pub(crate) fn footnote_ref_for_source_index(&self, source_index: usize) -> Option<&RenderedFootnoteRef> {

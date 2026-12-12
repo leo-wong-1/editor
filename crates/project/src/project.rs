@@ -1332,26 +1332,7 @@ impl Project {
         path: impl Into<ProjectPath>,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<ImageItem>, Exception>> {
-        let open_image_task = self.image_store.update(cx, |image_store, cx| image_store.open_image(path.into(), cx));
-
-        let weak_project = cx.entity().downgrade();
-        cx.spawn(async move |_, cx| {
-            let image_item = open_image_task.await?;
-
-            // Check if metadata already exists (e.g., for remote images)
-            let needs_metadata = cx.read_entity(&image_item, |item, _| item.image_metadata.is_none());
-
-            if needs_metadata {
-                let project = weak_project.upgrade().ok_or_else(|| exception!("Project dropped"))?;
-                let metadata = ImageItem::load_image_metadata(image_item.clone(), project, cx).await?;
-                image_item.update(cx, |image_item, cx| {
-                    image_item.image_metadata = Some(metadata);
-                    cx.emit(ImageItemEvent::MetadataUpdated);
-                });
-            }
-
-            Ok(image_item)
-        })
+        self.image_store.update(cx, |image_store, cx| image_store.open_image(path.into(), cx))
     }
 
     fn on_buffer_store_event(&mut self, _: Entity<BufferStore>, event: &BufferStoreEvent, cx: &mut Context<Self>) {

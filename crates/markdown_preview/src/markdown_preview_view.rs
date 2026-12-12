@@ -28,7 +28,6 @@ use gpui::EventEmitter;
 use gpui::FluentBuilder as _;
 use gpui::FocusHandle;
 use gpui::Focusable;
-use gpui::ImageSource;
 use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::IsZero as _;
@@ -36,7 +35,6 @@ use gpui::ListOffset;
 use gpui::ParentElement as _;
 use gpui::Pixels;
 use gpui::Render;
-use gpui::RetainAllImageCache;
 use gpui::SharedString;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
@@ -56,7 +54,6 @@ use markdown::source_position_from_fragment;
 use markdown::split_local_url_fragment;
 use multi_buffer::MultiBufferOffset;
 use path::PathWithPosition;
-use path::rel_path::RelPath;
 use project::Project;
 use project::ProjectPath;
 use project::search::SearchQuery;
@@ -123,7 +120,6 @@ pub struct MarkdownPreviewView {
     mermaid_diagrams: Entity<MermaidDiagrams>,
     active_source_index: Option<usize>,
     list_state: MarkdownListState,
-    image_cache: Entity<RetainAllImageCache>,
     base_directory: Option<PathBuf>,
     pending_update_task: Option<Task<Result<(), Exception>>>,
     hovered_url: Option<SharedString>,
@@ -258,7 +254,6 @@ impl MarkdownPreviewView {
                 mermaid_diagrams,
                 active_source_index: None,
                 list_state: MarkdownListState::new(),
-                image_cache: RetainAllImageCache::new(cx),
                 base_directory: None,
                 pending_update_task: None,
                 hovered_url: None,
@@ -543,11 +538,6 @@ impl MarkdownPreviewView {
         absolute_path.parent().map(Path::to_path_buf)
     }
 
-    fn project_path_for_active_editor(editor: &Editor, cx: &App) -> Option<ProjectPath> {
-        let file = editor.file_at(MultiBufferOffset(0), cx)?;
-        Some(ProjectPath::from_file(file.as_ref(), cx))
-    }
-
     fn line_scroll_amount(&self, cx: &App) -> Pixels {
         preview_font_size(cx) * BUFFER_LINE_HEIGHT
     }
@@ -663,19 +653,6 @@ impl MarkdownPreviewView {
 
     fn render_markdown_element(&self, window: &Window, cx: &Context<Self>) -> MarkdownElement {
         let active_editor = self.active_editor.as_ref().map(|state| state.editor.clone());
-        let source_project_path =
-            active_editor.as_ref().and_then(|editor| Self::project_path_for_active_editor(editor.read(cx), cx));
-
-        let mut project = None;
-        let mut workspace_directory = None;
-        if let Some(workspace_entity) = self.workspace.upgrade() {
-            let project_entity = workspace_entity.read(cx).project().clone();
-            if let Some(tree) = project_entity.read(cx).worktrees(cx).next() {
-                workspace_directory = Some(tree.read(cx).abs_path().to_path_buf());
-            }
-            project = Some(project_entity);
-        }
-
         let mut markdown_style = preview_markdown_style(theme::theme().colors(), theme::theme().syntax(), window, cx);
         markdown_style.minimum_highlight_contrast = theme::contrast::MINIMUM_CONTRAST;
 
@@ -689,24 +666,6 @@ impl MarkdownPreviewView {
             })
             .virtualized(self.list_state.clone())
             .show_root_block_markers()
-            .image_resolver({
-                let base_directory = self.base_directory.clone();
-                let image_cache = self.image_cache.clone();
-                move |dest_url, cx| {
-                    let path = resolve_preview_image(
-                        dest_url,
-                        base_directory.as_deref(),
-                        workspace_directory.as_deref(),
-                        project.as_ref(),
-                        source_project_path.as_ref(),
-                        cx,
-                    )?;
-                    let image_cache = image_cache.clone();
-                    Some(ImageSource::from(move |window: &mut Window, cx: &mut App| {
-                        image_cache.update(cx, |cache, cx| cache.load(&path, window, cx))
-                    }))
-                }
-            })
             .on_url_click({
                 let view_handle = cx.entity().downgrade();
                 let workspace = self.workspace.clone();
@@ -1012,68 +971,6 @@ fn open_preview_path_with_position(
         Ok::<_, Exception>(())
     });
     task.detach_and_notify_err(workspace_for_error, window, cx);
-}
-
-fn resolve_preview_image(
-    dest_url: &str,
-    base_directory: Option<&Path>,
-    workspace_directory: Option<&Path>,
-    project: Option<&Entity<Project>>,
-    source_project_path: Option<&ProjectPath>,
-    cx: &App,
-) -> Option<Arc<Path>> {
-    // Remote images are not loaded: there is no HTTP client.
-    if dest_url.starts_with("data:") || dest_url.starts_with("http://") || dest_url.starts_with("https://") {
-        return None;
-    }
-
-    let decoded = percent_encoding::percent_decode_str(dest_url)
-        .decode_utf8()
-        .map_or_else(|_| dest_url.to_owned(), Cow::into_owned);
-    let workspace_relative_path = ['/', '\\'].iter().find_map(|prefix| decoded.strip_prefix(*prefix));
-
-    if let (Some(project), Some(source_project_path)) = (project, source_project_path) {
-        let project_path =
-            resolve_project_path_for_preview_image(&decoded, workspace_relative_path, source_project_path, project, cx);
-        if let Some(project_path) = project_path {
-            let path = project.read(cx).absolute_path(&project_path, cx)?;
-            return path.exists().then(|| Arc::from(path.as_path()));
-        }
-    }
-
-    let path = if let (Some(stripped), Some(root)) = (workspace_relative_path, workspace_directory) {
-        path::join_path(root, stripped).ok()?
-    } else if Path::new(&decoded).has_root() {
-        PathBuf::from(decoded)
-    } else {
-        path::join_path(base_directory?, decoded).ok()?
-    };
-
-    path.exists().then(|| Arc::from(path.as_path()))
-}
-
-fn resolve_project_path_for_preview_image(
-    decoded_path: &str,
-    workspace_relative_path: Option<&str>,
-    source_project_path: &ProjectPath,
-    project: &Entity<Project>,
-    cx: &App,
-) -> Option<ProjectPath> {
-    project.read(cx).worktree_for_id(source_project_path.worktree_id, cx)?;
-
-    if workspace_relative_path.is_none() && Path::new(decoded_path).is_absolute() {
-        return project.read(cx).project_path_for_absolute_path(Path::new(decoded_path), cx);
-    }
-
-    let source_directory = source_project_path.path.parent()?;
-    let path = if let Some(workspace_relative_path) = workspace_relative_path {
-        RelPath::new(Path::new(workspace_relative_path)).ok()?.into_owned()
-    } else {
-        let joined_path = path::join_path(source_directory.as_std_path(), decoded_path).ok()?;
-        RelPath::new(&joined_path).ok()?.into_owned()
-    };
-
-    Some(ProjectPath { worktree_id: source_project_path.worktree_id, path: path.into() })
 }
 
 impl Focusable for MarkdownPreviewView {

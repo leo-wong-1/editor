@@ -200,7 +200,7 @@ Every icon is a const in the `icons` crate, one per SVG under `assets/icons`
   copy however many crates use it (a const pointing at anonymous bytes would
   be copied into every crate), and the linker drops icons nothing names;
 - there is no asset source: `svg().embedded(path, bytes)` paints the bytes,
-  the path only keys the sprite cache, and `img()` loads only files on disk;
+  the path only keys the sprite cache, and `img()` loads nothing (see Images);
 - `cargo lint` (`unused_pub`) reports a const nothing uses, and a unit test in
   `icons` reports an SVG without a const, so the folder and the list hold only
   what ships.
@@ -210,16 +210,21 @@ the fallback). There are no raster or on-disk icon sources.
 
 ## Images
 
-`img()` takes decoded data (`RenderImage`), an in-memory `Image`, or a loading
-closure; it has no path source and no cache lookup of its own. Elements are
-rebuilt every frame, so whoever shows an image owns it between frames and
-drops it (and its atlas texture) when done:
+`img()` only paints a decoded `RenderImage`: it has no loading, error or
+fallback state, and gpui has no asset trait or image cache. Elements are
+rebuilt every frame, so whoever shows an image decodes it
+(`Image::to_render_image`), owns it between frames and drops it (and its atlas
+texture, `drop_image`) when done:
 
-- the image viewer, SVG preview and mermaid diagrams hold their `RenderImage`s
-  and call `drop_image` on close;
-- the markdown preview owns a `RetainAllImageCache` and resolves each image to
-  a closure that loads the file through it; the cache decodes a file once and
-  drops everything when the preview is released.
+- bundled bytes (the about window's app icon) decode once on the main thread
+  and panic on failure, like any other state unreachable by design;
+- a user's file can be large or broken, so the image viewer decodes it in a
+  background task it owns, keeps the previous image on screen meanwhile, and
+  on failure logs the error and shows no image;
+  An `ImageItem` holds the file's bytes with the metadata read from their
+  headers (size, colours, format), both produced off the main thread and
+  replaced together on reload, so the status bar and layout never describe a
+  different file than the pixels;
+- the SVG preview and mermaid diagrams rasterize their own output.
 
-There is no element-tree image cache (`div().image_cache`) and no app-global
-cache for files: the global asset map would keep them for the app's lifetime.
+Markdown shows no images, see `markdown/rendering.md`.

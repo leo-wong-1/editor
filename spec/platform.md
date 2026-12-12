@@ -102,10 +102,10 @@ parsing, path sort orders); `util` has none.
   microphone or speech-recognition access. Background tasks use high, medium,
   or low priority, with no realtime audio scheduling.
 - No HTTP client and no Tokio: the app runs on gpui's executors and GCD only.
-  Images load only from disk (icons are compiled in, `gpui/rendering.md`); gpui has no URI image source,
-  and markdown preview skips `http`/`https` images like `data:` ones.
-- Image formats are PNG, JPEG, GIF, WebP and SVG only, for the image viewer,
-  markdown and the clipboard; `image` is built with just those decoders.
+  Images load only from disk, in the image viewer (icons are compiled in, `gpui/rendering.md`); gpui has no
+  URI image source, and markdown shows an image as a link.
+- Image formats are PNG, JPEG, GIF, WebP and SVG only, for the image viewer
+  and the clipboard; `image` is built with just those decoders.
 - No proxy support: there is no `proxy` setting, environment proxy variables are
   ignored, and JSON language server proxy settings are not forwarded.
 - Ship one macOS keymap constructed in Rust; alternate keymaps are removed.

@@ -148,7 +148,7 @@ pub struct GitStore {
     /// repository (see `active_worktree`).
     active_worktree_id: Option<WorktreeId>,
     #[allow(clippy::type_complexity)]
-    loading_diffs: FxHashMap<(BufferId, DiffKind), Shared<Task<Result<Entity<BufferDiff>, Arc<Exception>>>>>,
+    loading_diffs: FxHashMap<(BufferId, DiffKind), Shared<Task<Result<Entity<BufferDiff>, Exception>>>>,
     diffs: FxHashMap<BufferId, Entity<BufferGitState>>,
     object_read_limiter: Arc<Semaphore>,
     subscriptions: Vec<Subscription>,
@@ -357,7 +357,7 @@ pub struct Repository {
     job_id: JobId,
     // The most recent diff base load job's loads, and `job_id` just after that job was queued.
     pending_diff_base_loads: (JobId, Weak<RefCell<Vec<DiffBaseLoad>>>),
-    state: Shared<Task<Result<RepositoryState, Arc<Exception>>>>,
+    state: Shared<Task<Result<RepositoryState, Exception>>>,
     initial_graph_data: FxHashMap<(LogSource, LogOrder), InitialGitGraphData>,
     commit_data_handler: CommitDataHandlerState,
     commit_data: FxHashMap<Oid, CommitDataState>,
@@ -724,8 +724,7 @@ impl GitStore {
 
         let repo = repo.downgrade();
         cx.spawn(async move |_, cx| {
-            let repository_state =
-                repo.update(cx, |repo, _| repo.state.clone())?.await.map_err(Arc::unwrap_or_clone)?;
+            let repository_state = repo.update(cx, |repo, _| repo.state.clone())?.await?;
             let RepositoryState { backend, .. } = repository_state;
             backend
                 .blame(repo_path.clone(), content, line_ending)
@@ -1507,9 +1506,7 @@ impl Repository {
 
         let state = cx
             .spawn(async move |_, cx| {
-                RepositoryState::new(work_directory_abs_path, dot_git_abs_path, project_environment, fs, cx)
-                    .await
-                    .map_err(Arc::new)
+                RepositoryState::new(work_directory_abs_path, dot_git_abs_path, project_environment, fs, cx).await
             })
             .shared();
         self.job_sender.close_channel();
@@ -1574,7 +1571,7 @@ impl Repository {
             snapshot,
             unshallow_state: UnshallowState::default(),
             pending_ops: SumTree::default(),
-            state: Task::ready(Err(Arc::new(exception!("not yet initialized")))).shared(),
+            state: Task::ready(Err(exception!("not yet initialized"))).shared(),
             worker_task: Task::ready(()),
             commit_message_buffer: None,
             paths_needing_status_update: Vec::default(),
@@ -1919,7 +1916,7 @@ impl Repository {
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.background_spawn(async move {
             let _permit = object_read_limiter.acquire_arc().await;
-            let state = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            let state = repository_state.await?;
             Self::show_internal(state, sha).await
         })
     }
@@ -1939,7 +1936,7 @@ impl Repository {
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.spawn(async move |cx| {
             let _permit = object_read_limiter.acquire_arc().await;
-            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            let RepositoryState { backend, .. } = repository_state.await?;
             backend.load_commit(commit, ignore_shallow_boundary, cx.clone()).await.map(decode_commit_diff)
         })
     }
@@ -1948,7 +1945,7 @@ impl Repository {
     pub fn nearest_branch(&self, commit: String, cx: &App) -> Task<Result<Option<String>, Exception>> {
         let repository_state = self.state.clone();
         cx.background_spawn(async move {
-            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            let RepositoryState { backend, .. } = repository_state.await?;
             backend.nearest_branch(commit).await
         })
     }
@@ -1964,7 +1961,7 @@ impl Repository {
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.spawn(async move |cx| {
             let _permit = object_read_limiter.acquire_arc().await;
-            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            let RepositoryState { backend, .. } = repository_state.await?;
             let range = backend.load_commit_range(older, newer, cx.clone()).await?;
             Ok(CommitRangeDiff {
                 commits: range.commits,
@@ -2691,7 +2688,7 @@ impl Repository {
     }
 
     fn spawn_local_git_worker(
-        state: Shared<Task<Result<RepositoryState, Arc<Exception>>>>,
+        state: Shared<Task<Result<RepositoryState, Exception>>>,
         cx: &Context<Self>,
     ) -> (mpsc::UnboundedSender<GitJob>, Task<()>) {
         let (job_tx, mut job_rx) = mpsc::unbounded::<GitJob>();
@@ -2813,7 +2810,7 @@ impl Repository {
         let object_read_limiter = Arc::clone(&self.object_read_limiter);
         cx.background_spawn(async move {
             let _permit = object_read_limiter.acquire_arc().await;
-            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            let RepositoryState { backend, .. } = repository_state.await?;
             decode_git_text(backend.load_blob_content(oid).await?)
         })
     }
@@ -2980,7 +2977,7 @@ impl Repository {
     pub fn access(&self, cx: &App) -> Task<Result<GitAccess, Exception>> {
         let repository_state = self.state.clone();
         cx.background_spawn(async move {
-            let RepositoryState { backend, .. } = repository_state.await.map_err(Arc::unwrap_or_clone)?;
+            let RepositoryState { backend, .. } = repository_state.await?;
             backend.check_access().await
         })
     }

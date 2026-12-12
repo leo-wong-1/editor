@@ -1,6 +1,5 @@
 use crate as gpui;
 use crate::AbsoluteLength;
-use crate::AlignContent;
 use crate::AlignItems;
 use crate::AlignSelf;
 use crate::CursorStyle;
@@ -285,13 +284,6 @@ pub trait Styled: Sized {
     /// [Docs](https://tailwindcss.com/docs/justify-content#space-around).
     fn justify_around(mut self) -> Self {
         self.style().justify_content = Some(JustifyContent::SpaceAround);
-        self
-    }
-
-    /// Sets the element to pack content items in the center of the container's cross axis.
-    /// [Docs](https://tailwindcss.com/docs/align-content#center).
-    fn content_center(mut self) -> Self {
-        self.style().align_content = Some(AlignContent::Center);
         self
     }
 

@@ -1,4 +1,5 @@
 use std::fmt;
+use std::hash::BuildHasher as _;
 use std::hash::Hash;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::SeqCst;
@@ -14,7 +15,7 @@ use crate::size;
 
 /// A unique identifier for the image cache.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct ImageId(usize);
+pub(crate) struct ImageId(usize);
 
 #[derive(PartialEq, Eq, Hash, Clone)]
 pub struct RenderImageParams {
@@ -25,7 +26,7 @@ pub struct RenderImageParams {
 /// A cached and processed image, in BGRA format.
 pub struct RenderImage {
     /// The ID associated with this image.
-    pub id: ImageId,
+    pub(crate) id: ImageId,
     /// The scale factor of this image on render.
     pub(crate) scale_factor: f32,
     data: SmallVec<[Frame; 1]>,
@@ -83,4 +84,9 @@ impl fmt::Debug for RenderImage {
             .field("size", &self.data.first().map(|f| f.buffer().dimensions()))
             .finish()
     }
+}
+
+/// Use a quick, non-cryptographically secure hash function to get an identifier from data.
+pub fn hash<T: Hash>(data: &T) -> u64 {
+    rustc_hash::FxBuildHasher.hash_one(data)
 }

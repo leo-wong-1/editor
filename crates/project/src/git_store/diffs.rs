@@ -83,13 +83,12 @@ impl GitStore {
                         cx,
                     )
                     .await
-                    .map_err(Arc::new)
                 })
                 .shared()
             })
             .clone();
 
-        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
+        cx.background_spawn(task)
     }
 
     /// "Stage" is the same index change from either view, so uncommitted-diff callers pass its unstaged
@@ -259,7 +258,7 @@ impl GitStore {
         let diff_kind = DiffKind::SinceOid(oid);
         if let Some(task) = self.loading_diffs.get(&(buffer_id, diff_kind)) {
             let task = task.clone();
-            return cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) });
+            return cx.background_spawn(task);
         }
 
         let task = cx
@@ -324,12 +323,12 @@ impl GitStore {
                     this.loading_diffs.remove(&(buffer_id, diff_kind));
                 })
                 .ok();
-                result.map_err(Arc::new)
+                result
             })
             .shared();
 
         self.loading_diffs.insert((buffer_id, diff_kind), task.clone());
-        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
+        cx.background_spawn(task)
     }
 
     pub fn open_uncommitted_diff(
@@ -368,15 +367,13 @@ impl GitStore {
 
                 // todo(lw): hot foreground spawn
                 cx.spawn(async move |this, cx| {
-                    Self::open_diff_internal(this, DiffKind::Uncommitted, changes.await, buffer, cx)
-                        .await
-                        .map_err(Arc::new)
+                    Self::open_diff_internal(this, DiffKind::Uncommitted, changes.await, buffer, cx).await
                 })
                 .shared()
             })
             .clone();
 
-        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
+        cx.background_spawn(task)
     }
 
     async fn open_diff_internal(

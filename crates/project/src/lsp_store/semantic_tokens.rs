@@ -133,39 +133,36 @@ impl LspStore {
                 let buffer = task_buffer;
                 let version_queried_for = task_version_queried_for;
                 let res = if let Some(new_tokens) = new_tokens.await {
-                    let (raw_tokens, buffer_snapshot) = lsp_store
-                        .update(cx, |lsp_store, cx| {
-                            let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
-                            let semantic_tokens_data = lsp_data.semantic_tokens.get_or_insert_default();
+                    let (raw_tokens, buffer_snapshot) = lsp_store.update(cx, |lsp_store, cx| {
+                        let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
+                        let semantic_tokens_data = lsp_data.semantic_tokens.get_or_insert_default();
 
-                            if version_queried_for == lsp_data.buffer_version
-                                && semantic_tokens_data.generation == query_generation
-                            {
-                                for (server_id, new_tokens_response) in new_tokens {
-                                    match new_tokens_response {
-                                        SemanticTokensResponse::Full { data, result_id } => {
-                                            semantic_tokens_data.raw_tokens.servers.insert(
-                                                server_id,
-                                                Arc::new(ServerSemanticTokens::from_full(data, result_id)),
-                                            );
-                                        }
-                                        SemanticTokensResponse::Delta { edits, result_id } => {
-                                            let Some(tokens) =
-                                                semantic_tokens_data.raw_tokens.servers.get_mut(&server_id)
-                                            else {
-                                                continue;
-                                            };
-                                            let tokens = Arc::make_mut(tokens);
-                                            tokens.result_id = result_id;
-                                            tokens.apply(&edits);
-                                        }
+                        if version_queried_for == lsp_data.buffer_version
+                            && semantic_tokens_data.generation == query_generation
+                        {
+                            for (server_id, new_tokens_response) in new_tokens {
+                                match new_tokens_response {
+                                    SemanticTokensResponse::Full { data, result_id } => {
+                                        semantic_tokens_data.raw_tokens.servers.insert(
+                                            server_id,
+                                            Arc::new(ServerSemanticTokens::from_full(data, result_id)),
+                                        );
+                                    }
+                                    SemanticTokensResponse::Delta { edits, result_id } => {
+                                        let Some(tokens) = semantic_tokens_data.raw_tokens.servers.get_mut(&server_id)
+                                        else {
+                                            continue;
+                                        };
+                                        let tokens = Arc::make_mut(tokens);
+                                        tokens.result_id = result_id;
+                                        tokens.apply(&edits);
                                     }
                                 }
                             }
-                            let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
-                            (semantic_tokens_data.raw_tokens.clone(), buffer_snapshot)
-                        })
-                        .map_err(Arc::new)?;
+                        }
+                        let buffer_snapshot = buffer.read_with(cx, |buffer, _| buffer.snapshot());
+                        (semantic_tokens_data.raw_tokens.clone(), buffer_snapshot)
+                    })?;
                     Some(
                         cx.background_spawn(raw_to_buffer_semantic_tokens(raw_tokens, buffer_snapshot.text.clone()))
                             .await,
@@ -359,7 +356,7 @@ const fn semantic_tokens_provider_legend(
     }
 }
 
-pub(super) type SemanticTokensTask = Shared<Task<Result<BufferSemanticTokens, Arc<Exception>>>>;
+pub(super) type SemanticTokensTask = Shared<Task<Result<BufferSemanticTokens, Exception>>>;
 
 #[derive(Debug, Default, Clone)]
 pub struct BufferSemanticTokens {

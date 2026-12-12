@@ -12,7 +12,6 @@ use exception::exception;
 use futures::channel::oneshot;
 use gpui::App;
 use gpui::AppContext as _;
-use gpui::AsyncApp;
 use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
@@ -20,7 +19,7 @@ use gpui::Img;
 use gpui::Task;
 use gpui::WeakEntity;
 use image::ExtendedColorType;
-use image::GenericImageView as _;
+use image::ImageDecoder as _;
 pub use image::ImageFormat as RasterImageFormat;
 use image::ImageReader;
 use language::DiskState;
@@ -58,7 +57,6 @@ pub enum ImageItemEvent {
     ReloadNeeded,
     Reloaded,
     FileHandleChanged,
-    MetadataUpdated,
 }
 
 impl EventEmitter<ImageItemEvent> for ImageItem {}
@@ -122,53 +120,11 @@ pub struct ImageItem {
     pub file: Arc<worktree::File>,
     pub image: Arc<gpui::Image>,
     reload_task: Option<Task<()>>,
-    pub image_metadata: Option<ImageMetadata>,
+    /// Read from the same bytes as `image`, so the two never disagree.
+    pub image_metadata: ImageMetadata,
 }
 
 impl ImageItem {
-    fn compute_metadata_from_bytes(image_bytes: &[u8]) -> Result<ImageMetadata, Exception> {
-        let Ok(image_format) = image::guess_format(image_bytes) else {
-            let svg = usvg::Tree::from_data(image_bytes, &usvg::Options::default(), &usvg::Resolvers::default())?;
-            let size = svg.size().to_int_size();
-            return Ok(ImageMetadata {
-                width: size.width(),
-                height: size.height(),
-                file_size: image_bytes.len() as u64,
-                format: ImageFormat::Svg,
-                colors: None,
-            });
-        };
-
-        let mut image_reader = ImageReader::new(Cursor::new(image_bytes));
-        image_reader.set_format(image_format);
-        let image = image_reader.decode()?;
-
-        let (width, height) = image.dimensions();
-
-        Ok(ImageMetadata {
-            width,
-            height,
-            file_size: image_bytes.len() as u64,
-            format: ImageFormat::Raster(image_format),
-            colors: ImageColorInfo::from_color_type(image.color()),
-        })
-    }
-
-    pub(crate) async fn load_image_metadata(
-        image: Entity<ImageItem>,
-        project: Entity<Project>,
-        cx: &AsyncApp,
-    ) -> Result<ImageMetadata, Exception> {
-        let (fs, image_path) = cx.update(|cx| {
-            let fs = Arc::clone(project.read(cx).fs());
-            let image_path = image.read(cx).abs_path(cx).ok_or_else(|| exception!("absolutizing image file path"))?;
-            Ok::<_, Exception>((fs, image_path))
-        })?;
-
-        let image_bytes = fs.load_bytes(&image_path).await?;
-        Self::compute_metadata_from_bytes(&image_bytes)
-    }
-
     pub fn project_path(&self, cx: &App) -> ProjectPath {
         ProjectPath { worktree_id: self.file.worktree_id(cx), path: Arc::clone(self.file.path()) }
     }
@@ -206,22 +162,23 @@ impl ImageItem {
         let (tx, rx) = oneshot::channel();
 
         let content = local_file.load_bytes(cx);
+        let read = cx.background_spawn(async move {
+            read_image(content.await.map_err(|error| exception!(source = error, "Failed to load image content"))?)
+        });
         self.reload_task = Some(cx.spawn(async move |this, cx| {
-            let image = match content
-                .await
-                .map_err(|error| exception!(source = error, "Failed to load image content"))
-                .and_then(create_gpui_image)
-            {
+            let image = match read.await {
                 Ok(image) => Some(image),
                 Err(error) => {
                     log::error!("{error:#}");
                     None
                 }
             };
-            if let Some(image) = image {
+            if let Some((image, image_metadata)) = image {
                 let result = this.update(cx, |this, cx| {
                     this.image = image;
+                    this.image_metadata = image_metadata;
                     cx.emit(ImageItemEvent::Reloaded);
+                    cx.notify();
                 });
                 if let Err(error) = result {
                     log::error!("{error:#}");
@@ -284,7 +241,7 @@ pub(crate) struct ImageStore {
     opened_images: FxHashMap<ImageId, WeakEntity<ImageItem>>,
     worktree_store: Entity<WorktreeStore>,
     #[allow(clippy::type_complexity)]
-    loading_images_by_path: FxHashMap<ProjectPath, watch::Receiver<Option<Result<Entity<ImageItem>, Arc<Exception>>>>>,
+    loading_images_by_path: FxHashMap<ProjectPath, watch::Receiver<Option<Result<Entity<ImageItem>, Exception>>>>,
 }
 
 impl ImageStore {
@@ -354,8 +311,7 @@ impl ImageStore {
                     let result = this.update(cx, |this, _cx| {
                         // Record the fact that the image is no longer loading.
                         this.loading_images_by_path.remove(&project_path);
-                        let image = load_result.map_err(Arc::new)?;
-                        Ok(image)
+                        load_result
                     })?;
                     tx.send(Some(result)).ok();
                     Ok::<_, Exception>(())
@@ -365,14 +321,12 @@ impl ImageStore {
             }
         };
 
-        cx.background_spawn(
-            async move { Self::wait_for_loading_image(loading_watch).await.map_err(Arc::unwrap_or_clone) },
-        )
+        cx.background_spawn(Self::wait_for_loading_image(loading_watch))
     }
 
     async fn wait_for_loading_image(
-        mut receiver: watch::Receiver<Option<Result<Entity<ImageItem>, Arc<Exception>>>>,
-    ) -> Result<Entity<ImageItem>, Arc<Exception>> {
+        mut receiver: watch::Receiver<Option<Result<Entity<ImageItem>, Exception>>>,
+    ) -> Result<Entity<ImageItem>, Exception> {
         loop {
             if let Some(result) = receiver.borrow().as_ref() {
                 match result {
@@ -381,7 +335,7 @@ impl ImageStore {
                 }
             }
             if receiver.changed().await.is_err() {
-                return Err(Arc::new(exception!("image loading was dropped")));
+                return Err(exception!("image loading was dropped"));
             }
         }
     }
@@ -426,13 +380,13 @@ impl LocalImageStore {
         let load_file = worktree.update(cx, |worktree, cx| worktree.load_binary_file(path, cx));
         cx.spawn(async move |image_store, cx| {
             let LoadedBinaryFile { file, content } = load_file.await?;
-            let image = create_gpui_image(content)?;
+            let (image, image_metadata) = cx.background_spawn(async move { read_image(content) }).await?;
 
             let entity = cx.new(|cx| ImageItem {
                 id: cx.entity_id().as_non_zero_u64().into(),
                 file: Arc::clone(&file),
                 image,
-                image_metadata: None,
+                image_metadata,
                 reload_task: None,
             });
 
@@ -598,48 +552,81 @@ impl LocalImageStore {
     }
 }
 
-fn create_gpui_image(content: Vec<u8>) -> Result<Arc<gpui::Image>, Exception> {
-    let Ok(format) = image::guess_format(&content) else {
+/// Reads headers only, off the main thread: the viewer decodes the pixels.
+fn read_image(content: Vec<u8>) -> Result<(Arc<gpui::Image>, ImageMetadata), Exception> {
+    let file_size = content.len() as u64;
+    let Ok(raster_format) = image::guess_format(&content) else {
         // SVG has no magic bytes; accept content that parses as one.
-        usvg::Tree::from_data(&content, &usvg::Options::default(), &usvg::Resolvers::default())?;
-        return Ok(Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, content)));
+        let svg = usvg::Tree::from_data(&content, &usvg::Options::default(), &usvg::Resolvers::default())?;
+        let size = svg.size().to_int_size();
+        let metadata = ImageMetadata {
+            width: size.width(),
+            height: size.height(),
+            file_size,
+            format: ImageFormat::Svg,
+            colors: None,
+        };
+        return Ok((Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, content)), metadata));
+    };
+    let format = match raster_format {
+        image::ImageFormat::Png => gpui::ImageFormat::Png,
+        image::ImageFormat::Jpeg => gpui::ImageFormat::Jpeg,
+        image::ImageFormat::WebP => gpui::ImageFormat::Webp,
+        image::ImageFormat::Gif => gpui::ImageFormat::Gif,
+        format => return Err(exception!("Image format {format:?} not supported")),
     };
 
-    Ok(Arc::new(gpui::Image::from_bytes(
-        match format {
-            image::ImageFormat::Png => gpui::ImageFormat::Png,
-            image::ImageFormat::Jpeg => gpui::ImageFormat::Jpeg,
-            image::ImageFormat::WebP => gpui::ImageFormat::Webp,
-            image::ImageFormat::Gif => gpui::ImageFormat::Gif,
-            format => return Err(exception!("Image format {format:?} not supported")),
-        },
-        content,
-    )))
+    let metadata = {
+        let decoder = ImageReader::with_format(Cursor::new(&content), raster_format).into_decoder()?;
+        let (width, height) = decoder.dimensions();
+        ImageMetadata {
+            width,
+            height,
+            file_size,
+            format: ImageFormat::Raster(raster_format),
+            colors: ImageColorInfo::from_color_type(decoder.color_type()),
+        }
+    };
+    Ok((Arc::new(gpui::Image::from_bytes(format, content)), metadata))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
+    use image::DynamicImage;
+
     use super::ImageFormat;
-    use super::ImageItem;
-    use super::create_gpui_image;
+    use super::RasterImageFormat;
+    use super::read_image;
 
     const SVG: &[u8] =
         br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16"/></svg>"#;
 
     #[test]
-    fn svg_metadata_comes_from_its_own_size() {
-        let metadata = ImageItem::compute_metadata_from_bytes(SVG).unwrap();
+    fn read_image_takes_svg_metadata_from_its_own_size() {
+        let (image, metadata) = read_image(SVG.to_vec()).unwrap();
+        assert_eq!(image.format, gpui::ImageFormat::Svg);
         assert_eq!((metadata.width, metadata.height), (24, 16));
         assert_eq!(metadata.format, ImageFormat::Svg);
         assert_eq!(metadata.file_size, SVG.len() as u64);
         assert!(metadata.colors.is_none());
-        ImageItem::compute_metadata_from_bytes(b"not an image").unwrap_err();
+        read_image(b"not an image".to_vec()).unwrap_err();
     }
 
     #[test]
-    fn create_gpui_image_accepts_svg_and_rejects_unknown_content() {
-        let image = create_gpui_image(SVG.to_vec()).unwrap();
-        assert_eq!(image.format, gpui::ImageFormat::Svg);
-        create_gpui_image(b"not an image".to_vec()).unwrap_err();
+    fn read_image_takes_raster_metadata_from_the_header() {
+        let mut png = Vec::new();
+        DynamicImage::new_rgb8(5, 7).write_to(&mut Cursor::new(&mut png), RasterImageFormat::Png).unwrap();
+        let (image, metadata) = read_image(png.clone()).unwrap();
+        assert_eq!(image.format, gpui::ImageFormat::Png);
+        assert_eq!((metadata.width, metadata.height, metadata.file_size), (5, 7, png.len() as u64));
+        assert_eq!(metadata.format, ImageFormat::Raster(RasterImageFormat::Png));
+        let colors = metadata.colors.unwrap();
+        assert_eq!((colors.channels, colors.bits_per_pixel()), (3, 24));
+
+        // Only the header is read: a file cut off inside its pixel data still reports its size.
+        png.truncate(png.len() - 20);
+        assert_eq!(read_image(png).unwrap().1.width, 5);
     }
 }

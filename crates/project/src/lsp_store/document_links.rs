@@ -1,5 +1,4 @@
 use std::str::FromStr as _;
-use std::sync::Arc;
 use std::time::Duration;
 
 use exception::Exception;
@@ -33,7 +32,7 @@ pub struct DocumentLinkId(u64);
 
 pub type BufferDocumentLinks = FxHashMap<LanguageServerId, FxHashMap<DocumentLinkId, LspDocumentLink>>;
 
-type DocumentLinksTask = Shared<Task<Result<Option<BufferDocumentLinks>, Arc<Exception>>>>;
+type DocumentLinksTask = Shared<Task<Result<Option<BufferDocumentLinks>, Exception>>>;
 
 pub(super) type DocumentLinkResolveTask = Shared<Task<Option<(DocumentLinkId, LspDocumentLink)>>>;
 
@@ -128,11 +127,9 @@ impl LspStore {
                     let fetched = lsp_store
                         .update(cx, |lsp_store, cx| {
                             lsp_store.fetch_document_links_for_buffer(&buffer, servers_to_query.as_ref(), cx)
-                        })
-                        .map_err(Arc::new)?
+                        })?
                         .await
-                        .map_err(|error| exception!(source = error, "fetching document links"))
-                        .map_err(Arc::new);
+                        .map_err(|error| exception!(source = error, "fetching document links"));
 
                     let fetched = match fetched {
                         Ok(fetched) => fetched,
@@ -150,47 +147,45 @@ impl LspStore {
                         }
                     };
 
-                    lsp_store
-                        .update(cx, |lsp_store, cx| {
-                            let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
-                            let links_data = lsp_data.document_links.get_or_insert_default();
-                            if !RunningFetch::take_finished(&mut links_data.links_update, fetch_id) {
-                                return Some(links_data.links.clone());
-                            }
+                    lsp_store.update(cx, |lsp_store, cx| {
+                        let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
+                        let links_data = lsp_data.document_links.get_or_insert_default();
+                        if !RunningFetch::take_finished(&mut links_data.links_update, fetch_id) {
+                            return Some(links_data.links.clone());
+                        }
 
-                            let fetched_links = fetched?;
+                        let fetched_links = fetched?;
 
-                            let mut tagged = BufferDocumentLinks::default();
-                            for (server_id, server_links) in fetched_links {
-                                let mut by_id = FxHashMap::default();
-                                by_id.reserve(server_links.len());
-                                for link in server_links {
-                                    let id = DocumentLinkId(links_data.next_id);
-                                    links_data.next_id += 1;
-                                    by_id.insert(id, link);
-                                }
-                                tagged.insert(server_id, by_id);
+                        let mut tagged = BufferDocumentLinks::default();
+                        for (server_id, server_links) in fetched_links {
+                            let mut by_id = FxHashMap::default();
+                            by_id.reserve(server_links.len());
+                            for link in server_links {
+                                let id = DocumentLinkId(links_data.next_id);
+                                links_data.next_id += 1;
+                                by_id.insert(id, link);
                             }
+                            tagged.insert(server_id, by_id);
+                        }
 
-                            if lsp_data.buffer_version == query_version {
-                                for (server_id, new_links) in &tagged {
-                                    links_data.links.insert(*server_id, new_links.clone());
-                                }
-                                links_data.fetched_servers.extend(queried_servers);
-                                // New links are unresolved, so drop resolves keyed to the prior ids.
-                                links_data.link_resolves.clear();
-                                Some(links_data.links.clone())
-                            } else if !lsp_data.buffer_version.changed_since(&query_version) {
-                                lsp_data.buffer_version = query_version;
-                                links_data.links = tagged;
-                                links_data.fetched_servers = queried_servers;
-                                links_data.link_resolves.clear();
-                                Some(links_data.links.clone())
-                            } else {
-                                None
+                        if lsp_data.buffer_version == query_version {
+                            for (server_id, new_links) in &tagged {
+                                links_data.links.insert(*server_id, new_links.clone());
                             }
-                        })
-                        .map_err(Arc::new)
+                            links_data.fetched_servers.extend(queried_servers);
+                            // New links are unresolved, so drop resolves keyed to the prior ids.
+                            links_data.link_resolves.clear();
+                            Some(links_data.links.clone())
+                        } else if !lsp_data.buffer_version.changed_since(&query_version) {
+                            lsp_data.buffer_version = query_version;
+                            links_data.links = tagged;
+                            links_data.fetched_servers = queried_servers;
+                            links_data.link_resolves.clear();
+                            Some(links_data.links.clone())
+                        } else {
+                            None
+                        }
+                    })
                 }
             })
             .shared();

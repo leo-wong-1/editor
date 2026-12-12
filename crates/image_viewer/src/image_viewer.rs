@@ -1,3 +1,4 @@
+use std::mem;
 use std::path::PathBuf;
 
 use actions::menu;
@@ -127,27 +128,12 @@ struct ImageView {
     pan_offset: Point<Pixels>,
     last_mouse_position: Option<Point<Pixels>>,
     container_bounds: Option<Bounds<Pixels>>,
-    image_size: Option<(u32, u32)>,
-    pending_image: Option<Arc<gpui::Image>>,
-    displayed_image: Option<DisplayedImage>,
-}
-
-struct DisplayedImage {
-    source_image: Arc<gpui::Image>,
-    render_image: Arc<RenderImage>,
-}
-
-impl DisplayedImage {
-    fn drop_atlas_entry(&self, window: &mut Window) {
-        if let Err(error) = window.drop_image(&self.render_image) {
-            log::error!("{error:#}");
-        }
-    }
-
-    fn release(self, window: &mut Window, cx: &mut App) {
-        self.drop_atlas_entry(window);
-        self.source_image.remove_asset(cx);
-    }
+    image_size: (u32, u32),
+    /// Id of the file bytes last handed to the decoder.
+    decoded_source: Option<u64>,
+    decode_task: Task<()>,
+    /// Stays on screen while a reloaded file decodes; `None` until the first decode and after a failed one.
+    render_image: Option<Arc<RenderImage>>,
 }
 
 impl ImageView {
@@ -155,69 +141,48 @@ impl ImageView {
         self.last_mouse_position.is_some()
     }
 
-    fn update_displayed_image(
-        &mut self,
-        image: &Arc<gpui::Image>,
-        render_image: Option<Arc<RenderImage>>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if let Some(pending_image) = self.pending_image.take() {
-            if pending_image.id() != image.id() {
-                pending_image.remove_asset(cx);
-            } else if render_image.is_none() {
-                self.pending_image = Some(pending_image);
-            }
-        }
-
-        let Some(render_image) = render_image else {
-            self.pending_image.get_or_insert_with(|| Arc::clone(image));
-            return;
-        };
-
-        if self
-            .displayed_image
-            .as_ref()
-            .is_some_and(|displayed_image| displayed_image.render_image.id == render_image.id)
-        {
+    /// Decodes off the main thread, since a user's file can be large or broken.
+    fn decode_if_changed(&mut self, image: &Arc<gpui::Image>, cx: &Context<Self>) {
+        if self.decoded_source == Some(image.id()) {
             return;
         }
-
-        if let Some(previous) = self.displayed_image.take() {
-            if previous.source_image.id() == image.id() {
-                previous.drop_atlas_entry(window);
-            } else {
-                previous.release(window, cx);
-            }
-        }
-
-        self.displayed_image = Some(DisplayedImage { source_image: Arc::clone(image), render_image });
+        self.decoded_source = Some(image.id());
+        let image = Arc::clone(image);
+        let svg_renderer = cx.svg_renderer();
+        let decode = cx.background_spawn(async move { image.to_render_image(&svg_renderer) });
+        self.decode_task = cx.spawn(async move |this, cx| {
+            let result = decode.await;
+            this.update(cx, |this, cx| {
+                let render_image = match result {
+                    Ok(render_image) => Some(render_image),
+                    Err(error) => {
+                        log::error!("{error:#}");
+                        None
+                    }
+                };
+                if let Some(previous) = mem::replace(&mut this.render_image, render_image) {
+                    cx.drop_image(previous, None);
+                }
+                cx.notify();
+            })
+            .ok();
+        });
     }
 
-    fn new(
-        image_item: Entity<ImageItem>,
-        project: Entity<Project>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        // Start loading the image to render in the background to prevent the view
-        // from flickering in most cases.
-        let pending_image = Arc::clone(&image_item.read(cx).image);
-        let _render_image = Arc::clone(&pending_image).get_render_image(window, cx);
-
+    fn new(image_item: Entity<ImageItem>, project: Entity<Project>, window: &Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe(&image_item, Self::on_image_event).detach();
         cx.on_release_in(window, |this, window, cx| {
-            let image_data = Arc::clone(&this.image_item.read(cx).image);
-            if let Some(image) = Arc::clone(&image_data).get_render_image(window, cx) {
+            if let Some(image) = this.render_image.take() {
                 cx.drop_image(image, Some(window));
             }
-            image_data.remove_asset(cx);
         })
         .detach();
 
-        let image_size = image_item.read(cx).image_metadata.map(|m| (m.width, m.height));
+        let metadata = image_item.read(cx).image_metadata;
+        let image_size = (metadata.width, metadata.height);
 
-        Self {
+        let image = Arc::clone(&image_item.read(cx).image);
+        let mut this = Self {
             image_item,
             project,
             focus_handle: cx.focus_handle(),
@@ -226,15 +191,20 @@ impl ImageView {
             last_mouse_position: None,
             container_bounds: None,
             image_size,
-            pending_image: Some(pending_image),
-            displayed_image: None,
-        }
+            decoded_source: None,
+            decode_task: Task::ready(()),
+            render_image: None,
+        };
+        // Start decoding before the first frame, so the view rarely shows up empty.
+        this.decode_if_changed(&image, cx);
+        this
     }
 
     fn on_image_event(&mut self, _: Entity<ImageItem>, event: &ImageItemEvent, cx: &mut Context<Self>) {
         match event {
-            ImageItemEvent::MetadataUpdated | ImageItemEvent::FileHandleChanged | ImageItemEvent::Reloaded => {
-                self.image_size = self.image_item.read(cx).image_metadata.map(|m| (m.width, m.height));
+            ImageItemEvent::FileHandleChanged | ImageItemEvent::Reloaded => {
+                let metadata = self.image_item.read(cx).image_metadata;
+                self.image_size = (metadata.width, metadata.height);
                 cx.emit(ImageViewEvent::TitleChanged);
                 cx.notify();
             }
@@ -257,8 +227,8 @@ impl ImageView {
     }
 
     fn fit_to_view(&mut self, _: &FitToView, _window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((bounds, image_size)) = self.container_bounds.zip(self.image_size) {
-            self.zoom_level = ImageView::compute_fit_to_view_zoom(bounds, image_size);
+        if let Some(bounds) = self.container_bounds {
+            self.zoom_level = ImageView::compute_fit_to_view_zoom(bounds, self.image_size);
             self.pan_offset = Point::default();
             cx.notify();
         }
@@ -407,9 +377,8 @@ impl Element for ImageContentElement {
 
         let first_layout = image_view.container_bounds.is_none();
 
-        let initial_zoom_level = first_layout
-            .then(|| image_view.image_size.map(|image_size| ImageView::compute_fit_to_view_zoom(bounds, image_size)))
-            .flatten();
+        let initial_zoom_level =
+            first_layout.then(|| ImageView::compute_fit_to_view_zoom(bounds, image_view.image_size));
 
         let zoom_level = initial_zoom_level.unwrap_or(image_view.zoom_level);
 
@@ -418,30 +387,19 @@ impl Element for ImageContentElement {
 
         let is_dragging = image_view.is_dragging();
 
-        let scaled_size = image_view.image_size.map(|(w, h)| (px(w as f32 * zoom_level), px(h as f32 * zoom_level)));
+        let (width, height) = image_view.image_size;
+        let scaled_width = px(width as f32 * zoom_level);
+        let scaled_height = px(height as f32 * zoom_level);
+        let left = bounds.size.width / 2.0 - (scaled_width / 2.0) + pan_offset.x;
+        let top = bounds.size.height / 2.0 - (scaled_height / 2.0) + pan_offset.y;
 
-        let (mut left, mut top) = (px(0.0), px(0.0));
-        let mut scaled_width = px(0.0);
-        let mut scaled_height = px(0.0);
-
-        if let Some((width, height)) = scaled_size {
-            scaled_width = width;
-            scaled_height = height;
-
-            let center_x = bounds.size.width / 2.0;
-            let center_y = bounds.size.height / 2.0;
-
-            left = center_x - (scaled_width / 2.0) + pan_offset.x;
-            top = center_y - (scaled_height / 2.0) + pan_offset.y;
-        }
-
-        self.image_view.update(cx, |this, cx| {
-            let render_image = Arc::clone(&image).use_render_image(window, cx);
-            this.update_displayed_image(&image, render_image, window, cx);
+        let render_image = self.image_view.update(cx, |this, cx| {
+            this.decode_if_changed(&image, cx);
             this.container_bounds = Some(bounds);
             if let Some(initial_zoom_level) = initial_zoom_level {
                 this.zoom_level = initial_zoom_level;
             }
+            this.render_image.clone()
         });
 
         let mut image_content = div()
@@ -467,7 +425,9 @@ impl Element for ImageContentElement {
                             .border_1()
                             .border_color(border_color),
                     )
-                    .child(img(image).id(("image-viewer-image", self.image_view.entity_id())).size_full()),
+                    .children(render_image.map(|render_image| {
+                        img(render_image).id(("image-viewer-image", self.image_view.entity_id())).size_full()
+                    })),
             )
             .into_any_element();
 

@@ -1,5 +1,4 @@
 use std::ops::Range;
-use std::sync::Arc;
 use std::time::Duration;
 
 use exception::Exception;
@@ -28,7 +27,7 @@ use crate::lsp_store::lsp_command::GetDocumentSymbols;
 use crate::lsp_store::missing_servers_to_query;
 use crate::lsp_store::next_lsp_fetch_id;
 
-type DocumentSymbolsTask = Shared<Task<Result<Vec<OutlineItem<Anchor>>, Arc<Exception>>>>;
+type DocumentSymbolsTask = Shared<Task<Result<Vec<OutlineItem<Anchor>>, Exception>>>;
 
 #[derive(Debug, Default)]
 pub(super) struct DocumentSymbolsData {
@@ -135,11 +134,9 @@ impl LspStore {
                     let fetched = lsp_store
                         .update(cx, |lsp_store, cx| {
                             lsp_store.fetch_document_symbols_for_buffer(&buffer, servers_to_query.as_ref(), cx)
-                        })
-                        .map_err(Arc::new)?
+                        })?
                         .await
-                        .map_err(|error| exception!(source = error, "fetching document symbols"))
-                        .map_err(Arc::new);
+                        .map_err(|error| exception!(source = error, "fetching document symbols"));
 
                     let fetched = match fetched {
                         Ok(fetched) => fetched,
@@ -157,44 +154,42 @@ impl LspStore {
                         }
                     };
 
-                    lsp_store
-                        .update(cx, |lsp_store, cx| {
-                            let snapshot = buffer.read(cx).snapshot();
-                            let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
-                            let doc_symbols = lsp_data.document_symbols.get_or_insert_default();
+                    lsp_store.update(cx, |lsp_store, cx| {
+                        let snapshot = buffer.read(cx).snapshot();
+                        let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
+                        let doc_symbols = lsp_data.document_symbols.get_or_insert_default();
 
-                            if RunningFetch::take_finished(&mut doc_symbols.symbols_update, fetch_id)
-                                && let Some(fetched_symbols) = fetched
-                            {
-                                let converted = fetched_symbols
-                                    .iter()
-                                    .map(|(&server_id, symbols)| {
-                                        let mut items = Vec::new();
-                                        flatten_document_symbols(symbols, &snapshot, 0, &mut items);
-                                        (server_id, items)
-                                    })
-                                    .collect();
-                                if lsp_data.buffer_version == query_version {
-                                    doc_symbols.symbols.extend(converted);
-                                    doc_symbols.fetched_servers.extend(queried_servers);
-                                } else if !lsp_data.buffer_version.changed_since(&query_version) {
-                                    lsp_data.buffer_version = query_version;
-                                    doc_symbols.symbols = converted;
-                                    doc_symbols.fetched_servers = queried_servers;
-                                }
+                        if RunningFetch::take_finished(&mut doc_symbols.symbols_update, fetch_id)
+                            && let Some(fetched_symbols) = fetched
+                        {
+                            let converted = fetched_symbols
+                                .iter()
+                                .map(|(&server_id, symbols)| {
+                                    let mut items = Vec::new();
+                                    flatten_document_symbols(symbols, &snapshot, 0, &mut items);
+                                    (server_id, items)
+                                })
+                                .collect();
+                            if lsp_data.buffer_version == query_version {
+                                doc_symbols.symbols.extend(converted);
+                                doc_symbols.fetched_servers.extend(queried_servers);
+                            } else if !lsp_data.buffer_version.changed_since(&query_version) {
+                                lsp_data.buffer_version = query_version;
+                                doc_symbols.symbols = converted;
+                                doc_symbols.fetched_servers = queried_servers;
                             }
-                            let mut symbols = doc_symbols
-                                .symbols
-                                .values()
-                                .flatten()
-                                .collect::<FxHashSet<_>>()
-                                .into_iter()
-                                .cloned()
-                                .collect::<Vec<_>>();
-                            symbols.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
-                            symbols
-                        })
-                        .map_err(Arc::new)
+                        }
+                        let mut symbols = doc_symbols
+                            .symbols
+                            .values()
+                            .flatten()
+                            .collect::<FxHashSet<_>>()
+                            .into_iter()
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        symbols.sort_by(|a, b| a.range.start.cmp(&b.range.start, &snapshot));
+                        symbols
+                    })
                 }
             })
             .shared();

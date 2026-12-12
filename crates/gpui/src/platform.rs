@@ -66,8 +66,6 @@ use crate::ForegroundExecutor;
 use crate::GlyphId;
 use crate::Hsla;
 // lint: expect(module_cycle)
-use crate::ImageSource;
-// lint: expect(module_cycle)
 use crate::Keymap;
 use crate::LineLayout;
 use crate::Pixels;
@@ -1260,17 +1258,6 @@ impl ImageFormat {
     /// Every format, most to least likely to be pasted.
     pub const ALL: [Self; 5] = [Self::Png, Self::Jpeg, Self::Webp, Self::Gif, Self::Svg];
 
-    /// Returns the mime type for the ImageFormat.
-    const fn mime_type(self) -> &'static str {
-        match self {
-            ImageFormat::Png => "image/png",
-            ImageFormat::Jpeg => "image/jpeg",
-            ImageFormat::Webp => "image/webp",
-            ImageFormat::Gif => "image/gif",
-            ImageFormat::Svg => "image/svg+xml",
-        }
-    }
-
     /// Returns the file extension for this image format (without leading dot).
     pub const fn extension(self) -> &'static str {
         match self {
@@ -1279,22 +1266,6 @@ impl ImageFormat {
             ImageFormat::Webp => "webp",
             ImageFormat::Gif => "gif",
             ImageFormat::Svg => "svg",
-        }
-    }
-
-    /// Returns the ImageFormat for the given mime type, including known aliases.
-    pub fn from_mime_type(mime_type: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|format| format.mime_type() == mime_type)
-            .or_else(|| Self::from_mime_type_alias(mime_type))
-    }
-
-    /// Legacy or shortened non-canonical mime types some producers still use.
-    fn from_mime_type_alias(mime_type: &str) -> Option<Self> {
-        match mime_type {
-            "image/jpg" => Some(Self::Jpeg),
-            _ => None,
         }
     }
 }
@@ -1310,7 +1281,7 @@ pub struct Image {
     pub id: u64,
 }
 
-pub(crate) fn decode_static_image(bytes: &[u8], format: image::ImageFormat) -> Result<SmallVec<[Frame; 1]>, Exception> {
+fn decode_static_image(bytes: &[u8], format: image::ImageFormat) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let decoder = image::ImageReader::with_format(Cursor::new(bytes), format)
         .into_decoder()
         .map_err(|error| exception!(source = error, "could not create {format:?} decoder"))?;
@@ -1360,13 +1331,13 @@ fn decode_animated_frames<'a>(
     Ok(frames)
 }
 
-pub(crate) fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
+fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let decoder = GifDecoder::new(Cursor::new(bytes))
         .map_err(|error| exception!(source = error, "could not create GIF decoder"))?;
     decode_animated_frames(decoder, "GIF")
 }
 
-pub(crate) fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
+fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let mut decoder = WebPDecoder::new(Cursor::new(bytes))
         .map_err(|error| exception!(source = error, "could not create WebP decoder"))?;
 
@@ -1395,29 +1366,8 @@ impl Image {
         self.id
     }
 
-    /// Use the GPUI `use_asset` API to make this image renderable.
-    // lint: expect(module_cycle)
-    pub fn use_render_image(self: Arc<Self>, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
-        // lint: expect(module_cycle)
-        ImageSource::Image(self).use_data(window, cx).and_then(Result::ok)
-    }
-
-    /// Use the GPUI `get_asset` API to make this image renderable.
-    // lint: expect(module_cycle)
-    pub fn get_render_image(self: Arc<Self>, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
-        // lint: expect(module_cycle)
-        ImageSource::Image(self).get_data(window, cx).and_then(Result::ok)
-    }
-
-    /// Use the GPUI `remove_asset` API to drop this image, if possible.
-    // lint: expect(module_cycle)
-    pub fn remove_asset(self: Arc<Self>, cx: &mut App) {
-        // lint: expect(module_cycle)
-        ImageSource::Image(self).remove_asset(cx);
-    }
-
-    /// Convert the clipboard image to an `ImageData` object.
-    pub(crate) fn to_image_data(&self, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage>, Exception> {
+    /// Decodes into pixels; blocking, so run it off the main thread for bytes that aren't bundled.
+    pub fn to_render_image(&self, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage>, Exception> {
         let frames = match self.format {
             ImageFormat::Gif => decode_gif_image(&self.bytes)?,
             ImageFormat::Png => decode_static_image(&self.bytes, image::ImageFormat::Png)?,
@@ -1488,28 +1438,30 @@ impl From<String> for ClipboardString {
 mod tests {
     use std::time::Duration;
 
+    use super::decode_gif_image;
+    use super::decode_static_image;
+    use super::decode_webp_image;
     use crate::ClipboardString;
     use crate::Image;
     use crate::ImageFormat;
     use crate::SvgRenderer;
-    use crate::decode_gif_image;
-    use crate::decode_static_image;
-    use crate::decode_webp_image;
     use crate::size;
+
+    #[test]
+    fn to_render_image_reports_undecodable_bytes() {
+        let renderer = SvgRenderer::new();
+        for format in ImageFormat::ALL {
+            Image::from_bytes(format, b"not an image".to_vec()).to_render_image(&renderer).unwrap_err();
+        }
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>"#.to_vec();
+        let image = Image::from_bytes(ImageFormat::Svg, svg).to_render_image(&renderer).unwrap();
+        assert_eq!(image.frame_count(), 1);
+    }
 
     #[test]
     fn clipboard_text_hash_is_deterministic() {
         assert_eq!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hello"));
         assert_ne!(ClipboardString::text_hash("hello"), ClipboardString::text_hash("hellO"));
-    }
-
-    #[test]
-    fn image_format_from_mime_type() {
-        for format in ImageFormat::ALL {
-            assert_eq!(ImageFormat::from_mime_type(format.mime_type()), Some(format));
-        }
-        assert_eq!(ImageFormat::from_mime_type("image/jpg"), Some(ImageFormat::Jpeg));
-        assert_eq!(ImageFormat::from_mime_type("image/bmp"), None);
     }
 
     // 1x1 2-frame animated WebP (frame 0: red, frame 1: blue, 100ms delay each).
@@ -1543,7 +1495,7 @@ mod tests {
     #[test]
     fn animated_webp_image_to_image_data_decodes_frames() {
         let image = Image::from_bytes(ImageFormat::Webp, ANIMATED_WEBP.to_vec());
-        let render_image = image.to_image_data(&SvgRenderer::new()).unwrap();
+        let render_image = image.to_render_image(&SvgRenderer::new()).unwrap();
 
         assert_eq!(render_image.frame_count(), 2);
         assert_eq!(render_image.size(0), size(1.into(), 1.into()));

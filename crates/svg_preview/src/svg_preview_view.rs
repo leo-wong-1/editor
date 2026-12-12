@@ -25,7 +25,6 @@ use gpui::SharedString;
 use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
 use gpui::Styled as _;
-use gpui::StyledImage as _;
 use gpui::Task;
 use gpui::Window;
 use gpui::div;
@@ -394,18 +393,7 @@ impl Render for SvgPreviewView {
                                         .border_color(colors.border)
                                         .bg(canvas_colors.editor_background)
                                         .text_color(canvas_colors.text)
-                                        .child(
-                                            img(Arc::clone(&image.raster)).w(size.width).h(size.height).with_fallback(
-                                                || {
-                                                    h_flex()
-                                                        .p_4()
-                                                        .gap_2()
-                                                        .child(Icon::new(icons::WARNING))
-                                                        .child("Failed to load SVG image")
-                                                        .into_any_element()
-                                                },
-                                            ),
-                                        ),
+                                        .child(img(Arc::clone(&image.raster)).w(size.width).h(size.height)),
                                 ),
                         )
                     }

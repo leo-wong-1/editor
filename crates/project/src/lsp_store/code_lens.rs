@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use exception::Exception;
@@ -32,7 +31,7 @@ pub struct CodeLensActionId(u64);
 
 pub(crate) type CodeLensActions = FxHashMap<CodeLensActionId, CodeAction>;
 
-type CodeLensTask = Shared<Task<Result<Option<CodeLensActions>, Arc<Exception>>>>;
+type CodeLensTask = Shared<Task<Result<Option<CodeLensActions>, Exception>>>;
 
 pub(crate) type CodeLensResolveTask = Shared<Task<Option<(CodeLensActionId, CodeAction)>>>;
 
@@ -97,7 +96,7 @@ impl LspStore {
         let fetch_task = self.fetch_code_lenses(buffer, cx);
 
         cx.spawn(async move |lsp_store, cx| {
-            fetch_task.await.map_err(|e| exception!(source = Arc::unwrap_or_clone(e), "code lens fetch failed"))?;
+            fetch_task.await.map_err(|e| exception!(source = e, "code lens fetch failed"))?;
 
             let actions = lsp_store.read_with(cx, |lsp_store, _| {
                 lsp_store
@@ -152,11 +151,9 @@ impl LspStore {
                     let fetched_lens = lsp_store
                         .update(cx, |lsp_store, cx| {
                             lsp_store.fetch_code_lens_for_buffer(&buffer, servers_to_query.as_ref(), cx)
-                        })
-                        .map_err(Arc::new)?
+                        })?
                         .await
-                        .map_err(|error| exception!(source = error, "fetching code lens"))
-                        .map_err(Arc::new);
+                        .map_err(|error| exception!(source = error, "fetching code lens"));
                     let fetched_lens = match fetched_lens {
                         Ok(fetched_lens) => fetched_lens,
                         Err(e) => {
@@ -175,37 +172,35 @@ impl LspStore {
                         }
                     };
 
-                    lsp_store
-                        .update(cx, |lsp_store, _| {
-                            let lsp_data = lsp_store.current_lsp_data(buffer_id)?;
-                            let code_lens = lsp_data.code_lens.as_mut()?;
-                            if !RunningFetch::take_finished(&mut code_lens.update, fetch_id) {
-                                return Some(flatten_cache(&code_lens.lens));
-                            }
-                            if let Some(fetched_lens) = fetched_lens {
-                                let mut tagged: FxHashMap<LanguageServerId, CodeLensActions> = FxHashMap::default();
-                                for (server_id, actions) in fetched_lens {
-                                    let mut cache = CodeLensActions::default();
-                                    cache.reserve(actions.len());
-                                    for action in actions {
-                                        let id = CodeLensActionId(code_lens.next_id);
-                                        code_lens.next_id += 1;
-                                        cache.insert(id, action);
-                                    }
-                                    tagged.insert(server_id, cache);
+                    lsp_store.update(cx, |lsp_store, _| {
+                        let lsp_data = lsp_store.current_lsp_data(buffer_id)?;
+                        let code_lens = lsp_data.code_lens.as_mut()?;
+                        if !RunningFetch::take_finished(&mut code_lens.update, fetch_id) {
+                            return Some(flatten_cache(&code_lens.lens));
+                        }
+                        if let Some(fetched_lens) = fetched_lens {
+                            let mut tagged: FxHashMap<LanguageServerId, CodeLensActions> = FxHashMap::default();
+                            for (server_id, actions) in fetched_lens {
+                                let mut cache = CodeLensActions::default();
+                                cache.reserve(actions.len());
+                                for action in actions {
+                                    let id = CodeLensActionId(code_lens.next_id);
+                                    code_lens.next_id += 1;
+                                    cache.insert(id, action);
                                 }
-                                if lsp_data.buffer_version == query_version_queried_for {
-                                    code_lens.lens.extend(tagged);
-                                    code_lens.fetched_servers.extend(queried_servers);
-                                } else if !lsp_data.buffer_version.changed_since(&query_version_queried_for) {
-                                    lsp_data.buffer_version = query_version_queried_for;
-                                    code_lens.lens = tagged;
-                                    code_lens.fetched_servers = queried_servers;
-                                }
+                                tagged.insert(server_id, cache);
                             }
-                            Some(flatten_cache(&code_lens.lens))
-                        })
-                        .map_err(Arc::new)
+                            if lsp_data.buffer_version == query_version_queried_for {
+                                code_lens.lens.extend(tagged);
+                                code_lens.fetched_servers.extend(queried_servers);
+                            } else if !lsp_data.buffer_version.changed_since(&query_version_queried_for) {
+                                lsp_data.buffer_version = query_version_queried_for;
+                                code_lens.lens = tagged;
+                                code_lens.fetched_servers = queried_servers;
+                            }
+                        }
+                        Some(flatten_cache(&code_lens.lens))
+                    })
                 }
             })
             .shared();

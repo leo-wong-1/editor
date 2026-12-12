@@ -36,7 +36,7 @@ use crate::worktree_store::WorktreeStoreEvent;
 pub struct BufferStore {
     local: LocalBufferStore,
     #[allow(clippy::type_complexity)]
-    loading_buffers: FxHashMap<ProjectPath, Shared<Task<Result<Entity<Buffer>, Arc<Exception>>>>>,
+    loading_buffers: FxHashMap<ProjectPath, Shared<Task<Result<Entity<Buffer>, Exception>>>>,
     worktree_store: Entity<WorktreeStore>,
     opened_buffers: FxHashMap<BufferId, WeakEntity<Buffer>>,
     path_to_buffer_id: FxHashMap<ProjectPath, BufferId>,
@@ -433,7 +433,7 @@ impl BufferStore {
                                 // Record the fact that the buffer is no longer loading.
                                 this.loading_buffers.remove(&project_path);
 
-                                let buffer = load_result.map_err(Arc::new)?;
+                                let buffer = load_result?;
                                 if is_library {
                                     buffer.update(cx, |buffer, cx| buffer.set_capability(Capability::ReadOnly, cx));
                                 }
@@ -446,7 +446,7 @@ impl BufferStore {
             }
         };
 
-        cx.background_spawn(async move { task.await.map_err(Arc::unwrap_or_clone) })
+        cx.background_spawn(task)
     }
 
     pub(crate) fn create_buffer(

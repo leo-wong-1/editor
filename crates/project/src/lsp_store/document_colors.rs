@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use exception::Exception;
@@ -27,7 +26,7 @@ pub struct DocumentColors {
     pub colors: FxHashSet<DocumentColor>,
 }
 
-pub(super) type DocumentColorTask = Shared<Task<Result<DocumentColors, Arc<Exception>>>>;
+pub(super) type DocumentColorTask = Shared<Task<Result<DocumentColors, Exception>>>;
 
 #[derive(Debug, Default)]
 pub(super) struct DocumentColorData {
@@ -115,8 +114,7 @@ impl LspStore {
                             lsp_store.fetch_document_colors_for_buffer(&buffer, servers_to_query.as_ref(), cx)
                         })?
                         .await
-                        .map_err(|error| exception!(source = error, "fetching document colors"))
-                        .map_err(Arc::new);
+                        .map_err(|error| exception!(source = error, "fetching document colors"));
                     let fetched_colors = match fetched_colors {
                         Ok(fetched_colors) => {
                             if buffer.update(cx, |buffer, _| buffer.version() != buffer_version_queried_for) {
@@ -138,27 +136,25 @@ impl LspStore {
                         }
                     };
 
-                    lsp_store
-                        .update(cx, |lsp_store, cx| {
-                            let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
-                            let lsp_colors = lsp_data.document_colors.get_or_insert_default();
+                    lsp_store.update(cx, |lsp_store, cx| {
+                        let lsp_data = lsp_store.latest_lsp_data(&buffer, cx);
+                        let lsp_colors = lsp_data.document_colors.get_or_insert_default();
 
-                            if RunningFetch::take_finished(&mut lsp_colors.colors_update, fetch_id)
-                                && let Some(fetched_colors) = fetched_colors
-                            {
-                                if lsp_data.buffer_version == buffer_version_queried_for {
-                                    lsp_colors.colors.extend(fetched_colors);
-                                    lsp_colors.fetched_servers.extend(queried_servers);
-                                } else if !lsp_data.buffer_version.changed_since(&buffer_version_queried_for) {
-                                    lsp_data.buffer_version = buffer_version_queried_for;
-                                    lsp_colors.colors = fetched_colors;
-                                    lsp_colors.fetched_servers = queried_servers;
-                                }
+                        if RunningFetch::take_finished(&mut lsp_colors.colors_update, fetch_id)
+                            && let Some(fetched_colors) = fetched_colors
+                        {
+                            if lsp_data.buffer_version == buffer_version_queried_for {
+                                lsp_colors.colors.extend(fetched_colors);
+                                lsp_colors.fetched_servers.extend(queried_servers);
+                            } else if !lsp_data.buffer_version.changed_since(&buffer_version_queried_for) {
+                                lsp_data.buffer_version = buffer_version_queried_for;
+                                lsp_colors.colors = fetched_colors;
+                                lsp_colors.fetched_servers = queried_servers;
                             }
-                            let colors = lsp_colors.colors.values().flatten().cloned().collect::<FxHashSet<_>>();
-                            DocumentColors { colors }
-                        })
-                        .map_err(Arc::new)
+                        }
+                        let colors = lsp_colors.colors.values().flatten().cloned().collect::<FxHashSet<_>>();
+                        DocumentColors { colors }
+                    })
                 }
             })
             .shared();

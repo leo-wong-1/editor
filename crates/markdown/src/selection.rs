@@ -29,6 +29,7 @@ const fn is_inline_span_tag(tag: &MarkdownTag) -> bool {
             | MarkdownTag::Superscript
             | MarkdownTag::Subscript
             | MarkdownTag::Link { .. }
+            | MarkdownTag::Image { .. }
     )
 }
 
@@ -41,6 +42,7 @@ const fn is_inline_span_tag_end(tag: MarkdownTagEnd) -> bool {
             | MarkdownTagEnd::Superscript
             | MarkdownTagEnd::Subscript
             | MarkdownTagEnd::Link
+            | MarkdownTagEnd::Image
     )
 }
 

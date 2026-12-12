@@ -38,7 +38,6 @@ use crate::AnyView;
 use crate::App;
 use crate::AppContext as _;
 use crate::Arena;
-use crate::Asset;
 use crate::AsyncWindowContext;
 use crate::AvailableSpace;
 use crate::Bounds;
@@ -2147,15 +2146,6 @@ impl Window {
         self.requested_autoscroll.take()
     }
 
-    /// Returns None until loaded and redraws the view then; concurrent calls share one `Asset::load`.
-    pub(crate) fn use_asset<A: Asset>(&self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
-        cx.asset_entry::<A>(source).use_by(self.current_view())
-    }
-
-    /// Unlike `use_asset`, doesn't redraw the view once loaded.
-    pub(crate) fn get_asset<A: Asset>(&self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
-        cx.fetch_asset::<A>(source)
-    }
     /// Obtain the current element offset. This method should only be called during the
     /// prepaint phase of element drawing.
     pub(crate) fn element_offset(&self) -> Point<Pixels> {
