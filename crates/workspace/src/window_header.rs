@@ -386,9 +386,7 @@ impl Workspace {
                 if self.zoomed_position.is_some() {
                     return None;
                 }
-                let zoomed_pane = self.zoomed_pane(mode, cx);
-                let maximized_pane = self.maximized_pane.as_ref().and_then(WeakEntity::upgrade);
-                Some(zoomed_pane.or(maximized_pane).unwrap_or_else(|| self.center.first_pane()))
+                Some(self.zoomed_pane(mode, cx).unwrap_or_else(|| self.center.first_pane()))
             }
             WorkspaceMode::GitHistory => {
                 Some(self.zoomed_pane(mode, cx).unwrap_or_else(|| self.git_history_center.first_pane()))

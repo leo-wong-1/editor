@@ -274,7 +274,7 @@ impl Workspace {
         if self.zoomed_center_pane(cx).is_some() {
             return region;
         }
-        region.child(self.center.render(self.zoomed.as_ref(), self.maximized_pane.as_ref(), render_cx, window, cx))
+        region.child(self.center.render(self.zoomed.as_ref(), render_cx, window, cx))
     }
 
     fn zoomed_center_pane(&self, cx: &App) -> Option<Entity<Pane>> {

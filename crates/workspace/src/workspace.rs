@@ -358,9 +358,6 @@ actions!(
         pub(crate) ToggleRightDock,
         /// Toggles zoom on the active pane.
         pub ToggleZoom,
-        /// Toggles maximizing the active editor pane within the center area,
-        /// hiding other split panes but leaving docks/panels unaffected.
-        pub(crate) ToggleEditorZoom,
         /// Zooms in on the active pane.
         pub(crate) ZoomIn,
         /// Zooms out of the active pane.
@@ -766,7 +763,6 @@ pub struct Workspace {
     /// Open/close overlay state of each dock (left, bottom, right).
     dock_motions: [Rc<DockMotion>; 3],
     zoomed_position: Option<DockPosition>,
-    maximized_pane: Option<WeakEntity<Pane>>,
     center: PaneGroup,
     left_dock: Entity<Dock>,
     bottom_dock: Entity<Dock>,
@@ -1008,7 +1004,6 @@ impl Workspace {
             weak_self: weak_handle.clone(),
             zoomed: None,
             zoomed_position: None,
-            maximized_pane: None,
             previous_dock_drag_coordinates: None,
             dock_motions: Default::default(),
             center,
@@ -2175,7 +2170,6 @@ impl Workspace {
         t.add(|workspace: &mut Workspace, act: &DecreaseOpenDocksSize, window, cx| {
             adjust_open_docks_size_by_px(px_with_ui_font_fallback(act.px, cx) * -1., workspace, window, cx);
         });
-        t.add(Workspace::toggle_editor_zoom);
         t.add(|workspace: &mut Workspace, action: &ActivateNextItem, window, cx| {
             if let Some(active_dock) = workspace.active_dock(window, cx)
                 && let Some(active_panel) = active_dock.read(cx).active_panel()
@@ -2310,28 +2304,6 @@ impl Workspace {
 
     pub fn toggle_status_toast<V: ToastView>(&mut self, entity: Entity<V>, cx: &mut App) {
         self.toast_layer.update(cx, |toast_layer, cx| toast_layer.toggle_toast(cx, entity));
-    }
-
-    fn toggle_editor_zoom(&mut self, _: &ToggleEditorZoom, window: &mut Window, cx: &mut Context<Self>) {
-        if self.zoomed.is_some() {
-            self.active_pane.update(cx, |pane, cx| {
-                pane.set_zoomed(false, cx);
-            });
-            self.zoomed = None;
-            self.zoomed_position = None;
-            cx.emit(Event::ZoomChanged);
-        }
-
-        if let Some(maximized) = self.maximized_pane.take()
-            && maximized.upgrade().as_ref() == Some(&self.active_pane)
-        {
-            cx.notify();
-            return;
-        }
-
-        self.maximized_pane = Some(self.active_pane.downgrade());
-        window.focus(&self.active_pane.focus_handle(cx), cx);
-        cx.notify();
     }
 
     /// In stable cyclic order (title bar, left dock, editor, right dock, bottom dock, status bar),

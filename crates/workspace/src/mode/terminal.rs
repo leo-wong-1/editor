@@ -175,7 +175,7 @@ impl Workspace {
         } else {
             let weak_handle = self.weak_handle();
             let render_cx = PaneRenderContext { active_pane: &pane, workspace: &weak_handle };
-            self.terminal_center.render(None, None, &render_cx, window, cx).into_any_element()
+            self.terminal_center.render(None, &render_cx, window, cx).into_any_element()
         };
         let content = div()
             .id("terminal-panes")

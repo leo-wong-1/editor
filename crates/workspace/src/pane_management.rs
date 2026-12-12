@@ -307,13 +307,6 @@ impl Workspace {
             None
         });
 
-        if let Some(maximized) = &self.maximized_pane {
-            let is_center_pane = self.panes.contains(&pane);
-            if is_center_pane && maximized.upgrade().as_ref() != Some(&pane) {
-                self.maximized_pane = None;
-            }
-        }
-
         self.dismiss_zoomed_items_to_reveal(dock_to_preserve, window, cx);
         if pane.read(cx).is_zoomed() {
             self.zoomed = Some(pane.downgrade().into());
@@ -415,7 +408,6 @@ impl Workspace {
             }
             pane::Event::ZoomIn => {
                 if *pane == self.active_pane {
-                    self.maximized_pane = None;
                     pane.update(cx, |pane, cx| pane.set_zoomed(true, cx));
                     if pane.read(cx).has_focus(window, cx) {
                         self.zoomed = Some(pane.downgrade().into());
@@ -524,9 +516,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.center.remove(pane).expect("pane is in the center group") {
-            if self.maximized_pane.as_ref().and_then(gpui::WeakEntity::upgrade).as_ref() == Some(pane) {
-                self.maximized_pane = None;
-            }
             self.force_remove_pane(pane, focus_on, window, cx);
 
             for removed_item in pane.read(cx).items() {

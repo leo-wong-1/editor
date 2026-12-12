@@ -228,7 +228,7 @@ downcasts to the item types it cares about, and (re)subscribes to that item.
   layout alone, and a mode switch swaps the whole view: both are instant (a mode
   switch snaps the incoming group's motion, so changes made while it was hidden
   don't play).
-- Pane layout changes (split, close, move/swap, maximize, zoom) animate the same way
+- Pane layout changes (split, close, move/swap, zoom) animate the same way
   in every pane group (`pane_motion`, state owned by `PaneGroup`: editor
   center, Terminal and Git History modes, the terminal panel; the group's
   `PaneBackdrop` says what shows between its cards): each pane records its

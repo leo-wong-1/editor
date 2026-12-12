@@ -920,7 +920,6 @@ impl Render for TerminalPanel {
                         Some(pane) => this.child(pane.clone()),
                         None => this.child(self.center.render(
                             workspace.zoomed_item(),
-                            None,
                             &workspace::PaneRenderContext {
                                 active_pane: &self.active_pane,
                                 workspace: &workspace.weak_handle(),

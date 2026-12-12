@@ -11,7 +11,6 @@ use gpui::Axis;
 use gpui::Bounds;
 use gpui::Element as _;
 use gpui::Entity;
-use gpui::FluentBuilder as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::Pixels;
@@ -212,7 +211,6 @@ impl PaneGroup {
     pub fn render(
         &self,
         zoomed: Option<&AnyWeakView>,
-        maximized: Option<&WeakEntity<Pane>>,
         render_cx: &PaneRenderContext,
         window: &mut Window,
         cx: &mut App,
@@ -223,7 +221,7 @@ impl PaneGroup {
             .flex()
             .flex_1()
             .size_full()
-            .child(self.root.render(0, zoomed, maximized, render_cx, &self.motion, window, cx).element)
+            .child(self.root.render(0, zoomed, render_cx, &self.motion, window, cx).element)
             .child(pane_motion::render_overlay(Rc::clone(&self.motion), backdrop, false))
     }
 
@@ -329,7 +327,6 @@ impl Member {
         &self,
         basis: usize,
         zoomed: Option<&AnyWeakView>,
-        maximized: Option<&WeakEntity<Pane>>,
         render_cx: &PaneRenderContext,
         motion: &Rc<RefCell<PaneMotion>>,
         window: &mut Window,
@@ -341,27 +338,11 @@ impl Member {
                     return PaneRenderResult { element: div().into_any(), contains_active_pane: false };
                 }
 
-                let is_maximized = if let Some(maximized) = maximized {
-                    if maximized.upgrade().as_ref() != Some(pane) {
-                        return PaneRenderResult { element: div().into_any(), contains_active_pane: false };
-                    }
-                    true
-                } else {
-                    false
-                };
-
                 let is_active = pane == render_cx.active_pane;
 
                 let pane = div()
                     .relative()
                     .size_full()
-                    .when(is_maximized, |this| {
-                        this.bg(theme::theme().colors().background)
-                            .border_1()
-                            .border_color(theme::theme().colors().border)
-                            .shadow_lg()
-                            .overflow_hidden()
-                    })
                     .child(AnyView::from(pane.clone()).cached(StyleRefinement::default().v_flex().size_full()))
                     .child(pane_motion::record_bounds(
                         Rc::clone(motion),
@@ -370,17 +351,11 @@ impl Member {
                     ));
 
                 PaneRenderResult {
-                    element: div()
-                        .relative()
-                        .flex_1()
-                        .size_full()
-                        .when(is_maximized, gpui::Styled::p_2)
-                        .child(pane)
-                        .into_any(),
+                    element: div().relative().flex_1().size_full().child(pane).into_any(),
                     contains_active_pane: is_active,
                 }
             }
-            Member::Axis(axis) => axis.render(basis + 1, zoomed, maximized, render_cx, motion, window, cx),
+            Member::Axis(axis) => axis.render(basis + 1, zoomed, render_cx, motion, window, cx),
         }
     }
 
@@ -595,22 +570,11 @@ impl PaneAxis {
         &self,
         basis: usize,
         zoomed: Option<&AnyWeakView>,
-        maximized: Option<&WeakEntity<Pane>>,
         render_cx: &PaneRenderContext,
         motion: &Rc<RefCell<PaneMotion>>,
         window: &mut Window,
         cx: &mut App,
     ) -> PaneRenderResult {
-        if let Some(maximized) = maximized
-            && let Some(maximized_pane) = maximized.upgrade()
-        {
-            for member in &self.members {
-                if member.contains_pane(&maximized_pane) {
-                    return member.render(basis, zoomed, Some(maximized), render_cx, motion, window, cx);
-                }
-            }
-        }
-
         let mut active_pane_ix = None;
         let mut contains_active_pane = false;
         let mut leaf_panes = vec![None; self.members.len()];
@@ -631,7 +595,7 @@ impl PaneAxis {
                     Member::Axis(_) => {}
                 }
 
-                let result = member.render((basis + ix) * 10, zoomed, None, render_cx, motion, window, cx);
+                let result = member.render((basis + ix) * 10, zoomed, render_cx, motion, window, cx);
                 if result.contains_active_pane {
                     contains_active_pane = true;
                 }
