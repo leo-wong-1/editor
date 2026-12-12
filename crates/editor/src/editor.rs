@@ -1532,10 +1532,6 @@ pub struct RewrapOptions {
 }
 
 impl Editor {
-    pub(crate) const fn context_menu(&self) -> &RefCell<Option<CodeContextMenu>> {
-        &self.context_menu
-    }
-
     pub(crate) fn text_layout_details(&self, window: &Window, cx: &App) -> TextLayoutDetails {
         TextLayoutDetails {
             text_system: Rc::clone(window.text_system()),
@@ -2204,14 +2200,6 @@ impl Editor {
         }
 
         key_context
-    }
-
-    pub(crate) const fn last_right_margin(&self) -> Pixels {
-        self.last_right_margin
-    }
-
-    pub(crate) const fn last_horizontal_scrollbar_visible(&self) -> bool {
-        self.last_horizontal_scrollbar_visible
     }
 
     pub const fn buffer(&self) -> &Entity<MultiBuffer> {

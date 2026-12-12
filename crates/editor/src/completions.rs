@@ -499,7 +499,7 @@ impl Editor {
                         is_incomplete,
                         buffer.clone(),
                         completions.into(),
-                        editor.context_menu().borrow_mut().as_ref().map(CodeContextMenu::primary_scroll_handle),
+                        editor.context_menu.borrow_mut().as_ref().map(CodeContextMenu::primary_scroll_handle),
                         display_options,
                         languages,
                         language,

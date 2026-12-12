@@ -273,7 +273,7 @@ impl SplitBufferHeadersElement {
         // Compute right margin to avoid overlapping the scrollbar
         let content_bounds = self.content_bounds(bounds, cx);
         let available_width =
-            (content_bounds.size.width - self.rhs_editor.read(cx).last_right_margin()).max(Pixels::ZERO);
+            (content_bounds.size.width - self.rhs_editor.read(cx).last_right_margin).max(Pixels::ZERO);
 
         let visible_height_in_lines = content_bounds.size.height / line_height;
         let max_row = snapshot.max_point().row();
@@ -328,8 +328,8 @@ impl SplitBufferHeadersElement {
     fn content_bounds(&self, bounds: Bounds<Pixels>, cx: &App) -> Bounds<Pixels> {
         // Left hand side and right hand side horizontal scrollbars are
         // independent, so we clip the bottom if either is visible.
-        let horizontal_scrollbar_height = if self.lhs_editor.read(cx).last_horizontal_scrollbar_visible()
-            || self.rhs_editor.read(cx).last_horizontal_scrollbar_visible()
+        let horizontal_scrollbar_height = if self.lhs_editor.read(cx).last_horizontal_scrollbar_visible
+            || self.rhs_editor.read(cx).last_horizontal_scrollbar_visible
         {
             self.style.scrollbar_width
         } else {
