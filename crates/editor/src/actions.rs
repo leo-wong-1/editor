@@ -390,10 +390,6 @@ actions!(
         pub(crate) ConvertToUpperCamelCase,
         /// Converts selected text to UPPERCASE.
         pub(crate) ConvertToUpperCase,
-        /// Applies ROT13 cipher to selected text.
-        pub(crate) ConvertToRot13,
-        /// Applies ROT47 cipher to selected text.
-        pub(crate) ConvertToRot47,
         /// Base64-encodes the selected text or word under cursor.
         pub(crate) ConvertToBase64,
         /// Base64-decodes the selected text or word under cursor.
@@ -404,8 +400,6 @@ actions!(
         pub(crate) CopyFileLocation,
         /// Copies the current file name to the clipboard.
         pub(crate) CopyFileName,
-        /// Copies the file name without extension to the clipboard.
-        pub(crate) CopyFileNameWithoutExtension,
         /// Cuts selected text to the clipboard.
         pub Cut,
         /// Deletes the character after the cursor.
@@ -497,10 +491,6 @@ actions!(
         pub(crate) InsertUuidV7,
         /// Joins the current line with the next line.
         pub JoinLines,
-        /// Cuts to kill ring (Emacs-style).
-        pub(crate) KillRingCut,
-        /// Yanks from kill ring (Emacs-style).
-        pub(crate) KillRingYank,
         /// Moves cursor down one line.
         pub LineDown,
         /// Moves cursor up one line.

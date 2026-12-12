@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -48,7 +47,6 @@ use super::SelectionEffects;
 use crate::SemanticsProvider;
 use crate::actions::CopyFileLocation;
 use crate::actions::CopyFileName;
-use crate::actions::CopyFileNameWithoutExtension;
 use crate::actions::OpenSelectionsInMultibuffer;
 use crate::actions::ReloadFile;
 use crate::display_map::DisplayRow;
@@ -360,20 +358,6 @@ impl Editor {
             cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_owned()));
         } else {
             cx.propagate();
-        }
-    }
-
-    pub(crate) fn copy_file_name_without_extension(
-        &mut self,
-        _: &CopyFileNameWithoutExtension,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(file_stem) = self.active_buffer(cx).and_then(|buffer| {
-            let file = buffer.read(cx).file()?;
-            Path::new(file.file_name(cx)).file_stem()?.to_str()
-        }) {
-            cx.write_to_clipboard(ClipboardItem::new_string(file_stem.to_owned()));
         }
     }
 

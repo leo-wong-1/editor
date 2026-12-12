@@ -25,8 +25,6 @@ use crate::actions::ConvertToKebabCase;
 use crate::actions::ConvertToLowerCamelCase;
 use crate::actions::ConvertToLowerCase;
 use crate::actions::ConvertToOppositeCase;
-use crate::actions::ConvertToRot13;
-use crate::actions::ConvertToRot47;
 use crate::actions::ConvertToSentenceCase;
 use crate::actions::ConvertToSnakeCase;
 use crate::actions::ConvertToTitleCase;
@@ -304,18 +302,6 @@ impl Editor {
         });
     }
 
-    pub(crate) fn convert_to_rot13(&mut self, _: &ConvertToRot13, window: &mut Window, cx: &mut Context<Self>) {
-        self.manipulate_text(window, cx, |text| {
-            text.chars()
-                .map(|c| match c {
-                    'A'..='M' | 'a'..='m' => ((c as u8) + 13) as char,
-                    'N'..='Z' | 'n'..='z' => ((c as u8) - 13) as char,
-                    _ => c,
-                })
-                .collect()
-        });
-    }
-
     fn convert_text_case(text: &str, case: Case) -> String {
         text.split('\n')
             .map(|line| {
@@ -327,20 +313,6 @@ impl Editor {
             })
             .collect::<Vec<_>>()
             .join("\n")
-    }
-
-    pub(crate) fn convert_to_rot47(&mut self, _: &ConvertToRot47, window: &mut Window, cx: &mut Context<Self>) {
-        self.manipulate_text(window, cx, |text| {
-            text.chars()
-                .map(|c| {
-                    let code_point = c as u32;
-                    if (33..=126).contains(&code_point) {
-                        return char::from_u32(33 + ((code_point + 14) % 94)).expect("printable ascii");
-                    }
-                    c
-                })
-                .collect()
-        });
     }
 
     pub(crate) fn convert_to_base64(&mut self, _: &ConvertToBase64, window: &mut Window, cx: &mut Context<Self>) {

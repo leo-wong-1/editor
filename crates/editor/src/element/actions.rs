@@ -267,7 +267,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::copy_path);
     t.add(Editor::copy_relative_path);
     t.add(Editor::copy_file_name);
-    t.add(Editor::copy_file_name_without_extension);
     t.add(Editor::copy_file_location);
     t.add(Editor::toggle_git_blame);
     t.add(Editor::toggle_selected_diff_hunks);
@@ -364,8 +363,6 @@ fn add_edit_actions(t: &mut Editable) {
     t.add(Editor::convert_to_opposite_case);
     t.add(Editor::convert_to_sentence_case);
     t.add(Editor::toggle_case);
-    t.add(Editor::convert_to_rot13);
-    t.add(Editor::convert_to_rot47);
     t.add(Editor::convert_to_base64);
     t.add(Editor::convert_from_base64);
     t.add(Editor::delete_to_previous_word_start);
@@ -382,8 +379,6 @@ fn add_edit_actions(t: &mut Editable) {
     t.add(Editor::move_line_down);
     t.add(Editor::transpose);
     t.add(Editor::cut);
-    t.add(Editor::kill_ring_cut);
-    t.add(Editor::kill_ring_yank);
     t.add(Editor::paste);
     t.add(Editor::undo);
     t.add(Editor::redo);
