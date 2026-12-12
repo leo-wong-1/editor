@@ -261,7 +261,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::show_word_completions);
     t.add(Editor::toggle_code_actions);
     t.add(Editor::toggle_soft_wrap);
-    t.add(Editor::toggle_indent_guides);
 
     t.add(hover_popover::hover);
     t.add(Editor::reveal_in_finder);

@@ -84,11 +84,8 @@ impl EditorElement {
         };
 
         // The offset aligns with indent guides, so drop it when they are disabled.
-        let content_offset = if self.editor.read(cx).show_indent_guides.is_none_or(|should_show| should_show) {
-            content_offset
-        } else {
-            gpui::Point::default()
-        };
+        let content_offset =
+            if self.editor.read(cx).show_indent_guides { content_offset } else { gpui::Point::default() };
 
         Some(EditorScrollbars::new(
             scrollbar_layout_information,

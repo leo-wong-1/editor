@@ -257,7 +257,6 @@ pub(crate) use actions::ToggleComments;
 pub(crate) use actions::ToggleDiagnostics;
 pub(crate) use actions::ToggleFold;
 pub(crate) use actions::ToggleFoldAll;
-pub(crate) use actions::ToggleIndentGuides;
 pub(crate) use actions::ToggleMinimap;
 pub(crate) use actions::ToggleSelectedDiffHunks;
 pub(crate) use actions::ToggleSoftWrap;
@@ -1068,7 +1067,7 @@ pub struct Editor {
     show_code_actions: Option<bool>,
     show_runnables: Option<bool>,
     show_wrap_guides: Option<bool>,
-    show_indent_guides: Option<bool>,
+    show_indent_guides: bool,
     highlight_order: usize,
     highlighted_rows: HashMap<TypeId, Vec<RowHighlight>, TypeIdHashBuilder>,
     background_highlights: FxHashMap<HighlightKey, BackgroundHighlight>,
@@ -1893,7 +1892,7 @@ impl Editor {
             cx.observe_pending_input(window, Self::observe_pending_input).detach();
         }
 
-        let show_indent_guides = matches!(mode, EditorMode::SingleLine | EditorMode::Minimap { .. }).then_some(false);
+        let show_indent_guides = !matches!(mode, EditorMode::SingleLine | EditorMode::Minimap { .. });
 
         let mut code_action_providers = Vec::new();
         if let Some(project) = project.clone() {

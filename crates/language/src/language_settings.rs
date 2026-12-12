@@ -17,8 +17,7 @@ use serde::Deserialize;
 
 use crate::LanguageName;
 
-pub const INDENT_GUIDES: IndentGuideSettings =
-    IndentGuideSettings { enabled: true, line_width: 1, active_line_width: 1 };
+pub const INDENT_GUIDES: IndentGuideSettings = IndentGuideSettings { line_width: 1, active_line_width: 1 };
 pub const WHITESPACE_SPACE: &str = "•";
 pub const WHITESPACE_TAB: &str = "→";
 pub const INLAY_HINTS: InlayHintSettings = InlayHintSettings {
@@ -104,7 +103,6 @@ pub struct CompletionSettings {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndentGuideSettings {
-    pub enabled: bool,
     /// Width of the indent guides in pixels, between 1 and 10.
     line_width: u32,
     /// Width of the active indent guide in pixels, between 1 and 10.

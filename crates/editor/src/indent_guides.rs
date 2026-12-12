@@ -7,7 +7,6 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Task;
 use gpui::Window;
-use language::language_settings::INDENT_GUIDES;
 use multi_buffer::IndentGuide;
 use multi_buffer::MultiBufferRow;
 use multi_buffer::ToPoint as _;
@@ -44,19 +43,7 @@ impl Editor {
         snapshot: &DisplaySnapshot,
         cx: &Context<Editor>,
     ) -> Option<Vec<IndentGuide>> {
-        let show_indent_guides = self.should_show_indent_guides().unwrap_or(INDENT_GUIDES.enabled);
-
-        if !show_indent_guides {
-            return None;
-        }
-
-        Some(indent_guides_in_range(
-            self,
-            visible_buffer_range,
-            self.should_show_indent_guides() == Some(true),
-            snapshot,
-            cx,
-        ))
+        self.show_indent_guides.then(|| indent_guides_in_range(self, visible_buffer_range, snapshot, cx))
     }
 
     pub(crate) fn find_active_indent_guide_indices(
@@ -132,7 +119,6 @@ impl Editor {
 fn indent_guides_in_range(
     editor: &Editor,
     visible_buffer_range: Range<MultiBufferRow>,
-    ignore_disabled_for_language: bool,
     snapshot: &DisplaySnapshot,
     cx: &App,
 ) -> Vec<IndentGuide> {
@@ -156,7 +142,7 @@ fn indent_guides_in_range(
 
     snapshot
         .buffer_snapshot()
-        .indent_guides_in_range(start_anchor..end_anchor, ignore_disabled_for_language)
+        .indent_guides_in_range(start_anchor..end_anchor)
         .filter(|indent_guide| {
             if editor.is_buffer_folded(indent_guide.buffer_id, cx) {
                 return false;

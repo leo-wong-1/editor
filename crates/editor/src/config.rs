@@ -1,5 +1,3 @@
-use language::language_settings::INDENT_GUIDES;
-
 use super::App;
 use super::Arc;
 use super::Context;
@@ -14,7 +12,6 @@ use super::Point;
 use super::SmallVec;
 use super::SoftWrap;
 use super::TextStyleRefinement;
-use super::ToggleIndentGuides;
 use super::ToggleSoftWrap;
 use super::Window;
 use super::smallvec;
@@ -79,7 +76,7 @@ impl Editor {
     }
 
     pub fn set_show_indent_guides(&mut self, show_indent_guides: bool, cx: &mut Context<Self>) {
-        self.show_indent_guides = Some(show_indent_guides);
+        self.show_indent_guides = show_indent_guides;
         cx.notify();
     }
 
@@ -172,16 +169,6 @@ impl Editor {
             self.soft_wrap_mode_override = Some(soft_wrap);
         }
         cx.notify();
-    }
-
-    pub(super) fn toggle_indent_guides(&mut self, _: &ToggleIndentGuides, _: &mut Window, cx: &mut Context<Self>) {
-        let currently_enabled = self.should_show_indent_guides().unwrap_or(INDENT_GUIDES.enabled);
-        self.show_indent_guides = Some(!currently_enabled);
-        cx.notify();
-    }
-
-    pub(super) const fn should_show_indent_guides(&self) -> Option<bool> {
-        self.show_indent_guides
     }
 
     pub(super) fn set_number_deleted_lines(&mut self, number: bool, cx: &mut Context<Self>) {

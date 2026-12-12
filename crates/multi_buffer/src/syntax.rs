@@ -212,17 +212,11 @@ impl MultiBufferSnapshot {
     fn line_indents(
         &self,
         start_row: MultiBufferRow,
-        buffer_filter: impl Fn(&BufferSnapshot) -> bool,
     ) -> impl Iterator<Item = (MultiBufferRow, LineIndent, &BufferSnapshot)> {
         let max_point = self.max_point();
         let mut cursor = self.cursor::<Point, Point>();
         cursor.seek(&Point::new(start_row.0, 0));
         iter::from_fn(move || {
-            let mut region = cursor.region()?;
-            while !buffer_filter(region.excerpt.buffer_snapshot(self)) {
-                cursor.next();
-                region = cursor.region()?;
-            }
             let region = cursor.region()?;
             let overshoot = start_row.0.saturating_sub(region.range.start.row);
             let buffer_start_row = (region.buffer_range.start.row + overshoot).min(region.buffer_range.end.row);
@@ -250,17 +244,11 @@ impl MultiBufferSnapshot {
     fn reversed_line_indents(
         &self,
         end_row: MultiBufferRow,
-        buffer_filter: impl Fn(&BufferSnapshot) -> bool,
     ) -> impl Iterator<Item = (MultiBufferRow, LineIndent, &BufferSnapshot)> {
         let max_point = self.max_point();
         let mut cursor = self.cursor::<Point, Point>();
         cursor.seek(&Point::new(end_row.0, 0));
         iter::from_fn(move || {
-            let mut region = cursor.region()?;
-            while !buffer_filter(region.excerpt.buffer_snapshot(self)) {
-                cursor.prev();
-                region = cursor.region()?;
-            }
             let region = cursor.region()?;
 
             let buffer_start_row = region.buffer_range.start.row;
@@ -320,7 +308,7 @@ impl MultiBufferSnapshot {
             let end = MultiBufferRow((max_row.0 + 1).min(target_row.0 + SEARCH_WHITESPACE_ROW_LIMIT));
 
             let mut non_empty_line_above = None;
-            for (row, indent, _) in self.reversed_line_indents(target_row, |_| true) {
+            for (row, indent, _) in self.reversed_line_indents(target_row) {
                 if row < start {
                     break;
                 }
@@ -336,7 +324,7 @@ impl MultiBufferSnapshot {
             }
 
             let mut non_empty_line_below = None;
-            for (row, indent, _) in self.line_indents(target_row, |_| true) {
+            for (row, indent, _) in self.line_indents(target_row) {
                 if row > end {
                     break;
                 }
@@ -372,7 +360,7 @@ impl MultiBufferSnapshot {
         let end = MultiBufferRow((max_row.0 + 1).min(target_row.0 + SEARCH_ROW_LIMIT));
 
         let mut start_indent = None;
-        for (row, indent, _) in self.reversed_line_indents(target_row, |_| true) {
+        for (row, indent, _) in self.reversed_line_indents(target_row) {
             if row < start {
                 break;
             }
@@ -389,7 +377,7 @@ impl MultiBufferSnapshot {
         let (start_row, start_indent_size) = start_indent?;
 
         let mut end_indent = (end, None);
-        for (row, indent, _) in self.line_indents(target_row, |_| true) {
+        for (row, indent, _) in self.line_indents(target_row) {
             if row > end {
                 break;
             }
@@ -414,18 +402,14 @@ impl MultiBufferSnapshot {
         Some((start_row..end_row, indent))
     }
 
-    pub fn indent_guides_in_range<T: ToPoint>(
-        &self,
-        range: Range<T>,
-        ignore_disabled_for_language: bool,
-    ) -> impl Iterator<Item = IndentGuide> {
+    pub fn indent_guides_in_range<T: ToPoint>(&self, range: Range<T>) -> impl Iterator<Item = IndentGuide> {
         const TRAILING_ROW_SEARCH_LIMIT: u32 = 25;
 
         let range = range.start.to_point(self)..range.end.to_point(self);
         let start_row = MultiBufferRow(range.start.row);
         let end_row = MultiBufferRow(range.end.row);
 
-        let mut row_indents = self.line_indents(start_row, |_| INDENT_GUIDES.enabled || ignore_disabled_for_language);
+        let mut row_indents = self.line_indents(start_row);
 
         let mut result = Vec::new();
         let mut indent_stack = SmallVec::<[IndentGuide; 8]>::new();
