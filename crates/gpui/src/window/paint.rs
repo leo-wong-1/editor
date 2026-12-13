@@ -36,6 +36,7 @@ use crate::SUBPIXEL_VARIANTS_Y;
 use crate::ScaledPixels;
 use crate::Shadow;
 use crate::SharedString;
+use crate::Size;
 use crate::SpriteAnimation;
 use crate::StrikethroughStyle;
 use crate::TransformationMatrix;
@@ -427,10 +428,12 @@ impl Window {
     }
 
     /// `quad.corner_radii` may exceed the bounds, which renders badly with dashed borders; use
-    /// `Corners::clamp_radii_for_quad_size` to fit them.
+    /// `Corners::clamp_radii_for_quad_size` to fit them. Radii that fit the bounds also fit the painted quad.
     pub fn paint_quad(&mut self, quad: PaintQuad) {
         let opacity = self.element_opacity();
         let snapped_bounds = self.snap_bounds(quad.bounds);
+        let corner_radii =
+            snap_corner_radii(quad.corner_radii, quad.bounds.size, snapped_bounds.size, self.scale_factor());
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let quad = Quad {
             order: 0,
@@ -438,7 +441,7 @@ impl Window {
             content_mask: self.snapped_content_mask(),
             background: quad.background.opacity(opacity),
             border_color: quad.border_color.opacity(opacity),
-            corner_radii: quad.corner_radii.scale(self.scale_factor()),
+            corner_radii,
             border_widths: snapped_border_widths,
             border_style: quad.border_style,
         };
@@ -761,7 +764,12 @@ impl Window {
         };
 
         let content_mask = self.snapped_content_mask();
-        let corner_radii = corner_radii.clamp_radii_for_quad_size(visible_bounds.size).scale(self.scale_factor());
+        let corner_radii = snap_corner_radii(
+            corner_radii.clamp_radii_for_quad_size(visible_bounds.size),
+            visible_bounds.size,
+            visible_bounds_snapped.size,
+            self.scale_factor(),
+        );
         let opacity = self.element_opacity();
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
@@ -877,11 +885,33 @@ fn cover_bounds(bounds: Bounds<Pixels>, scale_factor: f32) -> Bounds<ScaledPixel
     // Rounding outward would turn an empty region into a 1px strip, and the blurred shadow shader
     // draws a negative-size hole like a positive one, so empty or negative sizes become zero.
     if bounds.is_empty() {
-        return Bounds::new(point(ScaledPixels(left), ScaledPixels(top)), crate::Size::default());
+        return Bounds::new(point(ScaledPixels(left), ScaledPixels(top)), Size::default());
     }
     let right = ceil_to_device_pixel(bounds.right().0, scale_factor).max(left);
     let bottom = ceil_to_device_pixel(bounds.bottom().0, scale_factor).max(top);
     Bounds::from_corners(point(ScaledPixels(left), ScaledPixels(top)), point(ScaledPixels(right), ScaledPixels(bottom)))
+}
+
+/// Scales `corner_radii` to device pixels. Radii that fit `size` are clamped to fit `snapped_size`, since
+/// rounding the edges can make the painted quad smaller. Larger radii are kept: a quad's may exceed its bounds.
+fn snap_corner_radii(
+    corner_radii: Corners<Pixels>,
+    size: Size<Pixels>,
+    snapped_size: Size<ScaledPixels>,
+    scale_factor: f32,
+) -> Corners<ScaledPixels> {
+    let max = size.width.min(size.height) / 2.;
+    let snapped_max = ScaledPixels(snapped_size.width.min(snapped_size.height).0 / 2.);
+    let snap = |radius: Pixels| {
+        let scaled = radius.scale(scale_factor);
+        if radius <= max { scaled.min(snapped_max) } else { scaled }
+    };
+    Corners {
+        top_left: snap(corner_radii.top_left),
+        top_right: snap(corner_radii.top_right),
+        bottom_right: snap(corner_radii.bottom_right),
+        bottom_left: snap(corner_radii.bottom_left),
+    }
 }
 
 #[cfg(test)]
@@ -889,6 +919,21 @@ mod tests {
     use exception::exception;
 
     use super::*;
+
+    #[test]
+    fn snap_corner_radii_fits_radii_to_the_snapped_quad() {
+        // A 7.5px pill thumb snapped to 7 device px: the 3.75 radius would exceed half of it.
+        let snapped = size(ScaledPixels(40.), ScaledPixels(7.));
+        let radii = snap_corner_radii(Corners::all(px(3.75)), size(px(40.), px(7.5)), snapped, 1.);
+        assert_eq!(radii, Corners::all(ScaledPixels(3.5)));
+        // Smaller radii only scale.
+        let snapped_2x = size(ScaledPixels(80.), ScaledPixels(15.));
+        let radii = snap_corner_radii(Corners::all(px(2.)), size(px(40.), px(7.5)), snapped_2x, 2.);
+        assert_eq!(radii, Corners::all(ScaledPixels(4.)));
+        // A radius beyond the bounds was asked for as such, and is kept.
+        let radii = snap_corner_radii(Corners::all(px(10.)), size(px(40.), px(7.5)), snapped, 1.);
+        assert_eq!(radii, Corners::all(ScaledPixels(10.)));
+    }
 
     fn glyph_params(glyph_id: u32) -> RenderGlyphParams {
         RenderGlyphParams {
