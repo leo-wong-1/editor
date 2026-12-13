@@ -591,7 +591,7 @@ impl Window {
     }
 }
 
-fn input_modality(event: &PlatformInput, last: InputModality) -> InputModality {
+const fn input_modality(event: &PlatformInput, last: InputModality) -> InputModality {
     match event {
         PlatformInput::KeyDown(_) => InputModality::Keyboard,
         // A key pressed while a mouse button is down must not make the release find nothing

@@ -15,5 +15,4 @@
 # framework
 - move to pure server/client arch? easy to test, easy for agent, but with latency
 
-- image viewer control should be same as svg preview
-- cleanup crates/editor/src/element/actions.rs:257 and rest vim/emacs editor actions
+- put svg preview ad image viewer (make open source?)
