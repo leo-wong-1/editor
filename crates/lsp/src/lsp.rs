@@ -595,6 +595,20 @@ const SEMANTIC_TOKEN_MODIFIERS: &[SemanticTokenModifier] = &[
     // Language specific things below.
     // Rust
     SemanticTokenModifier::new("constant"),
+    // Go: gopls 0.24 returns only the modifiers the client declares.
+    SemanticTokenModifier::new("format"),
+    SemanticTokenModifier::new("signature"),
+    SemanticTokenModifier::new("shadowing"),
+    SemanticTokenModifier::new("array"),
+    SemanticTokenModifier::new("bool"),
+    SemanticTokenModifier::new("chan"),
+    SemanticTokenModifier::new("interface"),
+    SemanticTokenModifier::new("map"),
+    SemanticTokenModifier::new("number"),
+    SemanticTokenModifier::new("pointer"),
+    SemanticTokenModifier::new("slice"),
+    SemanticTokenModifier::new("string"),
+    SemanticTokenModifier::new("struct"),
 ];
 
 impl LanguageServer {
@@ -1768,6 +1782,16 @@ impl Drop for Subscription {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declared_semantic_token_modifiers_are_unique_and_cover_gopls() {
+        let names: Vec<&str> = SEMANTIC_TOKEN_MODIFIERS.iter().map(SemanticTokenModifier::as_str).collect();
+        for (ix, name) in names.iter().enumerate() {
+            assert!(!names[..ix].contains(name), "{name} is declared twice");
+        }
+        // `go.toml` styles format strings by this modifier.
+        assert!(names.contains(&"format"));
+    }
 
     #[test]
     fn connection_result_into_response() {
