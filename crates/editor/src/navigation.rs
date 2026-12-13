@@ -92,7 +92,6 @@ use super::Point;
 use super::Range;
 use super::RangeExt as _;
 use super::Reverse;
-use super::SaveLocation;
 use super::ScrollOffset;
 use super::SelectDown;
 use super::SelectDownByLines;
@@ -855,14 +854,6 @@ impl Editor {
 
     pub fn set_nav_history(&mut self, nav_history: Option<ItemNavHistory>) {
         self.nav_history = nav_history;
-    }
-
-    pub(crate) fn save_location(&mut self, _: &SaveLocation, _window: &mut Window, cx: &mut Context<Self>) {
-        self.create_nav_history_entry(cx);
-    }
-
-    fn create_nav_history_entry(&mut self, cx: &mut Context<Self>) {
-        self.push_to_nav_history(self.selections.newest_anchor().head(), None, false, true, cx);
     }
 
     pub(crate) fn expand_excerpts(&mut self, action: &ExpandExcerpts, _: &mut Window, cx: &mut Context<Self>) {

@@ -254,8 +254,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::unfold_recursive);
     t.add(Editor::unfold_all);
     t.add(Editor::fold_selected_ranges);
-    t.add(Editor::save_location);
-    t.add(Editor::swap_selection_ends);
     t.add(Editor::show_completions);
     t.add(Editor::show_word_completions);
     t.add(Editor::toggle_code_actions);
@@ -376,7 +374,6 @@ fn add_edit_actions(t: &mut Editable) {
     t.add(Editor::duplicate_selection);
     t.add(Editor::move_line_up);
     t.add(Editor::move_line_down);
-    t.add(Editor::transpose);
     t.add(Editor::cut);
     t.add(Editor::paste);
     t.add(Editor::undo);

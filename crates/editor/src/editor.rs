@@ -200,7 +200,6 @@ pub(crate) use actions::Paste;
 pub(crate) use actions::Redo;
 pub(crate) use actions::RedoSelection;
 pub(crate) use actions::Rename;
-pub(crate) use actions::SaveLocation;
 pub(crate) use actions::ScrollCursorBottom;
 pub(crate) use actions::ScrollCursorCenter;
 pub(crate) use actions::ScrollCursorCenterTopBottom;

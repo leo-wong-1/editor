@@ -77,7 +77,6 @@ use super::SplitSelectionIntoLines;
 use super::ToDisplayPoint as _;
 use super::UndoSelection;
 use super::Window;
-use super::actions;
 use super::cmp;
 use super::hide_hover;
 use super::refresh_linked_ranges;
@@ -133,22 +132,6 @@ impl Editor {
 
     pub(crate) fn has_pending_selection(&self) -> bool {
         self.selections.pending_anchor().is_some() || self.columnar_selection_state.is_some()
-    }
-
-    pub(crate) fn swap_selection_ends(
-        &mut self,
-        _: &actions::SwapSelectionEnds,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.change_selections(SelectionEffects::no_scroll(), window, cx, |s| {
-            s.move_with(&mut |_, sel| {
-                if sel.start != sel.end {
-                    sel.reversed = !sel.reversed;
-                }
-            });
-        });
-        self.request_autoscroll(Autoscroll::newest(), cx);
     }
 
     pub(crate) fn select_to_end(&mut self, _: &SelectToEnd, window: &mut Window, cx: &mut Context<Self>) {

@@ -671,14 +671,10 @@ actions!(
         pub(crate) BlamePreviousRevision,
         /// Toggles all diagnostics in this editor: underlines, inline messages, and navigation.
         pub(crate) ToggleDiagnostics,
-        /// Swaps the start and end of the current selection.
-        pub(crate) SwapSelectionEnds,
         /// Toggles diff display for selected hunks.
         pub ToggleSelectedDiffHunks,
         /// Toggles soft wrap mode.
         pub(crate) ToggleSoftWrap,
-        /// Transposes characters around cursor.
-        pub(crate) Transpose,
         /// Undoes the last edit.
         pub Undo,
         /// Undoes the last selection change.
@@ -700,8 +696,6 @@ actions!(
         pub(crate) WrapSelectionsInTag,
         /// Aligns selections from different rows into the same column
         pub(crate) AlignSelections,
-        /// Saves the current location to navigation history.
-        pub(crate) SaveLocation,
     ]
 );
 
