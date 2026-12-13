@@ -214,6 +214,9 @@ impl BufferGitState {
 
         let has_conflict = conflict_set.read_with(cx, |conflict_set, _| conflict_set.has_conflict);
         if !has_conflict {
+            // A parse started while the file was conflicted must not bring the markers back.
+            self.reparse_conflict_markers_task = None;
+            self.conflict_updated_futures.clear();
             return rx;
         }
 
@@ -231,7 +234,9 @@ impl BufferGitState {
                 if let Some(conflict_set) = &this.conflict_set {
                     conflict_set
                         .update(cx, |conflict_set, cx| {
-                            conflict_set.set_snapshot(snapshot, changed_range, cx);
+                            if conflict_set.has_conflict {
+                                conflict_set.set_snapshot(snapshot, changed_range, cx);
+                            }
                         })
                         .ok();
                 }
