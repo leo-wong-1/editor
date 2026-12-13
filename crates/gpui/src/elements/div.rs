@@ -490,7 +490,7 @@ impl Interactivity {
     }
 
     fn clamp_scroll_position(
-        &self,
+        &mut self,
         bounds: Bounds<Pixels>,
         style: &Style,
         window: &Window,
@@ -533,7 +533,9 @@ impl Interactivity {
                 scroll_handle_state.max_offset = scroll_max;
             }
 
-            *scroll_offset
+            let scroll_offset = *scroll_offset;
+            self.scroll_max = scroll_max;
+            scroll_offset
         } else {
             Point::default()
         }
@@ -1096,6 +1098,7 @@ impl Interactivity {
             let line_height = window.line_height();
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
+            let scroll_max = self.scroll_max;
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
                     let mut scroll_offset = scroll_offset.borrow_mut();
@@ -1126,8 +1129,7 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
-                    scroll_offset.y += delta_y;
-                    scroll_offset.x += delta_x;
+                    *scroll_offset = wheel_scrolled_offset(*scroll_offset, point(delta_x, delta_y), scroll_max);
                     if *scroll_offset != old_scroll_offset {
                         cx.notify(current_view);
                     }
@@ -1900,6 +1902,8 @@ pub struct Interactivity {
     pub(crate) hovered: Option<bool>,
     pub(crate) tooltip_id: Option<TooltipId>,
     pub(crate) content_size: Size<Pixels>,
+    /// How far the content can scroll, as of this frame's prepaint.
+    pub(crate) scroll_max: Point<Pixels>,
     pub(crate) key_context: Option<KeyContext>,
     pub(crate) focusable: bool,
     pub(crate) tracked_focus_handle: Option<FocusHandle>,
@@ -2509,9 +2513,41 @@ impl ScrollHandle {
     }
 }
 
+/// The offset after a wheel scroll by `delta`, clamped so a render before the next prepaint never
+/// reads an out-of-range offset. A stationary axis may hold a programmatic offset for the next layout.
+fn wheel_scrolled_offset(mut offset: Point<Pixels>, delta: Point<Pixels>, scroll_max: Point<Pixels>) -> Point<Pixels> {
+    if !delta.x.is_zero() {
+        offset.x = (offset.x + delta.x).clamp(-scroll_max.x, px(0.));
+    }
+    if !delta.y.is_zero() {
+        offset.y = (offset.y + delta.y).clamp(-scroll_max.y, px(0.));
+    }
+    offset
+}
+
 #[cfg(test)]
 mod tests {
     use super::InteractivityBox;
+    use super::wheel_scrolled_offset;
+    use crate::point;
+    use crate::px;
+
+    #[test]
+    fn wheel_scrolled_offset_stays_in_range() {
+        let max = point(px(100.), px(50.));
+        let scroll = |offset, delta| wheel_scrolled_offset(offset, delta, max);
+        assert_eq!(scroll(point(px(0.), px(0.)), point(px(40.), px(0.))), point(px(0.), px(0.)));
+        assert_eq!(scroll(point(px(0.), px(0.)), point(px(-500.), px(-20.))), point(px(-100.), px(-20.)));
+        assert_eq!(scroll(point(px(-100.), px(-50.)), point(px(-40.), px(-40.))), point(px(-100.), px(-50.)));
+        assert_eq!(scroll(point(px(-30.), px(0.)), point(px(10.), px(0.))), point(px(-20.), px(0.)));
+    }
+
+    #[test]
+    fn wheel_scrolled_offset_keeps_a_stationary_axis() {
+        // A programmatic offset beyond the current max waits for the next layout.
+        let offset = wheel_scrolled_offset(point(px(-300.), px(0.)), point(px(0.), px(-10.)), point(px(100.), px(50.)));
+        assert_eq!(offset, point(px(-300.), px(-10.)));
+    }
 
     #[test]
     fn interactivity_is_heap_allocated_outside_a_draw() {
