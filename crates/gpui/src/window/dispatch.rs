@@ -84,12 +84,7 @@ impl Window {
         // Hover is suppressed during keyboard modality so keyboard navigation doesn't highlight
         // the item under the mouse cursor.
         let old_modality = self.last_input_modality;
-        self.last_input_modality = match &event {
-            PlatformInput::KeyDown(_) => InputModality::Keyboard,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
-            // lint: expect(wildcard_match) only a few variants of `PlatformInput` matter here
-            _ => self.last_input_modality,
-        };
+        self.last_input_modality = input_modality(&event, old_modality);
         if self.last_input_modality != old_modality {
             self.refresh();
         }
@@ -593,5 +588,37 @@ impl Window {
             .filter_map(|node_id| dispatch_tree.node(node_id).context.clone())
             .collect();
         Some(context_stack)
+    }
+}
+
+fn input_modality(event: &PlatformInput, last: InputModality) -> InputModality {
+    match event {
+        PlatformInput::KeyDown(_) => InputModality::Keyboard,
+        // A key pressed while a mouse button is down must not make the release find nothing
+        // hovered, which would drop the click.
+        PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) | PlatformInput::MouseUp(_) => InputModality::Mouse,
+        // lint: expect(wildcard_match) only a few variants of `PlatformInput` matter here
+        _ => last,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::KeyUpEvent;
+
+    #[test]
+    fn mouse_up_returns_to_mouse_modality() {
+        let key_down = PlatformInput::KeyDown(KeyDownEvent {
+            keystroke: Keystroke::default(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        let mouse_up = PlatformInput::MouseUp(MouseUpEvent::default());
+        let key_up = PlatformInput::KeyUp(KeyUpEvent { keystroke: Keystroke::default() });
+        assert_eq!(input_modality(&key_down, InputModality::Mouse), InputModality::Keyboard);
+        assert_eq!(input_modality(&mouse_up, InputModality::Keyboard), InputModality::Mouse);
+        assert_eq!(input_modality(&key_up, InputModality::Keyboard), InputModality::Keyboard);
+        assert_eq!(input_modality(&key_up, InputModality::Mouse), InputModality::Mouse);
     }
 }
