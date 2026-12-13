@@ -100,6 +100,7 @@ pub const FILE_LOCK: SvgIcon = icon!("file_lock");
 pub const FILE_MULTIPLE: SvgIcon = icon!("file_multiple");
 pub const FILE_TREE: SvgIcon = icon!("file_tree");
 pub const FILTER: SvgIcon = icon!("filter");
+pub const FIT_TO_SCREEN: SvgIcon = icon!("fit_to_screen");
 pub const FOLDER_INCLUDE: SvgIcon = icon!("folder_include");
 pub const FOLDER_OPEN: SvgIcon = icon!("folder_open");
 pub const FOLDER_SEARCH: SvgIcon = icon!("folder_search");

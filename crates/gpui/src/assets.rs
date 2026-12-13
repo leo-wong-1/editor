@@ -48,8 +48,8 @@ impl RenderImage {
         Self { id: ImageId(NEXT_ID.fetch_add(1, SeqCst)), scale_factor: 1.0, data: data.into() }
     }
 
-    /// Convert this image into a byte slice.
-    pub(crate) fn as_bytes(&self, frame_index: usize) -> Option<&[u8]> {
+    /// The frame's pixels as BGRA bytes with straight alpha.
+    pub fn as_bytes(&self, frame_index: usize) -> Option<&[u8]> {
         self.data.get(frame_index).map(|frame| frame.buffer().as_raw().as_slice())
     }
 

@@ -84,6 +84,12 @@ impl IconButton {
         self
     }
 
+    /// Rounds the button into a circle or pill.
+    pub(crate) fn rounded_full(mut self) -> Self {
+        self.base = self.base.rounded_full();
+        self
+    }
+
     /// Overrides the height given by the button's size.
     pub fn height(mut self, height: DefiniteLength) -> Self {
         self.base = self.base.height(height);

@@ -27,6 +27,7 @@ mod tab_bar;
 pub mod table_row;
 mod toggle;
 mod tooltip;
+mod zoom_controls;
 
 pub use banner::Banner;
 pub use button::Button;
@@ -121,3 +122,4 @@ pub use toggle::Checkbox;
 pub use tooltip::LinkPreview;
 pub use tooltip::Tooltip;
 pub use tooltip::tooltip_container;
+pub use zoom_controls::ZoomControls;

@@ -173,12 +173,29 @@ changes to GPUI's clipping. Theme: see `theme.md`.
   type, as do the tab bar button and "Open Preview" menu entries. A pane
   handles them only while its active item has a preview. A language change
   updates the tab. A preview is bound to one file.
-- Markdown and SVG previews start on a light box at authored size, scaled to
-  fit. The SVG keeps its own colours on a bordered box with a margin. A
-  floating search-style pill switches light/dark background (swatch and label
-  on a transparent surface; hover fills an inset pill) and zooms 25%–1600%
-  relative to the fit. Global zoom keys zoom the focused preview. Oversized
-  previews scroll under the pill; source edits keep both choices.
+- The SVG preview shows at authored size, scaled down to fit. The SVG keeps
+  its own colours on a bordered box with a margin, whose background is
+  whichever of light/dark the drawing's pixels, blended over it, contrast
+  with more (APCA);
+  there is no switch. Oversized previews scroll under the zoom pill; source
+  edits keep the zoom.
+- The SVG preview and the image viewer share one zoom pill
+  (`ui::ZoomControls`, floating top right; the image viewer has no toolbar
+  item): zoom out, the percentage, zoom in, fit (`icons::FIT_TO_SCREEN`,
+  corner brackets around a box; Maximize stays for pane zoom). The pill is
+  given only the scale; it is hidden while an SVG has no scale (loading or
+  failed to parse).
+- Both viewers handle the global zoom actions (`IncreaseBufferFontSize`,
+  `DecreaseBufferFontSize`, `ResetBufferFontSize`) and `actions::FitToView`
+  (`cmd-shift-0`), so the View menu, the zoom keys and the pill act on the
+  focused viewer and never on the editor font. Neither has zoom actions of
+  its own.
+- The percentage is the real scale; clicking it resets to 100%. Fit shrinks
+  to the pane without enlarging and is the starting state; a fitted SVG
+  follows the pane's size. Buttons and keys step through the same round
+  scales, 10%–1600% (`ZoomControls::next_zoom_in/out`). The image viewer also
+  zooms continuously by pinch and cmd-scroll within that range; an image
+  fitted below 10% stays put on a zoom-out gesture instead of growing to 10%.
 
 ## Toolbars and empty panes
 

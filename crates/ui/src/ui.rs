@@ -87,6 +87,7 @@ pub use components::ToggleButtonGroupStyle;
 pub use components::ToggleButtonSimple;
 pub use components::Tooltip;
 pub use components::WithScrollbar;
+pub use components::ZoomControls;
 pub use components::bind_redistributable_columns;
 pub use components::h_flex;
 pub use components::h_group_sm;

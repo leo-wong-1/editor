@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use actions::DecreaseBufferFontSize;
+use actions::FitToView;
 use actions::IncreaseBufferFontSize;
 use actions::ResetBufferFontSize;
 use file_icons::FileIcons;
@@ -14,6 +15,7 @@ use gpui::EventEmitter;
 use gpui::FluentBuilder as _;
 use gpui::FocusHandle;
 use gpui::Focusable;
+use gpui::Hsla;
 use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
@@ -21,6 +23,7 @@ use gpui::ParsedSvg;
 use gpui::Pixels;
 use gpui::Render;
 use gpui::RenderImage;
+use gpui::Rgba;
 use gpui::SharedString;
 use gpui::Size;
 use gpui::StatefulInteractiveElement as _;
@@ -36,19 +39,9 @@ use multi_buffer::MultiBuffer;
 use project::ProjectPath;
 use theme::Appearance;
 use theme::built_in::theme_for;
-use ui::Button;
-use ui::ButtonCommon as _;
-use ui::Clickable as _;
-use ui::Disableable as _;
+use theme::contrast::apca_contrast;
 use ui::Icon;
-use ui::IconButton;
-use ui::IconButtonShape;
-use ui::Label;
-use ui::LabelCommon as _;
-use ui::LabelSize;
-use ui::Tooltip;
-use ui::h_flex;
-use ui::rems_from_px;
+use ui::ZoomControls;
 use ui::v_flex;
 use workspace::Pane;
 use workspace::Workspace;
@@ -56,8 +49,6 @@ use workspace::item::Item;
 use workspace::item::ItemEvent;
 use workspace::notifications::NotifyResultExt as _;
 
-const MIN_ZOOM: u16 = 25;
-const MAX_ZOOM: u16 = 1600;
 // The image sits on a background box: padding inside a 1px border, margin outside it.
 const BOX_PADDING: f32 = 16.;
 const BOX_MARGIN: f32 = 16.;
@@ -68,17 +59,41 @@ struct PreviewImage {
     svg: Arc<ParsedSvg>,
     version: u32,
     scale: f32,
+    background: Appearance,
 }
 
-fn display_scale(size: Size<Pixels>, viewport: Size<Pixels>, zoom: u16) -> f32 {
-    let width = viewport.width - BOX_INSET;
-    let height = viewport.height - BOX_INSET;
-    let fit = (width / size.width).min(height / size.height).min(1.);
-    fit * f32::from(zoom) / 100.
+/// `None` fits the pane without enlarging; `Some` is the scale itself (1 is authored size).
+fn display_scale(size: Size<Pixels>, viewport: Size<Pixels>, zoom: Option<f32>) -> f32 {
+    zoom.unwrap_or_else(|| {
+        let width = viewport.width - BOX_INSET;
+        let height = viewport.height - BOX_INSET;
+        (width / size.width).min(height / size.height).min(1.)
+    })
+}
+
+/// The background a drawing reads best on: the one its pixels (straight-alpha BGRA), blended over it, contrast
+/// with more.
+fn contrasting_background(bgra: &[u8], light: Hsla, dark: Hsla) -> Appearance {
+    // 4 bits a channel: every pixel is counted, yet contrast is computed once per colour bucket.
+    let mut buckets = vec![0_u32; 1 << 16];
+    for pixel in bgra.as_chunks::<4>().0 {
+        let [b, g, r, a] = pixel.map(usize::from);
+        let alpha = (a * 15 + 127) / 255;
+        buckets[(alpha << 12) | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)] += 1;
+    }
+    let mut light_contrast = 0.;
+    let mut dark_contrast = 0.;
+    for (bucket, count) in buckets.into_iter().enumerate().filter(|(bucket, count)| *count > 0 && bucket >> 12 > 0) {
+        let channel = |shift: usize| (((bucket >> shift) & 0xf) * 16 + 8) as f32 / 255.;
+        let pixel = Hsla::from(Rgba { r: channel(8), g: channel(4), b: channel(0), a: (bucket >> 12) as f32 / 15. });
+        light_contrast += apca_contrast(light.blend(pixel), light).abs() * count as f32;
+        dark_contrast += apca_contrast(dark.blend(pixel), dark).abs() * count as f32;
+    }
+    if dark_contrast > light_contrast { Appearance::Dark } else { Appearance::Light }
 }
 
 // Bound the texture for a zoomed drawing while keeping thin strokes rasterizable.
-fn raster_scale(size: Size<Pixels>, viewport: Size<Pixels>, zoom: u16) -> f32 {
+fn raster_scale(size: Size<Pixels>, viewport: Size<Pixels>, zoom: Option<f32>) -> f32 {
     display_scale(size, viewport, zoom)
         .min(px(2048.) / size.width.max(size.height))
         .max(px(1.) / size.width.min(size.height))
@@ -88,8 +103,7 @@ pub struct SvgPreviewView {
     focus_handle: FocusHandle,
     buffer: Option<Entity<Buffer>>,
     current_svg: Option<Result<PreviewImage, SharedString>>,
-    zoom: u16,
-    background: Appearance,
+    zoom: Option<f32>,
     viewport: Size<Pixels>,
     refresh: Task<()>,
 }
@@ -126,8 +140,7 @@ impl SvgPreviewView {
                 focus_handle: cx.focus_handle(),
                 buffer,
                 current_svg: None,
-                zoom: 100,
-                background: Appearance::Light,
+                zoom: None,
                 viewport: Size::default(),
                 refresh: Task::ready(()),
             }
@@ -154,24 +167,32 @@ impl SvgPreviewView {
             return;
         }
 
-        let svg = cached.map(|image| Arc::clone(&image.svg));
+        // An unchanged drawing keeps its background, so zooming never flips it.
+        let cached = cached.map(|image| (Arc::clone(&image.svg), image.background));
         let content = buffer.text_snapshot();
         let renderer = cx.svg_renderer();
         let background_task = cx.background_spawn(async move {
-            let svg = match svg {
-                Some(svg) => svg,
-                None => Arc::new(renderer.parse_svg(content.text().as_bytes())?),
+            let (svg, background) = if let Some((svg, background)) = cached {
+                (svg, Some(background))
+            } else {
+                let svg = renderer.parse_svg(content.text().as_bytes());
+                (Arc::new(svg.map_err(|error| SharedString::from(error.to_string()))?), None)
             };
             let scale = raster_scale(svg.size(), viewport, zoom);
-            renderer.render_parsed(&svg, scale).map(|raster| PreviewImage { raster, svg, version, scale })
+            let raster = renderer.render_parsed(&svg, scale).map_err(|error| SharedString::from(error.to_string()))?;
+            let background = background.unwrap_or_else(|| {
+                let [light, dark] = [Appearance::Light, Appearance::Dark]
+                    .map(|appearance| theme_for(appearance).colors().editor_background);
+                contrasting_background(raster.as_bytes(0).unwrap_or_default(), light, dark)
+            });
+            Ok::<_, SharedString>(PreviewImage { raster, svg, version, scale, background })
         });
 
         self.refresh = cx.spawn_in(window, async move |this, cx| {
             let result = background_task.await;
 
             this.update_in(cx, |view, window, cx| {
-                let current = result.map_err(|e| e.to_string().into());
-                view.set_current(Some(current), window, cx);
+                view.set_current(Some(result), window, cx);
             })
             .ok();
         });
@@ -201,8 +222,13 @@ impl SvgPreviewView {
         .detach();
     }
 
-    fn set_zoom(&mut self, zoom: u16, window: &Window, cx: &mut Context<Self>) {
-        if zoom != self.zoom && (MIN_ZOOM..=MAX_ZOOM).contains(&zoom) {
+    fn scale(&self) -> Option<f32> {
+        let image = self.current_svg.as_ref()?.as_ref().ok()?;
+        Some(display_scale(image.svg.size(), self.viewport, self.zoom))
+    }
+
+    fn set_zoom(&mut self, zoom: Option<f32>, window: &Window, cx: &mut Context<Self>) {
+        if zoom != self.zoom {
             self.zoom = zoom;
             self.render_image(window, cx);
             cx.notify();
@@ -210,15 +236,23 @@ impl SvgPreviewView {
     }
 
     fn zoom_in(&mut self, _: &IncreaseBufferFontSize, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom * 2, window, cx);
+        if let Some(zoom) = self.scale().and_then(ZoomControls::next_zoom_in) {
+            self.set_zoom(Some(zoom), window, cx);
+        }
     }
 
     fn zoom_out(&mut self, _: &DecreaseBufferFontSize, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom / 2, window, cx);
+        if let Some(zoom) = self.scale().and_then(ZoomControls::next_zoom_out) {
+            self.set_zoom(Some(zoom), window, cx);
+        }
     }
 
     fn reset_zoom(&mut self, _: &ResetBufferFontSize, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_zoom(100, window, cx);
+        self.set_zoom(Some(1.), window, cx);
+    }
+
+    fn fit_to_view(&mut self, _: &FitToView, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_zoom(None, window, cx);
     }
 
     fn set_current(
@@ -298,57 +332,14 @@ impl SvgPreviewView {
 impl Render for SvgPreviewView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::theme().colors();
-        let canvas_colors = theme_for(self.background).colors();
+        let background = match &self.current_svg {
+            Some(Ok(image)) => image.background,
+            Some(Err(_)) | None => Appearance::Light,
+        };
+        let canvas_colors = theme_for(background).colors();
         let viewport = self.viewport;
         let view = cx.weak_entity();
-        let focus_handle = self.focus_handle.clone();
-        let zoom_button = |id, icon, tooltip, action: &dyn gpui::Action, target: u16| {
-            IconButton::new(id, icon)
-                .shape(IconButtonShape::Square)
-                .disabled(!(MIN_ZOOM..=MAX_ZOOM).contains(&target))
-                .tooltip(Tooltip::for_action_title_in(tooltip, action, &focus_handle))
-                .on_click(cx.listener(move |this, _, window, cx| this.set_zoom(target, window, cx)))
-        };
-        let (background_label, next_background) = match self.background {
-            Appearance::Light => ("Light", Appearance::Dark),
-            Appearance::Dark => ("Dark", Appearance::Light),
-        };
-        let controls = h_flex()
-            .absolute()
-            .top_2()
-            .right_2()
-            .h_8()
-            .pl_1p5()
-            .pr(rems_from_px(3_f32))
-            .gap_0p5()
-            .rounded_full()
-            .border_1()
-            .border_color(colors.border_disabled)
-            .bg(colors.editor_background)
-            .shadow_md()
-            .occlude()
-            .child(zoom_button("zoom-out", icons::DASH, "Zoom Out", &DecreaseBufferFontSize, self.zoom / 2))
-            .child(Label::new(format!("{}%", self.zoom)).size(LabelSize::Small))
-            .child(zoom_button("zoom-in", icons::PLUS, "Zoom In", &IncreaseBufferFontSize, self.zoom * 2))
-            .child(div().flex_none().h_4().w_px().mx_1().bg(colors.border))
-            .child(
-                Button::new("svg-background", background_label)
-                    .rounded_full()
-                    .height(rems_from_px(24_f32).into())
-                    .start_slot(
-                        div()
-                            .size_3()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(canvas_colors.editor_background),
-                    )
-                    .tooltip(Tooltip::text("Switch Background"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.background = next_background;
-                        cx.notify();
-                    })),
-            );
+        let controls = self.scale().map(|scale| ZoomControls::new(self.focus_handle.clone(), scale));
 
         v_flex()
             .on_children_prepainted(move |children, window, cx| {
@@ -401,7 +392,7 @@ impl Render for SvgPreviewView {
                     None => canvas.child(div().m_auto().p_4().child("No SVG file selected")),
                 }
             }))
-            .child(controls)
+            .children(controls)
     }
 }
 
@@ -411,6 +402,7 @@ static SVG_PREVIEW_VIEW_ACTIONS: std::sync::LazyLock<gpui::ActionTable<SvgPrevie
         t.add(SvgPreviewView::zoom_in);
         t.add(SvgPreviewView::zoom_out);
         t.add(SvgPreviewView::reset_zoom);
+        t.add(SvgPreviewView::fit_to_view);
         t
     });
 
@@ -446,10 +438,14 @@ impl Item for SvgPreviewView {
 
 #[cfg(test)]
 mod tests {
+    use gpui::Hsla;
     use gpui::px;
+    use gpui::rgb;
     use gpui::size;
+    use theme::Appearance;
 
     use super::BOX_INSET;
+    use super::contrasting_background;
     use super::display_scale;
     use super::raster_scale;
 
@@ -459,20 +455,20 @@ mod tests {
     }
 
     #[test]
-    fn zoom_is_relative_to_the_smaller_of_authored_size_and_pane_fit() {
+    fn fit_shrinks_to_the_pane_but_never_enlarges_and_zoom_is_the_scale_itself() {
         let pane = pane();
         let icon = size(px(16.), px(24.));
-        assert_eq!(display_scale(icon, pane, 100), 1.);
-        assert_eq!(display_scale(icon, pane, 1600), 16.);
-        assert_eq!(display_scale(icon, pane, 25), 0.25);
-        assert_eq!(display_scale(size(px(3200.), px(400.)), pane, 200), 0.5);
-        assert_eq!(display_scale(size(px(40.), px(2400.)), pane, 400), 1.);
+        assert_eq!(display_scale(icon, pane, None), 1.);
+        assert_eq!(display_scale(icon, pane, Some(16.)), 16.);
+        assert_eq!(display_scale(size(px(3200.), px(400.)), pane, None), 0.25);
+        assert_eq!(display_scale(size(px(3200.), px(400.)), pane, Some(1.)), 1.);
+        assert_eq!(display_scale(size(px(40.), px(2400.)), pane, None), 0.25);
     }
 
     #[test]
     fn fitted_drawing_and_its_background_box_fill_the_pane() {
         let drawing = size(px(1600.), px(400.));
-        let width = drawing.width * display_scale(drawing, pane(), 100);
+        let width = drawing.width * display_scale(drawing, pane(), None);
         assert_eq!(width + BOX_INSET, pane().width);
         assert_eq!(BOX_INSET, px(66.));
     }
@@ -480,8 +476,29 @@ mod tests {
     #[test]
     fn raster_detail_follows_icon_zoom_and_limits_large_drawings() {
         let pane = pane();
-        assert_eq!(raster_scale(size(px(16.), px(24.)), pane, 1600), 16.);
-        assert_eq!(raster_scale(size(px(1024.), px(400.)), pane, 1600), 2.);
-        assert_eq!(raster_scale(size(px(1.), px(10.)), pane, 25), 1.);
+        assert_eq!(raster_scale(size(px(16.), px(24.)), pane, Some(16.)), 16.);
+        assert_eq!(raster_scale(size(px(1024.), px(400.)), pane, Some(16.)), 2.);
+        assert_eq!(raster_scale(size(px(1.), px(10.)), pane, Some(0.25)), 1.);
+    }
+
+    #[test]
+    fn background_is_the_one_the_drawing_contrasts_with_more() {
+        let light = Hsla::from(rgb(0x00ff_ffff));
+        let dark = Hsla::from(rgb(0x0020_2020));
+        let background = |bgra: &[u8]| contrasting_background(bgra, light, dark);
+        let transparent = [0, 0, 0, 0];
+        let white = [255, 255, 255, 255];
+        let black = [0, 0, 0, 255];
+        assert_eq!(background(&[]), Appearance::Light);
+        assert_eq!(background(&transparent), Appearance::Light);
+        assert_eq!(background(&[black, transparent].concat()), Appearance::Light);
+        assert_eq!(background(&[white, transparent].concat()), Appearance::Dark);
+        assert_eq!(background(&[white, black, black].concat()), Appearance::Light);
+        // Blue channel first: a saturated dark blue reads better on light.
+        assert_eq!(background(&[160, 0, 0, 255]), Appearance::Light);
+        // A faint black pixel is outweighed by an opaque white one.
+        assert_eq!(background(&[[0, 0, 0, 40], white].concat()), Appearance::Dark);
+        // Translucent grey blends into the dark background but still shows on the light one.
+        assert_eq!(background(&[168, 168, 168, 64]), Appearance::Light);
     }
 }

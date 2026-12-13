@@ -237,14 +237,6 @@ impl Interactivity {
         }));
     }
 
-    fn capture_key_down(&mut self, listener: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static) {
-        self.key_down_listeners.push(Box::new(move |event, phase, window, cx| {
-            if phase == DispatchPhase::Capture {
-                listener(event, window, cx);
-            }
-        }));
-    }
-
     fn on_modifiers_changed(&mut self, listener: impl Fn(&ModifiersChangedEvent, &mut Window, &mut App) + 'static) {
         self.modifiers_changed_listeners.push(Box::new(listener));
     }
@@ -1424,11 +1416,6 @@ pub trait InteractiveElement: Sized {
 
     fn on_key_down(mut self, listener: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static) -> Self {
         self.interactivity().on_key_down(listener);
-        self
-    }
-
-    fn capture_key_down(mut self, listener: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static) -> Self {
-        self.interactivity().capture_key_down(listener);
         self
     }
 

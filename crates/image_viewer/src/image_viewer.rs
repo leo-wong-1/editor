@@ -1,7 +1,6 @@
 use std::mem;
 use std::path::PathBuf;
 
-use actions::menu;
 use exception::Exception;
 use exception::exception;
 use git::status::FileStatus;
@@ -13,10 +12,11 @@ mod image_item;
 use std::path::Path;
 use std::sync::Arc;
 
+use actions::DecreaseBufferFontSize;
+use actions::FitToView;
+use actions::IncreaseBufferFontSize;
+use actions::ResetBufferFontSize;
 use actions::editor::RevealInFileManager;
-use editor::Editor;
-use editor::EditorEvent;
-use editor::actions::SelectAll;
 use editor::items::entry_git_aware_label_color;
 use file_icons::FileIcons;
 use gpui::AnyElement;
@@ -49,14 +49,11 @@ use gpui::RenderImage;
 use gpui::ScrollDelta;
 use gpui::ScrollWheelEvent;
 use gpui::SharedString;
-use gpui::StatefulInteractiveElement as _;
 use gpui::Style;
 use gpui::Styled as _;
-use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::checkerboard;
 use gpui::div;
 use gpui::img;
@@ -68,25 +65,14 @@ use language::File as _;
 use path::PathExt as _;
 use project::Project;
 use project::ProjectPath;
-use ui::ButtonCommon as _;
-use ui::Clickable as _;
 use ui::Icon;
-use ui::IconButton;
-use ui::IconSize;
 use ui::Label;
 use ui::LabelCommon;
-use ui::LabelSize;
-use ui::TextSize;
-use ui::Tooltip;
-use ui::h_flex;
+use ui::ZoomControls;
 use workspace::Pane;
-use workspace::ToolbarItemEvent;
-use workspace::ToolbarItemLocation;
-use workspace::ToolbarItemView;
 use workspace::Workspace;
 use workspace::invalid_item_view::InvalidItemView;
 use workspace::item::Item;
-use workspace::item::ItemHandle;
 use workspace::item::ProjectItem;
 use workspace::item::SerializableItem;
 use workspace::item::TabContentParams;
@@ -95,31 +81,8 @@ pub use crate::image_info::ImageInfo;
 use crate::image_item::ImageItem;
 use crate::image_item::ImageItemEvent;
 
-actions!(
-    image_viewer,
-    [
-        /// Zoom in the image.
-        pub ZoomIn,
-        /// Zoom out the image.
-        pub ZoomOut,
-        /// Reset zoom to 100%.
-        pub ResetZoom,
-        /// Fit the image to view.
-        pub FitToView,
-        /// Zoom to actual size (100%).
-        pub(crate) ZoomToActualSize
-    ]
-);
-
-const MIN_ZOOM: f32 = 0.1;
-const MAX_ZOOM: f32 = 20.0;
-const ZOOM_STEP: f32 = 1.1;
 const SCROLL_LINE_MULTIPLIER: f32 = 20.0;
 const BASE_SQUARE_SIZE: f32 = 32.0;
-const ZOOM_EDITOR_MIN_DIGITS: usize = 3; // Reserve room for common values like 100%.
-const ZOOM_EDITOR_MAX_DIGITS: usize = 4; // MAX_ZOOM is 2000%.
-const ZOOM_EDITOR_APPROX_CHAR_WIDTH: f32 = 8.0; // Approximate width of one small UI digit.
-const ZOOM_EDITOR_HORIZONTAL_PADDING: f32 = 12.0; // Extra room for cursor and editor edge padding.
 
 struct ImageView {
     image_item: Entity<ImageItem>,
@@ -208,15 +171,19 @@ impl ImageView {
         cx.notify();
     }
 
-    fn zoom_in(&mut self, _: &ZoomIn, _window: &mut Window, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom_level * ZOOM_STEP, None, cx);
+    fn zoom_in(&mut self, _: &IncreaseBufferFontSize, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(zoom) = ZoomControls::next_zoom_in(self.zoom_level) {
+            self.set_zoom(zoom, None, cx);
+        }
     }
 
-    fn zoom_out(&mut self, _: &ZoomOut, _window: &mut Window, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom_level / ZOOM_STEP, None, cx);
+    fn zoom_out(&mut self, _: &DecreaseBufferFontSize, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(zoom) = ZoomControls::next_zoom_out(self.zoom_level) {
+            self.set_zoom(zoom, None, cx);
+        }
     }
 
-    fn reset_zoom(&mut self, _: &ResetZoom, _window: &mut Window, cx: &mut Context<Self>) {
+    fn reset_zoom(&mut self, _: &ResetBufferFontSize, _window: &mut Window, cx: &mut Context<Self>) {
         self.zoom_level = 1.0;
         self.pan_offset = Point::default();
         cx.notify();
@@ -239,12 +206,6 @@ impl ImageView {
         scale_x.min(scale_y).min(1.0)
     }
 
-    fn zoom_to_actual_size(&mut self, _: &ZoomToActualSize, _window: &mut Window, cx: &mut Context<Self>) {
-        self.zoom_level = 1.0;
-        self.pan_offset = Point::default();
-        cx.notify();
-    }
-
     fn reveal_in_file_manager(&mut self, _: &RevealInFileManager, _window: &mut Window, cx: &mut Context<Self>) {
         let path = self.image_item.read(cx).abs_path(cx);
         self.project.update(cx, |project, cx| project.reveal_path(&path, cx));
@@ -252,7 +213,7 @@ impl ImageView {
 
     fn set_zoom(&mut self, new_zoom: f32, zoom_center: Option<Point<Pixels>>, cx: &mut Context<Self>) {
         let old_zoom = self.zoom_level;
-        self.zoom_level = new_zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.zoom_level = clamped_zoom(old_zoom, new_zoom);
 
         if let Some((center, bounds)) = zoom_center.zip(self.container_bounds) {
             let relative_center = point(
@@ -260,11 +221,7 @@ impl ImageView {
                 center.y - bounds.origin.y - bounds.size.height / 2.0,
             );
 
-            let mouse_offset_from_image = relative_center - self.pan_offset;
-
-            let zoom_ratio = self.zoom_level / old_zoom;
-
-            self.pan_offset += mouse_offset_from_image * (1.0 - zoom_ratio);
+            self.pan_offset = zoomed_pan(self.pan_offset, relative_center, self.zoom_level / old_zoom);
         }
 
         cx.notify();
@@ -315,6 +272,21 @@ impl ImageView {
         let zoom_factor = 1.0 + event.delta;
         self.set_zoom(self.zoom_level * zoom_factor, Some(event.position), cx);
     }
+}
+
+/// Keeps a zoom within the limits without moving one that is already past them: an image fitted below the
+/// minimum doesn't grow when zoomed out.
+fn clamped_zoom(old_zoom: f32, new_zoom: f32) -> f32 {
+    if new_zoom < old_zoom {
+        new_zoom.max(old_zoom.min(ZoomControls::MIN_ZOOM))
+    } else {
+        new_zoom.min(old_zoom.max(ZoomControls::MAX_ZOOM))
+    }
+}
+
+/// The pan that keeps the point under `center` (relative to the container's centre) in place across a zoom.
+fn zoomed_pan(pan_offset: Point<Pixels>, center: Point<Pixels>, zoom_ratio: f32) -> Point<Pixels> {
+    pan_offset + (center - pan_offset) * (1.0 - zoom_ratio)
 }
 
 struct ImageContentElement {
@@ -587,13 +559,14 @@ static IMAGE_VIEW_ACTIONS: std::sync::LazyLock<gpui::ActionTable<ImageView>> = s
     t.add(ImageView::zoom_out);
     t.add(ImageView::reset_zoom);
     t.add(ImageView::fit_to_view);
-    t.add(ImageView::zoom_to_actual_size);
     t.add(ImageView::reveal_in_file_manager);
     t
 });
 
 impl Render for ImageView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let controls = ZoomControls::new(self.focus_handle.clone(), self.zoom_level);
+
         div()
             .track_focus(&self.focus_handle(cx))
             .key_context("ImageViewer")
@@ -620,6 +593,7 @@ impl Render for ImageView {
                     .on_mouse_move(cx.listener(Self::handle_mouse_move))
                     .child(ImageContentElement::new(cx.entity()))
             })
+            .child(controls)
     }
 }
 
@@ -652,244 +626,6 @@ impl ProjectItem for ImageView {
     }
 }
 
-pub struct ImageViewToolbarControls {
-    image_view: Option<WeakEntity<ImageView>>,
-    subscription: Option<Subscription>,
-    zoom_editor: Option<Entity<Editor>>,
-    zoom_subscription: Option<Subscription>,
-}
-
-impl ImageViewToolbarControls {
-    pub const fn new() -> Self {
-        Self { image_view: None, subscription: None, zoom_editor: None, zoom_subscription: None }
-    }
-
-    fn start_editing_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(image_view) = self.image_view.as_ref().and_then(WeakEntity::upgrade) else {
-            return;
-        };
-        let zoom_level = image_view.read(cx).zoom_level;
-        let zoom_percentage = (zoom_level * 100.0).round() as i32;
-
-        let editor = cx.new(|cx| {
-            let mut editor = Editor::single_line(window, cx);
-            editor.set_text(zoom_percentage.to_string(), window, cx);
-            editor.set_text_style_refinement(gpui::TextStyleRefinement {
-                color: Some(theme::theme().colors().text),
-                text_align: Some(gpui::TextAlign::Center),
-                font_size: Some(TextSize::Small.rems(cx).into()),
-                ..Default::default()
-            });
-            editor.select_all(&SelectAll, window, cx);
-            editor
-        });
-
-        let subscription = cx.subscribe_in(&editor, window, {
-            move |this, editor, event, window, cx| match event {
-                EditorEvent::Blurred => this.commit_edit(cx),
-                EditorEvent::Edited { .. } => {
-                    let text = editor.read(cx).text(cx);
-                    let sanitized =
-                        text.chars().filter(char::is_ascii_digit).take(ZOOM_EDITOR_MAX_DIGITS).collect::<String>();
-                    if sanitized != text {
-                        editor.update(cx, |editor, cx| editor.set_text(sanitized, window, cx));
-                    }
-                    cx.notify();
-                }
-                // lint: expect(wildcard_match) only some variants matter here
-                _ => {}
-            }
-        });
-
-        editor.focus_handle(cx).focus(window, cx);
-
-        self.zoom_editor = Some(editor);
-        self.zoom_subscription = Some(subscription);
-
-        cx.notify();
-    }
-
-    fn commit_edit(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = self.zoom_editor.as_ref() else {
-            self.cancel_edit(cx);
-            return;
-        };
-
-        let input = editor.read(cx).text(cx);
-        let parsed = input.trim().parse::<u32>().ok().filter(|parsed| *parsed > 0);
-
-        let Some(parsed) = parsed else {
-            self.cancel_edit(cx);
-            return;
-        };
-
-        self.zoom_subscription = None;
-        self.zoom_editor = None;
-
-        let new_zoom = (parsed as f32 / 100.0).clamp(MIN_ZOOM, MAX_ZOOM);
-        if let Some(image_view) = self.image_view.as_ref().and_then(WeakEntity::upgrade) {
-            image_view.update(cx, |this, cx| {
-                this.set_zoom(new_zoom, None, cx);
-            });
-        }
-
-        cx.notify();
-    }
-
-    fn cancel_edit(&mut self, cx: &mut Context<Self>) {
-        self.zoom_editor = None;
-        self.zoom_subscription = None;
-        cx.notify();
-    }
-}
-
-impl Default for ImageViewToolbarControls {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-static IMAGE_VIEW_TOOLBAR_CONTROLS_ACTIONS: std::sync::LazyLock<gpui::ActionTable<ImageViewToolbarControls>> =
-    std::sync::LazyLock::new(|| {
-        let mut t = gpui::ActionTable::<ImageViewToolbarControls>::default();
-        t.add(|_, _: &menu::Confirm, window, cx| window.blur(cx));
-        t.add(|this, _: &menu::Cancel, _, cx| this.cancel_edit(cx));
-        t
-    });
-
-impl Render for ImageViewToolbarControls {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(image_view) = self.image_view.as_ref().and_then(WeakEntity::upgrade) else {
-            return div().into_any_element();
-        };
-
-        h_flex()
-            .gap_1()
-            .child(
-                IconButton::new("zoom-out", icons::DASH)
-                    .icon_size(IconSize::Small)
-                    .tooltip(|_window, cx| Tooltip::for_action("Zoom Out", &ZoomOut, cx))
-                    .on_click({
-                        let image_view = image_view.downgrade();
-                        move |_, window, cx| {
-                            if let Some(view) = image_view.upgrade() {
-                                view.update(cx, |this, cx| {
-                                    this.zoom_out(&ZoomOut, window, cx);
-                                });
-                            }
-                        }
-                    }),
-            )
-            .child(if let Some(editor) = self.zoom_editor.as_ref() {
-                // Grow with input, defaulting to 3-digit zoom.
-                let editor_width =
-                    px((editor.read(cx).text(cx).chars().count().clamp(ZOOM_EDITOR_MIN_DIGITS, ZOOM_EDITOR_MAX_DIGITS)
-                        as f32
-                        * ZOOM_EDITOR_APPROX_CHAR_WIDTH)
-                        + ZOOM_EDITOR_HORIZONTAL_PADDING);
-
-                h_flex()
-                    .w(editor_width)
-                    .capture_key_down(|event, _window, cx| {
-                        if event.keystroke.modifiers.control || event.keystroke.modifiers.platform {
-                            return;
-                        }
-
-                        // Only allow digits to be entered
-                        if let Some(text) = event.keystroke.key_char.as_deref()
-                            && !text.chars().all(|ch| ch.is_ascii_digit())
-                        {
-                            cx.stop_propagation();
-                        }
-                    })
-                    .child(editor.clone())
-                    .action_table(&cx.entity(), &IMAGE_VIEW_TOOLBAR_CONTROLS_ACTIONS)
-                    .into_any_element()
-            } else {
-                let zoom_level = image_view.read(cx).zoom_level;
-                let zoom_percentage = format!("{}%", (zoom_level * 100.0).round() as i32);
-                h_flex()
-                    .px_1()
-                    .cursor_pointer()
-                    .child(Label::new(zoom_percentage).size(LabelSize::Small))
-                    .id("zoom-label")
-                    .tooltip(|_window, cx| Tooltip::with_meta("Edit Zoom", None, "Right-click to reset to 100%.", cx))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.start_editing_zoom(window, cx);
-                    }))
-                    .on_mouse_down(MouseButton::Right, {
-                        let image_view = image_view.downgrade();
-                        move |_, window, cx| {
-                            if let Some(view) = image_view.upgrade() {
-                                view.update(cx, |this, cx| {
-                                    this.reset_zoom(&ResetZoom, window, cx);
-                                });
-                            }
-                        }
-                    })
-                    .into_any_element()
-            })
-            .child(
-                IconButton::new("zoom-in", icons::PLUS)
-                    .icon_size(IconSize::Small)
-                    .tooltip(|_, cx| Tooltip::for_action("Zoom In", &ZoomIn, cx))
-                    .on_click({
-                        let image_view = image_view.downgrade();
-                        move |_, window, cx| {
-                            if let Some(view) = image_view.upgrade() {
-                                view.update(cx, |this, cx| {
-                                    this.zoom_in(&ZoomIn, window, cx);
-                                });
-                            }
-                        }
-                    }),
-            )
-            .child(
-                IconButton::new("fit-to-view", icons::MAXIMIZE)
-                    .icon_size(IconSize::Small)
-                    .tooltip(|_window, cx| Tooltip::for_action("Fit to View", &FitToView, cx))
-                    .on_click({
-                        let image_view = image_view.downgrade();
-                        move |_, window, cx| {
-                            if let Some(view) = image_view.upgrade() {
-                                view.update(cx, |this, cx| {
-                                    this.fit_to_view(&FitToView, window, cx);
-                                });
-                            }
-                        }
-                    }),
-            )
-            .into_any_element()
-    }
-}
-
-impl EventEmitter<ToolbarItemEvent> for ImageViewToolbarControls {}
-
-impl ToolbarItemView for ImageViewToolbarControls {
-    fn set_active_pane_item(
-        &mut self,
-        active_pane_item: Option<&dyn ItemHandle>,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> ToolbarItemLocation {
-        self.image_view = None;
-        self.subscription = None;
-        self.zoom_editor = None;
-        self.zoom_subscription = None;
-
-        if let Some(item) = active_pane_item.and_then(<dyn ItemHandle>::downcast::<ImageView>) {
-            self.subscription = Some(cx.observe(&item, |_, _, cx| {
-                cx.notify();
-            }));
-            self.image_view = Some(item.downgrade());
-            cx.notify();
-            return ToolbarItemLocation::PrimaryRight;
-        }
-
-        ToolbarItemLocation::Hidden
-    }
-}
-
 pub fn init(cx: &mut App) {
     workspace::register_project_item::<ImageView>(cx);
     workspace::register_serializable_item::<ImageView>(cx);
@@ -899,4 +635,37 @@ pub fn init(cx: &mut App) {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SerializedImageView {
     abs_path: PathBuf,
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::point;
+    use gpui::px;
+    use ui::ZoomControls;
+
+    use super::clamped_zoom;
+    use super::zoomed_pan;
+
+    #[test]
+    fn zoom_stays_within_the_limits() {
+        assert_eq!(clamped_zoom(1., 0.01), 0.1);
+        assert_eq!(clamped_zoom(1., 100.), 16.);
+        assert_eq!(clamped_zoom(1., 1.5), 1.5);
+    }
+
+    #[test]
+    fn zooming_out_an_image_fitted_below_the_minimum_keeps_its_scale_and_pan() {
+        let zoom = clamped_zoom(0.05, 0.04);
+        assert_eq!(zoom, 0.05);
+        let pan = point(px(12.), px(-7.));
+        assert_eq!(zoomed_pan(pan, point(px(100.), px(40.)), zoom / 0.05), pan);
+        assert_eq!(clamped_zoom(0.05, 0.06), 0.06);
+        assert_eq!(ZoomControls::next_zoom_in(0.05), Some(0.1));
+    }
+
+    #[test]
+    fn zooming_keeps_the_point_under_the_cursor_in_place() {
+        let pan = zoomed_pan(point(px(10.), px(0.)), point(px(110.), px(50.)), 2.);
+        assert_eq!(pan, point(px(-90.), px(-50.)));
+    }
 }

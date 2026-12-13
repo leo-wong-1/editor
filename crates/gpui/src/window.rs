@@ -1206,7 +1206,7 @@ impl Window {
     }
 
     /// Remove focus from all elements within this context's window.
-    pub fn blur(&mut self, cx: &mut App) {
+    pub(crate) fn blur(&mut self, cx: &mut App) {
         self.clear_pending_keystrokes(cx);
 
         if self.focus.is_some() {
