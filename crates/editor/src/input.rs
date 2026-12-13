@@ -2489,26 +2489,23 @@ fn comment_suffix_range(
     comment_suffix_has_leading_space: bool,
 ) -> Range<Point> {
     let end = Point::new(row.0, snapshot.line_len(row));
-    let suffix_start_column = end.column.saturating_sub(comment_suffix.len() as u32);
+    let suffix_len =
+        comment_suffix_len(snapshot.reversed_chars_at(end), comment_suffix, comment_suffix_has_leading_space);
+    Point::new(end.row, end.column - suffix_len)..end
+}
 
-    let mut line_end_bytes =
-        snapshot.bytes_in_range(Point::new(end.row, suffix_start_column.saturating_sub(1))..end).flatten().copied();
-
-    let leading_space_len =
-        if suffix_start_column > 0 && line_end_bytes.next() == Some(b' ') && comment_suffix_has_leading_space {
-            1
-        } else {
-            0
-        };
-
-    // If this line currently begins with the line comment prefix, then record
-    // the range containing the prefix.
-    if line_end_bytes.by_ref().eq(comment_suffix.bytes()) {
-        let start = Point::new(end.row, suffix_start_column - leading_space_len);
-        start..end
-    } else {
-        end..end
+/// Byte length of the comment suffix (with its leading space) ending a line, or 0 if there is none.
+/// `reversed_chars` reads back from the line's end, so no column inside a multi-byte character is built.
+fn comment_suffix_len(
+    mut reversed_chars: impl Iterator<Item = char>,
+    comment_suffix: &str,
+    comment_suffix_has_leading_space: bool,
+) -> u32 {
+    let suffix_len = comment_suffix.len() as u32;
+    if !comment_suffix.chars().rev().all(|suffix_char| reversed_chars.next() == Some(suffix_char)) {
+        return 0;
     }
+    if comment_suffix_has_leading_space && reversed_chars.next() == Some(' ') { suffix_len + 1 } else { suffix_len }
 }
 
 fn emoji_regex() -> &'static Regex {
@@ -2531,7 +2528,31 @@ fn word_consists_of_emojis(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::comment_suffix_len;
     use super::word_consists_of_emojis;
+
+    fn suffix_len(line: &str, has_leading_space: bool) -> u32 {
+        comment_suffix_len(line.chars().rev(), "-->", has_leading_space)
+    }
+
+    #[test]
+    fn comment_suffix_len_after_multibyte_char() {
+        assert_eq!(suffix_len("<!--事件委托-->", true), 3);
+        assert_eq!(suffix_len("<!-- 事件委托 -->", true), 4);
+        assert_eq!(suffix_len("<!-- 事件委托 -->", false), 3);
+        assert_eq!(suffix_len("<!--done 🎉-->", true), 3);
+    }
+
+    #[test]
+    fn comment_suffix_len_without_suffix() {
+        assert_eq!(suffix_len("事件委托", true), 0);
+        assert_eq!(suffix_len("->", true), 0);
+        assert_eq!(suffix_len("-->", true), 3);
+        assert_eq!(suffix_len("", true), 0);
+        // The iterator reads on into the previous line, which is never part of the suffix.
+        assert_eq!(suffix_len("-- \n>", true), 0);
+        assert_eq!(suffix_len("a \n-->", true), 3);
+    }
 
     #[test]
     fn word_consists_of_emojis_rejects_other_chars() {
