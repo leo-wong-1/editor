@@ -2889,7 +2889,7 @@ impl Pane {
                         .project()
                         .read(cx)
                         .entry_for_path(&project_path, cx)
-                        .is_some_and(|entry| entry.is_dir());
+                        .is_some_and(worktree::Entry::is_dir);
                     if is_directory {
                         return;
                     }
