@@ -106,6 +106,9 @@ parsing, path sort orders); `util` has none.
   URI image source, and markdown shows an image as a link.
 - Image formats are PNG, JPEG, GIF, WebP and SVG only, for the image viewer
   and the clipboard; `image` is built with just those decoders.
+- A raster image is refused from its header, before decoding, when it would
+  need more than 512 MiB, or 128 MiB per frame for a GIF or animated WebP
+  (every frame is kept in memory). A frame over the limit fails the image.
 - No proxy support: there is no `proxy` setting, environment proxy variables are
   ignored, and JSON language server proxy settings are not forwarded.
 - Ship one macOS keymap constructed in Rust; alternate keymaps are removed.
@@ -308,6 +311,9 @@ from the installed app only resolve the panic location itself.
   allocated while any tile in it is live, so large tiles are kept out of them.
 - An animated image keeps every painted frame in the atlas until it is
   dropped, whatever its size.
+- Tiles are packed with no padding, so sprite shaders clamp sampling to the
+  tile's first and last texel centers: an enlarged or rotated sprite never
+  blends in its atlas neighbour.
 - `App::drop_image` without a window also reaches the windows being updated
   at the time: the drop is applied when each returns from its update.
 - The keyboard layout is read once per run: key translation uses the layout in

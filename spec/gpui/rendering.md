@@ -113,6 +113,9 @@ happens in device-pixel space (`× scale_factor`), midpoints toward zero (a
   length rounding (neighbours derive a shared edge from different sources).
 - Trade-off: lengths resolved by layout (percentages) can leave a 1dp offset in
   descendants' content origin.
+- A corner radius that fits a quad's or image's logical bounds is clamped to
+  half the snapped shorter side, so a pill keeps its shape when its edges
+  round inward. A quad radius beyond its bounds is kept as asked.
 
 ## Font metrics
 

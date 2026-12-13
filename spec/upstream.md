@@ -112,10 +112,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed Zed commit: `1ca4abb38f` (2026-12-09). The next pass
-  starts at `git log --reverse 1ca4abb38f..upstream/main`.
-- Last reviewed gpui commit: `4ad1a2253d` (2026-12-10). The next pass
-  starts at `git log --reverse 4ad1a2253d..gpui/main`.
+- Last reviewed Zed commit: `42fb30949a` (2026-12-13). The next pass
+  starts at `git log --reverse 42fb30949a..upstream/main`.
+- Last reviewed gpui commit: `084c9de8a8` (2026-12-13). The next pass
+  starts at `git log --reverse 084c9de8a8..gpui/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -202,16 +202,47 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 - From the `1ca4abb38f` pass: #68016 is ported (`Rope::push` returns early
   on empty text instead of copying the right spine of a shared tree). Open
   candidate: the local half of #68008 (image files must be
-  regular files under a size cap; in the fork that is `load_image` in
-  `image_cache.rs`, and there are no remote images). Not applicable: #68028
+  regular files under a size cap; in the fork that is `ImageItem::open` and
+  `reload` in `image_viewer`, which read the file whole through
+  `Fs::load_bytes`; there are no remote images). Not applicable: #68028
   (Tailwind settings panic; the fork has no Tailwind adapter) and #68076
   (`chacha20` is not in the fork's lockfile).
 - From the gpui `4ad1a2253d` pass (the first): nothing to take. Everything
   after the import is packaging, renames, docs, CI or Windows. Not taken:
   gpui#286 (macros expand to `::gpui::` paths, for applications that use
   gpui as a library; the fork owns every caller) and gpui#297 (`smol`
-  removal; the fork has no `smol`). Watch its unmerged branches:
-  `gpui-scene-replay-fast-path`, `gpui-text-merge-runs-at-spaces`,
-  `gpui-text-paint-line-hoist` and `limit-decoded-image-size`.
+  removal; the fork has no `smol`).
+- From the `42fb30949a` pass: #68085, #68179, #66511, #68170 and #68178 are
+  ported. From #68123 only the commit search part (`--grep=<query>` as one
+  argument); the rest of it, #68119 and #68130 guard collab guests and
+  `zed://git/commit/` links, which the fork doesn't have.
+- From the gpui `084c9de8a8` pass: gpui#356, gpui#384, gpui#370, gpui#473,
+  gpui#436 and gpui#291 are ported. gpui#403 is ported without tail-following
+  (the fork's list has no follow state) and with one change: a reveal past
+  unmeasured rows below the scroll top lands the row at the bottom of the
+  viewport, not the top, so a picker revealing its selection right after a
+  reset keeps the rows above it.
+  - Not taken: gpui#482 (remove `BackgroundExecutor::scoped`). It is unsound
+    only if the scoped future is polled and then forgotten, which no caller
+    does, and owned inputs would add code: the fuzzy matchers borrow their
+    candidates and cancel flag from 11 call sites, and the worktree scanner's
+    workers borrow the scanner. gpui#304 (emoji test without `regex`: the
+    fork uses `regex` elsewhere). gpui#310 (`Scene::replay`): the fork's
+    layers insert their bounds up front. gpui#475 (executor API on
+    `gpui_scheduler`). gpui#387 and gpui#467 (exhaustive matches, `pub`
+    visibility).
+  - Not applicable: gpui#333 (the fork's retained nodes hold their bounds),
+    gpui#323 (no file drop input), gpui#313, gpui#380 and gpui#468 (no
+    `add_fonts` or fallback lists), gpui#364 (nothing opens a maximized
+    window), gpui#435 (wavy underlines are 1–2 px at 1x and 2x), gpui#478
+    (no caller passes an offset with `ScrollStrategy::Bottom`).
+  - Open candidates: `rem_size` in `ViewElementCacheKey` (gpui#345; masked
+    while every rem-size change refreshes all windows). From gpui#309, hoisting
+    the content mask and glyph dilation out of the per-glyph loop and skipping
+    fully clipped lines; measure first. From gpui#305, top-left layer contents
+    placement during resize. From gpui#386, per-glyph colour detection for
+    fonts that mix colour and monochrome glyphs.
+  - Watch its unmerged branch `gpui-text-merge-runs-at-spaces` (fewer shaping
+    passes for decorated runs; large, and needs a font-table parser).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
