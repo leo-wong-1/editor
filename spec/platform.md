@@ -41,6 +41,10 @@ parsing, path sort orders); `util` has none.
   multi-stroke keybinding.
 - Opened folders are not reported to macOS as recent documents (no recents in
   the Dock icon's menu); Open Recent is the in-app project list only.
+  As a modal it has no footer bar or Actions menu, like the other pickers:
+  remove, add to this project and open in a new window are on the hovered row
+  and on keys. The title bar's project popover keeps its footer (Open Folders
+  and the window border colours).
 - No `ed` CLI binary (`edctl` is only for automation, see `automation.md`). Files and folders open through macOS (Finder, `open -a
   ed`, Apple Events) or as arguments to the app binary itself. There is no
   `--wait`, environment/cwd forwarding, open-mode flags (`-a`/`-n`/`-e`), or

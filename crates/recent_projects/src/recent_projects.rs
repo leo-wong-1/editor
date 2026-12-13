@@ -11,7 +11,6 @@ use fs::Fs;
 use fuzzy::StringMatch;
 use fuzzy::StringMatchCandidate;
 use fuzzy::match_strings;
-use gpui::Action as _;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
@@ -47,13 +46,10 @@ use picker::highlighted_match_with_paths::HighlightedMatch;
 use picker::highlighted_match_with_paths::HighlightedMatchWithPaths;
 use project::git_store::Repository;
 use project::git_store::RepositoryId;
-use ui::Button;
 use ui::ButtonCommon as _;
 use ui::ButtonLike;
-use ui::ButtonStyle;
 use ui::Clickable as _;
 use ui::Color;
-use ui::ContextMenu;
 use ui::Divider;
 use ui::HighlightedLabel;
 use ui::Icon;
@@ -67,10 +63,6 @@ use ui::LabelSize;
 use ui::ListItem;
 use ui::ListItemSpacing;
 use ui::ListSubHeader;
-use ui::PopoverMenu;
-use ui::PopoverMenuHandle;
-use ui::SelectableButton as _;
-use ui::TintColor;
 use ui::Toggleable as _;
 use ui::Tooltip;
 use ui::h_flex;
@@ -91,7 +83,6 @@ use workspace::with_active_or_new_workspace;
 actions!(
     recent_projects,
     [
-        pub(crate) ToggleActionsMenu,
         pub RemoveSelected,
         pub AddToWorkspace,
     ]
@@ -244,13 +235,7 @@ pub struct RecentProjects {
     picker: Entity<Picker<RecentProjectsDelegate>>,
 }
 
-impl ModalView for RecentProjects {
-    fn on_before_dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) -> workspace::DismissDecision {
-        let submenu_focused =
-            self.picker.update(cx, |picker, cx| picker.delegate.actions_menu_handle.is_focused(window, cx));
-        workspace::DismissDecision::Dismiss(!submenu_focused)
-    }
-}
+impl ModalView for RecentProjects {}
 
 impl RecentProjects {
     fn new(
@@ -274,14 +259,7 @@ impl RecentProjects {
 
         if style == ProjectPickerStyle::Popover {
             let picker_focus = picker.focus_handle(cx);
-            cx.on_focus_out(&picker_focus, window, |this, _, window, cx| {
-                let submenu_focused =
-                    this.picker.update(cx, |picker, cx| picker.delegate.actions_menu_handle.is_focused(window, cx));
-                if !submenu_focused {
-                    cx.emit(DismissEvent);
-                }
-            })
-            .detach();
+            cx.on_focus_out(&picker_focus, window, |_, _, _, cx| cx.emit(DismissEvent)).detach();
         }
         // Checking which recent folders still exist touches the disk, so swap in the
         // workspaces once that finishes rather than blocking the UI.
@@ -352,17 +330,6 @@ impl RecentProjects {
         })
     }
 
-    fn handle_toggle_open_menu(&mut self, _: &ToggleActionsMenu, window: &mut Window, cx: &mut Context<Self>) {
-        self.picker.update(cx, |picker, cx| {
-            let menu_handle = &picker.delegate.actions_menu_handle;
-            if menu_handle.is_deployed() {
-                menu_handle.hide(cx);
-            } else {
-                menu_handle.show(window, cx);
-            }
-        });
-    }
-
     fn handle_remove_selected(&mut self, _: &RemoveSelected, window: &mut Window, cx: &mut Context<Self>) {
         self.picker.update(cx, |picker, cx| {
             let ix = picker.delegate.selected_index;
@@ -412,7 +379,6 @@ impl Focusable for RecentProjects {
 static RECENT_PROJECTS_ACTIONS: std::sync::LazyLock<gpui::ActionTable<RecentProjects>> =
     std::sync::LazyLock::new(|| {
         let mut t = gpui::ActionTable::<RecentProjects>::default();
-        t.add(RecentProjects::handle_toggle_open_menu);
         t.add(RecentProjects::handle_remove_selected);
         t.add(RecentProjects::handle_add_to_workspace);
         t
@@ -438,7 +404,6 @@ struct RecentProjectsDelegate {
     snap_selection_to_first_non_header_match: bool,
     focus_handle: FocusHandle,
     style: ProjectPickerStyle,
-    actions_menu_handle: PopoverMenuHandle<ContextMenu>,
 }
 
 impl RecentProjectsDelegate {
@@ -461,7 +426,6 @@ impl RecentProjectsDelegate {
             snap_selection_to_first_non_header_match: true,
             focus_handle,
             style,
-            actions_menu_handle: PopoverMenuHandle::default(),
         }
     }
 
@@ -1104,159 +1068,38 @@ impl PickerDelegate for RecentProjectsDelegate {
         }
     }
 
+    /// Only the title bar popover has a footer; the modal keeps its actions on the rows.
     fn render_footer(&self, _: &mut Window, cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {
-        let focus_handle = self.focus_handle.clone();
-        let popover_style = matches!(self.style, ProjectPickerStyle::Popover);
-
-        let is_already_open_entry =
-            matches!(self.filtered_entries.get(self.selected_index), Some(ProjectPickerEntry::OpenFolder { .. }));
-
-        if popover_style {
-            return Some(
-                v_flex()
-                    .flex_1()
-                    .p_1p5()
-                    .gap_1()
-                    .border_t_1()
-                    .border_color(theme::theme().colors().border_variant)
-                    .child({
-                        ButtonLike::new("open_local_folder")
-                            .child(h_flex().w_full().gap_1().justify_between().child(Label::new("Open Folders")).child(
-                                KeyBinding::for_action_in(
-                                    &workspace::Open { create_new_window: Some(self.create_new_window) },
-                                    &focus_handle,
-                                    cx,
-                                ),
-                            ))
-                            .on_click({
-                                let workspace = self.workspace.clone();
-                                let create_new_window = self.create_new_window;
-                                move |_, window, cx| {
-                                    open_local_project(workspace.clone(), create_new_window, window, cx);
-                                }
-                            })
-                    })
-                    .child(Divider::horizontal())
-                    .child(self.render_border_colors(cx))
-                    .into_any(),
-            );
+        if self.style != ProjectPickerStyle::Popover {
+            return None;
         }
-
-        let selected_entry = self.filtered_entries.get(self.selected_index);
-
-        let selected_is_nested_repository = match selected_entry {
-            Some(ProjectPickerEntry::OpenFolder { index, .. }) => {
-                self.open_folders.get(*index).is_some_and(|folder| folder.nested_repository.is_some())
-            }
-            _ => false,
-        };
-        let secondary_footer_actions: Option<AnyElement> = match selected_entry {
-            Some(ProjectPickerEntry::OpenFolder { .. }) if selected_is_nested_repository => None,
-            Some(ProjectPickerEntry::OpenFolder { .. }) => Some(
-                Button::new("remove_selected", "Remove Folder")
-                    .key_binding(KeyBinding::for_action_in(&RemoveSelected, &focus_handle, cx))
-                    .on_click(|_, window, cx| window.dispatch_action(RemoveSelected.boxed_clone(), cx))
-                    .into_any_element(),
-            ),
-            Some(ProjectPickerEntry::RecentProject(_)) => Some(
-                Button::new("delete_recent", "Remove")
-                    .key_binding(KeyBinding::for_action_in(&RemoveSelected, &focus_handle, cx))
-                    .on_click(|_, window, cx| window.dispatch_action(RemoveSelected.boxed_clone(), cx))
-                    .into_any_element(),
-            ),
-            _ => None,
-        };
-
+        let focus_handle = self.focus_handle.clone();
         Some(
-            h_flex()
+            v_flex()
                 .flex_1()
                 .p_1p5()
                 .gap_1()
-                .justify_end()
                 .border_t_1()
                 .border_color(theme::theme().colors().border_variant)
-                .when_some(secondary_footer_actions, gpui::ParentElement::child)
-                .map(|this| {
-                    if is_already_open_entry {
-                        this.child(
-                            Button::new("activate", "Activate")
-                                .key_binding(KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx))
-                                .on_click(|_, window, cx| window.dispatch_action(menu::Confirm.boxed_clone(), cx)),
-                        )
-                    } else if self.create_new_window {
-                        this.child(
-                            Button::new("open_here", "This Window")
-                                .key_binding(KeyBinding::for_action_in(&menu::SecondaryConfirm, &focus_handle, cx))
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(menu::SecondaryConfirm.boxed_clone(), cx);
-                                }),
-                        )
-                        .child(
-                            Button::new("open_new_window", "Open")
-                                .key_binding(KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx))
-                                .on_click(|_, window, cx| window.dispatch_action(menu::Confirm.boxed_clone(), cx)),
-                        )
-                    } else {
-                        this.child(
-                            Button::new("open_new_window", "New Window")
-                                .key_binding(KeyBinding::for_action_in(&menu::SecondaryConfirm, &focus_handle, cx))
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(menu::SecondaryConfirm.boxed_clone(), cx);
-                                }),
-                        )
-                        .child(
-                            Button::new("open_here", "Open")
-                                .key_binding(KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx))
-                                .on_click(|_, window, cx| window.dispatch_action(menu::Confirm.boxed_clone(), cx)),
-                        )
-                    }
-                })
-                .child(Divider::vertical())
-                .child(
-                    PopoverMenu::new("actions-menu-popover")
-                        .with_handle(self.actions_menu_handle.clone())
-                        .anchor(gpui::Anchor::BottomRight)
-                        .offset(gpui::Point { x: px(0.0), y: px(-2.0) })
-                        .trigger(
-                            Button::new("actions-trigger", "Actions")
-                                .selected_style(ButtonStyle::Tinted(TintColor::Accent))
-                                .key_binding(KeyBinding::for_action_in(&ToggleActionsMenu, &focus_handle, cx)),
-                        )
-                        .menu({
-                            let focus_handle = focus_handle.clone();
-                            let workspace_handle = self.workspace.clone();
+                .child({
+                    ButtonLike::new("open_local_folder")
+                        .child(h_flex().w_full().gap_1().justify_between().child(Label::new("Open Folders")).child(
+                            KeyBinding::for_action_in(
+                                &workspace::Open { create_new_window: Some(self.create_new_window) },
+                                &focus_handle,
+                                cx,
+                            ),
+                        ))
+                        .on_click({
+                            let workspace = self.workspace.clone();
                             let create_new_window = self.create_new_window;
-                            let open_action = workspace::Open { create_new_window: Some(create_new_window) };
-                            let show_add_to_workspace =
-                                matches!(selected_entry, Some(ProjectPickerEntry::RecentProject(_)));
-
-                            move |window, cx| {
-                                Some(ContextMenu::build(window, cx, {
-                                    let focus_handle = focus_handle.clone();
-                                    let workspace_handle = workspace_handle.clone();
-                                    let open_action = open_action.clone();
-                                    move |menu, _, _| {
-                                        menu.context(focus_handle)
-                                            .when(show_add_to_workspace, |menu| {
-                                                menu.action("Add Folder to this Project", AddToWorkspace.boxed_clone())
-                                                    .separator()
-                                            })
-                                            .entry("Open Folders", Some(open_action.boxed_clone()), {
-                                                let workspace_handle = workspace_handle.clone();
-                                                move |window, cx| {
-                                                    open_local_project(
-                                                        workspace_handle.clone(),
-                                                        create_new_window,
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }
-                                            })
-                                    }
-                                }))
+                            move |_, window, cx| {
+                                open_local_project(workspace.clone(), create_new_window, window, cx);
                             }
-                        }),
-                )
+                        })
+                })
+                .child(Divider::horizontal())
+                .child(self.render_border_colors(cx))
                 .into_any(),
         )
     }
