@@ -1281,14 +1281,45 @@ pub struct Image {
     pub id: u64,
 }
 
-fn decode_static_image(bytes: &[u8], format: image::ImageFormat) -> Result<SmallVec<[Frame; 1]>, Exception> {
+/// Limit for a still image's decoder output and for its RGBA copy.
+const MAX_DECODED_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Limit for one frame of a GIF or animated WebP. Lower because every frame is kept in memory.
+const MAX_DECODED_ANIMATION_FRAME_BYTES: u64 = 128 * 1024 * 1024;
+
+fn rgba_bytes(width: u32, height: u32) -> u64 {
+    (u64::from(width) * u64::from(height)).saturating_mul(4)
+}
+
+/// Checks the header before anything is allocated; `image` enforces limits only in `ImageReader::decode`.
+fn check_decoded_size(decoder: &impl image::ImageDecoder, max_decoded_bytes: u64) -> Result<(), Exception> {
+    let (width, height) = decoder.dimensions();
+    let required_bytes = decoder.total_bytes().max(rgba_bytes(width, height));
+    if required_bytes > max_decoded_bytes {
+        return Err(exception!(
+            "image of {width}x{height} pixels needs {required_bytes} bytes to decode, which exceeds the limit of \
+             {max_decoded_bytes} bytes"
+        ));
+    }
+    Ok(())
+}
+
+fn decode_static_image(
+    bytes: &[u8],
+    format: image::ImageFormat,
+    max_decoded_bytes: u64,
+) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let decoder = image::ImageReader::with_format(Cursor::new(bytes), format)
         .into_decoder()
         .map_err(|error| exception!(source = error, "could not create {format:?} decoder"))?;
-    decode_static_image_from_decoder(decoder)
+    decode_static_image_from_decoder(decoder, max_decoded_bytes)
 }
 
-fn decode_static_image_from_decoder(mut decoder: impl image::ImageDecoder) -> Result<SmallVec<[Frame; 1]>, Exception> {
+fn decode_static_image_from_decoder(
+    mut decoder: impl image::ImageDecoder,
+    max_decoded_bytes: u64,
+) -> Result<SmallVec<[Frame; 1]>, Exception> {
+    check_decoded_size(&decoder, max_decoded_bytes)?;
     let orientation =
         decoder.orientation().map_err(|error| exception!(source = error, "could not read image orientation"))?;
     let mut image =
@@ -1304,9 +1335,11 @@ fn decode_static_image_from_decoder(mut decoder: impl image::ImageDecoder) -> Re
 }
 
 fn decode_animated_frames<'a>(
-    decoder: impl image::AnimationDecoder<'a>,
+    decoder: impl image::AnimationDecoder<'a> + image::ImageDecoder,
     format_name: &str,
+    max_frame_bytes: u64,
 ) -> Result<SmallVec<[Frame; 1]>, Exception> {
+    check_decoded_size(&decoder, max_frame_bytes)?;
     let mut frames = SmallVec::new();
 
     for frame in decoder.into_frames() {
@@ -1317,6 +1350,10 @@ fn decode_animated_frames<'a>(
                     pixel.swap(0, 2);
                 }
                 frames.push(frame);
+            }
+            // Fail the whole image instead of showing an animation with frames missing.
+            Err(image::ImageError::Limits(error)) => {
+                return Err(exception!(source = error, "{format_name} frame exceeds the limit"));
             }
             Err(err) => {
                 log::debug!("Skipping {format_name} frame due to decode error: {err:#}");
@@ -1331,21 +1368,33 @@ fn decode_animated_frames<'a>(
     Ok(frames)
 }
 
-fn decode_gif_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
-    let decoder = GifDecoder::new(Cursor::new(bytes))
+fn decode_gif_image(bytes: &[u8], max_frame_bytes: u64) -> Result<SmallVec<[Frame; 1]>, Exception> {
+    use image::ImageDecoder as _;
+
+    let mut decoder = GifDecoder::new(Cursor::new(bytes))
         .map_err(|error| exception!(source = error, "could not create GIF decoder"))?;
-    decode_animated_frames(decoder, "GIF")
+    // A GIF frame can be larger than the canvas, and the decoder has no limits by default.
+    // It holds the frame and up to two canvases at once.
+    let (width, height) = decoder.dimensions();
+    let mut limits = image::Limits::no_limits();
+    limits.max_alloc = Some(rgba_bytes(width, height).saturating_mul(2).saturating_add(max_frame_bytes));
+    decoder.set_limits(limits).map_err(|error| exception!(source = error, "GIF exceeds the limit"))?;
+    decode_animated_frames(decoder, "GIF", max_frame_bytes)
 }
 
-fn decode_webp_image(bytes: &[u8]) -> Result<SmallVec<[Frame; 1]>, Exception> {
+fn decode_webp_image(
+    bytes: &[u8],
+    max_decoded_bytes: u64,
+    max_frame_bytes: u64,
+) -> Result<SmallVec<[Frame; 1]>, Exception> {
     let mut decoder = WebPDecoder::new(Cursor::new(bytes))
         .map_err(|error| exception!(source = error, "could not create WebP decoder"))?;
 
     if decoder.has_animation() {
         decoder.set_background_color(Rgba([0, 0, 0, 0])).ok();
-        decode_animated_frames(decoder, "WebP")
+        decode_animated_frames(decoder, "WebP", max_frame_bytes)
     } else {
-        decode_static_image_from_decoder(decoder)
+        decode_static_image_from_decoder(decoder, max_decoded_bytes)
     }
 }
 
@@ -1369,10 +1418,12 @@ impl Image {
     /// Decodes into pixels; blocking, so run it off the main thread for bytes that aren't bundled.
     pub fn to_render_image(&self, svg_renderer: &SvgRenderer) -> Result<Arc<RenderImage>, Exception> {
         let frames = match self.format {
-            ImageFormat::Gif => decode_gif_image(&self.bytes)?,
-            ImageFormat::Png => decode_static_image(&self.bytes, image::ImageFormat::Png)?,
-            ImageFormat::Jpeg => decode_static_image(&self.bytes, image::ImageFormat::Jpeg)?,
-            ImageFormat::Webp => decode_webp_image(&self.bytes)?,
+            ImageFormat::Gif => decode_gif_image(&self.bytes, MAX_DECODED_ANIMATION_FRAME_BYTES)?,
+            ImageFormat::Png => decode_static_image(&self.bytes, image::ImageFormat::Png, MAX_DECODED_IMAGE_BYTES)?,
+            ImageFormat::Jpeg => decode_static_image(&self.bytes, image::ImageFormat::Jpeg, MAX_DECODED_IMAGE_BYTES)?,
+            ImageFormat::Webp => {
+                decode_webp_image(&self.bytes, MAX_DECODED_IMAGE_BYTES, MAX_DECODED_ANIMATION_FRAME_BYTES)?
+            }
             ImageFormat::Svg => {
                 return svg_renderer
                     .render_single_frame(&self.bytes, 1.0)
@@ -1475,6 +1526,91 @@ mod tests {
         147, 111, 255, 144, 31, 255, 144, 31, 255, 144, 31, 255, 32, 63, 226, 23, 123, 32, 48, 0,
     ];
 
+    /// A GIF whose canvas has the given size and whose single frame is 1x1.
+    fn gif_with_canvas(width: u16, height: u16) -> Vec<u8> {
+        let [width_low, width_high] = width.to_le_bytes();
+        let [height_low, height_high] = height.to_le_bytes();
+        let mut bytes = b"GIF89a".to_vec();
+        // Logical screen descriptor, with a global color table of two entries.
+        bytes.extend_from_slice(&[width_low, width_high, height_low, height_high, 0x80, 0, 0]);
+        // Global color table: black and white.
+        bytes.extend_from_slice(&[0, 0, 0, 0xFF, 0xFF, 0xFF]);
+        // Image descriptor of a 1x1 frame at the origin.
+        bytes.extend_from_slice(&[0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
+        // LZW-compressed pixel data, then the trailer.
+        bytes.extend_from_slice(&[0x02, 0x02, 0x44, 0x01, 0x00, 0x3B]);
+        bytes
+    }
+
+    /// A PNG of an 8-bit RGBA image of the given size, with an empty data chunk.
+    fn png_without_pixels(width: u32, height: u32) -> Vec<u8> {
+        fn push_chunk(bytes: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+            let mut crc = u32::MAX;
+            for byte in kind.iter().chain(data) {
+                crc ^= u32::from(*byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+                }
+            }
+            bytes.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            bytes.extend_from_slice(&kind);
+            bytes.extend_from_slice(data);
+            bytes.extend_from_slice(&(!crc).to_be_bytes());
+        }
+
+        let mut header = Vec::new();
+        header.extend_from_slice(&width.to_be_bytes());
+        header.extend_from_slice(&height.to_be_bytes());
+        header.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        push_chunk(&mut bytes, *b"IHDR", &header);
+        push_chunk(&mut bytes, *b"IDAT", &[]);
+        bytes
+    }
+
+    fn assert_too_large<T>(result: Result<T, exception::Exception>) {
+        match result {
+            Err(error) => assert!(error.message.contains("exceeds the limit"), "{}", error.message),
+            Ok(_) => panic!("expected a size limit error"),
+        }
+    }
+
+    #[test]
+    fn decode_static_image_rejects_a_header_over_the_limit() {
+        // 2x2 RGBA needs 16 bytes; the check comes before the missing pixel data is read.
+        let bytes = png_without_pixels(2, 2);
+        assert_too_large(decode_static_image(&bytes, image::ImageFormat::Png, 15));
+        let Err(error) = decode_static_image(&bytes, image::ImageFormat::Png, 16) else { panic!("no pixels decoded") };
+        assert_eq!(error.message, "could not decode image");
+    }
+
+    #[test]
+    fn decode_webp_image_limits_each_animation_frame() {
+        // The limit applies to one 1x1 frame, not to both; an animation ignores the still image limit.
+        assert_eq!(decode_webp_image(ANIMATED_WEBP, 0, 4).unwrap().len(), 2);
+        assert_too_large(decode_webp_image(ANIMATED_WEBP, u64::MAX, 3));
+    }
+
+    #[test]
+    fn decode_gif_image_limits_the_canvas() {
+        assert_eq!(decode_gif_image(&gif_with_canvas(1, 1), 4).unwrap().len(), 1);
+        assert_too_large(decode_gif_image(&gif_with_canvas(1, 1), 3));
+        // A frame smaller than the canvas is composited into a canvas-sized buffer.
+        assert_eq!(decode_gif_image(&gif_with_canvas(2, 2), 16).unwrap().len(), 1);
+        assert_too_large(decode_gif_image(&gif_with_canvas(2, 2), 15));
+    }
+
+    #[test]
+    fn to_render_image_rejects_oversized_headers_before_decoding() {
+        let renderer = SvgRenderer::new();
+        // 12000x12000 needs 576 MB as RGBA, over the limit for still images.
+        let png = Image::from_bytes(ImageFormat::Png, png_without_pixels(12000, 12000));
+        assert_too_large(png.to_render_image(&renderer));
+        // 6000x6000 needs 144 MB, over the limit for animation frames.
+        let gif = Image::from_bytes(ImageFormat::Gif, gif_with_canvas(6000, 6000));
+        assert_too_large(gif.to_render_image(&renderer));
+    }
+
     #[test]
     fn glyph_atlas_keys_pick_texture_kind_by_emoji() {
         let glyph = |is_emoji| {
@@ -1505,7 +1641,7 @@ mod tests {
 
     #[test]
     fn decode_webp_image_frames_are_bgra() {
-        let frames = decode_webp_image(ANIMATED_WEBP).unwrap();
+        let frames = decode_webp_image(ANIMATED_WEBP, u64::MAX, u64::MAX).unwrap();
         assert_eq!(frames.len(), 2);
         // Frame 0 is red, so after the RGBA -> BGRA swap the red channel is last of the colour bytes.
         let pixel = frames[0].buffer().as_raw();
@@ -1514,20 +1650,22 @@ mod tests {
 
     #[test]
     fn decode_webp_image_rejects_garbage() {
-        let Err(error) = decode_webp_image(b"not a webp") else { panic!("garbage decoded") };
+        let Err(error) = decode_webp_image(b"not a webp", u64::MAX, u64::MAX) else { panic!("garbage decoded") };
         assert_eq!(error.message, "could not create WebP decoder");
     }
 
     #[test]
     fn decode_gif_image_rejects_garbage() {
-        let Err(error) = decode_gif_image(b"not a gif") else { panic!("garbage decoded") };
+        let Err(error) = decode_gif_image(b"not a gif", u64::MAX) else { panic!("garbage decoded") };
         assert_eq!(error.message, "could not create GIF decoder");
         assert!(error.source.is_some());
     }
 
     #[test]
     fn decode_static_image_rejects_garbage() {
-        let Err(error) = decode_static_image(b"not a png", image::ImageFormat::Png) else { panic!("garbage decoded") };
+        let Err(error) = decode_static_image(b"not a png", image::ImageFormat::Png, u64::MAX) else {
+            panic!("garbage decoded")
+        };
         assert_eq!(error.message, "could not create Png decoder");
     }
 }
