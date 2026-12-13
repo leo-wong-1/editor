@@ -102,6 +102,8 @@ enum PendingScroll {
     Absolute { item_ix: usize, offset: Pixels },
     /// Preserve the same fractional offset into the item after it is remeasured.
     Proportional(PendingScrollFraction),
+    /// Reveal the item once layout has measured it, keeping up to `space_above` of the rows before it in view.
+    Reveal { item_ix: usize, space_above: Pixels },
 }
 
 /// Keeps track of a fractional scroll position within an item for restoration
@@ -438,31 +440,61 @@ impl ListState {
     pub fn scroll_to_reveal_item(&self, ix: usize) {
         let state = &mut *self.0.borrow_mut();
 
-        let mut scroll_top = state.logical_scroll_top();
-        let height = state.last_layout_bounds.map_or(px(0.), |bounds| bounds.size.height);
-        let padding = state.last_padding.unwrap_or_default();
+        let item_count = state.items.summary().count;
+        if ix >= item_count {
+            state.pending_scroll = None;
+            state.logical_scroll_top = Some(ListOffset { item_ix: item_count, offset_in_item: px(0.) });
+            return;
+        }
+        let scroll_top = state.logical_scroll_top();
+        // A repeated request before the next layout keeps the position.
+        if scroll_top.item_ix == ix
+            && matches!(state.pending_scroll, Some(PendingScroll::Reveal { item_ix, .. }) if item_ix == ix)
+        {
+            return;
+        }
 
-        if ix <= scroll_top.item_ix {
-            scroll_top.item_ix = ix;
-            scroll_top.offset_in_item = px(0.);
-        } else {
+        // Without known heights up to the item, anchor on it and let layout measure it and fill the space above:
+        // all of it when scrolling down (the row lands at the bottom), none when scrolling up.
+        let mut position = ListOffset { item_ix: ix, offset_in_item: px(0.) };
+        let mut space_above = Some(if ix > scroll_top.item_ix { Pixels::MAX } else { px(0.) });
+        if ix > scroll_top.item_ix
+            && let Some(bounds) = state.last_layout_bounds
+        {
+            let padding = state.last_padding.unwrap_or_default();
             let mut cursor = state.items.cursor::<ListItemSummary>(());
-            cursor.seek(&Count(ix + 1), Bias::Right);
-            let bottom = cursor.start().height + padding.top;
-            let goal_top = px(0.).max(bottom - height + padding.bottom);
+            cursor.seek(&Count(ix), Bias::Right);
+            let item_top = cursor.start().height;
+            let item_size = cursor.item().and_then(ListItem::size_hint);
+            let item_height = item_size.map_or(px(0.), |size| size.height);
+            let goal_top = (item_top + reveal_offset(item_height, bounds.size.height, &padding)).max(px(0.));
 
             cursor.seek(&Height(goal_top), Bias::Left);
             let start_ix = cursor.start().count;
             let start_item_top = cursor.start().height;
 
-            if start_ix >= scroll_top.item_ix {
-                scroll_top.item_ix = start_ix;
-                scroll_top.offset_in_item = goal_top - start_item_top;
+            // Only the rows this reveal crosses need known heights.
+            let check_start = start_ix.clamp(scroll_top.item_ix, ix);
+            cursor.seek(&Count(check_start), Bias::Right);
+            let span = cursor.summary::<Count, ListItemSummary>(&Count(ix), Bias::Right);
+
+            if !span.has_unknown_height && item_size.is_some() {
+                let goal_offset = goal_top - start_item_top;
+                position = scroll_top;
+                if (start_ix, goal_offset) > (scroll_top.item_ix, scroll_top.offset_in_item) {
+                    position = ListOffset { item_ix: start_ix, offset_in_item: goal_offset };
+                }
+                space_above = None;
+            } else if !span.has_unknown_height {
+                space_above = Some((item_top - state.scroll_top(&scroll_top)).max(px(0.)));
             }
         }
 
-        state.rebase_pending_scroll(scroll_top);
-        state.logical_scroll_top = Some(scroll_top);
+        state.rebase_pending_scroll(position);
+        if let Some(space_above) = space_above {
+            state.pending_scroll = Some(PendingScroll::Reveal { item_ix: ix, space_above });
+        }
+        state.logical_scroll_top = Some(position);
     }
 
     /// Get the bounds for the given item in window coordinates, if it's
@@ -601,6 +633,8 @@ impl StateInner {
             PendingScroll::Absolute { .. } => {
                 Some(PendingScroll::Absolute { item_ix: scroll_top.item_ix, offset: scroll_top.offset_in_item })
             }
+            // The new position supersedes a reveal.
+            PendingScroll::Reveal { .. } => None,
             PendingScroll::Proportional(_) => {
                 let (.., item) = self.items.find::<Count, _>((), &Count(scroll_top.item_ix), Bias::Right);
                 item.and_then(ListItem::size_hint).filter(|size| size.height.0 > 0.0).map(|size| {
@@ -710,6 +744,8 @@ impl StateInner {
         let mut measured_items = VecDeque::new();
         let mut item_layouts = VecDeque::new();
         let mut rendered_height = padding.top;
+        // Space kept above a revealed scroll-top item, filled with the rows before it.
+        let mut reveal_space = px(0.);
         let mut max_item_width = px(0.);
         let mut scroll_top = self.logical_scroll_top();
 
@@ -725,7 +761,7 @@ impl StateInner {
         // Render items after the scroll top, including those in the trailing overdraw
         cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
         for (ix, item) in cursor.by_ref().enumerate() {
-            let visible_height = rendered_height - scroll_top.offset_in_item;
+            let visible_height = rendered_height + reveal_space - scroll_top.offset_in_item;
             if visible_height >= available_height + self.overdraw {
                 break;
             }
@@ -741,8 +777,9 @@ impl StateInner {
                 size = Some(element_size);
 
                 // If there's a pending scroll adjustment for the scroll-top
-                // item, apply it.
+                // item, apply it. A reveal waits for the pass that knows the width.
                 if ix == 0
+                    && (available_width.is_some() || !matches!(self.pending_scroll, Some(PendingScroll::Reveal { .. })))
                     && let Some(pending_scroll) = self.pending_scroll.take()
                 {
                     match pending_scroll {
@@ -756,7 +793,15 @@ impl StateInner {
                             scroll_top.offset_in_item = Pixels(pending_scroll.fraction * element_size.height.0);
                             self.logical_scroll_top = Some(scroll_top);
                         }
-                        PendingScroll::Absolute { .. } | PendingScroll::Proportional(_) => {}
+                        PendingScroll::Reveal { item_ix, space_above } if item_ix == scroll_top.item_ix => {
+                            let offset = reveal_offset(element_size.height, available_height, padding);
+                            reveal_space = (-offset).max(px(0.)).min(space_above);
+                            scroll_top.offset_in_item = offset.max(px(0.));
+                            self.logical_scroll_top = Some(scroll_top);
+                        }
+                        PendingScroll::Absolute { .. }
+                        | PendingScroll::Proportional(_)
+                        | PendingScroll::Reveal { .. } => {}
                     }
                 }
 
@@ -774,21 +819,26 @@ impl StateInner {
             measured_items.push_back(ListItem::Measured { size, focus_handle: item.focus_handle() });
         }
         rendered_height += padding.bottom;
+        let reached_end = scroll_top.item_ix + item_layouts.len() == old_items.summary().count;
 
         // Prepare to start walking upward from the item at the scroll top.
         cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
 
-        // If the rendered items do not fill the visible region, then adjust
-        // the scroll top upward.
-        if rendered_height - scroll_top.offset_in_item < available_height {
-            while rendered_height < available_height {
+        // If the rendered items do not fill the visible region, or a reveal left space above
+        // its item, then adjust the scroll top upward.
+        let mut backfill = available_height - rendered_height;
+        if reveal_space > px(0.) {
+            backfill = backfill.max(reveal_space);
+        }
+        if backfill > -scroll_top.offset_in_item {
+            while backfill > px(0.) {
                 cursor.prev();
                 if let Some(item) = cursor.item() {
                     let item_index = cursor.start().0;
                     let mut element = render_item(item_index, window, cx);
                     let element_size = element.layout_as_root(available_item_space, window, cx);
                     let focus_handle = item.focus_handle();
-                    rendered_height += element_size.height;
+                    backfill -= element_size.height;
                     measured_items.push_front(ListItem::Measured { size: element_size, focus_handle });
                     item_layouts.push_front(ItemLayout { index: item_index, element, size: element_size });
                     if item.contains_focused(window, cx) {
@@ -799,16 +849,14 @@ impl StateInner {
                 }
             }
 
-            scroll_top = ListOffset { item_ix: cursor.start().0, offset_in_item: rendered_height - available_height };
+            scroll_top = ListOffset { item_ix: cursor.start().0, offset_in_item: -backfill };
 
-            match self.alignment {
-                ListAlignment::Top => {
+            match (self.alignment, reached_end) {
+                (ListAlignment::Top, _) | (ListAlignment::Bottom, false) => {
                     scroll_top.offset_in_item = scroll_top.offset_in_item.max(px(0.));
                     self.logical_scroll_top = Some(scroll_top);
                 }
-                ListAlignment::Bottom => {
-                    scroll_top =
-                        ListOffset { item_ix: cursor.start().0, offset_in_item: rendered_height - available_height };
+                (ListAlignment::Bottom, true) => {
                     self.logical_scroll_top = None;
                 }
             }
@@ -1167,6 +1215,12 @@ impl Element for List {
     }
 }
 
+/// The scroll offset into a revealed row. A negative value leaves room for earlier rows; a positive one
+/// (a row taller than the viewport) uses up at most the top padding.
+fn reveal_offset(item_height: Pixels, viewport_height: Pixels, padding: &Edges<Pixels>) -> Pixels {
+    (padding.top + item_height + padding.bottom - viewport_height).min(padding.top)
+}
+
 /// Items are laid out inside the list's padding and border.
 fn content_insets(style: &Style, size: Size<Pixels>, rem_size: Pixels) -> Edges<Pixels> {
     let padding = style.padding.to_pixels(size.into(), rem_size);
@@ -1261,9 +1315,11 @@ mod tests {
     use super::ListItem;
     use super::ListOffset;
     use super::ListState;
+    use super::PendingScroll;
     use super::content_insets;
     use super::item_width;
     use super::replace_item_range;
+    use super::reveal_offset;
     use super::unmeasured_items;
     use crate::Bounds;
     use crate::Edges;
@@ -1292,6 +1348,85 @@ mod tests {
         let list = ListState::new(0, ListAlignment::Top, px(0.));
         list.0.borrow_mut().items = measured(item_heights);
         list
+    }
+
+    fn laid_out(list: &ListState, viewport_height: f32) {
+        let state = &mut *list.0.borrow_mut();
+        state.last_layout_bounds =
+            Some(Bounds { origin: point(px(0.), px(0.)), size: size(px(100.), px(viewport_height)) });
+    }
+
+    fn pending_reveal(list: &ListState) -> Option<(usize, Pixels)> {
+        match list.0.borrow().pending_scroll {
+            Some(PendingScroll::Reveal { item_ix, space_above }) => Some((item_ix, space_above)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn reveal_offset_bottom_aligns_a_row_that_fits() {
+        let padding = Edges { top: px(4.), bottom: px(6.), ..Edges::default() };
+        assert_eq!(reveal_offset(px(20.), px(100.), &Edges::default()), px(-80.));
+        assert_eq!(reveal_offset(px(20.), px(100.), &padding), px(-70.));
+        // A row taller than the viewport starts at its top, past the top padding at most.
+        assert_eq!(reveal_offset(px(150.), px(100.), &Edges::default()), px(0.));
+        assert_eq!(reveal_offset(px(150.), px(100.), &padding), px(4.));
+    }
+
+    #[test]
+    fn scroll_to_reveal_item_scrolls_measured_rows_minimally() {
+        let list = list_with_heights(&[20.; 10]);
+        laid_out(&list, 50.);
+        // Row 1 is fully visible: nothing moves, even with the first row partly scrolled off.
+        list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(5.) });
+        list.scroll_to_reveal_item(1);
+        assert_eq!(offset(list.logical_scroll_top()), (0, px(5.)));
+        // Row 4 ends at 100, so the 50px viewport starts at 50, 10px into row 2.
+        list.scroll_to_reveal_item(4);
+        assert_eq!(offset(list.logical_scroll_top()), (2, px(10.)));
+        assert_eq!(pending_reveal(&list), None);
+        // A row above the viewport goes to the top.
+        list.scroll_to_reveal_item(1);
+        assert_eq!(offset(list.logical_scroll_top()), (1, px(0.)));
+    }
+
+    #[test]
+    fn scroll_to_reveal_item_anchors_on_a_row_past_unmeasured_ones() {
+        let list = ListState::new(10, ListAlignment::Top, px(0.));
+        laid_out(&list, 50.);
+        list.scroll_to_reveal_item(6);
+        assert_eq!(offset(list.logical_scroll_top()), (6, px(0.)));
+        assert_eq!(pending_reveal(&list), Some((6, Pixels::MAX)));
+        // Repeating the request, or one before any layout, keeps the anchor.
+        list.scroll_to_reveal_item(6);
+        assert_eq!(pending_reveal(&list), Some((6, Pixels::MAX)));
+
+        let list = ListState::new(10, ListAlignment::Top, px(0.));
+        list.scroll_to_reveal_item(6);
+        assert_eq!(pending_reveal(&list), Some((6, Pixels::MAX)));
+    }
+
+    #[test]
+    fn scroll_to_reveal_item_keeps_the_rows_above_an_unmeasured_row() {
+        let list = list_with_heights(&[20., 20., 20.]);
+        list.splice(3..3, 2);
+        laid_out(&list, 50.);
+        list.scroll_to(ListOffset { item_ix: 1, offset_in_item: px(0.) });
+        // Rows 1 and 2 are known, row 3 is not: it may keep the 40px above it.
+        list.scroll_to_reveal_item(3);
+        assert_eq!(offset(list.logical_scroll_top()), (3, px(0.)));
+        assert_eq!(pending_reveal(&list), Some((3, px(40.))));
+        // A user scroll supersedes the reveal.
+        list.scroll_by(px(5.));
+        assert_eq!(pending_reveal(&list), None);
+    }
+
+    #[test]
+    fn scroll_to_reveal_item_past_the_end_scrolls_to_the_end() {
+        let list = list_with_heights(&[20.; 3]);
+        list.scroll_to_reveal_item(7);
+        assert_eq!(offset(list.logical_scroll_top()), (3, px(0.)));
+        assert_eq!(pending_reveal(&list), None);
     }
 
     #[test]
