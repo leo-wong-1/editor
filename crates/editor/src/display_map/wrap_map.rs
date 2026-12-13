@@ -29,6 +29,7 @@ use sum_tree::Dimensions;
 use sum_tree::SumTree;
 use text::Patch;
 
+use super::ChunkRendererId;
 use super::Highlights;
 use super::consolidate_edits;
 use super::dimensions::RowDelta;
@@ -110,13 +111,13 @@ struct LineFragmentBuilder {
     text_system: Arc<TextSystem>,
     font_id: FontId,
     font_size: Pixels,
-    cached_replacement_widths: FxHashMap<char, Pixels>,
+    cached_char_widths: FxHashMap<char, Pixels>,
 }
 
 impl LineFragmentBuilder {
     fn new(text_system: Arc<TextSystem>, font: &Font, font_size: Pixels) -> Self {
         let font_id = text_system.resolve_font(font);
-        Self { text_system, font_id, font_size, cached_replacement_widths: FxHashMap::default() }
+        Self { text_system, font_id, font_size, cached_char_widths: FxHashMap::default() }
     }
 
     fn push_fragments<'a>(&mut self, fragments: &mut Vec<gpui::LineFragment<'a>>, text: &'a str) {
@@ -159,7 +160,14 @@ impl LineFragmentBuilder {
                 *remaining = Some(Chunk { text: suffix, ..chunk });
                 return;
             }
-            if let Some(width) = chunk.renderer.as_ref().and_then(|r| r.measured_width) {
+            // The fold map can't be sliced inside a placeholder, so one long enough to be
+            // split is a single element even before its first layout measures it.
+            let element_width = chunk.renderer.as_ref().and_then(|renderer| {
+                renderer
+                    .measured_width
+                    .or_else(|| is_splittable_fold(renderer.id, chunk.text).then(|| self.text_width(chunk.text)))
+            });
+            if let Some(width) = element_width {
                 fragments.push(gpui::LineFragment::element(width, chunk.text.len()));
             } else {
                 self.push_fragments(fragments, chunk.text);
@@ -169,13 +177,23 @@ impl LineFragmentBuilder {
     }
 
     fn replacement_width(&mut self, ch: char) -> Option<Pixels> {
-        let replacement_char = replacement(ch)?;
-        let width = *self
-            .cached_replacement_widths
-            .entry(replacement_char)
-            .or_insert_with(|| self.text_system.layout_width(self.font_id, self.font_size, replacement_char));
-        Some(width)
+        Some(self.char_width(replacement(ch)?))
     }
+
+    fn text_width(&mut self, text: &str) -> Pixels {
+        text.chars().map(|ch| self.char_width(ch)).sum()
+    }
+
+    fn char_width(&mut self, ch: char) -> Pixels {
+        *self
+            .cached_char_widths
+            .entry(ch)
+            .or_insert_with(|| self.text_system.layout_width(self.font_id, self.font_size, ch))
+    }
+}
+
+fn is_splittable_fold(id: ChunkRendererId, text: &str) -> bool {
+    matches!(id, ChunkRendererId::Fold(_)) && text.chars().nth(1).is_some()
 }
 
 pub(crate) struct WrapChunks<'a> {
@@ -1218,5 +1236,23 @@ impl<'a> sum_tree::Dimension<'a, TransformSummary> for WrapPoint {
 
     fn add_summary(&mut self, summary: &'a TransformSummary, (): ()) {
         self.0 += summary.output.lines;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use project::InlayId;
+
+    use super::*;
+    use crate::display_map::fold_map::FoldId;
+
+    #[test]
+    fn only_multi_character_fold_placeholders_are_splittable() {
+        let fold = ChunkRendererId::Fold(FoldId::default());
+        assert!(is_splittable_fold(fold, "one two"));
+        assert!(is_splittable_fold(fold, "事件"));
+        assert!(!is_splittable_fold(fold, "⋯"));
+        assert!(!is_splittable_fold(fold, ""));
+        assert!(!is_splittable_fold(ChunkRendererId::Inlay(InlayId::Hint(0)), "one two"));
     }
 }
