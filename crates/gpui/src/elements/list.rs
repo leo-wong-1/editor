@@ -748,6 +748,9 @@ impl StateInner {
         let mut reveal_space = px(0.);
         let mut max_item_width = px(0.);
         let mut scroll_top = self.logical_scroll_top();
+        // A reveal waits for the pass that knows the width; the sizing pass must leave it and its anchor alone.
+        let reveal_deferred =
+            available_width.is_none() && matches!(self.pending_scroll, Some(PendingScroll::Reveal { .. }));
 
         let mut rendered_focused_item = false;
 
@@ -776,10 +779,9 @@ impl StateInner {
                 let element_size = element.layout_as_root(available_item_space, window, cx);
                 size = Some(element_size);
 
-                // If there's a pending scroll adjustment for the scroll-top
-                // item, apply it. A reveal waits for the pass that knows the width.
+                // If there's a pending scroll adjustment for the scroll-top item, apply it.
                 if ix == 0
-                    && (available_width.is_some() || !matches!(self.pending_scroll, Some(PendingScroll::Reveal { .. })))
+                    && !reveal_deferred
                     && let Some(pending_scroll) = self.pending_scroll.take()
                 {
                     match pending_scroll {
@@ -819,7 +821,9 @@ impl StateInner {
             measured_items.push_back(ListItem::Measured { size, focus_handle: item.focus_handle() });
         }
         rendered_height += padding.bottom;
-        let reached_end = scroll_top.item_ix + item_layouts.len() == old_items.summary().count;
+        let item_count = old_items.summary().count;
+        let mut next_ix = scroll_top.item_ix + item_layouts.len();
+        let mut reached_end = next_ix == item_count;
 
         // Prepare to start walking upward from the item at the scroll top.
         cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
@@ -851,13 +855,38 @@ impl StateInner {
 
             scroll_top = ListOffset { item_ix: cursor.start().0, offset_in_item: -backfill };
 
+            // A reveal near the start reserved more space than the rows above fill; show the rows below instead.
+            if reveal_space > px(0.) {
+                let mut unfilled = backfill;
+                let mut following = old_items.cursor::<Count>(());
+                following.seek(&Count(next_ix), Bias::Right);
+                while unfilled > px(0.)
+                    && let Some(item) = following.item()
+                {
+                    let mut element = render_item(next_ix, window, cx);
+                    let element_size = element.layout_as_root(available_item_space, window, cx);
+                    unfilled -= element_size.height;
+                    item_layouts.push_back(ItemLayout { index: next_ix, element, size: element_size });
+                    if item.contains_focused(window, cx) {
+                        rendered_focused_item = true;
+                    }
+                    next_ix += 1;
+                    following.next();
+                }
+                reached_end = next_ix == item_count;
+            }
+
             match (self.alignment, reached_end) {
                 (ListAlignment::Top, _) | (ListAlignment::Bottom, false) => {
                     scroll_top.offset_in_item = scroll_top.offset_in_item.max(px(0.));
-                    self.logical_scroll_top = Some(scroll_top);
+                    if !reveal_deferred {
+                        self.logical_scroll_top = Some(scroll_top);
+                    }
                 }
                 (ListAlignment::Bottom, true) => {
-                    self.logical_scroll_top = None;
+                    if !reveal_deferred {
+                        self.logical_scroll_top = None;
+                    }
                 }
             }
         }
