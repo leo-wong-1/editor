@@ -148,6 +148,10 @@ Workspace                 window root, one per window; owns Entity<Project>
   the session and is released, staying in recent projects. Nothing
   keeps a second workspace alive in the background, and there are no
   per-window project groups or workspace sidebar.
+- A project (same root folders) is open in at most one window: opening it
+  again, in this window or a new one (recent projects, Open, git worktrees),
+  activates the window that has it and leaves the requesting window untouched,
+  with no close prompts.
 - Only the window's root workspace writes the window title / edited state.
 - `WindowHandle<Workspace>::update` leases the root workspace, so code inside it
   uses the root it is given rather than updating the same `Entity<Workspace>`

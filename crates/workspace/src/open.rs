@@ -32,6 +32,8 @@ use super::CloseIntent;
 use super::OpenMode;
 use super::OpenVisible;
 use super::Pane;
+use super::PathList;
+use super::ProjectLocation;
 use super::Workspace;
 use super::workspace_windows;
 use crate::item::ItemBufferKind;
@@ -136,6 +138,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Workspace>, Exception>> {
+        if let Some(workspace) = self.activate_open_project(&paths, window, cx) {
+            return Task::ready(Ok(workspace));
+        }
+
         let requesting_window = window.window_handle().downcast::<Workspace>();
         let has_worktree = self.project.read(cx).worktrees(cx).next().is_some();
         let has_dirty_items = self.items(cx).any(|item| item.is_dirty(cx));
@@ -166,6 +172,37 @@ impl Workspace {
                 .await?;
             Ok(workspace)
         })
+    }
+
+    /// Brings forward the window whose project has exactly the root folders
+    /// `paths`, so a project is never open in two windows.
+    fn activate_open_project(
+        &self,
+        paths: &[PathBuf],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Workspace>> {
+        // This window's workspace is leased, so it is matched through `self`.
+        let this_window = window.window_handle().downcast::<Workspace>();
+        let mut open = vec![(None, self.project_location(cx))];
+        for other in workspace_windows(cx) {
+            if Some(other) != this_window
+                && let Ok(workspace) = other.entity(cx)
+            {
+                let location = workspace.read(cx).project_location(cx);
+                open.push((Some((other, workspace)), location));
+            }
+        }
+        let locations = open.iter().map(|(_, location)| location.clone()).collect::<Vec<_>>();
+        let (target, _) = open.swap_remove(position_of_project(&locations, paths)?);
+        let Some((other, workspace)) = target else {
+            window.activate_window();
+            return Some(cx.entity());
+        };
+        if let Err(error) = other.update(cx, |_, window, _| window.activate_window()) {
+            log::error!("{error:#}");
+        }
+        Some(workspace)
     }
 
     #[allow(clippy::type_complexity)]
@@ -863,6 +900,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Workspace>, Exception>> {
+        if let Some(workspace) = self.activate_open_project(&paths, window, cx) {
+            return Task::ready(Ok(workspace));
+        }
         cx.spawn_in(window, async move |this, cx| {
             let should_continue = this
                 .update_in(cx, |this, window, cx| this.prepare_to_close(CloseIntent::ReplaceWindow, window, cx))?
@@ -947,6 +987,12 @@ pub fn prompt_for_open_path_and_open(
         }
     })
     .detach();
+}
+
+/// Index of the project in `open` whose root folders are exactly `paths`.
+fn position_of_project(open: &[Option<ProjectLocation>], paths: &[PathBuf]) -> Option<usize> {
+    let target = ProjectLocation::new(&PathList::new(paths));
+    open.iter().position(|location| location.as_ref() == Some(&target))
 }
 
 #[allow(clippy::type_complexity)]
@@ -1115,4 +1161,33 @@ pub fn open_new(
             .ok();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::PathList;
+    use super::ProjectLocation;
+    use super::position_of_project;
+
+    fn location(paths: &[&str]) -> ProjectLocation {
+        ProjectLocation::new(&PathList::new(paths))
+    }
+
+    #[test]
+    fn position_of_project_matches_the_same_root_folders() {
+        let open = [None, Some(location(&["/a"])), Some(location(&["/a", "/b"])), Some(location(&["/b"]))];
+        assert_eq!(position_of_project(&open, &[PathBuf::from("/b")]), Some(3));
+        assert_eq!(position_of_project(&open, &[PathBuf::from("/a"), PathBuf::from("/b")]), Some(2));
+        assert_eq!(position_of_project(&open, &[PathBuf::from("/a/")]), Some(1));
+    }
+
+    #[test]
+    fn position_of_project_ignores_other_projects() {
+        let open = [None, Some(location(&["/a", "/b"]))];
+        assert_eq!(position_of_project(&open, &[PathBuf::from("/a")]), None);
+        assert_eq!(position_of_project(&open, &[PathBuf::from("/a/src")]), None);
+        assert_eq!(position_of_project(&open, &[]), None);
+    }
 }
