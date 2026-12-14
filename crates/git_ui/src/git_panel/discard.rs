@@ -31,9 +31,9 @@ fn bulk_revert_prompt(tracked_count: usize, untracked_count: usize) -> Option<(S
 }
 
 impl GitPanel {
-    pub(super) fn revert_selected(&mut self, action: &RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn revert_selected(&mut self, _: &RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.effective_status_entries();
-        self.revert_entries(entries, action.skip_prompt, window, cx);
+        self.revert_entries(entries, window, cx);
     }
 
     /// The selected entry, if it can be ignored: a newly created file, or a directory
@@ -150,7 +150,7 @@ impl GitPanel {
         }
     }
 
-    fn revert_entries(&self, entries: Vec<GitStatusEntry>, skip_prompt: bool, window: &Window, cx: &Context<Self>) {
+    fn revert_entries(&self, entries: Vec<GitStatusEntry>, window: &Window, cx: &Context<Self>) {
         if entries.is_empty() {
             return;
         }
@@ -165,9 +165,7 @@ impl GitPanel {
             let (tracked, untracked): (Vec<_>, Vec<_>) =
                 entries.into_iter().partition(|entry| !entry.status.is_created());
 
-            let prompt = if skip_prompt {
-                None
-            } else if tracked.len() + untracked.len() == 1 {
+            let prompt = if tracked.len() + untracked.len() == 1 {
                 let entry = tracked.first().or_else(|| untracked.first())?;
 
                 let (message, confirm_text) = if entry.status.is_deleted() {
@@ -178,7 +176,7 @@ impl GitPanel {
                     ("Are you sure you want to discard changes to ", "Discard Changes")
                 };
 
-                Some(window.prompt(
+                window.prompt(
                     PromptLevel::Warning,
                     &format!(
                         "{}{}?",
@@ -187,11 +185,11 @@ impl GitPanel {
                     ),
                     None,
                     &[confirm_text, "Cancel"],
-                ))
+                )
             } else {
                 let (message, confirm_text) = bulk_revert_prompt(tracked.len(), untracked.len())?;
 
-                Some(window.prompt(PromptLevel::Warning, &message, None, &[confirm_text, "Cancel"]))
+                window.prompt(PromptLevel::Warning, &message, None, &[confirm_text, "Cancel"])
             };
 
             // Resolve paths NOW, before entering async context.
@@ -201,9 +199,7 @@ impl GitPanel {
                 .collect::<Vec<_>>();
 
             cx.spawn_in(window, async move |this, cx| {
-                if let Some(prompt) = prompt
-                    && prompt.await? != 0
-                {
+                if prompt.await? != 0 {
                     return Ok(());
                 }
 
@@ -308,7 +304,7 @@ impl GitPanel {
         match entries.len() {
             0 => return,
             1 => {
-                return self.revert_entries(entries, false, window, cx);
+                return self.revert_entries(entries, window, cx);
             }
             _ => {}
         }
@@ -354,7 +350,7 @@ impl GitPanel {
         match to_delete.len() {
             0 => return,
             1 => {
-                return self.revert_entries(to_delete, false, window, cx);
+                return self.revert_entries(to_delete, window, cx);
             }
             _ => {}
         }

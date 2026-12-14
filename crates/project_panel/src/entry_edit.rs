@@ -459,7 +459,7 @@ impl ProjectPanel {
     }
 
     /// Moves the selection to the system trash and records it for undo.
-    pub(super) fn delete(&mut self, action: &Delete, window: &mut Window, cx: &mut Context<ProjectPanel>) {
+    pub(super) fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<ProjectPanel>) {
         (|| {
             let items_to_delete = self.disjoint_effective_entries_excluding_roots(cx);
             let project = self.project.read(cx);
@@ -482,20 +482,14 @@ impl ProjectPanel {
             if file_paths.is_empty() {
                 return None;
             }
-            let answer = if action.skip_prompt {
-                None
-            } else {
-                let names = file_paths.iter().map(|(_, _, name)| name.as_str()).collect::<Vec<_>>();
-                let prompt = RemovalPrompt::new(&names, dirty_buffers);
-
-                Some(window.prompt(PromptLevel::Info, &prompt.message, None, &[prompt.confirmation_label, "Cancel"]))
-            };
+            let names = file_paths.iter().map(|(_, _, name)| name.as_str()).collect::<Vec<_>>();
+            let prompt = RemovalPrompt::new(&names, dirty_buffers);
+            let answer =
+                window.prompt(PromptLevel::Info, &prompt.message, None, &[prompt.confirmation_label, "Cancel"]);
             let next_selection = self.find_next_selection_after_deletion(&items_to_delete, cx);
             cx.spawn_in(window, async move |panel, cx| {
                 let result: Result<(), Exception> = async {
-                    if let Some(answer) = answer
-                        && answer.await != Ok(0)
-                    {
+                    if answer.await != Ok(0) {
                         return Ok::<_, Exception>(());
                     }
 

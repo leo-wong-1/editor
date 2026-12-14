@@ -122,9 +122,10 @@ gpui::actions!(
         pub CloseInactiveTabsAndPanes,
         /// Closes the active item across all panes.
         pub CloseItemInAllPanes,
+        /// Opens a file or directory.
+        pub Open,
     ]
     with_fields [
-        Open,
         SaveAll,
         Save,
         IncreaseActiveDockSize,
@@ -136,24 +137,6 @@ gpui::actions!(
         OpenTerminal,
     ]
 );
-
-/// Opens a file or directory.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Open {
-    /// When true, opens in a new window. When false, replaces the current
-    /// window's workspace. When omitted, uses `default_open_behavior`.
-    pub create_new_window: Option<bool>,
-}
-
-impl Open {
-    pub const DEFAULT: Self = Self { create_new_window: None };
-}
-
-impl Default for Open {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
 
 /// Saves all open files in the workspace.
 #[derive(Clone, PartialEq, Eq, Default)]
@@ -199,15 +182,4 @@ pub struct DecreaseOpenDocksSize {
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct OpenTerminal {
     pub working_directory: PathBuf,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Open;
-
-    #[test]
-    fn open_default_matches_const() {
-        assert!(Open::default() == Open::DEFAULT);
-        assert_eq!(Open::DEFAULT.create_new_window, None);
-    }
 }

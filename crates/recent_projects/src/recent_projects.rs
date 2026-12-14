@@ -1043,13 +1043,14 @@ impl PickerDelegate for RecentProjectsDelegate {
                 .border_color(theme::theme().colors().border_variant)
                 .child({
                     ButtonLike::new("open_local_folder")
-                        .child(h_flex().w_full().gap_1().justify_between().child(Label::new("Open Folders")).child(
-                            KeyBinding::for_action_in(
-                                &actions::workspace::Open { create_new_window: Some(false) },
-                                &focus_handle,
-                                cx,
-                            ),
-                        ))
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .gap_1()
+                                .justify_between()
+                                .child(Label::new("Open Folders"))
+                                .child(KeyBinding::for_action_in(&actions::workspace::Open, &focus_handle, cx)),
+                        )
                         .on_click({
                             let workspace = self.workspace.clone();
                             move |_, window, cx| {

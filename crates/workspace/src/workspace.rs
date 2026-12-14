@@ -318,10 +318,10 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     cx.on_app_quit(flush_windows_serialization_on_quit).detach();
 
     cx.on_action(|_: &CloseWindow, cx| Workspace::close_global(cx))
-        .on_action(|action: &Open, cx: &mut App| {
+        .on_action(|_: &Open, cx: &mut App| {
             prompt_and_open_paths(
                 PathPromptOptions { files: true, directories: true, multiple: true, prompt: None },
-                action.create_new_window.unwrap_or(false),
+                false,
                 cx,
             );
         })

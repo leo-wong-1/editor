@@ -63,7 +63,7 @@ pub(super) fn app_menus(_cx: &mut App) -> Vec<Menu> {
                 MenuItem::action("New", actions::workspace::NewFile),
                 MenuItem::action("New Window", actions::workspace::NewWindow),
                 MenuItem::separator(),
-                MenuItem::action("Open…", actions::workspace::Open::default()),
+                MenuItem::action("Open…", actions::workspace::Open),
                 MenuItem::action("Open Recent…", actions::projects::OpenRecent),
                 MenuItem::separator(),
                 MenuItem::action("Add Folder to Project…", actions::workspace::AddFolderToProject),

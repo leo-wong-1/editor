@@ -997,16 +997,13 @@ impl ProjectPanel {
                             .action_disabled_when(!self.undo_manager.can_redo(), "Redo", Box::new(Redo))
                             .separator()
                             .when(has_git_changes, |menu| {
-                                menu.action(
-                                    "Discard Changes",
-                                    Box::new(actions::git::RestoreFile { skip_prompt: false }),
-                                )
+                                menu.action("Discard Changes", Box::new(actions::git::RestoreFile))
                             })
                             .map(|menu| {
                                 if is_root {
                                     menu.action("Remove Folder from Project", Box::new(RemoveFromProject))
                                 } else {
-                                    menu.action("Delete", Box::new(Delete { skip_prompt: false }))
+                                    menu.action("Delete", Box::new(Delete))
                                 }
                             })
                     }
@@ -1701,7 +1698,7 @@ impl ProjectPanel {
         }
     }
 
-    fn restore_file(&mut self, action: &actions::git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
+    fn restore_file(&mut self, _: &actions::git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
         (|| {
             let selection = self.selection?;
             let project = self.project.read(cx);
@@ -1724,18 +1721,12 @@ impl ProjectPanel {
 
             let file_name = entry.path.file_name()?.to_owned();
 
-            let answer = if action.skip_prompt {
-                None
-            } else {
-                let prompt = format!("Discard changes to {}?", MarkdownInlineCode(&file_name));
-                Some(window.prompt(PromptLevel::Info, &prompt, None, &["Restore", "Cancel"]))
-            };
+            let prompt = format!("Discard changes to {}?", MarkdownInlineCode(&file_name));
+            let answer = window.prompt(PromptLevel::Info, &prompt, None, &["Restore", "Cancel"]);
 
             cx.spawn_in(window, async move |panel, cx| {
                 let result: Result<(), Exception> = async {
-                    if let Some(answer) = answer
-                        && answer.await != Ok(0)
-                    {
+                    if answer.await != Ok(0) {
                         return Ok::<_, Exception>(());
                     }
 

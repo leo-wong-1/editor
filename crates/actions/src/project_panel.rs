@@ -87,14 +87,7 @@ gpui::actions!(
         pub OpenMarkdownPreview,
         /// Opens the context menu for the selected entry.
         pub OpenContextMenu,
-    ]
-    with_fields [
-        Delete,
+        /// Moves the selected files or directories to the system trash, after a prompt. Undoable.
+        pub Delete,
     ]
 );
-
-/// Moves the selected files or directories to the system trash. Undoable.
-#[derive(PartialEq, Eq, Clone, Default)]
-pub struct Delete {
-    pub skip_prompt: bool,
-}

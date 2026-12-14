@@ -241,11 +241,11 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
     workspace_actions.register_action(|_, _: &ToggleFullScreen, window, _| {
         window.toggle_fullscreen();
     });
-    workspace_actions.register_action(|workspace, action: &actions::workspace::Open, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::workspace::Open, window, cx| {
         workspace::prompt_for_open_path_and_open(
             workspace,
             PathPromptOptions { files: true, directories: true, multiple: true, prompt: None },
-            action.create_new_window.unwrap_or(false),
+            false,
             window,
             cx,
         );

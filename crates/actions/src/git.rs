@@ -113,9 +113,8 @@ gpui::actions!(
         pub DiffBranch,
         /// Renames a git branch.
         pub RenameBranch,
-    ]
-    with_fields [
-        RestoreFile,
+        /// Restores a file to its last committed state after a prompt, discarding local changes.
+        pub RestoreFile,
     ]
     no_build [
         CreateWorktree,
@@ -159,10 +158,4 @@ pub struct SwitchWorktree {
 #[derive(Clone, PartialEq, Eq)]
 pub struct OpenWorktreeInNewWindow {
     pub path: PathBuf,
-}
-
-/// Restores a file to its last committed state, discarding local changes.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct RestoreFile {
-    pub skip_prompt: bool,
 }

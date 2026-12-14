@@ -95,6 +95,8 @@
 - A resolved conflict can't be unstaged from its checkbox
   (`git::UnstageFile` can).
 - Removing untracked files says "Delete" everywhere, never "Trash".
+- `git::RestoreFile` (Backspace/Delete in the Git Panel) and every other
+  discard or delete always prompts for confirmation first.
 - File menu: Show in Project Diff, Open File Diff, Open File, Open File
   History | Stage | Copy Path, Copy Repository-Relative Path | Reveal In
   Project Panel | Add to .gitignore / .git/info/exclude | Discard Changes,

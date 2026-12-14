@@ -2863,7 +2863,7 @@ fn empty_pane_hints(hints: EmptyPaneHints) -> Vec<(&'static str, &'static str, S
     match hints {
         EmptyPaneHints::Files => vec![
             ("empty-pane-new-file", "New File", icons::PLUS, NewFile.boxed_clone()),
-            ("empty-pane-open-file", "Open File", icons::FOLDER_OPEN, Open::DEFAULT.boxed_clone()),
+            ("empty-pane-open-file", "Open File", icons::FOLDER_OPEN, Open.boxed_clone()),
             ("empty-pane-go-to-file", "Go to File", icons::MAGNIFYING_GLASS, ToggleFinder.boxed_clone()),
         ],
         EmptyPaneHints::Terminal => vec![

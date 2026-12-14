@@ -1439,11 +1439,11 @@ impl Render for ProjectPanel {
                 ProjectEmptyState::new(
                     "Project Panel",
                     focus_handle.clone(),
-                    KeyBinding::for_action_in(&actions::workspace::Open::default(), &focus_handle, cx),
+                    KeyBinding::for_action_in(&actions::workspace::Open, &focus_handle, cx),
                 )
                 .on_open_project(move |_, window, cx| {
                     if let Err(error) = workspace.update(cx, |_, cx| {
-                        window.dispatch_action(actions::workspace::Open::default().boxed_clone(), cx);
+                        window.dispatch_action(actions::workspace::Open.boxed_clone(), cx);
                     }) {
                         log::error!("{error:#}");
                     }

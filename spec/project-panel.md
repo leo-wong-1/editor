@@ -53,8 +53,8 @@
   context-menu item. It always moves entries to the system trash; the panel
   never permanently deletes. Every successful delete is recorded on the
   panel's undo stack, and undo restores it from the trash.
-- Backspace/Delete prompt first; Cmd-Backspace/Cmd-Delete skip the prompt
-  (`skip_prompt: true`).
+- Delete always prompts for confirmation first; it is bound to
+  Backspace/Delete only.
 - Undo only works within the session: the mapping from undo entries to trashed
   items is in memory. After a restart, items are restored from the OS trash.
 - Undo/redo take the entry out of the history, run its inverse, and store the

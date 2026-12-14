@@ -55,7 +55,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("escape", actions::menu::Cancel);
     k.bind("cmd-shift-w", actions::workspace::CloseWindow);
     k.bind("shift-escape", actions::workspace::ToggleZoom);
-    k.bind("cmd-o", actions::workspace::Open::default());
+    k.bind("cmd-o", actions::workspace::Open);
     k.bind("cmd-[", actions::workspace::GoBack);
     k.bind("cmd-]", actions::workspace::GoForward);
     k.bind("cmd-=", actions::ed::IncreaseBufferFontSize);
@@ -436,10 +436,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-shift-z", actions::project_panel::Redo);
     k.bind("enter", actions::project_panel::Rename);
     k.bind("f2", actions::project_panel::Rename);
-    k.bind("backspace", actions::project_panel::Delete { skip_prompt: false });
-    k.bind("delete", actions::project_panel::Delete { skip_prompt: false });
-    k.bind("cmd-backspace", actions::project_panel::Delete { skip_prompt: true });
-    k.bind("cmd-delete", actions::project_panel::Delete { skip_prompt: true });
+    k.bind("backspace", actions::project_panel::Delete);
+    k.bind("delete", actions::project_panel::Delete);
     k.bind("alt-cmd-r", actions::project_panel::RevealInFileManager);
     k.bind("ctrl-shift-enter", actions::workspace::OpenWithSystem);
     k.bind("alt-d", actions::project_panel::CompareMarkedFiles);
@@ -474,10 +472,8 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("alt-down", actions::git_panel::FocusEditor);
     k.bind("tab", actions::git_panel::FocusEditor);
     k.bind("shift-tab", actions::git_panel::FocusEditor);
-    k.bind("backspace", actions::git::RestoreFile { skip_prompt: false });
-    k.bind("delete", actions::git::RestoreFile { skip_prompt: false });
-    k.bind("cmd-backspace", actions::git::RestoreFile { skip_prompt: true });
-    k.bind("cmd-delete", actions::git::RestoreFile { skip_prompt: true });
+    k.bind("backspace", actions::git::RestoreFile);
+    k.bind("delete", actions::git::RestoreFile);
 
     k.group(Some("GitDiff > Editor"));
     k.bind("cmd-enter", actions::git::Commit);
@@ -764,6 +760,16 @@ mod tests {
             let bound: Vec<_> =
                 keymap.iter().filter(|binding| binding.action().name() == action).map(keystrokes).collect();
             assert_eq!(bound, [expected], "{action}");
+        }
+    }
+
+    #[test]
+    fn prompting_removals_have_no_cmd_binding() {
+        let keymap = keymap();
+        for action in ["project_panel::Delete", "git::RestoreFile"] {
+            let bound: Vec<_> =
+                keymap.iter().filter(|binding| binding.action().name() == action).map(keystrokes).collect();
+            assert_eq!(bound, ["backspace", "delete"], "{action}");
         }
     }
 
