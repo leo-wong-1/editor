@@ -1523,7 +1523,7 @@ impl Rems {
     }
     /// Convert from pixels to Rem.
     // lint: expect(module_cycle)
-    pub fn from_pixels(length: Pixels, window: &gpui::Window) -> Self {
+    pub fn from_pixels(length: Pixels, window: &crate::Window) -> Self {
         // lint: expect(module_cycle)
         Self(length / window.rem_size())
     }

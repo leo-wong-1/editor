@@ -161,8 +161,6 @@ impl ActionRegistry {
 }
 
 mod no_action {
-    use crate as gpui;
-
     actions!(
         ed,
         [
@@ -178,12 +176,12 @@ mod no_action {
     action!(ed, Unbind, no_build);
 
     /// Returns whether or not this action represents a removed key binding.
-    pub(crate) fn is_no_action(action: &dyn gpui::Action) -> bool {
+    pub(crate) fn is_no_action(action: &dyn crate::Action) -> bool {
         action.as_any().is::<NoAction>()
     }
 
     /// Returns whether or not this action represents an unbind marker.
-    pub(crate) fn is_unbind(action: &dyn gpui::Action) -> bool {
+    pub(crate) fn is_unbind(action: &dyn crate::Action) -> bool {
         action.as_any().is::<Unbind>()
     }
 }

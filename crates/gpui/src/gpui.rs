@@ -1,7 +1,5 @@
 #![allow(clippy::type_complexity)] // Not useful, GPUI makes heavy use of callbacks
 
-extern crate self as gpui;
-
 use std::any::Any;
 use std::borrow;
 
