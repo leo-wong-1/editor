@@ -17,7 +17,6 @@ mod arena;
 mod assets;
 mod bounds_tree;
 mod color;
-/// The default colors used by GPUI.
 mod element;
 mod elements;
 mod executor;
@@ -47,8 +46,8 @@ mod view;
 mod window;
 
 pub use action::Action;
+pub use action::ActionData;
 pub(crate) use action::ActionRegistry;
-pub use action::MacroActionData;
 pub use action::NoAction;
 pub(crate) use action::Unbind;
 pub(crate) use action::is_no_action;
@@ -214,9 +213,6 @@ pub use interactive::PressureStage;
 pub use interactive::ScrollDelta;
 pub use interactive::ScrollWheelEvent;
 pub use interactive::TouchPhase;
-// used by the `action!` macro expansion in other crates
-#[doc(hidden)]
-pub use inventory;
 pub use keymap::KeyBinding;
 pub use keymap::KeyBindingContextPredicate;
 pub use keymap::KeyContext;
@@ -403,9 +399,6 @@ pub(crate) use window::WindowInvalidator;
 pub use window::fill;
 pub use window::outline;
 pub use window::quad;
-
-#[cfg(not(target_os = "macos"))]
-compile_error!("macOS is the only supported target.");
 
 /// The context trait, allows the different contexts in GPUI to be used
 /// interchangeably for certain operations.

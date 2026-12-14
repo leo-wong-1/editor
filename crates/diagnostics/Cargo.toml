@@ -8,6 +8,7 @@ doctest = false
 path = "src/diagnostics.rs"
 
 [dependencies]
+actions.workspace = true
 exception.workspace = true
 icons.workspace = true
 rope.workspace = true

@@ -97,8 +97,8 @@
     else, it tries go to declaration, so an impl item jumps to its trait
     item (rust-analyzer), and then falls back to find all references. It
     centers the target. With text selected forward, it looks up the last
-    selected character rather than the position after it. There is no Go to Declaration action. Results open in a multibuffer
-    unless the action asks for the picker (`open_results_in`).
+    selected character rather than the position after it. There is no Go to Declaration action. Several results always open in a
+    multibuffer; there is no results picker.
   - LSP: diagnostics down to hints; inline code actions; document colors as
     inlays only; document links on.
   - Rename edits the name in place: a single-line editor replaces the name

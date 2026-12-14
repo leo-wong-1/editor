@@ -3,6 +3,8 @@ use std::ops::Range;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
+use actions::editor::CodeActionSource;
+use actions::editor::ToggleCodeActions;
 use clock::Global;
 use gpui::App;
 use gpui::AppContext as _;
@@ -35,10 +37,8 @@ use ui::IconSize;
 use ui::Toggleable as _;
 use workspace::tasks::ScheduledTaskResult;
 
-use crate::CodeActionSource;
 use crate::Editor;
 use crate::EditorStyle;
-use crate::ToggleCodeActions;
 use crate::UPDATE_DEBOUNCE;
 use crate::display_map::DisplayPoint;
 use crate::display_map::DisplayRow;
@@ -467,7 +467,7 @@ impl Editor {
                 window.focus(&editor.focus_handle(cx), cx);
                 // lint: expect(module_cycle)
                 editor.toggle_code_actions(
-                    &ToggleCodeActions { deployed_from: Some(CodeActionSource::RunMenu(row)), quick_launch },
+                    &ToggleCodeActions { deployed_from: Some(CodeActionSource::RunMenu(row.0)), quick_launch },
                     window,
                     cx,
                 );

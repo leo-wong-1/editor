@@ -3,7 +3,25 @@ use std::fmt::Debug;
 use std::fmt::Formatter;
 use std::ops::Range;
 
+use actions::editor::Copy;
+use actions::editor::Cut;
+use actions::editor::FindAllReferences;
+use actions::editor::Format;
+use actions::editor::FormatSelections;
+use actions::editor::GoToDefinition;
+use actions::editor::GoToImplementation;
+use actions::editor::GoToTypeDefinition;
+use actions::editor::Paste;
+use actions::editor::Rename;
 use actions::editor::RevealInFileManager;
+use actions::editor::ToggleCodeActions;
+use actions::preview::OpenPreview;
+use actions::rust::ExpandMacroRecursively;
+use actions::rust::GoToRelatedTests;
+use actions::rust::ViewHir;
+use actions::rust::ViewMemoryLayout;
+use actions::rust::ViewMir;
+use actions::workspace::OpenInTerminal;
 use gpui::Context;
 use gpui::DismissEvent;
 use gpui::Entity;
@@ -14,32 +32,14 @@ use gpui::Point;
 use gpui::Subscription;
 use gpui::Window;
 use ui::utils;
-use workspace::OpenInTerminal;
-use workspace::preview::OpenPreview;
 
-use crate::Copy;
-use crate::Cut;
 use crate::DisplayPoint;
 use crate::DisplaySnapshot;
 use crate::Editor;
-use crate::ExpandMacroRecursively;
-use crate::FindAllReferences;
-use crate::GoToDefinition;
-use crate::GoToImplementation;
-use crate::GoToRelatedTests;
-use crate::GoToTypeDefinition;
-use crate::Paste;
-use crate::Rename;
 use crate::SelectMode;
 use crate::SelectionEffects;
 use crate::SelectionExt as _;
 use crate::ToDisplayPoint as _;
-use crate::ToggleCodeActions;
-use crate::actions::Format;
-use crate::actions::FormatSelections;
-use crate::actions::ViewHir;
-use crate::actions::ViewMemoryLayout;
-use crate::actions::ViewMir;
 use crate::rust_analyzer_ext;
 use crate::selections_collection::SelectionsCollection;
 
@@ -217,10 +217,10 @@ pub(crate) fn deploy_context_menu(
 
         ui::ContextMenu::build(window, cx, |menu, _window, _cx| {
             let builder = menu
-                .action("Go to Definition", Box::new(GoToDefinition::default()))
-                .action("Go to Type Definition", Box::new(GoToTypeDefinition::default()))
-                .action("Go to Implementation", Box::new(GoToImplementation::default()))
-                .action("Find All References", Box::new(FindAllReferences::default()))
+                .action("Go to Definition", Box::new(GoToDefinition))
+                .action("Go to Type Definition", Box::new(GoToTypeDefinition))
+                .action("Go to Implementation", Box::new(GoToImplementation))
+                .action("Find All References", Box::new(FindAllReferences))
                 .when(is_rust, |builder| {
                     builder
                         .separator()
@@ -253,7 +253,7 @@ pub(crate) fn deploy_context_menu(
                 )
                 .when(can_preview, |builder| builder.action("Open Preview", Box::new(OpenPreview)))
                 .action_disabled_when(!has_reveal_target, "Open in Terminal", Box::new(OpenInTerminal))
-                .action_disabled_when(!has_git_repo, "Open File History", Box::new(git::FileHistory));
+                .action_disabled_when(!has_git_repo, "Open File History", Box::new(actions::git::FileHistory));
             match focus {
                 Some(focus) => builder.context(focus),
                 None => builder,

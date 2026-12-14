@@ -7,9 +7,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use actions::DecreaseBufferFontSize;
-use actions::IncreaseBufferFontSize;
-use actions::ResetBufferFontSize;
+use actions::ed::DecreaseBufferFontSize;
+use actions::ed::IncreaseBufferFontSize;
+use actions::ed::ResetBufferFontSize;
+use actions::markdown::CloseAndReturnToEditor;
+use actions::markdown::ScrollDown;
+use actions::markdown::ScrollDownByItem;
+use actions::markdown::ScrollPageDown;
+use actions::markdown::ScrollPageUp;
+use actions::markdown::ScrollToBottom;
+use actions::markdown::ScrollToTop;
+use actions::markdown::ScrollUp;
+use actions::markdown::ScrollUpByItem;
+use actions::pane::SaveIntent;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::MAX_TAB_TITLE_LEN;
@@ -73,7 +83,6 @@ use ui::right_click_menu;
 use ui::utils::WithRemSize;
 use workspace::ItemNavHistory;
 use workspace::Pane;
-use workspace::SaveIntent;
 use workspace::Workspace;
 use workspace::item::Item;
 use workspace::item::ItemBufferKind;
@@ -93,15 +102,6 @@ use workspace::searchable::SearchableItem;
 use workspace::searchable::SearchableItemHandle;
 use workspace::searchable::SeedQuery;
 
-use crate::CloseAndReturnToEditor;
-use crate::ScrollDown;
-use crate::ScrollDownByItem;
-use crate::ScrollPageDown;
-use crate::ScrollPageUp;
-use crate::ScrollToBottom;
-use crate::ScrollToTop;
-use crate::ScrollUp;
-use crate::ScrollUpByItem;
 use crate::markdown_preview_style::adjust_preview_font_size;
 use crate::markdown_preview_style::preview_font_size;
 use crate::markdown_preview_style::preview_markdown_style;
@@ -1203,14 +1203,14 @@ impl Render for MarkdownPreviewView {
                         Some(ContextMenu::build(window, cx, move |menu, _, _cx| {
                             menu.when_some(focus, ContextMenu::context)
                                 .when_some(selected_text, |menu, text| {
-                                    menu.entry("Copy", Some(Box::new(markdown::Copy)), move |_, cx| {
+                                    menu.entry("Copy", Some(Box::new(actions::markdown::Copy)), move |_, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
                                     })
                                 })
                                 .when_some(selected_markdown, |menu, text| {
                                     menu.entry(
                                         "Copy as Markdown",
-                                        Some(Box::new(markdown::CopyAsMarkdown)),
+                                        Some(Box::new(actions::markdown::CopyAsMarkdown)),
                                         move |_, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
                                         },

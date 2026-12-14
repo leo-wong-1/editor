@@ -16,7 +16,6 @@ exception.workspace = true
 futures.workspace = true
 gpui_macros.workspace = true
 image.workspace = true
-inventory = "0.3.19"
 log.workspace = true
 lru = "0.19"
 lyon = "1.0"

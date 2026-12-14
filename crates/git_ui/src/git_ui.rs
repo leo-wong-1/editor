@@ -1,13 +1,13 @@
 use std::time::Duration;
 
+use actions::editor::DiffClipboardWithSelectionData;
+use actions::git::Worktree;
 use actions::menu::Cancel;
 use actions::menu::Confirm;
 use editor::Editor;
-use editor::actions::DiffClipboardWithSelectionData;
 use exception::Exception;
 use exception::exception;
 use git::Oid;
-use git::Worktree;
 use git::repository::Branch;
 use git::repository::CommitDetails;
 use git::repository::RebaseAction;
@@ -96,15 +96,15 @@ use crate::text_diff_view::TextDiffView;
 
 mod blame_ui;
 pub mod branch_diff;
-pub mod branch_picker;
+mod branch_picker;
 mod commit_context_menu;
 mod commit_details_panel;
 mod commit_tooltip;
 pub mod commit_view;
 mod conflict_view;
 mod diff_multibuffer;
-pub mod file_list;
-pub mod git_graph;
+mod file_list;
+mod git_graph;
 pub mod git_panel;
 mod git_panel_view_options;
 mod git_picker;
@@ -113,7 +113,7 @@ pub mod project_diff;
 pub(crate) mod remote_output;
 mod revision_semantics;
 pub mod solo_diff_view;
-pub mod stash_picker;
+mod stash_picker;
 mod text_diff_view;
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
@@ -153,10 +153,10 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     git_panel::register(workspace_actions);
     git_picker::register(workspace_actions);
 
-    workspace_actions.register_action(|workspace, action: &git::CreateWorktree, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::CreateWorktree, window, cx| {
         worktree_service::handle_create_worktree(workspace, action, window, None, cx);
     });
-    workspace_actions.register_action(|workspace, action: &git::SwitchWorktree, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::SwitchWorktree, window, cx| {
         worktree_service::handle_switch_worktree(workspace, action, window, None, cx);
     });
 
@@ -169,7 +169,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
         });
     });
 
-    workspace_actions.register_action(|workspace, action: &git::OpenWorktreeInNewWindow, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::OpenWorktreeInNewWindow, window, cx| {
         let path = action.path.clone();
         let task = workspace.open_workspace_for_paths(OpenMode::NewWindow, vec![path], window, cx);
         cx.spawn(async move |_, _| {
@@ -180,7 +180,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
         .detach();
     });
 
-    workspace_actions.register_action(|workspace, _: &git::Fetch, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::Fetch, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -188,7 +188,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.fetch(window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, _: &git::Push, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::Push, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -196,7 +196,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.push(false, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, _: &git::PushWithTags, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::PushWithTags, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -204,7 +204,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.push(true, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, _: &git::Pull, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::Pull, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -213,20 +213,20 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
         });
     });
 
-    workspace_actions.register_action(|workspace, _: &git::RebaseContinue, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::RebaseContinue, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
         panel.update(cx, |panel, cx| panel.rebase(RebaseAction::Continue, window, cx));
     });
-    workspace_actions.register_action(|workspace, _: &git::RebaseAbort, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::RebaseAbort, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
         panel.update(cx, |panel, cx| panel.rebase(RebaseAction::Abort, window, cx));
     });
 
-    workspace_actions.register_action(|workspace, action: &git::StashAll, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::StashAll, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -234,7 +234,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.stash_all(action, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, action: &git::StashTracked, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::StashTracked, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -242,7 +242,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.stash_tracked(action, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, action: &git::StashPop, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::StashPop, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -250,7 +250,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.stash_pop(action, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, action: &git::StashApply, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::StashApply, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -258,7 +258,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.stash_apply(action, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, action: &git::StageAll, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::StageAll, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -266,7 +266,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.stage_all(action, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, action: &git::UnstageAll, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::git::UnstageAll, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -274,7 +274,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.unstage_all(action, window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, _: &git::Uncommit, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::Uncommit, window, cx| {
         let Some(panel) = workspace.panel::<GitPanel>(cx) else {
             return;
         };
@@ -282,13 +282,13 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             panel.uncommit(window, cx);
         });
     });
-    workspace_actions.register_action(|workspace, _: &git::OpenModifiedFiles, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::OpenModifiedFiles, window, cx| {
         open_modified_files(workspace, window, cx);
     });
     // Whether the active file has changes is resolved by the handler, not per frame.
     workspace_actions.register_action_if(
         git_graph::has_active_repository,
-        |workspace, _: &git::OpenFileDiff, window, cx| {
+        |workspace, _: &actions::git::OpenFileDiff, window, cx| {
             if let Some((entry, repository)) = file_diff_entry(workspace, cx) {
                 open_file_diff(entry, repository, workspace.weak_handle(), window, cx);
             } else {
@@ -296,13 +296,13 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
             }
         },
     );
-    workspace_actions.register_action(|workspace, _: &git::RenameBranch, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::RenameBranch, window, cx| {
         rename_current_branch(workspace, window, cx);
     });
-    workspace_actions.register_action(|workspace, _: &git::CreateTagAtHead, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::CreateTagAtHead, window, cx| {
         create_tag_at_head(workspace, window, cx);
     });
-    workspace_actions.register_action(|workspace, _: &git::CopyBranchName, _, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::git::CopyBranchName, _, cx| {
         copy_branch_name(workspace, cx);
     });
     workspace_actions.register_action(show_ref_picker);
@@ -825,7 +825,12 @@ impl Render for RefPickerModal {
     }
 }
 
-fn show_ref_picker(workspace: &mut Workspace, _: &git::ViewCommit, window: &mut Window, cx: &mut Context<Workspace>) {
+fn show_ref_picker(
+    workspace: &mut Workspace,
+    _: &actions::git::ViewCommit,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
     let Some(repo) = workspace.project().read(cx).active_repository(cx) else {
         return;
     };
@@ -859,17 +864,29 @@ pub(crate) fn primary_remote_action(branch: &Branch, show_fetch_button: bool) ->
                     Some(icons::ARROW_CIRCLE),
                     0,
                     0,
-                    Box::new(git::Fetch),
+                    Box::new(actions::git::Fetch),
                     "Fetch updates from remote",
                     "git fetch",
                 ),
                 (0, 0) => None,
-                (ahead, 0) => {
-                    action("Push", None, ahead, 0, Box::new(git::Push), "Push committed changes to remote", "git push")
-                }
-                (ahead, behind) => {
-                    action("Pull", None, ahead, behind, Box::new(git::Pull), "Pull", "git pull --rebase --autostash")
-                }
+                (ahead, 0) => action(
+                    "Push",
+                    None,
+                    ahead,
+                    0,
+                    Box::new(actions::git::Push),
+                    "Push committed changes to remote",
+                    "git push",
+                ),
+                (ahead, behind) => action(
+                    "Pull",
+                    None,
+                    ahead,
+                    behind,
+                    Box::new(actions::git::Pull),
+                    "Pull",
+                    "git pull --rebase --autostash",
+                ),
             }
         }
         Some(Upstream { tracking: UpstreamTracking::Gone, .. }) => action(
@@ -877,7 +894,7 @@ pub(crate) fn primary_remote_action(branch: &Branch, show_fetch_button: bool) ->
             Some(icons::EXPAND_UP),
             0,
             0,
-            Box::new(git::Push),
+            Box::new(actions::git::Push),
             "Re-publish branch to remote",
             "git push --set-upstream",
         ),
@@ -886,7 +903,7 @@ pub(crate) fn primary_remote_action(branch: &Branch, show_fetch_button: bool) ->
             Some(icons::EXPAND_UP),
             0,
             0,
-            Box::new(git::Push),
+            Box::new(actions::git::Push),
             "Publish branch to remote",
             "git push --set-upstream",
         ),
@@ -928,11 +945,11 @@ pub(crate) fn remote_action_menu(
     ContextMenu::build(window, cx, |context_menu, _, _| {
         context_menu
             .when_some(keybinding_target, ContextMenu::context)
-            .action("Fetch", git::Fetch.boxed_clone())
-            .action("Pull", git::Pull.boxed_clone())
+            .action("Fetch", actions::git::Fetch.boxed_clone())
+            .action("Pull", actions::git::Pull.boxed_clone())
             .separator()
-            .action("Push", git::Push.boxed_clone())
-            .action("Push with Tags", git::PushWithTags.boxed_clone())
+            .action("Push", actions::git::Push.boxed_clone())
+            .action("Push with Tags", actions::git::PushWithTags.boxed_clone())
     })
 }
 

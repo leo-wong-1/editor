@@ -18,6 +18,26 @@ use actions::menu::SelectFirst;
 use actions::menu::SelectLast;
 use actions::menu::SelectNext;
 use actions::menu::SelectPrevious;
+use actions::outline_panel::CollapseAllEntries;
+use actions::outline_panel::CollapseSelectedEntry;
+use actions::outline_panel::ExpandAllEntries;
+use actions::outline_panel::ExpandSelectedEntry;
+use actions::outline_panel::FoldDirectory;
+use actions::outline_panel::OpenSelectedEntry;
+use actions::outline_panel::RevealInFileManager;
+use actions::outline_panel::ScrollCursorBottom;
+use actions::outline_panel::ScrollCursorCenter;
+use actions::outline_panel::ScrollCursorTop;
+use actions::outline_panel::ScrollDown;
+use actions::outline_panel::ScrollUp;
+use actions::outline_panel::SelectParent;
+use actions::outline_panel::Toggle;
+use actions::outline_panel::ToggleActiveEditorPin;
+use actions::outline_panel::ToggleFocus;
+use actions::outline_panel::UnfoldDirectory;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
+use actions::workspace::OpenInTerminal;
 use buffer_diff::BufferDiffSnapshot;
 use editor::DisplayPoint;
 use editor::Editor;
@@ -74,7 +94,6 @@ use gpui::Task;
 use gpui::UniformListScrollHandle;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::anchored;
 use gpui::deferred;
 use gpui::div;
@@ -134,9 +153,6 @@ use ui::utils;
 use ui::utils::ui_text_style;
 use ui::v_flex;
 use util::range::RangeExt as _;
-use workspace::CopyPath;
-use workspace::CopyRelativePath;
-use workspace::OpenInTerminal;
 use workspace::WeakItemHandle;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
@@ -150,46 +166,6 @@ use workspace::searchable::SearchableItem as _;
 use worktree::File;
 use worktree::PathProgress;
 use worktree::PathTarget;
-
-actions!(
-    outline_panel,
-    [
-        /// Collapses all entries in the outline tree.
-        pub(crate) CollapseAllEntries,
-        /// Collapses the currently selected entry.
-        pub CollapseSelectedEntry,
-        /// Expands all entries in the outline tree.
-        pub(crate) ExpandAllEntries,
-        /// Expands the currently selected entry.
-        pub ExpandSelectedEntry,
-        /// Folds the selected directory.
-        pub(crate) FoldDirectory,
-        /// Opens the selected entry in the editor.
-        pub OpenSelectedEntry,
-        /// Reveals the selected item in the system file manager.
-        pub RevealInFileManager,
-        /// Scroll half a page upwards
-        pub(crate) ScrollUp,
-        /// Scroll half a page downwards
-        pub(crate) ScrollDown,
-        /// Scroll until the cursor displays at the center
-        pub(crate) ScrollCursorCenter,
-        /// Scroll until the cursor displays at the top
-        pub(crate) ScrollCursorTop,
-        /// Scroll until the cursor displays at the bottom
-        pub(crate) ScrollCursorBottom,
-        /// Selects the parent of the current entry.
-        pub(crate) SelectParent,
-        /// Toggles the pin status of the active editor.
-        pub(crate) ToggleActiveEditorPin,
-        /// Unfolds the selected directory.
-        pub(crate) UnfoldDirectory,
-        /// Toggles the outline panel.
-        pub(crate) Toggle,
-        /// Toggles focus on the outline panel.
-        pub ToggleFocus,
-    ]
-);
 
 const OUTLINE_PANEL_KEY: &str = "OutlinePanel";
 const UPDATE_DEBOUNCE: Duration = Duration::from_millis(50);
@@ -1845,7 +1821,7 @@ impl OutlinePanel {
             };
 
         if let Some(working_directory) = working_directory {
-            window.dispatch_action(workspace::OpenTerminal { working_directory }.boxed_clone(), cx);
+            window.dispatch_action(actions::workspace::OpenTerminal { working_directory }.boxed_clone(), cx);
         }
     }
 
@@ -3852,13 +3828,13 @@ impl OutlinePanel {
                         {
                             match self.position(window, cx) {
                                 DockPosition::Left => {
-                                    KeyBinding::for_action(&workspace::CycleLeftDock, cx).into_any_element()
+                                    KeyBinding::for_action(&actions::workspace::CycleLeftDock, cx).into_any_element()
                                 }
                                 DockPosition::Bottom => {
-                                    KeyBinding::for_action(&workspace::ToggleBottomDock, cx).into_any_element()
+                                    KeyBinding::for_action(&actions::workspace::ToggleBottomDock, cx).into_any_element()
                                 }
                                 DockPosition::Right => {
-                                    KeyBinding::for_action(&workspace::CycleRightDock, cx).into_any_element()
+                                    KeyBinding::for_action(&actions::workspace::CycleRightDock, cx).into_any_element()
                                 }
                             }
                         },

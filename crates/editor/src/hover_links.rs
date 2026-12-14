@@ -88,7 +88,7 @@ impl RangeInEditor {
 }
 
 #[derive(Debug, Clone)]
-pub enum HoverLink {
+pub(crate) enum HoverLink {
     Url(String),
     File(ResolvedFileTarget),
     Text(LocationLink),
@@ -287,13 +287,13 @@ impl Editor {
     }
 
     fn open_clicked_links(
-        &mut self,
+        &self,
         kind: GotoDefinitionKind,
         links: Vec<HoverLink>,
         origin: Option<NavigationEntry>,
         split: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        window: &Window,
+        cx: &Context<Self>,
     ) {
         // lint: expect(module_cycle)
         let navigation = self.navigate_to_hover_links(Some(kind), links, origin, split, window, cx);
@@ -655,7 +655,7 @@ pub(crate) fn find_url_from_range(
 }
 
 #[derive(Debug, Clone)]
-pub struct ResolvedFileTarget {
+pub(crate) struct ResolvedFileTarget {
     pub(crate) resolved_path: ResolvedPath,
     row: Option<u32>,
     column: Option<u32>,

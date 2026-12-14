@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Mutex;
 
+use actions::picker::ToggleMultiSelect;
 use editor::Editor;
 use gpui::Action as _;
 use gpui::ActionTable;
@@ -48,7 +49,6 @@ use crate::ElementContainer;
 use crate::Picker;
 use crate::PickerDelegate;
 use crate::PickerEditorPosition;
-use crate::ToggleMultiSelect;
 use crate::head::Head;
 
 impl<D: PickerDelegate> Render for Picker<D> {

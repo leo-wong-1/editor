@@ -146,7 +146,6 @@ pub const STOP: SvgIcon = icon!("stop");
 pub const TAB: SvgIcon = icon!("tab");
 pub const TERMINAL: SvgIcon = icon!("terminal");
 pub const TERMINAL_ALT: SvgIcon = icon!("terminal_alt");
-pub const THIS_WINDOW: SvgIcon = icon!("this_window");
 pub const TRASH: SvgIcon = icon!("trash");
 pub const UNDO: SvgIcon = icon!("undo");
 pub const UNPIN: SvgIcon = icon!("unpin");

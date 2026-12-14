@@ -2,6 +2,62 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::iter;
 
+use actions::editor::ExpandExcerpts;
+use actions::editor::ExpandExcerptsDown;
+use actions::editor::ExpandExcerptsUp;
+use actions::editor::FindAllReferences;
+use actions::editor::GoToDefinition;
+use actions::editor::GoToImplementation;
+use actions::editor::GoToNextChange;
+use actions::editor::GoToNextDocumentHighlight;
+use actions::editor::GoToNextReference;
+use actions::editor::GoToNextSymbol;
+use actions::editor::GoToPreviousChange;
+use actions::editor::GoToPreviousDocumentHighlight;
+use actions::editor::GoToPreviousReference;
+use actions::editor::GoToPreviousSymbol;
+use actions::editor::GoToTypeDefinition;
+use actions::editor::MoveLeft;
+use actions::editor::MovePageDown;
+use actions::editor::MovePageUp;
+use actions::editor::MoveRight;
+use actions::editor::MoveToBeginning;
+use actions::editor::MoveToBeginningOfLine;
+use actions::editor::MoveToEnd;
+use actions::editor::MoveToEndOfExcerpt;
+use actions::editor::MoveToEndOfLine;
+use actions::editor::MoveToEndOfParagraph;
+use actions::editor::MoveToEndOfPreviousExcerpt;
+use actions::editor::MoveToNextCommentParagraph;
+use actions::editor::MoveToNextSubwordEnd;
+use actions::editor::MoveToNextWordEnd;
+use actions::editor::MoveToPreviousCommentParagraph;
+use actions::editor::MoveToPreviousSubwordStart;
+use actions::editor::MoveToPreviousWordStart;
+use actions::editor::MoveToStartOfExcerpt;
+use actions::editor::MoveToStartOfNextExcerpt;
+use actions::editor::MoveToStartOfParagraph;
+use actions::editor::OpenSelectedFilename;
+use actions::editor::OpenUrl;
+use actions::editor::SelectDown;
+use actions::editor::SelectLeft;
+use actions::editor::SelectPageDown;
+use actions::editor::SelectPageUp;
+use actions::editor::SelectRight;
+use actions::editor::SelectToBeginning;
+use actions::editor::SelectToBeginningOfLine;
+use actions::editor::SelectToEndOfExcerpt;
+use actions::editor::SelectToEndOfLine;
+use actions::editor::SelectToEndOfParagraph;
+use actions::editor::SelectToEndOfPreviousExcerpt;
+use actions::editor::SelectToNextSubwordEnd;
+use actions::editor::SelectToNextWordEnd;
+use actions::editor::SelectToPreviousSubwordStart;
+use actions::editor::SelectToPreviousWordStart;
+use actions::editor::SelectToStartOfExcerpt;
+use actions::editor::SelectToStartOfNextExcerpt;
+use actions::editor::SelectToStartOfParagraph;
+use actions::editor::SelectUp;
 use exception::Exception;
 use exception::exception;
 use multi_buffer::Anchor;
@@ -30,22 +86,7 @@ use super::EditorEvent;
 use super::EditorMode;
 use super::Entity;
 use super::ExpandExcerptDirection;
-use super::ExpandExcerpts;
-use super::ExpandExcerptsDown;
-use super::ExpandExcerptsUp;
-use super::FindAllReferences;
 use super::FromAnchor as _;
-use super::GoToDefinition;
-use super::GoToImplementation;
-use super::GoToNextChange;
-use super::GoToNextDocumentHighlight;
-use super::GoToNextReference;
-use super::GoToNextSymbol;
-use super::GoToPreviousChange;
-use super::GoToPreviousDocumentHighlight;
-use super::GoToPreviousReference;
-use super::GoToPreviousSymbol;
-use super::GoToTypeDefinition;
 use super::GotoDefinitionKind;
 use super::HighlightKey;
 use super::HoverLink;
@@ -53,67 +94,20 @@ use super::ItemHandle as _;
 use super::ItemNavHistory;
 use super::LanguageServerId;
 use super::Location;
-use super::LocationLink;
 use super::MIN_NAVIGATION_HISTORY_ROW_DELTA;
 use super::MoveDown;
-use super::MoveDownByLines;
-use super::MoveLeft;
-use super::MovePageDown;
-use super::MovePageUp;
-use super::MoveRight;
-use super::MoveToBeginning;
-use super::MoveToBeginningOfLine;
-use super::MoveToEnd;
-use super::MoveToEndOfExcerpt;
-use super::MoveToEndOfLine;
-use super::MoveToEndOfParagraph;
-use super::MoveToEndOfPreviousExcerpt;
-use super::MoveToNextCommentParagraph;
-use super::MoveToNextSubwordEnd;
-use super::MoveToNextWordEnd;
-use super::MoveToPreviousCommentParagraph;
-use super::MoveToPreviousSubwordStart;
-use super::MoveToPreviousWordStart;
-use super::MoveToStartOfExcerpt;
-use super::MoveToStartOfNextExcerpt;
-use super::MoveToStartOfParagraph;
 use super::MoveUp;
-use super::MoveUpByLines;
 use super::MultibufferSelectionMode;
 use super::Navigated;
 use super::NavigationData;
 use super::NavigationEntry;
 use super::OffsetRangeExt as _;
-use super::OpenSelectedFilename;
-use super::OpenUrl;
 use super::OutlineItem;
 use super::Pane;
 use super::Point;
 use super::Range;
-use super::RangeExt as _;
 use super::Reverse;
 use super::ScrollOffset;
-use super::SelectDown;
-use super::SelectDownByLines;
-use super::SelectLeft;
-use super::SelectPageDown;
-use super::SelectPageUp;
-use super::SelectRight;
-use super::SelectToBeginning;
-use super::SelectToBeginningOfLine;
-use super::SelectToEndOfExcerpt;
-use super::SelectToEndOfLine;
-use super::SelectToEndOfParagraph;
-use super::SelectToEndOfPreviousExcerpt;
-use super::SelectToNextSubwordEnd;
-use super::SelectToNextWordEnd;
-use super::SelectToPreviousSubwordStart;
-use super::SelectToPreviousWordStart;
-use super::SelectToStartOfExcerpt;
-use super::SelectToStartOfNextExcerpt;
-use super::SelectToStartOfParagraph;
-use super::SelectUp;
-use super::SelectUpByLines;
 use super::SelectionEffects;
 use super::SelectionGoal;
 use super::Task;
@@ -189,89 +183,6 @@ impl Editor {
         if selection_count == 1 && first_selection.range() == self.selections.first_anchor().range() {
             cx.propagate();
         }
-    }
-
-    pub(crate) fn move_up_by_lines(&mut self, action: &MoveUpByLines, window: &mut Window, cx: &mut Context<Self>) {
-        if self.take_rename(true, window, cx).is_some() {
-            return;
-        }
-
-        if self.mode.is_single_line() {
-            cx.propagate();
-            return;
-        }
-
-        let text_layout_details = &self.text_layout_details(window, cx);
-
-        self.change_selections(SelectionEffects::default(), window, cx, |s| {
-            s.move_with(&mut |map, selection| {
-                if !selection.is_empty() {
-                    selection.goal = SelectionGoal::None;
-                }
-                let (cursor, goal) = movement::up_by_rows(
-                    map,
-                    selection.start,
-                    action.lines,
-                    selection.goal,
-                    false,
-                    text_layout_details,
-                );
-                selection.collapse_to(cursor, goal);
-            });
-        });
-    }
-
-    pub(crate) fn move_down_by_lines(&mut self, action: &MoveDownByLines, window: &mut Window, cx: &mut Context<Self>) {
-        if self.take_rename(true, window, cx).is_some() {
-            return;
-        }
-
-        if self.mode.is_single_line() {
-            cx.propagate();
-            return;
-        }
-
-        let text_layout_details = &self.text_layout_details(window, cx);
-
-        self.change_selections(SelectionEffects::default(), window, cx, |s| {
-            s.move_with(&mut |map, selection| {
-                if !selection.is_empty() {
-                    selection.goal = SelectionGoal::None;
-                }
-                let (cursor, goal) = movement::down_by_rows(
-                    map,
-                    selection.start,
-                    action.lines,
-                    selection.goal,
-                    false,
-                    text_layout_details,
-                );
-                selection.collapse_to(cursor, goal);
-            });
-        });
-    }
-
-    pub(crate) fn select_down_by_lines(
-        &mut self,
-        action: &SelectDownByLines,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let text_layout_details = &self.text_layout_details(window, cx);
-        self.change_selections(SelectionEffects::default(), window, cx, |s| {
-            s.move_heads_with(&mut |map, head, goal| {
-                movement::down_by_rows(map, head, action.lines, goal, false, text_layout_details)
-            });
-        });
-    }
-
-    pub(crate) fn select_up_by_lines(&mut self, action: &SelectUpByLines, window: &mut Window, cx: &mut Context<Self>) {
-        let text_layout_details = &self.text_layout_details(window, cx);
-        self.change_selections(SelectionEffects::default(), window, cx, |s| {
-            s.move_heads_with(&mut |map, head, goal| {
-                movement::up_by_rows(map, head, action.lines, goal, false, text_layout_details)
-            });
-        });
     }
 
     pub(crate) fn select_page_up(&mut self, _: &SelectPageUp, window: &mut Window, cx: &mut Context<Self>) {
@@ -856,16 +767,16 @@ impl Editor {
         self.nav_history = nav_history;
     }
 
-    pub(crate) fn expand_excerpts(&mut self, action: &ExpandExcerpts, _: &mut Window, cx: &mut Context<Self>) {
-        self.expand_excerpts_for_direction(action.lines, ExpandExcerptDirection::UpAndDown, cx);
+    pub(crate) fn expand_excerpts(&mut self, _: &ExpandExcerpts, _: &mut Window, cx: &mut Context<Self>) {
+        self.expand_excerpts_for_direction(ExpandExcerptDirection::UpAndDown, cx);
     }
 
-    pub(crate) fn expand_excerpts_down(&mut self, action: &ExpandExcerptsDown, _: &mut Window, cx: &mut Context<Self>) {
-        self.expand_excerpts_for_direction(action.lines, ExpandExcerptDirection::Down, cx);
+    pub(crate) fn expand_excerpts_down(&mut self, _: &ExpandExcerptsDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.expand_excerpts_for_direction(ExpandExcerptDirection::Down, cx);
     }
 
-    pub(crate) fn expand_excerpts_up(&mut self, action: &ExpandExcerptsUp, _: &mut Window, cx: &mut Context<Self>) {
-        self.expand_excerpts_for_direction(action.lines, ExpandExcerptDirection::Up, cx);
+    pub(crate) fn expand_excerpts_up(&mut self, _: &ExpandExcerptsUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.expand_excerpts_for_direction(ExpandExcerptDirection::Up, cx);
     }
 
     pub fn go_to_singleton_buffer_point(&mut self, point: Point, window: &mut Window, cx: &mut Context<Self>) {
@@ -933,9 +844,9 @@ impl Editor {
                 Ok(Navigated::No) => {}
                 Err(error) => log::error!("{error:#}"),
             }
-            match editor.update_in(cx, |editor, window, cx| {
-                editor.find_all_references(&FindAllReferences::default(), window, cx)
-            })? {
+            match editor
+                .update_in(cx, |editor, window, cx| editor.find_all_references(&FindAllReferences, window, cx))?
+            {
                 Some(references) => references.await,
                 None => Ok(Navigated::No),
             }
@@ -1115,60 +1026,16 @@ impl Editor {
         }))
     }
 
-    /// Raw target locations for the LSP location pickers; the go-to counterpart of
-    /// [`Self::find_all_references_locations`].
-    pub fn definition_locations_of_kind(
-        &mut self,
-        kind: GotoDefinitionKind,
-        cx: &mut Context<Self>,
-    ) -> Option<Task<Result<Vec<Location>, Exception>>> {
-        let provider = self.semantics_provider.clone()?;
-        let head = self.definition_query_offset(cx);
-        let (buffer, head) = self.semantics_position(head, cx)?;
-        let definitions = provider.definitions(&buffer, head, kind, cx)?;
-        Some(cx.spawn(async move |editor, cx| {
-            let definitions = definitions.await?.unwrap_or_default();
-            // Drop results pointing back at the cursor, as `go_to_definition_of_kind` does.
-            editor.update(cx, |_, cx| {
-                definitions
-                    .into_iter()
-                    .filter(|link| hover_links::exclude_link_to_position(&buffer, &head, link, cx))
-                    .map(|link| link.target)
-                    .collect()
-            })
-        }))
-    }
-
-    /// Unlike [`Self::find_all_references`], doesn't group results or open UI.
-    pub fn find_all_references_locations(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<Task<Result<Vec<Location>, Exception>>> {
-        let provider = self.semantics_provider.clone()?;
-        let selection = self.selections.newest_anchor();
-        let multi_buffer = self.buffer.read(cx);
-        let multi_buffer_snapshot = multi_buffer.snapshot(cx);
-        let head = selection.map(|anchor| anchor.to_offset(&multi_buffer_snapshot)).head();
-
-        let (buffer, head) = self.semantics_position(head, cx)?;
-        let references = provider.references(&buffer, head, cx)?;
-        // Keep every reference, including the one under the cursor, to match the
-        // default `find_all_references` multibuffer (`always_open_multibuffer`).
-        Some(cx.spawn(async move |_, _| Ok(references.await?.unwrap_or_default())))
-    }
-
     pub(crate) fn find_all_references(
         &mut self,
-        action: &FindAllReferences,
+        _: &FindAllReferences,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<Result<Navigated, Exception>>> {
-        let always_open_multibuffer = action.always_open_multibuffer;
         let selection = self.selections.newest_anchor();
         let multi_buffer = self.buffer.read(cx);
         let multi_buffer_snapshot = multi_buffer.snapshot(cx);
         let selection_offset = selection.map(|anchor| anchor.to_offset(&multi_buffer_snapshot));
-        let selection_point = selection.map(|anchor| anchor.to_point(&multi_buffer_snapshot));
         let head = selection_offset.head();
 
         let head_anchor = multi_buffer_snapshot
@@ -1211,15 +1078,6 @@ impl Editor {
                         let buffer = location.buffer.read(cx);
                         (location.buffer, location.range.to_point(buffer))
                     })
-                    // if special-casing the single-match case, remove ranges
-                    // that intersect current selection
-                    .filter(|(location_buffer, location)| {
-                        if always_open_multibuffer || &buffer != location_buffer {
-                            return true;
-                        }
-
-                        !location.contains_inclusive(&selection_point.range())
-                    })
                     .fold(HashMap::<_, Vec<_>>::new(), |mut groups, (key, value)| {
                         groups.entry(key).or_default().push(value);
                         groups
@@ -1232,56 +1090,6 @@ impl Editor {
                 ranges.sort_unstable_by_key(|range| (range.start, Reverse(range.end)));
                 ranges.dedup();
             }
-            let mut num_locations = 0;
-            for ranges in locations.values_mut() {
-                ranges.sort_unstable_by_key(|range| (range.start, Reverse(range.end)));
-                ranges.dedup();
-                num_locations += ranges.len();
-            }
-
-            if num_locations == 1 && !always_open_multibuffer {
-                let Some((target_buffer, target_ranges)) = locations.into_iter().next() else {
-                    return Ok::<_, Exception>(Navigated::No);
-                };
-                let Some(target_range) = target_ranges.first().cloned() else {
-                    return Ok::<_, Exception>(Navigated::No);
-                };
-
-                return editor.update_in(cx, |editor, window, cx| {
-                    let range = target_range.to_point(target_buffer.read(cx));
-                    let range = editor.range_for_match(&range);
-                    let range = range.start..range.start;
-
-                    if Some(&target_buffer) == editor.buffer.read(cx).as_singleton().as_ref() {
-                        editor.go_to_singleton_buffer_range(range, window, cx);
-                    } else {
-                        let pane = workspace.read(cx).active_pane().clone();
-                        window.defer(cx, move |window, cx| {
-                            let target_editor: Entity<Self> = workspace.update(cx, |workspace, cx| {
-                                workspace.open_project_item(
-                                    None,
-                                    target_buffer.clone(),
-                                    true,
-                                    true,
-                                    false,
-                                    true,
-                                    window,
-                                    cx,
-                                )
-                            });
-                            target_editor.update(cx, |target_editor, cx| {
-                                // When selecting a definition in a different buffer, disable the nav history
-                                // to avoid creating a history entry at the previous cursor location.
-                                pane.update(cx, |pane, _| pane.disable_history());
-                                target_editor.go_to_singleton_buffer_range(range, window, cx);
-                                pane.update(cx, |pane, _| pane.enable_history());
-                            });
-                        });
-                    }
-                    Navigated::No
-                });
-            }
-
             workspace.update_in(cx, |workspace, window, cx| {
                 let mut seen = HashSet::new();
                 let target = locations
@@ -1413,14 +1221,14 @@ impl Editor {
         }
     }
 
-    pub fn navigate_to_hover_links(
-        &mut self,
+    pub(crate) fn navigate_to_hover_links(
+        &self,
         kind: Option<GotoDefinitionKind>,
         definitions: Vec<HoverLink>,
         origin: Option<NavigationEntry>,
         split: bool,
-        window: &mut Window,
-        cx: &mut Context<Editor>,
+        window: &Window,
+        cx: &Context<Editor>,
     ) -> Task<Result<Navigated, Exception>> {
         // Separate out url and file links, we can only handle one of them at most or an arbitrary number of locations
         enum UrlOrFile {
@@ -1779,19 +1587,6 @@ impl Editor {
         self.go_to_symbol_by_offset(window, cx, -1).detach();
     }
 
-    /// Same path as go-to-definition so selection, autoscroll and jumplist match; call on the source editor.
-    pub fn open_location(
-        &mut self,
-        location: Location,
-        split: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<Navigated, Exception>> {
-        let origin = self.navigation_entry(self.selections.newest_anchor().head(), cx);
-        let link = HoverLink::Text(LocationLink { origin: None, target: location });
-        self.navigate_to_hover_links(None, vec![link], origin, split, window, cx)
-    }
-
     /// Opens a multibuffer with the given project locations in it.
     pub(super) fn open_locations_in_multibuffer(
         workspace: &mut Workspace,
@@ -1918,10 +1713,8 @@ impl Editor {
         NavigationData { cursor_anchor, cursor_position, scroll_anchor, scroll_top_row }
     }
 
-    fn expand_excerpts_for_direction(&self, lines: u32, direction: ExpandExcerptDirection, cx: &mut Context<Self>) {
+    fn expand_excerpts_for_direction(&self, direction: ExpandExcerptDirection, cx: &mut Context<Self>) {
         let selections = self.selections.disjoint_anchors_arc();
-
-        let lines = if lines == 0 { EXPAND_EXCERPT_LINES } else { lines };
 
         let snapshot = self.buffer.read(cx).snapshot(cx);
         let excerpt_anchors = selections
@@ -1937,11 +1730,12 @@ impl Editor {
             .collect::<Vec<_>>();
 
         if self.delegate_expand_excerpts {
-            cx.emit(EditorEvent::ExpandExcerptsRequested { excerpt_anchors, lines, direction });
+            cx.emit(EditorEvent::ExpandExcerptsRequested { excerpt_anchors, lines: EXPAND_EXCERPT_LINES, direction });
             return;
         }
 
-        self.buffer.update(cx, |buffer, cx| buffer.expand_excerpts(excerpt_anchors, lines, direction, cx));
+        self.buffer
+            .update(cx, |buffer, cx| buffer.expand_excerpts(excerpt_anchors, EXPAND_EXCERPT_LINES, direction, cx));
     }
 
     /// `None` on a deleted diff line: its text isn't in the buffer, where that position is the next line.

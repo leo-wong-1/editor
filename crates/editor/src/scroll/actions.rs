@@ -1,3 +1,8 @@
+use actions::editor::NextScreen;
+use actions::editor::ScrollCursorBottom;
+use actions::editor::ScrollCursorCenter;
+use actions::editor::ScrollCursorCenterTopBottom;
+use actions::editor::ScrollCursorTop;
 use gpui::Context;
 use gpui::Point;
 use gpui::Window;
@@ -5,13 +10,8 @@ use gpui::Window;
 use crate::Autoscroll;
 use crate::Editor;
 use crate::EditorMode;
-use crate::NextScreen;
 use crate::NextScrollCursorCenterTopBottom;
 use crate::SCROLL_CENTER_TOP_BOTTOM_DEBOUNCE_TIMEOUT;
-use crate::ScrollCursorBottom;
-use crate::ScrollCursorCenter;
-use crate::ScrollCursorCenterTopBottom;
-use crate::ScrollCursorTop;
 use crate::display_map::DisplayRow;
 use crate::scroll::ScrollOffset;
 

@@ -1,6 +1,13 @@
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+use actions::editor::HalfPageDown;
+use actions::editor::HalfPageUp;
+use actions::editor::HandleInput;
+use actions::editor::LineDown;
+use actions::editor::LineUp;
+use actions::editor::PageDown;
+use actions::editor::PageUp;
 use gpui::Action;
 use gpui::ActionTable;
 use gpui::App;
@@ -14,13 +21,6 @@ use workspace::item::ItemBufferKind;
 use super::EditorElement;
 use super::EditorLayout;
 use crate::Editor;
-use crate::HalfPageDown;
-use crate::HalfPageUp;
-use crate::HandleInput;
-use crate::LineDown;
-use crate::LineUp;
-use crate::PageDown;
-use crate::PageUp;
 use crate::hover_popover;
 use crate::rust_analyzer_ext;
 use crate::scroll::scroll_amount::ScrollAmount;
@@ -94,11 +94,7 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::move_left);
     t.add(Editor::move_right);
     t.add(Editor::move_down);
-    t.add(Editor::move_down_by_lines);
-    t.add(Editor::select_down_by_lines);
     t.add(Editor::move_up);
-    t.add(Editor::move_up_by_lines);
-    t.add(Editor::select_up_by_lines);
     t.add(Editor::select_page_down);
     t.add(Editor::select_page_up);
     t.add(Editor::cancel);
@@ -175,7 +171,6 @@ fn add_actions(t: &mut ActionTable<Editor>) {
     t.add(Editor::split_selection_into_lines);
     t.add(Editor::add_selection_above);
     t.add(Editor::add_selection_below);
-    t.add(Editor::insert_snippet_at_selections);
     t.add(|editor, action, window, cx| {
         if let Err(error) = editor.select_next(action, window, cx) {
             log::error!("{error:#}");

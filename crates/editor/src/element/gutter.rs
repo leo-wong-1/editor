@@ -3,6 +3,8 @@ use std::ops::Range;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
+use actions::editor::CodeActionSource;
+use actions::editor::ExpandExcerpts;
 use buffer_diff::DiffHunkStatus;
 use buffer_diff::DiffHunkStatusKind;
 use git::Oid;
@@ -61,7 +63,6 @@ use super::LineNumberLayout;
 use super::LineNumberSegment;
 use super::LineNumberStyle;
 use super::SplitSide;
-use crate::CodeActionSource;
 use crate::DisplayDiffHunk;
 use crate::DisplayPoint;
 use crate::DisplayRow;
@@ -71,7 +72,6 @@ use crate::EditorStyle;
 use crate::GutterDimensions;
 use crate::MIN_LINE_NUMBER_DIGITS;
 use crate::RowExt as _;
-use crate::actions::ExpandExcerpts;
 use crate::code_context_menus::CodeActionsMenu;
 use crate::display_map::Block;
 use crate::display_map::ToDisplayPoint as _;
@@ -260,7 +260,7 @@ impl EditorElement {
                         .tasks()
                         .map(|tasks| tasks.position.to_display_point(gutter.snapshot).row())
                         .or(match deployed_from {
-                            Some(CodeActionSource::Indicator(row)) => Some(*row),
+                            Some(CodeActionSource::Indicator(row)) => Some(DisplayRow(*row)),
                             _ => None,
                         })
                 } else {
@@ -351,7 +351,7 @@ impl EditorElement {
                             editor.expand_excerpt(start_anchor, direction, window, cx);
                         });
                     })
-                    .tooltip(Tooltip::for_action_title("Expand Excerpt", &ExpandExcerpts::default()))
+                    .tooltip(Tooltip::for_action_title("Expand Excerpt", &ExpandExcerpts))
                     .into_any_element();
 
                 let position = point(

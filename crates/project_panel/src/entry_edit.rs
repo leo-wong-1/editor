@@ -7,6 +7,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use actions::menu::SelectLast;
+use actions::project_panel::Delete;
+use actions::project_panel::NewDirectory;
+use actions::project_panel::NewFile;
+use actions::project_panel::Rename;
 use exception::Exception;
 use fs::TrashId;
 use gpui::Context;
@@ -29,14 +33,10 @@ use workspace::SelectedEntry;
 use worktree::CreatedEntry;
 use worktree::Worktree;
 
-use super::Delete;
 use super::EditState;
 use super::NEW_ENTRY_ID;
-use super::NewDirectory;
-use super::NewFile;
 use super::ProjectPanel;
 use super::RemovalPrompt;
-use super::Rename;
 use super::TemporaryUnfoldedPendingState;
 use super::TrashEntryOutcome;
 use super::ValidationState;

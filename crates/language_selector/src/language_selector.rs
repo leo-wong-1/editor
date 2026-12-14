@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use actions::language_selector::Toggle;
 use editor::Editor;
 use fuzzy::StringMatch;
 use fuzzy::StringMatchCandidate;
@@ -19,7 +20,6 @@ use gpui::ParentElement as _;
 use gpui::Render;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use language::Buffer;
 use language::LanguageMatcher;
 use language::LanguageName;
@@ -41,14 +41,6 @@ use workspace::WorkspaceActions;
 mod active_buffer_language;
 
 pub use active_buffer_language::ActiveBufferLanguage;
-
-actions!(
-    language_selector,
-    [
-        /// Toggles the language selector modal.
-        pub(crate) Toggle
-    ]
-);
 
 pub fn init(workspace_actions: &mut WorkspaceActions) {
     LanguageSelector::register(workspace_actions);

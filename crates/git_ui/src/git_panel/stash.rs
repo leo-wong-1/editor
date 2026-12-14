@@ -1,9 +1,8 @@
-use actions::menu;
+use actions::git::StashAll;
+use actions::git::StashApply;
+use actions::git::StashPop;
+use actions::git::StashTracked;
 use editor::Editor;
-use git::StashAll;
-use git::StashApply;
-use git::StashPop;
-use git::StashTracked;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -72,11 +71,11 @@ impl StashMessageModal {
         Self { editor, panel, kind }
     }
 
-    fn cancel(&mut self, _: &menu::Cancel, _window: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, _: &actions::menu::Cancel, _window: &mut Window, cx: &mut Context<Self>) {
         cx.emit(DismissEvent);
     }
 
-    fn confirm(&mut self, _: &menu::Confirm, _window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, _: &actions::menu::Confirm, _window: &mut Window, cx: &mut Context<Self>) {
         let message = self.editor.read(cx).text(cx).trim().to_owned();
         let message = (!message.is_empty()).then_some(message);
         let kind = self.kind;

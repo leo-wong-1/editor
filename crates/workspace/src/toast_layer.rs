@@ -30,13 +30,12 @@ use ui::h_flex;
 use ui::v_flex;
 
 use crate::WorkspaceActions;
-use crate::toast;
 
 const DEFAULT_TOAST_DURATION: Duration = Duration::from_secs(10);
 const MINIMUM_RESUME_DURATION: Duration = Duration::from_millis(800);
 
 pub(crate) fn init(workspace_actions: &mut WorkspaceActions) {
-    workspace_actions.register_action(|_workspace, _: &toast::RunAction, window, cx| {
+    workspace_actions.register_action(|_workspace, _: &actions::toast::RunAction, window, cx| {
         let workspace = cx.entity();
         let window = window.window_handle();
         cx.defer(move |cx| {

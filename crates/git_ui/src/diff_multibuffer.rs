@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use actions::pane::CloseActiveItem;
 use async_macos::yield_now;
 use buffer_diff::BufferDiff;
 use editor::DiffViewStyle;
@@ -65,7 +66,6 @@ use ui::Label;
 use ui::TextSize;
 use ui::h_flex;
 use ui::v_flex;
-use workspace::CloseActiveItem;
 use workspace::ItemNavHistory;
 use workspace::Workspace;
 use workspace::item::Item as _;

@@ -2,6 +2,15 @@ use std::mem;
 use std::ops::Range;
 use std::sync::atomic::Ordering;
 
+use actions::pane::SplitDown;
+use actions::pane::SplitLeft;
+use actions::pane::SplitRight;
+use actions::pane::SplitUp;
+use actions::text_finder::Fold;
+use actions::text_finder::ToProjectSearch;
+use actions::text_finder::Toggle;
+use actions::text_finder::ToggleFoldAll;
+use actions::text_finder::Unfold;
 use delegate::Delegate;
 use delegate::matches_to_multibuffer;
 use editor::Editor;
@@ -16,7 +25,6 @@ use gpui::Focusable;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use language::Buffer;
 use picker::Picker;
 use project::ProjectPath;
@@ -26,10 +34,6 @@ use workspace::ItemHandle;
 use workspace::ModalView;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
-use workspace::pane::SplitDown;
-use workspace::pane::SplitLeft;
-use workspace::pane::SplitRight;
-use workspace::pane::SplitUp;
 use workspace::searchable::SeedQuery;
 
 use crate::ProjectSearchView;
@@ -39,18 +43,6 @@ use crate::project_search::text_finder::delegate::PopulateProjectSearch;
 
 mod delegate;
 mod render;
-
-actions!(
-    text_finder,
-    [
-        /// Opens the Project Search Picker.
-        pub Toggle,
-        pub ToProjectSearch,
-        pub Fold,
-        pub Unfold,
-        pub ToggleFoldAll
-    ]
-);
 
 pub(crate) struct TextFinder {
     picker: Entity<Picker<Delegate>>,
@@ -148,19 +140,19 @@ impl TextFinder {
     }
 
     fn split_left(&mut self, _: &SplitLeft, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_in_split(workspace::SplitDirection::Left, window, cx);
+        self.open_in_split(actions::pane::SplitDirection::Left, window, cx);
     }
 
     fn split_right(&mut self, _: &SplitRight, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_in_split(workspace::SplitDirection::Right, window, cx);
+        self.open_in_split(actions::pane::SplitDirection::Right, window, cx);
     }
 
     fn split_up(&mut self, _: &SplitUp, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_in_split(workspace::SplitDirection::Up, window, cx);
+        self.open_in_split(actions::pane::SplitDirection::Up, window, cx);
     }
 
     fn split_down(&mut self, _: &SplitDown, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_in_split(workspace::SplitDirection::Down, window, cx);
+        self.open_in_split(actions::pane::SplitDirection::Down, window, cx);
     }
 
     fn fold(&mut self, _: &Fold, _window: &mut Window, cx: &mut Context<Self>) {
@@ -181,7 +173,7 @@ impl TextFinder {
         });
     }
 
-    fn open_in_split(&self, direction: workspace::SplitDirection, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_in_split(&self, direction: actions::pane::SplitDirection, window: &mut Window, cx: &mut Context<Self>) {
         self.picker.update(cx, |picker, cx| {
             picker.delegate.open_in_split(direction, window, cx);
         });

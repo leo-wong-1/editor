@@ -1,10 +1,9 @@
-use actions::menu;
+use actions::editor::Tab;
+use actions::go_to_line::ToggleGoToLine;
 use cursor_position::UserCaretPosition;
 use editor::Editor;
 use editor::RowHighlightOptions;
 use editor::SelectionEffects;
-use editor::actions::Tab;
-use editor::actions::ToggleGoToLine;
 use editor::scroll::Autoscroll;
 use editor::scroll::ScrollOffset;
 use gpui::ActionTable;
@@ -266,11 +265,11 @@ impl GoToLine {
         Some((row, column))
     }
 
-    fn cancel(&mut self, _: &menu::Cancel, _: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, _: &actions::menu::Cancel, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(DismissEvent);
     }
 
-    fn confirm(&mut self, _: &menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, _: &actions::menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
         self.active_editor.update(cx, |editor, cx| {
             let Some(start) = self.anchor_from_query(editor, cx) else {
                 return;

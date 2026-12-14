@@ -198,6 +198,7 @@ fn main() {
     });
 
     app.run(move |cx| {
+        actions::register(cx);
         initialize_keymap(cx);
 
         Fs::set_global(Arc::clone(&fs), cx);
@@ -230,7 +231,6 @@ fn main() {
         search::init(&mut workspace_actions, cx);
         let mut editor_actions = gpui::ActionTable::default();
         go_to_line::init(&mut editor_actions);
-        lsp_locations::init(&mut editor_actions);
         editor::install_actions(editor_actions);
         cx.set_global(workspace::PaneSearchBarCallbacks {
             setup_search_bar: |toolbar, window, cx| {
@@ -388,7 +388,7 @@ pub(crate) async fn restore_or_create_workspace(cx: &mut AsyncApp) -> Result<(),
     } else {
         cx.update(|cx| {
             workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
-                Editor::new_file(workspace, &workspace::NewFile, window, cx);
+                Editor::new_file(workspace, &actions::workspace::NewFile, window, cx);
             })
         })
         .await?;

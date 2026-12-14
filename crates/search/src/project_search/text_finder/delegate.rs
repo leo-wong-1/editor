@@ -9,6 +9,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
+use actions::pane::SplitDirection;
+use actions::text_finder::Fold;
+use actions::text_finder::Unfold;
 use async_macos::yield_now;
 use editor::Editor;
 use file_icons::FileIcons;
@@ -76,13 +79,10 @@ use ui::Tooltip;
 use ui::font;
 use ui::h_flex;
 use ui::text_for_keystroke;
-use workspace::SplitDirection;
 use workspace::Workspace;
 use workspace::pane::Pane;
 
-use super::Fold;
 use super::SearchMatch;
-use super::Unfold;
 use crate::ProjectSearchView;
 use crate::SearchOption;
 use crate::SearchOptions;

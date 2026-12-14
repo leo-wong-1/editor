@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use std::time::Instant;
 
+use actions::lsp_tool::ToggleMenu;
 use editor::Editor;
 use editor::EditorEvent;
 use exception::Exception;
@@ -30,7 +31,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use language::BinaryStatus;
 use language::LanguageServerStatusUpdate;
@@ -72,14 +72,6 @@ use workspace::WorkspaceActions;
 use worktree::Worktree;
 
 use crate::lsp_log_view;
-
-actions!(
-    lsp_tool,
-    [
-        /// Toggles the language server tool menu.
-        pub ToggleMenu
-    ]
-);
 
 pub struct LspButton {
     server_state: Entity<LanguageServerState>,

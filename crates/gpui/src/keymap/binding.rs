@@ -93,9 +93,14 @@ pub(crate) struct KeyBindingMetaIndex(pub(crate) u32);
 
 #[cfg(test)]
 mod tests {
+    use test_actions::First;
+
     use super::*;
 
-    actions!(binding_test, [First]);
+    #[expect(dead_code, reason = "bound and compared, never registered by name")]
+    mod test_actions {
+        actions!(binding_test, [pub(super) First]);
+    }
 
     #[test]
     fn load_parses_each_keystroke_unmapped() {

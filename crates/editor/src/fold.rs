@@ -1,5 +1,9 @@
 use std::any::TypeId;
 
+use actions::editor::FoldRecursive;
+use actions::editor::FoldSelectedRanges;
+use actions::editor::UnfoldLines;
+use actions::editor::UnfoldRecursive;
 use gpui::IntoElement as _;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::ToOffset;
@@ -25,8 +29,6 @@ use super::EditorSnapshot;
 use super::Element as _;
 use super::Entity;
 use super::FoldPlaceholder;
-use super::FoldRecursive;
-use super::FoldSelectedRanges;
 use super::FxHashSet;
 use super::GutterDimensions;
 use super::ItemBufferKind;
@@ -40,11 +42,8 @@ use super::RangeExt;
 use super::SelectionExt as _;
 use super::Styled as _;
 use super::ToDisplayPoint as _;
-use super::UnfoldLines;
-use super::UnfoldRecursive;
 use super::Window;
 use super::WorkspaceItem as _;
-use super::actions;
 use super::div;
 
 impl GutterDimensions {
@@ -116,7 +115,7 @@ fn shows_default_crease_toggle(folded: bool, active_or_hovered: bool, is_foldabl
 }
 
 impl Editor {
-    pub(crate) fn toggle_fold(&mut self, _: &actions::ToggleFold, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_fold(&mut self, _: &actions::editor::ToggleFold, window: &mut Window, cx: &mut Context<Self>) {
         if self.buffer_kind(cx) == ItemBufferKind::Singleton {
             let display_map = self.display_snapshot(cx);
             let selection = self.selections.newest::<Point>(&display_map);
@@ -132,7 +131,7 @@ impl Editor {
             if display_map.folds_in_range(range).next().is_some() {
                 self.unfold_lines(&UnfoldLines, window, cx);
             } else {
-                self.fold(&actions::Fold, window, cx);
+                self.fold(&actions::editor::Fold, window, cx);
             }
         } else {
             let multi_buffer_snapshot = self.buffer.read(cx).snapshot(cx);
@@ -156,7 +155,7 @@ impl Editor {
 
     pub(crate) fn toggle_fold_recursive(
         &mut self,
-        _: &actions::ToggleFoldRecursive,
+        _: &actions::editor::ToggleFoldRecursive,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -177,7 +176,7 @@ impl Editor {
         }
     }
 
-    pub(crate) fn fold(&mut self, _: &actions::Fold, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn fold(&mut self, _: &actions::editor::Fold, window: &mut Window, cx: &mut Context<Self>) {
         if self.buffer_kind(cx) != ItemBufferKind::Singleton {
             let multi_buffer_snapshot = self.buffer.read(cx).snapshot(cx);
             let buffer_ids = self
@@ -231,7 +230,12 @@ impl Editor {
         self.fold_creases(to_fold, true, window, cx);
     }
 
-    pub(crate) fn toggle_fold_all(&mut self, _: &actions::ToggleFoldAll, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_fold_all(
+        &mut self,
+        _: &actions::editor::ToggleFoldAll,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let has_folds = if self.buffer.read(cx).is_singleton() {
             let display_map = self.display_snapshot(cx);
 
@@ -241,13 +245,13 @@ impl Editor {
         };
 
         if has_folds {
-            self.unfold_all(&actions::UnfoldAll, window, cx);
+            self.unfold_all(&actions::editor::UnfoldAll, window, cx);
         } else {
-            self.fold_all(&actions::FoldAll, window, cx);
+            self.fold_all(&actions::editor::FoldAll, window, cx);
         }
     }
 
-    pub fn fold_all(&mut self, _: &actions::FoldAll, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn fold_all(&mut self, _: &actions::editor::FoldAll, window: &mut Window, cx: &mut Context<Self>) {
         if self.buffer.read(cx).is_singleton() {
             let mut fold_ranges = Vec::new();
             let snapshot = self.display_snapshot(cx);
@@ -387,7 +391,7 @@ impl Editor {
         self.unfold_ranges(&[intersection_range], true, autoscroll, cx);
     }
 
-    pub fn unfold_all(&mut self, _: &actions::UnfoldAll, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn unfold_all(&mut self, _: &actions::editor::UnfoldAll, _window: &mut Window, cx: &mut Context<Self>) {
         if self.buffer.read(cx).is_singleton() {
             let display_map = self.display_snapshot(cx);
             self.unfold_ranges(&[MultiBufferOffset(0)..display_map.buffer_snapshot().len()], true, true, cx);

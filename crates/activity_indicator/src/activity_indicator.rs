@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::activity_indicator::DismissMessage;
+use actions::activity_indicator::ShowErrorMessage;
 use editor::Editor;
 use exception::Exception;
 use gpui::App;
@@ -19,7 +21,6 @@ use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::Task;
 use gpui::Window;
-use gpui::actions;
 use icons::SvgIcon;
 use language::BinaryStatus;
 use language::LanguageServerStatusUpdate;
@@ -54,15 +55,6 @@ use workspace::item::ItemHandle;
 
 const GIT_OPERATION_DELAY: Duration = Duration::from_millis(0);
 const DEFERRED_SCAN_MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
-
-actions!(
-    activity_indicator,
-    [
-        /// Displays error messages from language servers in the status bar.
-        pub(crate) ShowErrorMessage,
-        pub(crate) DismissMessage
-    ]
-);
 
 enum Event {
     ShowStatus { server_name: LanguageServerName, status: SharedString },
@@ -301,7 +293,7 @@ impl ActivityIndicator {
                     this.project.update(cx, |project, cx| {
                         project.pop_environment_error(cx);
                     });
-                    window.dispatch_action(Box::new(workspace::OpenLog), cx);
+                    window.dispatch_action(Box::new(actions::ed::OpenLog), cx);
                 })),
                 tooltip_message: None,
             });
@@ -409,7 +401,7 @@ impl ActivityIndicator {
                     indicator.project.update(cx, |project, cx| {
                         project.reset_last_formatting_failure(cx);
                     });
-                    window.dispatch_action(Box::new(workspace::OpenLog), cx);
+                    window.dispatch_action(Box::new(actions::ed::OpenLog), cx);
                 })),
                 tooltip_message: None,
             });

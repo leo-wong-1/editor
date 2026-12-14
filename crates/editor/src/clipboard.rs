@@ -1,3 +1,8 @@
+use actions::editor::Copy;
+use actions::editor::Cut;
+use actions::editor::DiffClipboardWithSelection;
+use actions::editor::DiffClipboardWithSelectionData;
+use actions::editor::Paste;
 use exception::Exception;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
@@ -10,17 +15,12 @@ use super::AutoindentMode;
 use super::ClipboardEntry;
 use super::ClipboardItem;
 use super::Context;
-use super::Copy;
 use super::Cow;
-use super::Cut;
 use super::Debug;
 use super::Deserialize;
-use super::DiffClipboardWithSelection;
-use super::DiffClipboardWithSelectionData;
 use super::Editor;
 use super::Entity;
 use super::MultiBufferRow;
-use super::Paste;
 use super::PathBuf;
 use super::Point;
 use super::Project;
@@ -487,7 +487,10 @@ impl Editor {
             return;
         };
 
-        window.dispatch_action(Box::new(DiffClipboardWithSelectionData { clipboard_text, editor: cx.entity() }), cx);
+        window.dispatch_action(
+            Box::new(DiffClipboardWithSelectionData { clipboard_text, editor: cx.entity().into() }),
+            cx,
+        );
     }
 }
 

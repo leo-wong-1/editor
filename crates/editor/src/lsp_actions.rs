@@ -4,6 +4,14 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use actions::editor::ConfirmRename;
+use actions::editor::Format;
+use actions::editor::FormatSelections;
+use actions::editor::OrganizeImports;
+use actions::editor::Rename;
+use actions::editor::RestartLanguageServer;
+use actions::editor::SelectAll;
+use actions::editor::StopLanguageServer;
 use exception::Exception;
 use futures::FutureExt as _;
 use gpui::App;
@@ -50,15 +58,6 @@ use super::SelectionEffects;
 use super::make_inlay_hints_style;
 use crate::ACTIVE_TABSTOP_OPACITY;
 use crate::TABSTOP_CORNER_RADIUS;
-use crate::actions;
-use crate::actions::ConfirmRename;
-use crate::actions::Format;
-use crate::actions::FormatSelections;
-use crate::actions::OrganizeImports;
-use crate::actions::Rename;
-use crate::actions::RestartLanguageServer;
-use crate::actions::SelectAll;
-use crate::actions::StopLanguageServer;
 use crate::display_map::Crease;
 use crate::display_map::FoldPlaceholder;
 use crate::display_map::HighlightKey;
@@ -609,7 +608,7 @@ impl Editor {
 
     pub(super) fn cancel_language_server_work(
         workspace: &mut Workspace,
-        _: &actions::CancelLanguageServerWork,
+        _: &actions::editor::CancelLanguageServerWork,
         _: &mut Window,
         cx: &mut Context<Workspace>,
     ) {

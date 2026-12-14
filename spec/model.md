@@ -69,13 +69,10 @@ ed (binary: wires everything, opens windows)
   views in feature crates.
 - `ui` sits below `editor`; `picker` sits above it and hosts a single-line
   `Entity<Editor>` directly as its query input.
-- An action type is declared in the crate that owns its behaviour, as long as
-  every crate that names it (to dispatch, bind a menu item or show a tooltip)
-  depends on that crate. The `actions` crate holds only the rest: actions
-  named by a crate that cannot depend on the owner (`menu` by `ui` and
-  `picker`; cursor movement by `picker` and `workspace`; search and git graph actions by sibling crates) and
-  app-level ones. Moving a type between crates keeps its namespace, so
-  keymaps don't change.
+- Action types are declared in the `actions` crate, which depends only on
+  gpui and sits below every crate that names an action; the crate that owns
+  the behaviour registers the handler. See "Where action types are declared"
+  in `action.md`.
 - Shell knowledge (which shell, how to quote for it, capturing the login
   shell's environment, starting children in a new session) lives in `shell`,
   and path helpers live in `path`; `util` holds neither. Helpers with a single user live in that crate, not in
@@ -228,7 +225,7 @@ downcasts to the item types it cares about, and (re)subscribes to that item.
   layout alone, and a mode switch swaps the whole view: both are instant (a mode
   switch snaps the incoming group's motion, so changes made while it was hidden
   don't play).
-- Pane layout changes (split, close, move/swap, zoom) animate the same way
+- Pane layout changes (split, close, move, zoom) animate the same way
   in every pane group (`pane_motion`, state owned by `PaneGroup`: editor
   center, Terminal and Git History modes, the terminal panel; the group's
   `PaneBackdrop` says what shows between its cards): each pane records its

@@ -2,6 +2,10 @@ use std::cmp;
 use std::collections::hash_map;
 use std::sync::Arc;
 
+use actions::pane::SplitDirection;
+use actions::pane::SplitMode;
+use actions::workspace::ActivatePane;
+use actions::workspace::NewFile;
 use gpui::Action as _;
 use gpui::App;
 use gpui::AppContext as _;
@@ -11,20 +15,14 @@ use gpui::EntityId;
 use gpui::Focusable as _;
 use gpui::Window;
 
-use super::ActivatePane;
 use super::Event;
-use super::MoveItemToPane;
-use super::MoveItemToPaneInDirection;
-use super::NewFile;
 use super::Pane;
-use super::SplitMode;
 use super::Workspace;
 use super::WorkspaceMode;
 use super::pane;
 use crate::dock::Dock;
 use crate::item::ItemHandle;
 use crate::mode::is_dragged_terminal;
-use crate::pane::SplitDirection;
 use crate::pane_group::Member;
 use crate::pane_group::PaneAxis;
 
@@ -83,29 +81,6 @@ impl Workspace {
         } else {
             self.split_and_move(self.active_pane.clone(), SplitDirection::Right, window, cx);
         }
-    }
-
-    pub(super) fn move_item_to_pane_at_index(
-        &mut self,
-        action: &MoveItemToPane,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let panes = self.center.panes();
-        let destination = if let Some(&destination) = panes.get(action.destination) {
-            destination.clone()
-        } else {
-            if self.active_pane.read(cx).items_len() < 2 {
-                return;
-            }
-            let direction = SplitDirection::Right;
-            let split_off_pane = self.find_pane_in_direction(direction, cx).unwrap_or_else(|| self.active_pane.clone());
-            let new_pane = self.add_pane(window, cx);
-            self.center.split(&split_off_pane, &new_pane, direction);
-            new_pane
-        };
-
-        move_active_item(&self.active_pane, &destination, action.focus, true, window, cx);
     }
 
     pub(crate) fn activate_next_pane(&self, window: &mut Window, cx: &mut App) {
@@ -229,35 +204,20 @@ impl Workspace {
         }
     }
 
+    /// Moves the active tab into the neighbouring pane; a missing neighbour is split's job.
     pub(crate) fn move_item_to_pane_in_direction(
         &mut self,
-        action: &MoveItemToPaneInDirection,
+        direction: SplitDirection,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let destination = if let Some(destination) = self.find_pane_in_direction(action.direction, cx) {
-            destination
-        } else {
-            if self.active_pane.read(cx).items_len() < 2 {
-                return;
-            }
-            let new_pane = self.add_pane(window, cx);
-            self.center.split(&self.active_pane, &new_pane, action.direction);
-            new_pane
-        };
-
-        move_active_item(&self.active_pane, &destination, action.focus, true, window, cx);
+        if let Some(destination) = self.find_pane_in_direction(direction, cx) {
+            move_active_item(&self.active_pane, &destination, true, true, window, cx);
+        }
     }
 
     pub fn find_pane_in_direction(&mut self, direction: SplitDirection, cx: &App) -> Option<Entity<Pane>> {
         self.center.find_pane_in_direction(&self.active_pane, direction, cx).cloned()
-    }
-
-    pub(crate) fn swap_pane_in_direction(&mut self, direction: SplitDirection, cx: &mut Context<Self>) {
-        if let Some(to) = self.find_pane_in_direction(direction, cx) {
-            self.center.swap(&self.active_pane, &to);
-            self.notify_mode(WorkspaceMode::Editor, cx);
-        }
     }
 
     pub(crate) fn move_pane_to_border(&mut self, direction: SplitDirection, cx: &mut Context<Self>) {

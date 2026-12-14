@@ -2,9 +2,18 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use actions::About;
-use actions::Quit;
-use actions::menu;
+use actions::ed::About;
+use actions::ed::Hide;
+use actions::ed::HideOthers;
+use actions::ed::Minimize;
+use actions::ed::OpenLog;
+use actions::ed::Quit;
+use actions::ed::ShowAll;
+use actions::ed::ToggleFullScreen;
+use actions::ed::Zoom;
+use actions::workspace::CloseProject;
+use actions::workspace::CloseWindow;
+use actions::workspace::NewWindow;
 use app_menus::app_menus;
 use diagnostics::items::DiagnosticIndicator;
 use editor::Editor;
@@ -43,7 +52,6 @@ use gpui::WindowBounds;
 use gpui::WindowHandle;
 use gpui::WindowKind;
 use gpui::WindowOptions;
-use gpui::actions;
 use gpui::img;
 use gpui::point;
 use gpui::px;
@@ -65,10 +73,6 @@ use ui::Headline;
 use ui::font;
 use ui::v_flex;
 use workspace::CloseIntent;
-use workspace::CloseProject;
-use workspace::CloseWindow;
-use workspace::NewWindow;
-use workspace::OpenLog;
 use workspace::Pane;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
@@ -84,24 +88,6 @@ mod cpu_usage;
 mod keymap;
 pub(crate) mod mac_only_instance;
 pub(crate) mod open_listener;
-
-actions!(
-    ed,
-    [
-        /// Hides the application window.
-        Hide,
-        /// Hides all other application windows.
-        HideOthers,
-        /// Minimizes the current window.
-        Minimize,
-        /// Shows all hidden windows.
-        ShowAll,
-        /// Toggles fullscreen mode.
-        ToggleFullScreen,
-        /// Zooms the window.
-        Zoom,
-    ]
-);
 
 pub(crate) fn init(cx: &mut App) {
     cx.on_action(|_: &Hide, cx| cx.hide());
@@ -255,7 +241,7 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
     workspace_actions.register_action(|_, _: &ToggleFullScreen, window, _| {
         window.toggle_fullscreen();
     });
-    workspace_actions.register_action(|workspace, action: &workspace::Open, window, cx| {
+    workspace_actions.register_action(|workspace, action: &actions::workspace::Open, window, cx| {
         workspace::prompt_for_open_path_and_open(
             workspace,
             PathPromptOptions { files: true, directories: true, multiple: true, prompt: None },
@@ -264,7 +250,7 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
             cx,
         );
     });
-    workspace_actions.register_action(|workspace, _: &workspace::OpenFiles, window, cx| {
+    workspace_actions.register_action(|workspace, _: &actions::workspace::OpenFiles, window, cx| {
         workspace::prompt_for_open_path_and_open(
             workspace,
             PathPromptOptions { files: true, directories: true, multiple: true, prompt: None },
@@ -273,25 +259,25 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
             cx,
         );
     });
-    workspace_actions.register_action(|_, _: &actions::IncreaseUiFontSize, _window, cx| {
+    workspace_actions.register_action(|_, _: &actions::ed::IncreaseUiFontSize, _window, cx| {
         font::adjust_ui_font_size(cx, |size| size + px(1.0));
     });
-    workspace_actions.register_action(|_, _: &actions::DecreaseUiFontSize, _window, cx| {
+    workspace_actions.register_action(|_, _: &actions::ed::DecreaseUiFontSize, _window, cx| {
         font::adjust_ui_font_size(cx, |size| size - px(1.0));
     });
-    workspace_actions.register_action(|_, _: &actions::ResetUiFontSize, _window, cx| {
+    workspace_actions.register_action(|_, _: &actions::ed::ResetUiFontSize, _window, cx| {
         font::reset_ui_font_size(cx);
     });
-    workspace_actions.register_action(|_, _: &actions::IncreaseBufferFontSize, _window, cx| {
+    workspace_actions.register_action(|_, _: &actions::ed::IncreaseBufferFontSize, _window, cx| {
         font::adjust_buffer_font_size(cx, |size| size + px(1.0));
     });
-    workspace_actions.register_action(|_, _: &actions::DecreaseBufferFontSize, _window, cx| {
+    workspace_actions.register_action(|_, _: &actions::ed::DecreaseBufferFontSize, _window, cx| {
         font::adjust_buffer_font_size(cx, |size| size - px(1.0));
     });
-    workspace_actions.register_action(|_, _: &actions::ResetBufferFontSize, _window, cx| {
+    workspace_actions.register_action(|_, _: &actions::ed::ResetBufferFontSize, _window, cx| {
         font::reset_buffer_font_size(cx);
     });
-    workspace_actions.register_action(|_, _: &actions::ResetAllZoom, _window, cx| {
+    workspace_actions.register_action(|_, _: &actions::ed::ResetAllZoom, _window, cx| {
         font::reset_ui_font_size(cx);
         font::reset_buffer_font_size(cx);
     });
@@ -391,8 +377,8 @@ fn open_about_window(cx: &mut App) {
 
     static ABOUT_WINDOW_ACTIONS: std::sync::LazyLock<gpui::ActionTable<AboutWindow>> = std::sync::LazyLock::new(|| {
         let mut t = gpui::ActionTable::<AboutWindow>::default();
-        t.add(|_, _: &menu::Cancel, window, _| window.remove_window());
-        t.add(|_, _: &menu::Confirm, window, _| window.remove_window());
+        t.add(|_, _: &actions::menu::Cancel, window, _| window.remove_window());
+        t.add(|_, _: &actions::menu::Confirm, window, _| window.remove_window());
         t
     });
 

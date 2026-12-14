@@ -1,6 +1,11 @@
 //! No title bar row: the window header sits above the sidebar when shown, else at the start of
 //! the top-left tab bar; over a narrower sidebar it overhangs and the tab bar starts after it.
 
+use actions::mode::Editor;
+use actions::mode::GitHistory;
+use actions::mode::Terminal;
+use actions::workspace::GoBack;
+use actions::workspace::GoForward;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Context;
@@ -36,15 +41,10 @@ use ui::utils::CARD_GAP;
 use ui::utils::TRAFFIC_LIGHT_PADDING;
 use ui::utils::window_drag_area;
 
-use crate::GoBack;
-use crate::GoForward;
 use crate::Pane;
 use crate::Workspace;
 use crate::WorkspaceMode;
 use crate::dock::Dock;
-use crate::mode::Editor;
-use crate::mode::GitHistory;
-use crate::mode::Terminal;
 use crate::pane::top_row_icon_button;
 
 /// `CARD_GAP`, the folder tab bar's 10px inset, then the start slot's 6px padding.

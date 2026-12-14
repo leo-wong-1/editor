@@ -1,5 +1,30 @@
 use std::slice;
 
+use actions::editor::AddSelectionAbove;
+use actions::editor::AddSelectionBelow;
+use actions::editor::FindNextMatch;
+use actions::editor::FindPreviousMatch;
+use actions::editor::MoveToEnclosingBracket;
+use actions::editor::MoveToEndOfLargerSyntaxNode;
+use actions::editor::MoveToStartOfLargerSyntaxNode;
+use actions::editor::RedoSelection;
+use actions::editor::ScrollCursorBottom;
+use actions::editor::ScrollCursorTop;
+use actions::editor::SelectAll;
+use actions::editor::SelectAllMatches;
+use actions::editor::SelectAroundDelimiters;
+use actions::editor::SelectEnclosingSymbol;
+use actions::editor::SelectInsideDelimiters;
+use actions::editor::SelectLargerSyntaxNode;
+use actions::editor::SelectLine;
+use actions::editor::SelectNext;
+use actions::editor::SelectPrevious;
+use actions::editor::SelectSmallerSyntaxNode;
+use actions::editor::SelectToEnd;
+use actions::editor::SelectToEndOfLargerSyntaxNode;
+use actions::editor::SelectToStartOfLargerSyntaxNode;
+use actions::editor::SplitSelectionIntoLines;
+use actions::editor::UndoSelection;
 use exception::Exception;
 use exception::exception;
 use multi_buffer::Anchor;
@@ -10,8 +35,6 @@ use multi_buffer::ToOffset as _;
 use multi_buffer::ToPoint as _;
 use sum_tree::Bias;
 
-use super::AddSelectionAbove;
-use super::AddSelectionBelow;
 use super::AddSelectionsGroup;
 use super::AddSelectionsState;
 use super::AhoCorasick;
@@ -31,13 +54,8 @@ use super::DisplayRow;
 use super::DisplaySnapshot;
 use super::Editor;
 use super::EditorEvent;
-use super::FindNextMatch;
-use super::FindPreviousMatch;
 use super::FxHashMap;
 use super::FxHashSet;
-use super::MoveToEnclosingBracket;
-use super::MoveToEndOfLargerSyntaxNode;
-use super::MoveToStartOfLargerSyntaxNode;
 use super::MultiBufferRow;
 use super::MutableSelectionsCollection;
 use super::OffsetRangeExt as _;
@@ -46,36 +64,18 @@ use super::Pixels;
 use super::Point;
 use super::Range;
 use super::RangeExt as _;
-use super::RedoSelection;
-use super::ScrollCursorBottom;
-use super::ScrollCursorTop;
-use super::SelectAll;
-use super::SelectAllMatches;
-use super::SelectAroundDelimiters;
-use super::SelectEnclosingSymbol;
-use super::SelectInsideDelimiters;
-use super::SelectLargerSyntaxNode;
-use super::SelectLine;
 use super::SelectMode;
-use super::SelectNext;
 use super::SelectNextState;
 use super::SelectPhase;
-use super::SelectPrevious;
 use super::SelectSearchOptions;
-use super::SelectSmallerSyntaxNode;
 use super::SelectSyntaxNodeScrollBehavior;
-use super::SelectToEnd;
-use super::SelectToEndOfLargerSyntaxNode;
-use super::SelectToStartOfLargerSyntaxNode;
 use super::Selection;
 use super::SelectionEffects;
 use super::SelectionExt as _;
 use super::SelectionGoal;
 use super::SelectionHistoryEntry;
 use super::SelectionHistoryMode;
-use super::SplitSelectionIntoLines;
 use super::ToDisplayPoint as _;
-use super::UndoSelection;
 use super::Window;
 use super::cmp;
 use super::hide_hover;
@@ -166,7 +166,7 @@ impl Editor {
 
     pub(crate) fn split_selection_into_lines(
         &mut self,
-        action: &SplitSelectionIntoLines,
+        _: &SplitSelectionIntoLines,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -183,17 +183,8 @@ impl Editor {
             let buffer = self.buffer.read(cx).read(cx);
             for selection in selections {
                 for row in selection.start.row..selection.end.row {
-                    let line_start = Point::new(row, 0);
                     let line_end = Point::new(row, buffer.line_len(MultiBufferRow(row)));
-
-                    if action.keep_selections {
-                        // Keep the selection range for each line
-                        let selection_start = if row == selection.start.row { selection.start } else { line_start };
-                        new_selection_ranges.push(selection_start..line_end);
-                    } else {
-                        // Collapse to cursor at end of line
-                        new_selection_ranges.push(line_end..line_end);
-                    }
+                    new_selection_ranges.push(line_end..line_end);
                 }
 
                 let is_multiline_selection = selection.start.row != selection.end.row;
@@ -201,16 +192,7 @@ impl Editor {
                 // so this action feels more ergonomic when paired with other selection operations
                 let should_skip_last = is_multiline_selection && selection.end.column == 0;
                 if !should_skip_last {
-                    if action.keep_selections {
-                        if is_multiline_selection {
-                            let line_start = Point::new(selection.end.row, 0);
-                            new_selection_ranges.push(line_start..selection.end);
-                        } else {
-                            new_selection_ranges.push(selection);
-                        }
-                    } else {
-                        new_selection_ranges.push(selection.end..selection.end);
-                    }
+                    new_selection_ranges.push(selection.end..selection.end);
                 }
             }
         }

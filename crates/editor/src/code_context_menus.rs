@@ -10,6 +10,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use actions::editor::CodeActionSource;
+use actions::editor::ConfirmCodeAction;
+use actions::editor::ConfirmCompletion;
 use fuzzy::Case;
 use fuzzy::LengthPenalty;
 use fuzzy::StringMatch;
@@ -76,15 +79,12 @@ use ui::h_flex;
 use ui::rems_from_px;
 
 use crate::CodeActionProvider;
-use crate::CodeActionSource;
 use crate::CompletionId;
 use crate::CompletionProvider;
 use crate::DisplayRow;
 use crate::Editor;
 use crate::EditorStyle;
 use crate::ResolvedTasks;
-use crate::actions::ConfirmCodeAction;
-use crate::actions::ConfirmCompletion;
 use crate::hover_popover::hover_markdown_style;
 use crate::hover_popover::open_markdown_url;
 // lint: expect(module_cycle)
@@ -1672,7 +1672,7 @@ impl CodeActionsMenu {
     const fn origin(&self) -> ContextMenuOrigin {
         match &self.deployed_from {
             Some(CodeActionSource::Indicator(row) | CodeActionSource::RunMenu(row)) => {
-                ContextMenuOrigin::GutterIndicator(*row)
+                ContextMenuOrigin::GutterIndicator(DisplayRow(*row))
             }
             None => ContextMenuOrigin::Cursor,
         }

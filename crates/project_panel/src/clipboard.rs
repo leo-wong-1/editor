@@ -4,6 +4,10 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use actions::project_panel::Copy;
+use actions::project_panel::Cut;
+use actions::project_panel::Duplicate;
+use actions::project_panel::Paste;
 use exception::Exception;
 use exception::exception;
 use gpui::App;
@@ -26,11 +30,7 @@ use worktree::ProjectEntryId;
 use worktree::Worktree;
 
 use super::ClipboardEntry;
-use super::Copy;
-use super::Cut;
-use super::Duplicate;
 use super::EntryTransferOperation;
-use super::Paste;
 use super::ProjectPanel;
 use crate::undo::Change;
 

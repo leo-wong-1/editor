@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::editor::Hover;
 use exception::Exception;
 use exception::exception;
 use gpui::AnyElement;
@@ -79,7 +80,6 @@ use crate::Editor;
 use crate::EditorSnapshot;
 use crate::GlobalDiagnosticRenderer;
 use crate::HighlightKey;
-use crate::Hover;
 use crate::TextLayoutDetails;
 use crate::code_lens::HoverCodeLens;
 use crate::display_map::InlayHighlight;

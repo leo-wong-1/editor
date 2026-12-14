@@ -1,4 +1,8 @@
-use actions::menu;
+use actions::git_panel::FirstEntry;
+use actions::git_panel::LastEntry;
+use actions::git_panel::NextEntry;
+use actions::git_panel::PreviousEntry;
+use actions::git_panel::ToggleFocus;
 use git::RepoPath;
 use gpui::Context;
 use gpui::Entity;
@@ -10,15 +14,10 @@ use rustc_hash::FxHashSet;
 
 use super::CollapseSelectedEntry;
 use super::ExpandSelectedEntry;
-use super::FirstEntry;
 use super::GitListEntry;
 use super::GitPanel;
 use super::GitPanelViewMode;
-use super::LastEntry;
-use super::NextEntry;
-use super::PreviousEntry;
 use super::SelectionTargetKind;
-use super::ToggleFocus;
 use crate::file_list::GitStatusEntry;
 // lint: expect(module_cycle)
 use crate::project_diff::ProjectDiff;
@@ -284,7 +283,7 @@ impl GitPanel {
         paths
     }
 
-    pub(super) fn cancel(&mut self, _: &menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn cancel(&mut self, _: &actions::menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_marks() {
             self.clear_marks();
             cx.notify();
@@ -377,12 +376,12 @@ impl GitPanel {
 
         if let GitListEntry::Directory(dir_entry) = entry {
             if dir_entry.expanded {
-                self.select_next(&menu::SelectNext, window, cx);
+                self.select_next(&actions::menu::SelectNext, window, cx);
             } else {
                 self.toggle_directory(&dir_entry.path, window, cx);
             }
         } else {
-            self.select_next(&menu::SelectNext, window, cx);
+            self.select_next(&actions::menu::SelectNext, window, cx);
         }
     }
 
@@ -424,7 +423,7 @@ impl GitPanel {
         };
 
         let Some(directory_key) = directory_key else {
-            self.select_previous(&menu::SelectPrevious, window, cx);
+            self.select_previous(&actions::menu::SelectPrevious, window, cx);
             return;
         };
 
@@ -436,7 +435,12 @@ impl GitPanel {
         }
     }
 
-    pub(super) fn select_first(&mut self, _: &menu::SelectFirst, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_first(
+        &mut self,
+        _: &actions::menu::SelectFirst,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let first_entry = match &self.view_mode {
             GitPanelViewMode::Flat => (!self.entries.is_empty()).then_some(0),
             GitPanelViewMode::Tree(state) => state.logical_indices.first().copied(),
@@ -449,7 +453,12 @@ impl GitPanel {
         }
     }
 
-    pub(super) fn select_previous(&mut self, _: &menu::SelectPrevious, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_previous(
+        &mut self,
+        _: &actions::menu::SelectPrevious,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let item_count = self.entries.len();
         if item_count == 0 {
             return;
@@ -478,7 +487,7 @@ impl GitPanel {
         self.move_selection(selected_entry, new_index, window, cx);
     }
 
-    pub(super) fn select_next(&mut self, _: &menu::SelectNext, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_next(&mut self, _: &actions::menu::SelectNext, window: &mut Window, cx: &mut Context<Self>) {
         let item_count = self.entries.len();
         if item_count == 0 {
             return;
@@ -527,7 +536,7 @@ impl GitPanel {
         self.scroll_to_selected_entry(cx);
     }
 
-    pub(super) fn select_last(&mut self, _: &menu::SelectLast, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_last(&mut self, _: &actions::menu::SelectLast, _window: &mut Window, cx: &mut Context<Self>) {
         let last_entry = match &self.view_mode {
             GitPanelViewMode::Flat => self.entries.len().checked_sub(1),
             GitPanelViewMode::Tree(state) => state.logical_indices.last().copied(),
@@ -560,22 +569,22 @@ impl GitPanel {
     }
 
     pub(super) fn first_entry(&mut self, _: &FirstEntry, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_first(&menu::SelectFirst, window, cx);
+        self.select_first(&actions::menu::SelectFirst, window, cx);
         self.move_diff_to_entry(window, cx);
     }
 
     pub(super) fn last_entry(&mut self, _: &LastEntry, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_last(&menu::SelectLast, window, cx);
+        self.select_last(&actions::menu::SelectLast, window, cx);
         self.move_diff_to_entry(window, cx);
     }
 
     pub(super) fn next_entry(&mut self, _: &NextEntry, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_next(&menu::SelectNext, window, cx);
+        self.select_next(&actions::menu::SelectNext, window, cx);
         self.move_diff_to_entry(window, cx);
     }
 
     pub(super) fn previous_entry(&mut self, _: &PreviousEntry, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_previous(&menu::SelectPrevious, window, cx);
+        self.select_previous(&actions::menu::SelectPrevious, window, cx);
         self.move_diff_to_entry(window, cx);
     }
 
@@ -585,7 +594,7 @@ impl GitPanel {
             .as_ref()
             .is_some_and(|active_repository| active_repository.read(cx).status_summary().count > 0);
         if have_entries && self.selected_entry.is_none() {
-            self.select_first(&menu::SelectFirst, window, cx);
+            self.select_first(&actions::menu::SelectFirst, window, cx);
         }
     }
 
@@ -593,7 +602,7 @@ impl GitPanel {
         if let Some(idx) = self.selected_entry
             && idx >= self.entries.len()
         {
-            self.select_last(&menu::SelectLast, window, cx);
+            self.select_last(&actions::menu::SelectLast, window, cx);
         }
     }
 

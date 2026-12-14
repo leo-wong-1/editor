@@ -1,7 +1,8 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use git::SelectRepo;
+use actions::git::SelectRepo;
+use actions::title_bar::ToggleProjectMenu;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -15,7 +16,6 @@ use gpui::SharedString;
 use gpui::Styled as _;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use project::Project;
 use project::git_store::GitStoreEvent;
 use project::git_store::Repository;
@@ -44,14 +44,6 @@ fn linked_worktree_name_anchor<'a>(
 ) -> Option<&'a Path> {
     main_worktree_path.or_else(|| is_linked_worktree.then_some(repository_identity_path).flatten())
 }
-
-actions!(
-    title_bar,
-    [
-        /// Toggles the project menu dropdown.
-        pub(crate) ToggleProjectMenu,
-    ]
-);
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     cx.observe_new(|workspace: &mut Workspace, window, cx| {
@@ -241,13 +233,7 @@ impl TitleBar {
         PopoverMenu::new("recent-projects-menu")
             .with_handle(self.project_menu_handle.clone())
             .menu(move |window, cx| {
-                Some(recent_projects::RecentProjects::popover(
-                    workspace.clone(),
-                    None,
-                    focus_handle.clone(),
-                    window,
-                    cx,
-                ))
+                Some(recent_projects::RecentProjects::popover(workspace.clone(), focus_handle.clone(), window, cx))
             })
             .trigger_with_tooltip(
                 header_text_button("project_name_trigger", display_name)
@@ -257,7 +243,7 @@ impl TitleBar {
                     .when(!is_project_selected, |s| s.color(Color::Muted)),
                 move |_window, cx| {
                     let title = if has_choices { "Switch Folder" } else { "Recent Projects" };
-                    Tooltip::for_action(title, &actions::OpenRecent::default(), cx)
+                    Tooltip::for_action(title, &actions::projects::OpenRecent, cx)
                 },
             )
             .anchor(gpui::Anchor::TopLeft)

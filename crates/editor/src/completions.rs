@@ -1,6 +1,12 @@
 use std::mem;
 use std::sync::atomic::AtomicBool;
 
+use actions::editor::ComposeCompletion;
+use actions::editor::ConfirmCompletion;
+use actions::editor::ConfirmCompletionInsert;
+use actions::editor::ConfirmCompletionReplace;
+use actions::editor::ShowCompletions;
+use actions::editor::ShowWordCompletions;
 use exception::Exception;
 use exception::exception;
 use language::language_settings::COMPLETIONS;
@@ -36,10 +42,6 @@ use super::CompletionSource;
 use super::CompletionTriggerKind;
 use super::CompletionsMenu;
 use super::CompletionsMenuSource;
-use super::ComposeCompletion;
-use super::ConfirmCompletion;
-use super::ConfirmCompletionInsert;
-use super::ConfirmCompletionReplace;
 use super::Context;
 use super::Editor;
 use super::EditorEvent;
@@ -56,8 +58,6 @@ use super::RangeToAnchorExt as _;
 use super::Rc;
 use super::RefCell;
 use super::Reverse;
-use super::ShowCompletions;
-use super::ShowWordCompletions;
 use super::StringMatch;
 use super::StringMatchCandidate;
 use super::Task;
@@ -127,11 +127,11 @@ impl Editor {
 
     pub(crate) fn compose_completion(
         &mut self,
-        action: &ComposeCompletion,
+        _: &ComposeCompletion,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Task<Result<(), Exception>>> {
-        self.do_completion(action.item_ix, CompletionIntent::Compose, window, cx)
+        self.do_completion(None, CompletionIntent::Compose, window, cx)
     }
 
     pub(super) fn trigger_completion_on_input(

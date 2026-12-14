@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
+use actions::pane::SplitDirection;
+use actions::pane::SplitMode;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -28,8 +30,6 @@ use crate::NavHistory;
 use crate::Pane;
 use crate::PaneRenderContext;
 use crate::PaneSearchBarCallbacks;
-use crate::SplitDirection;
-use crate::SplitMode;
 use crate::Workspace;
 use crate::WorkspaceMode;
 use crate::dock::SIDEBAR_MIN_WIDTH;

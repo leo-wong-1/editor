@@ -1,7 +1,8 @@
 use std::time::Duration;
 
+use actions::diagnostics::Deploy;
+use actions::editor::GoToDiagnostic;
 use editor::Editor;
-use editor::actions::GoToDiagnostic;
 use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
@@ -35,7 +36,6 @@ use workspace::Workspace;
 use workspace::item::ItemHandle;
 use workspace::status_item_color;
 
-use crate::Deploy;
 use crate::ProjectDiagnosticsEditor;
 
 /// The status bar item that displays diagnostic counts.

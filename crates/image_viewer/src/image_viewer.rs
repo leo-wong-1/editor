@@ -3,11 +3,12 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use actions::DecreaseBufferFontSize;
-use actions::FitToView;
-use actions::IncreaseBufferFontSize;
-use actions::ResetBufferFontSize;
+use actions::ed::DecreaseBufferFontSize;
+use actions::ed::FitToView;
+use actions::ed::IncreaseBufferFontSize;
+use actions::ed::ResetBufferFontSize;
 use actions::editor::RevealInFileManager;
+use actions::image_viewer::ToggleSource;
 use editor::Editor;
 use editor::items::entry_git_aware_label_color;
 use exception::Exception;
@@ -52,7 +53,6 @@ use gpui::SvgRenderer;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::checkerboard;
 use gpui::div;
 use gpui::img;
@@ -101,14 +101,6 @@ mod image_info;
 mod image_item;
 
 pub use crate::image_info::ImageInfo;
-
-actions!(
-    image_viewer,
-    [
-        /// Switches an SVG image's tab between the image and its XML source.
-        ToggleSource,
-    ]
-);
 
 const SCROLL_LINE_MULTIPLIER: f32 = 20.0;
 const BASE_SQUARE_SIZE: f32 = 32.0;

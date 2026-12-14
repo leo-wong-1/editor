@@ -2,11 +2,20 @@ use std::fmt;
 use std::fmt::Display;
 use std::fmt::Formatter;
 
-use actions::menu;
-use git::Branch;
-use git::CheckoutBranch;
-use git::Switch;
-use git::ViewStash;
+use actions::branch_picker::CycleBranchFilter;
+use actions::branch_picker::DeleteBranch;
+use actions::branch_picker::ForceDeleteBranch;
+use actions::branch_picker::ShowAllBranches;
+use actions::branch_picker::ShowLocalBranches;
+use actions::branch_picker::ShowRemoteBranches;
+use actions::git::Branch;
+use actions::git::CheckoutBranch;
+use actions::git::Switch;
+use actions::git::ViewStash;
+use actions::git_picker::ActivateBranchesTab;
+use actions::git_picker::ActivateStashTab;
+use actions::stash_picker::DropStashItem;
+use actions::stash_picker::ShowStashItem;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -28,7 +37,6 @@ use gpui::Styled as _;
 use gpui::Subscription;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::rems;
 use project::git_store::Repository;
 use ui::LabelSize;
@@ -42,22 +50,11 @@ use ui::v_flex;
 use workspace::ModalView;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
-use workspace::pane;
 
 use crate::branch_picker;
 use crate::branch_picker::BranchList;
-use crate::branch_picker::CycleBranchFilter;
-use crate::branch_picker::DeleteBranch;
-use crate::branch_picker::ForceDeleteBranch;
-use crate::branch_picker::ShowAllBranches;
-use crate::branch_picker::ShowLocalBranches;
-use crate::branch_picker::ShowRemoteBranches;
 use crate::stash_picker;
-use crate::stash_picker::DropStashItem;
-use crate::stash_picker::ShowStashItem;
 use crate::stash_picker::StashList;
-
-actions!(git_picker, [ActivateBranchesTab, ActivateStashTab]);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum GitPickerTab {
@@ -386,13 +383,13 @@ impl Focusable for GitPicker {
 
 static GIT_PICKER_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitPicker>> = std::sync::LazyLock::new(|| {
     let mut t = gpui::ActionTable::<GitPicker>::default();
-    t.add(|_, _: &menu::Cancel, _, cx| {
+    t.add(|_, _: &actions::menu::Cancel, _, cx| {
         cx.emit(DismissEvent);
     });
-    t.add(|this, _: &pane::ActivateNextItem, window, cx| {
+    t.add(|this, _: &actions::pane::ActivateNextItem, window, cx| {
         this.activate_next_tab(window, cx);
     });
-    t.add(|this, _: &pane::ActivatePreviousItem, window, cx| {
+    t.add(|this, _: &actions::pane::ActivatePreviousItem, window, cx| {
         this.activate_previous_tab(window, cx);
     });
     t.add(|this, _: &ActivateBranchesTab, window, cx| {

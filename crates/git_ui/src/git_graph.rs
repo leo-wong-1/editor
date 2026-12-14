@@ -5,19 +5,31 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use actions::buffer_search;
+use actions::editor::Cancel;
+use actions::editor::SelectAll;
+use actions::git_graph::CopyCommitSha;
+use actions::git_graph::CopyCommitTag;
+use actions::git_graph::ExtendSelectionDown;
+use actions::git_graph::ExtendSelectionUp;
+use actions::git_graph::FocusNextTabStop;
+use actions::git_graph::FocusPreviousTabStop;
+use actions::git_graph::FocusSearch;
 use actions::git_graph::Open;
-use actions::menu;
+use actions::git_graph::OpenAtCommit;
+use actions::git_graph::OpenCommitView;
+use actions::git_graph::Refresh;
+use actions::git_graph::ScrollDown;
+use actions::git_graph::ScrollUp;
+use actions::git_graph::ToggleChangedFilesView;
 use actions::menu::SelectFirst;
 use actions::menu::SelectLast;
 use actions::menu::SelectNext;
 use actions::menu::SelectPrevious;
+use actions::mode::GitHistory;
 use actions::search::SelectNextMatch;
 use actions::search::SelectPreviousMatch;
 use editor::Editor;
 use editor::EditorEvent;
-use editor::actions::Cancel;
-use editor::actions::SelectAll;
 use git::Oid;
 use git::RepoPath;
 use git::repository::Branch;
@@ -66,7 +78,6 @@ use gpui::TextRun;
 use gpui::TextStyleRefinement;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::anchored;
 use gpui::container_query;
 use gpui::deferred;
@@ -140,21 +151,16 @@ use workspace::item::Item;
 use workspace::item::ItemEvent;
 use workspace::item::ItemHandle;
 use workspace::item::TabTooltipContent;
-use workspace::mode::GitHistory;
 
 use crate::PrimaryRemoteAction;
 use crate::branch_picker;
 use crate::commit_context_menu::CommitContextMenuData;
-use crate::commit_context_menu::CopyCommitSha;
-use crate::commit_context_menu::CopyCommitTag;
-use crate::commit_context_menu::OpenCommitView;
 use crate::commit_context_menu::commit_context_menu;
 use crate::commit_context_menu::open_commit_tag_picker;
 use crate::commit_details_panel::CommitDetailsEvent;
 use crate::commit_details_panel::CommitDetailsPanel;
 use crate::commit_details_panel::CommitRange;
 use crate::commit_details_panel::RangeEndRefs;
-use crate::commit_details_panel::ToggleChangedFilesView;
 use crate::commit_details_panel::format_timestamp;
 use crate::commit_details_panel::is_head_ref;
 use crate::commit_details_panel::ref_chip;
@@ -162,7 +168,6 @@ use crate::commit_details_panel::render_ref_chip;
 use crate::commit_details_panel::search_match_ranges;
 use crate::commit_view::CommitView;
 use crate::commit_view::GitBlob;
-use crate::commit_view::OpenAtCommit;
 use crate::commit_view::open_commit_file;
 use crate::commit_view::open_file_in_project;
 use crate::delete_tag;
@@ -305,28 +310,6 @@ fn commit_hash_match_range(sha: &str, query: &str) -> Option<Range<usize>> {
     let len = hash_query.len().min(sha.len());
     sha.get(..len)?.eq_ignore_ascii_case(&hash_query[..len]).then_some(0..len)
 }
-
-actions!(
-    git_graph,
-    [
-        /// Focuses the search field.
-        FocusSearch,
-        /// Focuses the next git graph tab stop.
-        pub FocusNextTabStop,
-        /// Focuses the previous git graph tab stop.
-        pub FocusPreviousTabStop,
-        /// Selects a commit half a page above the current selection.
-        ScrollUp,
-        /// Selects a commit half a page below the current selection.
-        ScrollDown,
-        /// Rereads the repository's refs and reloads the commits.
-        pub Refresh,
-        /// Extends the selection to the commit above, for a combined diff.
-        pub ExtendSelectionUp,
-        /// Extends the selection to the commit below, for a combined diff.
-        pub ExtendSelectionDown,
-    ]
-);
 
 const fn accent_colors_count(accents: &AccentColors) -> usize {
     accents.0.len()
@@ -727,14 +710,17 @@ pub(crate) fn init(workspace_actions: &mut WorkspaceActions, cx: &App) {
         show_active_repository_history(workspace, window, cx);
     });
     // Whether the active editor's file is in a repository is resolved by the handler, not per frame.
-    workspace_actions.register_action_if(has_active_repository, |workspace, _: &git::FileHistory, window, cx| {
-        if let Some((repo_id, log_source)) = file_history_target(workspace, cx) {
-            let git_store = workspace.project().read(cx).git_store().clone();
-            open_or_reuse_graph(workspace, repo_id, git_store, log_source, None, window, cx);
-        } else {
-            cx.propagate();
-        }
-    });
+    workspace_actions.register_action_if(
+        has_active_repository,
+        |workspace, _: &actions::git::FileHistory, window, cx| {
+            if let Some((repo_id, log_source)) = file_history_target(workspace, cx) {
+                let git_store = workspace.project().read(cx).git_store().clone();
+                open_or_reuse_graph(workspace, repo_id, git_store, log_source, None, window, cx);
+            } else {
+                cx.propagate();
+            }
+        },
+    );
     workspace_actions.register_action_if(has_active_repository, |workspace, _: &Open, window, cx| {
         let Some(repo) = workspace.project().read(cx).active_repository(cx) else {
             return;
@@ -2025,7 +2011,7 @@ impl GitGraph {
         self.select_entry(target_idx, ScrollStrategy::Nearest, cx);
     }
 
-    fn confirm(&mut self, _: &menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, _: &actions::menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
         self.open_selected_commit_view(window, cx);
     }
 
@@ -2097,7 +2083,7 @@ impl GitGraph {
     }
 
     /// `enter` in the search field: a new query is searched, the searched one steps to its next match.
-    fn confirm_search(&mut self, _: &menu::Confirm, _window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm_search(&mut self, _: &actions::menu::Confirm, _window: &mut Window, cx: &mut Context<Self>) {
         let query = self.search_state.editor.read(cx).text(cx);
         if enter_runs_search(&query, self.search_state.confirmed_query()) {
             self.search(query.into(), cx);
@@ -3213,11 +3199,11 @@ static GIT_GRAPH_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitGraph>> = std
 
 static GIT_GRAPH_SEARCH_ACTIONS: std::sync::LazyLock<gpui::ActionTable<GitGraph>> = std::sync::LazyLock::new(|| {
     let mut t = gpui::ActionTable::<GitGraph>::default();
-    t.add(|this, _: &buffer_search::Deploy, window, cx| {
+    t.add(|this, _: &actions::buffer_search::Deploy, window, cx| {
         this.focus_search(window, cx);
         cx.stop_propagation();
     });
-    t.add(|this, _: &buffer_search::Dismiss, window, cx| {
+    t.add(|this, _: &actions::buffer_search::Dismiss, window, cx| {
         this.dismiss_search(window, cx);
         cx.stop_propagation();
     });

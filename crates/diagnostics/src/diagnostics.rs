@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::diagnostics::Deploy;
 use buffer_diagnostics::BufferDiagnosticsEditor;
 use diagnostic_renderer::DiagnosticBlock;
 use diagnostic_renderer::DiagnosticsEditor;
@@ -36,7 +37,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use language::Buffer;
 use language::BufferRow;
@@ -78,14 +78,6 @@ use crate::diagnostic_renderer::DiagnosticRenderer;
 mod buffer_diagnostics;
 mod diagnostic_renderer;
 pub mod items;
-
-actions!(
-    diagnostics,
-    [
-        /// Opens the project diagnostics view.
-        pub Deploy,
-    ]
-);
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     editor::set_diagnostic_renderer(DiagnosticRenderer {}, cx);

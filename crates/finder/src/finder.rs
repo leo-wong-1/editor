@@ -11,6 +11,8 @@ use std::sync::atomic;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use actions::finder::NextScope;
+use actions::finder::PreviousScope;
 use actions::search::ToggleIncludeIgnored;
 use editor::Editor;
 use exception::Exception;
@@ -41,7 +43,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use gpui::post_inc;
 use gpui::px;
@@ -95,16 +96,6 @@ use crate::symbols::SymbolsDelegate;
 mod commands;
 mod open_path;
 mod symbols;
-
-actions!(
-    finder,
-    [
-        /// Switches the finder to its next scope.
-        pub NextScope,
-        /// Switches the finder to its previous scope.
-        pub PreviousScope
-    ]
-);
 
 /// How many files the All scope lists above the commands.
 const MAX_FILES_IN_ALL: usize = 12;
@@ -166,7 +157,7 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
 
 impl Finder {
     fn register(workspace_actions: &mut WorkspaceActions) {
-        workspace_actions.register_action(|workspace, _: &workspace::ToggleFinder, window, cx| {
+        workspace_actions.register_action(|workspace, _: &actions::finder::ToggleFinder, window, cx| {
             Self::toggle(workspace, window, cx);
         });
     }

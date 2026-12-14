@@ -54,7 +54,6 @@ use gpui::Size;
 use gpui::Task;
 use gpui::TouchPhase;
 use gpui::Window;
-use gpui::actions;
 use gpui::black;
 use gpui::px;
 use log::trace;
@@ -476,38 +475,6 @@ enum SelectionPhase {
     Selecting,
     Ended,
 }
-
-actions!(
-    terminal,
-    [
-        /// Clears the terminal screen.
-        pub Clear,
-        /// Copies selected text to the clipboard.
-        pub Copy,
-        /// Pastes from the clipboard.
-        pub Paste,
-        /// Pastes the text from the clipboard.
-        pub PasteText,
-        /// Shows the character palette for special characters.
-        pub ShowCharacterPalette,
-        /// Scrolls up by one line.
-        pub ScrollLineUp,
-        /// Scrolls down by one line.
-        pub ScrollLineDown,
-        /// Scrolls up by one page.
-        pub ScrollPageUp,
-        /// Scrolls down by one page.
-        pub ScrollPageDown,
-        /// Scrolls to the top of the terminal buffer.
-        pub ScrollToTop,
-        /// Scrolls to the bottom of the terminal buffer.
-        pub ScrollToBottom,
-        /// Toggles vi mode in the terminal.
-        pub ToggleViMode,
-        /// Selects all text in the terminal.
-        pub(crate) SelectAll,
-    ]
-);
 
 const DEBUG_TERMINAL_WIDTH: Pixels = px(500.);
 const DEBUG_TERMINAL_HEIGHT: Pixels = px(30.);

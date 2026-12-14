@@ -8,11 +8,14 @@ use std::time::Duration;
 
 use actions::editor::MoveDown;
 use actions::editor::MoveUp;
-use actions::menu;
+use actions::editor::SelectAll;
+use actions::picker::ConfirmCompletion;
+use actions::picker::ConfirmInput;
+use actions::picker::MultiSelectNext;
+use actions::picker::ToggleMultiSelect;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::SelectionEffects;
-use editor::actions::SelectAll;
 use editor::scroll::Autoscroll;
 use exception::Exception;
 use gpui::AnyElement;
@@ -43,7 +46,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::UniformListScrollHandle;
 use gpui::Window;
-use gpui::actions;
 use gpui::canvas;
 use gpui::div;
 use gpui::list;
@@ -84,27 +86,6 @@ pub enum ScrollBehavior {
     RevealSelected,
     PreserveOffset,
 }
-
-actions!(
-    picker,
-    [
-        /// Confirms the selected completion in the picker.
-        pub ConfirmCompletion,
-        /// Toggles multi-select mode, in which clicking items adds them to
-        /// the selection instead of opening them
-        pub ToggleMultiSelect,
-        /// Toggles the current item in the multi-selection and advances to the
-        /// next, starting multi-select mode if needed.
-        pub MultiSelectNext,
-    ]
-);
-
-/// Acts on the editor's input literally instead of selecting the active entry.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct ConfirmInput {
-    pub secondary: bool,
-}
-gpui::action!(picker, ConfirmInput, no_build);
 
 struct PendingUpdateMatches {
     delegate_update_matches: Option<Task<()>>,
@@ -540,7 +521,7 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 
-    fn select_next(&mut self, _: &menu::SelectNext, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_next(&mut self, _: &actions::menu::SelectNext, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query(cx);
         if let Some(query) = self.delegate.select_history(Direction::Down, &query, window, cx) {
             self.set_query(&query, window, cx);
@@ -556,10 +537,10 @@ impl<D: PickerDelegate> Picker<D> {
     }
 
     fn editor_move_up(&mut self, _: &MoveUp, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_previous(&menu::SelectPrevious, window, cx);
+        self.select_previous(&actions::menu::SelectPrevious, window, cx);
     }
 
-    fn select_previous(&mut self, _: &menu::SelectPrevious, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_previous(&mut self, _: &actions::menu::SelectPrevious, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query(cx);
         if let Some(query) = self.delegate.select_history(Direction::Up, &query, window, cx) {
             self.set_query(&query, window, cx);
@@ -575,10 +556,10 @@ impl<D: PickerDelegate> Picker<D> {
     }
 
     fn editor_move_down(&mut self, _: &MoveDown, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_next(&menu::SelectNext, window, cx);
+        self.select_next(&actions::menu::SelectNext, window, cx);
     }
 
-    fn select_first(&mut self, _: &menu::SelectFirst, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_first(&mut self, _: &actions::menu::SelectFirst, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.delegate.match_count();
         if count > 0 {
             self.set_selected_index(0, Some(Direction::Down), true, window, cx);
@@ -586,7 +567,7 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 
-    fn select_last(&mut self, _: &menu::SelectLast, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_last(&mut self, _: &actions::menu::SelectLast, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.delegate.match_count();
         if count > 0 {
             self.set_selected_index(count - 1, Some(Direction::Up), true, window, cx);
@@ -602,7 +583,7 @@ impl<D: PickerDelegate> Picker<D> {
         cx.notify();
     }
 
-    pub fn cancel(&mut self, _: &menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn cancel(&mut self, _: &actions::menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.delegate.should_dismiss() {
             self.select_instead_of_open = false;
             self.delegate.clear_selection(cx);
@@ -633,11 +614,11 @@ impl<D: PickerDelegate> Picker<D> {
         self.select_instead_of_open = true;
         let ix = self.delegate.selected_index();
         self.delegate.toggle_item_selected(ix, window, cx);
-        self.select_next(&menu::SelectNext, window, cx);
+        self.select_next(&actions::menu::SelectNext, window, cx);
         cx.notify();
     }
 
-    fn confirm(&mut self, _: &menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, _: &actions::menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
         if self.pending_update_matches.is_some()
             && !self.delegate.finalize_update_matches(self.query(cx), Duration::from_millis(16), window, cx)
         {
@@ -648,7 +629,7 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 
-    fn secondary_confirm(&mut self, _: &menu::SecondaryConfirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn secondary_confirm(&mut self, _: &actions::menu::SecondaryConfirm, window: &mut Window, cx: &mut Context<Self>) {
         if self.pending_update_matches.is_some()
             && !self.delegate.finalize_update_matches(self.query(cx), Duration::from_millis(16), window, cx)
         {
@@ -669,7 +650,7 @@ impl<D: PickerDelegate> Picker<D> {
             cx.propagate();
         }
     }
-    fn select_child(&mut self, _: &menu::SelectChild, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_child(&mut self, _: &actions::menu::SelectChild, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(new_query) = self.delegate.select_child(window, cx) {
             self.set_query(&new_query, window, cx);
         } else {
@@ -677,7 +658,7 @@ impl<D: PickerDelegate> Picker<D> {
         }
     }
 
-    fn select_parent(&mut self, _: &menu::SelectParent, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_parent(&mut self, _: &actions::menu::SelectParent, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(new_query) = self.delegate.select_parent(window, cx) {
             self.set_query(&new_query, window, cx);
         } else {
@@ -730,7 +711,7 @@ impl<D: PickerDelegate> Picker<D> {
                 // dismiss the picker while such a menu is open/focused.
                 let menu_focused = self.delegate.has_another_open_menu(window, cx);
                 if self.draws_own_container() && window.is_window_active() && !menu_focused {
-                    self.cancel(&menu::Cancel, window, cx);
+                    self.cancel(&actions::menu::Cancel, window, cx);
                 }
             }
             // lint: expect(wildcard_match) only some variants matter here
@@ -743,7 +724,7 @@ impl<D: PickerDelegate> Picker<D> {
             panic!("unexpected call");
         };
         if window.is_window_active() {
-            self.cancel(&menu::Cancel, window, cx);
+            self.cancel(&actions::menu::Cancel, window, cx);
         }
     }
 
@@ -907,7 +888,7 @@ impl<D: PickerDelegate> Picker<D> {
                         .child(
                             h_flex()
                                 .gap_1()
-                                .child(KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx))
+                                .child(KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx))
                                 .child(Label::new("Open")),
                         )
                         .into_any_element()

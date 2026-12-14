@@ -1,10 +1,10 @@
+use actions::git::DeleteUntrackedFiles;
+use actions::git::RestoreFile;
+use actions::git::RestoreTrackedFiles;
 use exception::Exception;
 use exception::exception;
 use futures::future;
-use git::DeleteUntrackedFiles;
 use git::RepoPath;
-use git::RestoreFile;
-use git::RestoreTrackedFiles;
 use git_ui_core::notifications::show_error_toast;
 use gpui::Context;
 use gpui::PromptLevel;
@@ -65,7 +65,12 @@ impl GitPanel {
         }
     }
 
-    pub(super) fn add_to_gitignore(&mut self, _: &git::AddToGitignore, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn add_to_gitignore(
+        &mut self,
+        _: &actions::git::AddToGitignore,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let paths = self.selected_ignorable_paths();
         if paths.is_empty() {
             return;
@@ -103,7 +108,7 @@ impl GitPanel {
 
     pub(super) fn add_to_git_info_exclude(
         &mut self,
-        _: &git::AddToGitInfoExclude,
+        _: &actions::git::AddToGitInfoExclude,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {

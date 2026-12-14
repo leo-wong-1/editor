@@ -8,6 +8,7 @@ doctest = false
 path = "src/notifications.rs"
 
 [dependencies]
+actions.workspace = true
 gpui.workspace = true
 icons.workspace = true
 theme.workspace = true

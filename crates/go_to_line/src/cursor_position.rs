@@ -1,9 +1,9 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use actions::go_to_line::ToggleGoToLine;
 use editor::Editor;
 use editor::EditorEvent;
-use editor::actions::ToggleGoToLine;
 use gpui::Context;
 use gpui::Entity;
 use gpui::FluentBuilder as _;

@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 use std::mem;
 
+use actions::git::StageAll;
+use actions::git::UnstageAll;
 use git::RepoPath;
-use git::StageAll;
-use git::UnstageAll;
 use git::status::StageStatus;
 use gpui::App;
 use gpui::Context;
@@ -286,7 +286,7 @@ impl GitPanel {
 
     pub(super) fn toggle_staged_for_selected(
         &mut self,
-        _: &git::ToggleStaged,
+        _: &actions::git::ToggleStaged,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -315,14 +315,14 @@ impl GitPanel {
         self.toggle_staged_for_entry(&selected_entry, window, cx);
     }
 
-    pub(super) fn stage_range(&mut self, _: &git::StageRange, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stage_range(&mut self, _: &actions::git::StageRange, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.selected_entry else {
             return;
         };
         self.stage_bulk(index, true, cx);
     }
 
-    pub(super) fn stage_selected(&mut self, _: &git::StageFile, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stage_selected(&mut self, _: &actions::git::StageFile, _window: &mut Window, cx: &mut Context<Self>) {
         let to_stage = self
             .effective_status_entries()
             .into_iter()
@@ -333,7 +333,12 @@ impl GitPanel {
         }
     }
 
-    pub(super) fn unstage_selected(&mut self, _: &git::UnstageFile, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn unstage_selected(
+        &mut self,
+        _: &actions::git::UnstageFile,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let to_unstage = self
             .effective_status_entries()
             .into_iter()

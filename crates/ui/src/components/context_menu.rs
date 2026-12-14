@@ -5,7 +5,6 @@ use std::rc::Rc;
 use std::time::Duration;
 use std::time::Instant;
 
-use actions::menu;
 use actions::menu::SelectChild;
 use actions::menu::SelectFirst;
 use actions::menu::SelectLast;
@@ -500,7 +499,7 @@ impl ContextMenu {
         self
     }
 
-    fn confirm(&mut self, _: &menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, _: &actions::menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.selected_index else {
             return cx.emit(DismissEvent);
         };
@@ -541,7 +540,7 @@ impl ContextMenu {
         }
     }
 
-    fn secondary_confirm(&mut self, _: &menu::SecondaryConfirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn secondary_confirm(&mut self, _: &actions::menu::SecondaryConfirm, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.selected_index else {
             return;
         };
@@ -586,7 +585,7 @@ impl ContextMenu {
         }
     }
 
-    fn cancel(&mut self, _: &menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, _: &actions::menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if self.main_menu.is_some() {
             cx.emit(DismissEvent);
 
@@ -1302,7 +1301,7 @@ impl ContextMenu {
                 }
             }
 
-            context_menu.cancel(&menu::Cancel, window, cx);
+            context_menu.cancel(&actions::menu::Cancel, window, cx);
         })
         .detach();
         window.refresh();
@@ -1455,7 +1454,7 @@ impl Render for ContextMenu {
                                 }
                             }
 
-                            this.cancel(&menu::Cancel, window, cx);
+                            this.cancel(&actions::menu::Cancel, window, cx);
                         }))
                         .child(List::new().children(
                             self.items.iter().enumerate().map(|(ix, item)| self.render_menu_item(ix, item, window, cx)),

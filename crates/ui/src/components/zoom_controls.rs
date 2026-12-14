@@ -1,7 +1,7 @@
-use actions::DecreaseBufferFontSize;
-use actions::FitToView;
-use actions::IncreaseBufferFontSize;
-use actions::ResetBufferFontSize;
+use actions::ed::DecreaseBufferFontSize;
+use actions::ed::FitToView;
+use actions::ed::IncreaseBufferFontSize;
+use actions::ed::ResetBufferFontSize;
 use gpui::Action;
 use gpui::App;
 use gpui::FocusHandle;

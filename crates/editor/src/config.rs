@@ -1,3 +1,5 @@
+use actions::editor::ToggleSoftWrap;
+
 use super::App;
 use super::Arc;
 use super::Context;
@@ -11,7 +13,6 @@ use super::Point;
 use super::SmallVec;
 use super::SoftWrap;
 use super::TextStyleRefinement;
-use super::ToggleSoftWrap;
 use super::Window;
 use super::smallvec;
 

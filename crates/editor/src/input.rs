@@ -1,7 +1,22 @@
 use std::sync::LazyLock;
 
-use exception::Exception;
-use exception::exception;
+use actions::editor::Backspace;
+use actions::editor::CutToEndOfLine;
+use actions::editor::Delete;
+use actions::editor::DeleteToBeginningOfLine;
+use actions::editor::DeleteToEndOfLine;
+use actions::editor::DeleteToNextSubwordEnd;
+use actions::editor::DeleteToNextWordEnd;
+use actions::editor::DeleteToPreviousSubwordStart;
+use actions::editor::DeleteToPreviousWordStart;
+use actions::editor::Newline;
+use actions::editor::NewlineAbove;
+use actions::editor::NewlineBelow;
+use actions::editor::SelectToBeginningOfLine;
+use actions::editor::SelectToEndOfLine;
+use actions::editor::ToggleBlockComments;
+use actions::editor::ToggleComments;
+use actions::editor::UnwrapSyntaxNode;
 use language::BracketPair;
 use multi_buffer::Anchor;
 use multi_buffer::AnchorRangeExt as _;
@@ -17,22 +32,13 @@ use super::Arc;
 use super::AutocloseRegion;
 use super::AutoindentMode;
 use super::Autoscroll;
-use super::Backspace;
 use super::BlockCommentConfig;
 use super::Bounds;
 use super::Buffer;
 use super::CharScopeContext;
 use super::CharacterDimensions;
 use super::Context;
-use super::CutToEndOfLine;
 use super::Debug;
-use super::Delete;
-use super::DeleteToBeginningOfLine;
-use super::DeleteToEndOfLine;
-use super::DeleteToNextSubwordEnd;
-use super::DeleteToNextWordEnd;
-use super::DeleteToPreviousSubwordStart;
-use super::DeleteToPreviousWordStart;
 use super::DisplayPoint;
 use super::DisplaySnapshot;
 use super::Editor;
@@ -46,14 +52,10 @@ use super::HighlightKey;
 use super::HighlightStyle;
 use super::IndentKind;
 use super::IndentSize;
-use super::InsertSnippet;
 use super::LanguageScope;
 use super::LinkedEdits;
 use super::MultiBufferPoint;
 use super::MultiBufferRow;
-use super::Newline;
-use super::NewlineAbove;
-use super::NewlineBelow;
 use super::Not as _;
 use super::OffsetUtf16;
 use super::Ordering;
@@ -63,19 +65,13 @@ use super::Range;
 use super::Regex;
 use super::RowExt as _;
 use super::ScrollOffset;
-use super::SelectToBeginningOfLine;
-use super::SelectToEndOfLine;
 use super::Selection;
 use super::SelectionEffects;
 use super::SelectionGoal;
 use super::SmallVec;
-use super::Snippet;
 use super::ToDisplayPoint as _;
-use super::ToggleBlockComments;
-use super::ToggleComments;
 use super::UTF16Selection;
 use super::UnderlineStyle;
-use super::UnwrapSyntaxNode;
 use super::Window;
 use super::cmp;
 use super::jsx_tag_auto_close;
@@ -723,7 +719,7 @@ impl Editor {
 
     pub(crate) fn delete_to_previous_subword_start(
         &mut self,
-        action: &DeleteToPreviousSubwordStart,
+        _: &DeleteToPreviousSubwordStart,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -735,12 +731,8 @@ impl Editor {
             this.change_selections(SelectionEffects::default(), window, cx, |s| {
                 s.move_with(&mut |map, selection| {
                     if selection.is_empty() {
-                        let mut cursor = if action.ignore_newlines {
-                            movement::previous_subword_start(map, selection.head())
-                        } else {
-                            movement::previous_subword_start_or_newline(map, selection.head())
-                        };
-                        cursor = adjust_greedy_deletion(map, selection.head(), cursor, action.ignore_brackets);
+                        let cursor = movement::previous_subword_start_or_newline(map, selection.head());
+                        let cursor = adjust_greedy_deletion(map, selection.head(), cursor, false);
                         selection.set_head(cursor, SelectionGoal::None);
                     }
                 });
@@ -778,7 +770,7 @@ impl Editor {
 
     pub(crate) fn delete_to_next_subword_end(
         &mut self,
-        action: &DeleteToNextSubwordEnd,
+        _: &DeleteToNextSubwordEnd,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -789,12 +781,8 @@ impl Editor {
             this.change_selections(SelectionEffects::default(), window, cx, |s| {
                 s.move_with(&mut |map, selection| {
                     if selection.is_empty() {
-                        let mut cursor = if action.ignore_newlines {
-                            movement::next_subword_end(map, selection.head())
-                        } else {
-                            movement::next_subword_end_or_newline(map, selection.head())
-                        };
-                        cursor = adjust_greedy_deletion(map, selection.head(), cursor, action.ignore_brackets);
+                        let cursor = movement::next_subword_end_or_newline(map, selection.head());
+                        let cursor = adjust_greedy_deletion(map, selection.head(), cursor, false);
                         selection.set_head(cursor, SelectionGoal::None);
                     }
                 });
@@ -805,7 +793,7 @@ impl Editor {
 
     pub(crate) fn delete_to_beginning_of_line(
         &mut self,
-        action: &DeleteToBeginningOfLine,
+        _: &DeleteToBeginningOfLine,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -820,7 +808,7 @@ impl Editor {
             });
 
             this.select_to_beginning_of_line(
-                &SelectToBeginningOfLine { stop_at_soft_wraps: false, stop_at_indent: action.stop_at_indent },
+                &SelectToBeginningOfLine { stop_at_soft_wraps: false, stop_at_indent: false },
                 window,
                 cx,
             );
@@ -846,7 +834,7 @@ impl Editor {
         });
     }
 
-    pub(crate) fn cut_to_end_of_line(&mut self, action: &CutToEndOfLine, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn cut_to_end_of_line(&mut self, _: &CutToEndOfLine, window: &mut Window, cx: &mut Context<Self>) {
         if self.read_only(cx) {
             return;
         }
@@ -858,30 +846,17 @@ impl Editor {
             });
 
             this.select_to_end_of_line(&SelectToEndOfLine { stop_at_soft_wraps: false }, window, cx);
-            if !action.stop_at_newlines {
-                this.change_selections(SelectionEffects::default(), window, cx, |s| {
-                    s.move_with(&mut |_, sel| {
-                        if sel.is_empty() {
-                            sel.end = DisplayPoint::new(sel.end.row() + 1_u32, 0);
-                        }
-                    });
+            this.change_selections(SelectionEffects::default(), window, cx, |s| {
+                s.move_with(&mut |_, sel| {
+                    if sel.is_empty() {
+                        sel.end = DisplayPoint::new(sel.end.row() + 1_u32, 0);
+                    }
                 });
-            }
+            });
             // lint: expect(module_cycle)
             let item = this.cut_common(false, window, cx);
             cx.write_to_clipboard(item);
         });
-    }
-
-    pub(crate) fn insert_snippet_at_selections(
-        &mut self,
-        action: &InsertSnippet,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Err(error) = self.try_insert_snippet_at_selections(action, window, cx) {
-            log::error!("{error:#}");
-        }
     }
 
     pub(crate) fn toggle_block_comments(
@@ -1625,40 +1600,6 @@ impl Editor {
 
             (selection, enclosing)
         })
-    }
-
-    fn try_insert_snippet_at_selections(
-        &mut self,
-        action: &InsertSnippet,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<(), Exception> {
-        let insertion_ranges = self
-            .selections
-            .all::<MultiBufferOffset>(&self.display_snapshot(cx))
-            .into_iter()
-            .map(|selection| selection.range())
-            .collect::<Vec<_>>();
-
-        let snippet = if let Some(snippet_body) = &action.snippet {
-            if action.language.is_none() && action.name.is_none() {
-                Snippet::parse(snippet_body)?
-            } else {
-                return Err(exception!("`snippet` is mutually exclusive with `language` and `name`"));
-            }
-        } else if let Some(name) = &action.name {
-            let snippet = snippet::snippets_for(action.language.as_deref())
-                .into_iter()
-                .find(|snippet| snippet.name == *name)
-                .ok_or_else(|| exception!("snippet not found"))?;
-            Snippet::parse(&snippet.body)?
-        } else {
-            // todo(andrew): open modal to select snippet
-            return Err(exception!("`name` or `snippet` is required"));
-        };
-
-        self.insert_snippet(&insertion_ranges, &snippet, window, cx);
-        Ok(())
     }
 }
 

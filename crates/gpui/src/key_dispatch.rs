@@ -518,7 +518,9 @@ mod tests {
     }
 
     fn tree() -> DispatchTree {
-        DispatchTree::new(Rc::default(), Rc::new(ActionRegistry::default()))
+        let mut registry = ActionRegistry::default();
+        registry.register(ACTIONS);
+        DispatchTree::new(Rc::default(), Rc::new(registry))
     }
 
     fn names(actions: &[Box<dyn Action>]) -> Vec<&'static str> {

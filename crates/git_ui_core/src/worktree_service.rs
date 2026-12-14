@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use actions::git::NewWorktreeBranchTarget;
 use exception::Exception;
 use exception::exception;
 use fs::Fs;
 use futures::channel::oneshot::Receiver;
 use futures::future;
-use git::NewWorktreeBranchTarget;
 use git::repository::CreateWorktreeTarget;
 use git::repository::FetchOptions;
 use git::repository::Remote;
@@ -211,7 +211,7 @@ impl Render for WorktreeFetchFailedToast {
                             workspace.update(cx, |workspace, cx| {
                                 let task = create_worktree_workspace_inner(
                                     workspace,
-                                    &git::CreateWorktree {
+                                    &actions::git::CreateWorktree {
                                         worktree_name: worktree_name.clone(),
                                         branch_target: branch_target.clone(),
                                     },
@@ -461,7 +461,7 @@ async fn await_and_rollback_on_failure(
 /// Errors are surfaced to the user via toasts.
 pub fn handle_create_worktree(
     workspace: &mut Workspace,
-    action: &git::CreateWorktree,
+    action: &actions::git::CreateWorktree,
     window: &mut Window,
     fallback_focused_dock: Option<DockPosition>,
     cx: &mut gpui::Context<Workspace>,
@@ -484,7 +484,7 @@ pub fn handle_create_worktree(
 
 fn create_worktree_workspace_inner(
     workspace: &mut Workspace,
-    action: &git::CreateWorktree,
+    action: &actions::git::CreateWorktree,
     window: &Window,
     fallback_focused_dock: Option<DockPosition>,
     remote_branch_fetch_mode: RemoteBranchFetchMode,
@@ -573,7 +573,7 @@ fn create_worktree_workspace_inner(
 
 pub fn handle_switch_worktree(
     workspace: &mut Workspace,
-    action: &git::SwitchWorktree,
+    action: &actions::git::SwitchWorktree,
     window: &mut Window,
     fallback_focused_dock: Option<DockPosition>,
     cx: &mut gpui::Context<Workspace>,

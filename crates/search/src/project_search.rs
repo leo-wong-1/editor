@@ -13,14 +13,33 @@ use std::time::Duration;
 use std::vec::IntoIter;
 
 use actions::buffer_search::Deploy;
-use actions::menu;
+use actions::editor::FoldAll;
+use actions::editor::SelectAll;
+use actions::editor::UnfoldAll;
 use actions::menu::Confirm;
+use actions::pane::DeploySearch;
+use actions::project_search::OpenTextFinder;
+use actions::project_search::Refresh;
+use actions::project_search::SearchInNew;
+use actions::project_search::ToggleAllSearchResults;
+use actions::project_search::ToggleFilters;
+use actions::project_search::ToggleFocus;
+use actions::search::FocusNextField;
+use actions::search::FocusPreviousField;
 use actions::search::FocusSearch;
 use actions::search::NewSearchInDirectory;
+use actions::search::NextHistoryQuery;
+use actions::search::PreviousHistoryQuery;
+use actions::search::ReplaceAll;
+use actions::search::ReplaceNext;
 use actions::search::SelectNextMatch;
 use actions::search::SelectPreviousMatch;
 use actions::search::ToggleCaseSensitive;
 use actions::search::ToggleIncludeIgnored;
+use actions::search::ToggleRegex;
+use actions::search::ToggleReplace;
+use actions::search::ToggleWholeWord;
+use actions::workspace::NewSearch;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::HighlightKey;
@@ -28,9 +47,6 @@ use editor::MAX_TAB_TITLE_LEN;
 use editor::SearchResultsStatus;
 use editor::SelectionEffects;
 use editor::SplittableEditor;
-use editor::actions::FoldAll;
-use editor::actions::SelectAll;
-use editor::actions::UnfoldAll;
 use editor::items::active_match_index;
 use editor::scroll::Autoscroll;
 use exception::Exception;
@@ -65,7 +81,6 @@ use gpui::Task;
 use gpui::UpdateGlobal as _;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use icons::SvgIcon;
 use language::Buffer;
@@ -103,9 +118,7 @@ use ui::h_flex;
 use ui::rems_from_px;
 use ui::utils::SearchInputWidth;
 use ui::v_flex;
-use workspace::DeploySearch;
 use workspace::ItemNavHistory;
-use workspace::NewSearch;
 use workspace::ToolbarItemEvent;
 use workspace::ToolbarItemLocation;
 use workspace::ToolbarItemView;
@@ -124,20 +137,11 @@ use workspace::searchable::SearchableItemHandle;
 
 use crate::BufferSearchBar;
 use crate::EXCLUDE_PLACEHOLDER;
-use crate::FocusNextField;
-use crate::FocusPreviousField;
 use crate::INCLUDE_PLACEHOLDER;
-use crate::NextHistoryQuery;
-use crate::PreviousHistoryQuery;
 use crate::REPLACE_PLACEHOLDER;
-use crate::ReplaceAll;
-use crate::ReplaceNext;
 use crate::SearchOption;
 use crate::SearchOptions;
 use crate::SearchSource;
-use crate::ToggleRegex;
-use crate::ToggleReplace;
-use crate::ToggleWholeWord;
 use crate::highlight_query_as_regex;
 use crate::search_bar::ActionButtonState;
 use crate::search_bar::HistoryNavigationDirection;
@@ -145,25 +149,7 @@ use crate::search_bar::render_local_action_button;
 use crate::search_bar::render_text_input;
 use crate::search_bar::should_navigate_history;
 
-pub mod text_finder;
-
-actions!(
-    project_search,
-    [
-        /// Searches in a new project search tab.
-        pub SearchInNew,
-        /// Toggles focus between the search bar and the search results.
-        pub ToggleFocus,
-        /// Toggles the search filters panel.
-        pub ToggleFilters,
-        /// Runs the current search again, to pick up changes made on disk.
-        pub Refresh,
-        /// Toggles collapse/expand state of all search result excerpts.
-        pub ToggleAllSearchResults,
-        /// Open a text picker showing the current result in a modal.
-        pub OpenTextFinder
-    ]
-);
+pub(crate) mod text_finder;
 
 fn split_glob_patterns(text: &str) -> Vec<&str> {
     let mut patterns = Vec::new();
@@ -245,24 +231,28 @@ pub(crate) fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
         },
     );
 
-    register_workspace_action_for_present_search(workspace_actions, |workspace, _: &menu::Cancel, window, cx| {
-        if let Some(project_search_bar) =
-            workspace.active_pane().read(cx).toolbar().read(cx).item_of_type::<ProjectSearchBar>()
-        {
-            project_search_bar.update(cx, |project_search_bar, cx| {
-                let search_is_focused = project_search_bar.active_project_search.as_ref().is_some_and(|search_view| {
-                    search_view.read(cx).query_editor.read(cx).focus_handle(cx).is_focused(window)
+    register_workspace_action_for_present_search(
+        workspace_actions,
+        |workspace, _: &actions::menu::Cancel, window, cx| {
+            if let Some(project_search_bar) =
+                workspace.active_pane().read(cx).toolbar().read(cx).item_of_type::<ProjectSearchBar>()
+            {
+                project_search_bar.update(cx, |project_search_bar, cx| {
+                    let search_is_focused =
+                        project_search_bar.active_project_search.as_ref().is_some_and(|search_view| {
+                            search_view.read(cx).query_editor.read(cx).focus_handle(cx).is_focused(window)
+                        });
+                    if search_is_focused {
+                        project_search_bar.move_focus_to_results(window, cx);
+                    } else {
+                        project_search_bar.focus_search(window, cx);
+                    }
                 });
-                if search_is_focused {
-                    project_search_bar.move_focus_to_results(window, cx);
-                } else {
-                    project_search_bar.focus_search(window, cx);
-                }
-            });
-        } else {
-            cx.propagate();
-        }
-    });
+            } else {
+                cx.propagate();
+            }
+        },
+    );
 
     // Both on present and dismissed search, we need to unconditionally handle those actions to focus from the editor.
     workspace_actions.register_action(move |workspace, action: &DeploySearch, window, cx| {

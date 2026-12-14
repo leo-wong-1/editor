@@ -1,5 +1,7 @@
 use actions::search::ToggleCaseSensitive;
 use actions::search::ToggleIncludeIgnored;
+use actions::search::ToggleRegex;
+use actions::search::ToggleWholeWord;
 use bitflags::bitflags;
 use exception::Exception;
 use gpui::Action;
@@ -10,7 +12,6 @@ use gpui::Entity;
 use gpui::FluentBuilder as _;
 use gpui::FocusHandle;
 use gpui::IntoElement;
-use gpui::actions;
 use icons::SvgIcon;
 use path::PathMatcher;
 use project::search::SearchQuery;
@@ -37,32 +38,6 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     project_search::init(workspace_actions, cx);
     project_search::text_finder::init(workspace_actions);
 }
-
-actions!(
-    search,
-    [
-        /// Toggles whole word matching.
-        pub ToggleWholeWord,
-        /// Toggles regular expression mode.
-        pub ToggleRegex,
-        /// Toggles the replace interface.
-        pub ToggleReplace,
-        /// Selects all search matches.
-        pub SelectAllMatches,
-        /// Navigates to the next query in search history.
-        pub NextHistoryQuery,
-        /// Navigates to the previous query in search history.
-        pub PreviousHistoryQuery,
-        /// Replaces all matches.
-        pub ReplaceAll,
-        /// Replaces the next match.
-        pub ReplaceNext,
-        /// Moves focus to the next input of the search bar.
-        pub FocusNextField,
-        /// Moves focus to the previous input of the search bar.
-        pub FocusPreviousField,
-    ]
-);
 
 bitflags! {
     #[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]

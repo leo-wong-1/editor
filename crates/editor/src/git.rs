@@ -2,9 +2,18 @@ use std::iter;
 
 use ::git::Oid;
 use ::git::RepoPath;
-use ::git::Restore;
 use ::git::blame::BlameEntry;
 use ::git::status::FileStatus;
+use actions::editor::BlamePreviousRevision;
+use actions::editor::BlameRevision;
+use actions::editor::CollapseAllDiffHunks;
+use actions::editor::ExpandAllDiffHunks;
+use actions::editor::GoToHunk;
+use actions::editor::GoToPreviousHunk;
+use actions::editor::OpenGitBlameCommit;
+use actions::editor::ToggleAllDiffHunks;
+use actions::editor::ToggleSelectedDiffHunks;
+use actions::git::Restore;
 use buffer_diff::BufferDiff;
 use buffer_diff::DiffHunkStatus;
 use buffer_diff::DiffHunkStatusKind;
@@ -32,14 +41,11 @@ use super::App;
 use super::AppContext as _;
 use super::Arc;
 use super::Autoscroll;
-use super::BlamePreviousRevision;
 use super::BlameRenderer;
-use super::BlameRevision;
 use super::Buffer;
 use super::BufferId;
 use super::ButtonCommon as _;
 use super::Clickable as _;
-use super::CollapseAllDiffHunks;
 use super::Context;
 use super::Debug;
 use super::DisplayPoint;
@@ -47,22 +53,18 @@ use super::DisplayRow;
 use super::Editor;
 use super::EditorSnapshot;
 use super::Entity;
-use super::ExpandAllDiffHunks;
 use super::Focusable as _;
 use super::FutureExt as _;
 use super::FxHashMap;
 use super::FxHashSet;
 use super::GitBlame;
 use super::GlobalBlameRenderer;
-use super::GoToHunk;
-use super::GoToPreviousHunk;
 use super::IconButton;
 use super::IconButtonShape;
 use super::IconSize;
 use super::IntoElement as _;
 use super::MultiBufferDiffHunk;
 use super::MultiBufferRow;
-use super::OpenGitBlameCommit;
 use super::Pixels;
 use super::Point;
 use super::Project;
@@ -70,8 +72,6 @@ use super::Range;
 use super::RangeExt as _;
 use super::SelectionEffects;
 use super::Task;
-use super::ToggleAllDiffHunks;
-use super::ToggleSelectedDiffHunks;
 use super::Tooltip;
 use super::WeakEntity;
 use super::Window;
@@ -311,7 +311,7 @@ impl Editor {
         self.buffer.update(cx, |buffer, cx| buffer.expand_diff_hunks(&ranges, cx));
     }
 
-    pub(crate) fn toggle_git_blame(&mut self, _: &::git::Blame, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_git_blame(&mut self, _: &actions::git::Blame, window: &mut Window, cx: &mut Context<Self>) {
         self.show_git_blame_gutter = !self.show_git_blame_gutter;
 
         if self.show_git_blame_gutter && !self.has_blame_entries(cx) {
@@ -383,7 +383,7 @@ impl Editor {
         self.buffer.update(cx, |buffer, cx| buffer.expand_diff_hunks(&[Anchor::Min..Anchor::Max], cx));
     }
 
-    pub(super) fn restore_file(&mut self, _: &::git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn restore_file(&mut self, _: &actions::git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
         if self.read_only(cx) {
             return;
         }
@@ -401,7 +401,12 @@ impl Editor {
     }
 
     /// Wraps to the buffer start if not all diff hunks are expanded.
-    pub(super) fn restore_and_next(&mut self, _: &::git::RestoreAndNext, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn restore_and_next(
+        &mut self,
+        _: &actions::git::RestoreAndNext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.read_only(cx) {
             return;
         }
@@ -494,7 +499,7 @@ impl Editor {
 
     pub(super) fn toggle_staged_selected_diff_hunks(
         &mut self,
-        _: &::git::ToggleStaged,
+        _: &actions::git::ToggleStaged,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -517,11 +522,21 @@ impl Editor {
         .detach();
     }
 
-    pub(super) fn stage_and_next(&mut self, _: &::git::StageAndNext, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stage_and_next(
+        &mut self,
+        _: &actions::git::StageAndNext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.do_stage_or_unstage_and_next(true, window, cx);
     }
 
-    pub(super) fn unstage_and_next(&mut self, _: &::git::UnstageAndNext, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn unstage_and_next(
+        &mut self,
+        _: &actions::git::UnstageAndNext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.do_stage_or_unstage_and_next(false, window, cx);
     }
 
@@ -1102,7 +1117,9 @@ fn render_diff_hunk_controls(
                     .alpha(if status.is_pending() { 0.66 } else { 1.0 })
                     .tooltip({
                         let focus_handle = editor.focus_handle(cx);
-                        move |_window, cx| Tooltip::for_action_in("Stage Hunk", &::git::ToggleStaged, &focus_handle, cx)
+                        move |_window, cx| {
+                            Tooltip::for_action_in("Stage Hunk", &actions::git::ToggleStaged, &focus_handle, cx)
+                        }
                     })
                     .on_click({
                         let editor = editor.clone();
@@ -1123,7 +1140,7 @@ fn render_diff_hunk_controls(
                     .tooltip({
                         let focus_handle = editor.focus_handle(cx);
                         move |_window, cx| {
-                            Tooltip::for_action_in("Unstage Hunk", &::git::ToggleStaged, &focus_handle, cx)
+                            Tooltip::for_action_in("Unstage Hunk", &actions::git::ToggleStaged, &focus_handle, cx)
                         }
                     })
                     .on_click({
@@ -1146,7 +1163,7 @@ fn render_diff_hunk_controls(
                 Button::new(("restore", row as u64), "Restore")
                     .tooltip({
                         let focus_handle = editor.focus_handle(cx);
-                        move |_window, cx| Tooltip::for_action_in("Restore Hunk", &::git::Restore, &focus_handle, cx)
+                        move |_window, cx| Tooltip::for_action_in("Restore Hunk", &Restore, &focus_handle, cx)
                     })
                     .on_click({
                         let editor = editor.clone();

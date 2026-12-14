@@ -513,7 +513,7 @@ impl<T: Item> ItemHandle for Entity<T> {
                         ItemEvent::CloseItem => {
                             let task = pane.update(cx, |pane, cx| {
                                 // lint: expect(module_cycle)
-                                pane.close_item_by_id(item.item_id(), crate::SaveIntent::Close, window, cx)
+                                pane.close_item_by_id(item.item_id(), actions::pane::SaveIntent::Close, window, cx)
                             });
                             cx.spawn(async move |_, _| {
                                 if let Err(error) = task.await {

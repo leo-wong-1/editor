@@ -1,6 +1,8 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use actions::editor::NextSnippetTabstop;
+use actions::editor::PreviousSnippetTabstop;
 use gpui::Context;
 use gpui::Window;
 use gpui::post_inc;
@@ -15,8 +17,6 @@ use super::AutocloseRegion;
 use super::Editor;
 use super::SelectionEffects;
 use super::SnippetState;
-use crate::actions::NextSnippetTabstop;
-use crate::actions::PreviousSnippetTabstop;
 use crate::code_context_menus::CodeContextMenu;
 use crate::code_context_menus::CompletionsMenu;
 use crate::display_map::DisplayPoint;

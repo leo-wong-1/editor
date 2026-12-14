@@ -3,6 +3,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use actions::pane::SplitDirection;
+use actions::workspace::AddFolderToProject;
 use exception::Exception;
 use exception::exception;
 use futures::channel::oneshot;
@@ -26,7 +28,6 @@ use url::Url;
 use worktree::ProjectEntryId;
 use worktree::Worktree;
 
-use super::AddFolderToProject;
 use super::CloseIntent;
 use super::OpenMode;
 use super::OpenVisible;
@@ -38,7 +39,6 @@ use crate::item::ItemHandle;
 use crate::item::ProjectItem;
 use crate::item_registry::ProjectItemRegistry;
 use crate::item_registry::WorkspaceItemBuilder;
-use crate::pane::SplitDirection;
 use crate::pane_group::Member;
 
 impl Workspace {

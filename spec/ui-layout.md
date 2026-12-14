@@ -303,6 +303,10 @@ changes to GPUI's clipping. Theme: see `theme.md`.
   `EmptyPane`). Splitting a pane's only tab opens an empty pane on the other
   side, leaving the tab focused on the side asked for. Dragging a pane's only
   tab over its own pane offers no split zones.
+- Pane actions come in four directions each: `ActivatePane*` moves focus,
+  `MovePane*` moves the pane to that border of the layout, and
+  `MoveItemToPane*` moves the active tab into the neighbouring pane (nothing
+  happens without one; a new pane is split's job). There is no pane swap.
 - Fixed behaviour (no workspace settings): bottom dock between left and right
   docks; splits go right or down; drop zones are 20% of the pane's smaller
   side; no max tab count; focus never follows the mouse; native macOS

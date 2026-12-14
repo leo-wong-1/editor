@@ -2,7 +2,13 @@ use core::cmp;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use actions::menu;
+use actions::branch_picker::CycleBranchFilter;
+use actions::branch_picker::DeleteBranch;
+use actions::branch_picker::ForceDeleteBranch;
+use actions::branch_picker::ShowAllBranches;
+use actions::branch_picker::ShowLocalBranches;
+use actions::branch_picker::ShowRemoteBranches;
+use actions::branch_picker::ToggleFilterMenu;
 use editor::Editor;
 use exception::Exception;
 use fuzzy::StringMatchCandidate;
@@ -38,7 +44,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use gpui::px;
 use gpui::rems;
@@ -82,26 +87,6 @@ use url::Url;
 use workspace::ModalView;
 use workspace::Workspace;
 use workspace::notifications::DetachAndPromptErr as _;
-
-actions!(
-    branch_picker,
-    [
-        /// Deletes the selected git branch. For a remote-tracking branch, this only removes the local tracking ref.
-        pub DeleteBranch,
-        /// For a remote-tracking branch, this only removes the local tracking ref.
-        pub ForceDeleteBranch,
-        /// Show all branches.
-        pub(crate) ShowAllBranches,
-        /// Show only local branches.
-        pub(crate) ShowLocalBranches,
-        /// Show only remote branches.
-        pub(crate) ShowRemoteBranches,
-        /// Cycle through branch filters.
-        pub CycleBranchFilter,
-        /// Toggles the branch filter menu.
-        pub ToggleFilterMenu
-    ]
-);
 
 pub(crate) fn select_popover(
     workspace: WeakEntity<Workspace>,
@@ -422,7 +407,7 @@ impl Render for BranchList {
                             return;
                         }
                         this.picker.update(cx, |this, cx| {
-                            this.cancel(&menu::Cancel, window, cx);
+                            this.cancel(&actions::menu::Cancel, window, cx);
                         });
                     })
                 })
@@ -1392,7 +1377,7 @@ impl PickerDelegate for BranchListDelegate {
             IconButton::new("create_from_default", icons::GIT_BRANCH_PLUS)
                 .icon_size(IconSize::Small)
                 .tooltip(move |_, cx| {
-                    Tooltip::for_action_in(tooltip_label.clone(), &menu::SecondaryConfirm, &focus_handle, cx)
+                    Tooltip::for_action_in(tooltip_label.clone(), &actions::menu::SecondaryConfirm, &focus_handle, cx)
                 })
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.delegate.confirm(true, window, cx);
@@ -1572,7 +1557,7 @@ impl PickerDelegate for BranchListDelegate {
 
                         Button::new("branch-from-default", button_label)
                             .key_binding(
-                                KeyBinding::for_action_in(&menu::SecondaryConfirm, &focus_handle, cx)
+                                KeyBinding::for_action_in(&actions::menu::SecondaryConfirm, &focus_handle, cx)
                                     .map(|kb| kb.size(rems_from_px(12_f32))),
                             )
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -1604,7 +1589,7 @@ impl PickerDelegate for BranchListDelegate {
                     .child(
                         Button::new("switch_branch", "Switch")
                             .key_binding(
-                                KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
+                                KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx)
                                     .map(|kb| kb.size(rems_from_px(12_f32))),
                             )
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -1619,7 +1604,7 @@ impl PickerDelegate for BranchListDelegate {
                             Some(button) => this.child(button).child(
                                 Button::new("create", "Create")
                                     .key_binding(
-                                        KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
+                                        KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx)
                                             .map(|kb| kb.size(rems_from_px(12_f32))),
                                     )
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -1637,7 +1622,7 @@ impl PickerDelegate for BranchListDelegate {
 
                     Button::new("branch-from-default", button_label)
                         .key_binding(
-                            KeyBinding::for_action_in(&menu::SecondaryConfirm, &focus_handle, cx)
+                            KeyBinding::for_action_in(&actions::menu::SecondaryConfirm, &focus_handle, cx)
                                 .map(|kb| kb.size(rems_from_px(12_f32))),
                         )
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1653,7 +1638,7 @@ impl PickerDelegate for BranchListDelegate {
                         .child(
                             Button::new("create-new-branch", "Create")
                                 .key_binding(
-                                    KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
+                                    KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx)
                                         .map(|kb| kb.size(rems_from_px(12_f32))),
                                 )
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -1669,7 +1654,7 @@ impl PickerDelegate for BranchListDelegate {
                     .child(
                         Button::new("confirm-create-remote", "Confirm")
                             .key_binding(
-                                KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
+                                KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx)
                                     .map(|kb| kb.size(rems_from_px(12_f32))),
                             )
                             .on_click(cx.listener(|this, _, window, cx| {

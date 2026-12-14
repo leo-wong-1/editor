@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use actions::pane::SaveIntent;
 use exception::Exception;
 use exception::exception;
 use fs::TrashId;
@@ -28,7 +29,6 @@ use project::Project;
 use project::ProjectPath;
 use ui::TextSize;
 use workspace::Pane;
-use workspace::SaveIntent;
 use workspace::Workspace;
 use workspace::notifications::NotificationId;
 use workspace::notifications::markdown_style;

@@ -36,6 +36,7 @@ use slotmap::SlotMap;
 use smallvec::SmallVec;
 
 use crate::Action;
+use crate::ActionData;
 use crate::ActionRegistry;
 use crate::Any;
 // lint: expect(module_cycle)
@@ -1163,6 +1164,11 @@ impl App {
     /// Builds the action registered under `name`, unless it cannot be built without input.
     pub fn build_action(&self, name: &str) -> Option<Box<dyn Action>> {
         self.actions.build_action(name)
+    }
+
+    /// Makes `actions` buildable by name. Windows share the registry, so this panics once one is open.
+    pub fn register_actions(&mut self, actions: &[ActionData]) {
+        Rc::get_mut(&mut self.actions).expect("actions are registered before the first window opens").register(actions);
     }
 
     /// Get all action names that have been registered. Note that registration only allows for

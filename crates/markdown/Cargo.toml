@@ -8,6 +8,7 @@ doctest = false
 path = "src/markdown.rs"
 
 [dependencies]
+actions.workspace = true
 rope.workspace = true
 icons.workspace = true
 refineable.workspace = true

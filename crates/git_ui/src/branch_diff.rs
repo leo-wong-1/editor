@@ -2,6 +2,8 @@ use std::any::Any;
 use std::any::TypeId;
 use std::sync::Arc;
 
+use actions::git::CompareWithBranch;
+use actions::git::DiffBranch;
 use editor::Addon;
 use editor::Editor;
 use editor::EditorEvent;
@@ -57,8 +59,6 @@ use workspace::searchable::SearchableItemHandle;
 
 use crate::branch_picker;
 use crate::diff_multibuffer::DiffMultibuffer;
-use crate::project_diff::CompareWithBranch;
-use crate::project_diff::DiffBranch;
 use crate::project_diff::ProjectDiff;
 
 /// The merge base changes in place via the toolbar's branch picker, reloading without

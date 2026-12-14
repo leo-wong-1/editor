@@ -3,6 +3,7 @@ use std::mem;
 use std::ops::Range;
 use std::time::Duration;
 
+use actions::editor::AcceptInlayHint;
 use clock::Global;
 use exception::Exception;
 use futures::FutureExt as _;
@@ -45,7 +46,6 @@ use text::ToPoint as _;
 
 use super::Inlay;
 use super::InlayId;
-use crate::AcceptInlayHint;
 use crate::DisplayPoint;
 use crate::Editor;
 use crate::EditorSnapshot;

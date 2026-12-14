@@ -226,9 +226,15 @@ impl Keymap {
 
 #[cfg(test)]
 mod tests {
+    use test_actions::First;
+    use test_actions::Second;
+
     use super::*;
 
-    actions!(keymap_test, [First, Second]);
+    #[expect(dead_code, reason = "bound and compared, never registered by name")]
+    mod test_actions {
+        actions!(keymap_test, [pub(super) First, pub(super) Second]);
+    }
 
     #[test]
     fn bindings_for_input_requires_both_keystrokes_and_context() {

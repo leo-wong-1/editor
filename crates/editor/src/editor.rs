@@ -13,7 +13,6 @@ use std::collections::hash_map;
 use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Formatter;
-use std::marker;
 use std::mem;
 use std::ops::Deref;
 use std::ops::DerefMut;
@@ -28,8 +27,21 @@ use std::time::Instant;
 
 use ::actions::editor::MoveDown;
 use ::actions::editor::MoveUp;
-use ::git::Blame;
 use ::git::status::FileStatus;
+use actions::editor::Cancel;
+use actions::editor::ContextMenuFirst;
+use actions::editor::ContextMenuLast;
+use actions::editor::ContextMenuNext;
+use actions::editor::ContextMenuPrevious;
+use actions::editor::CopyFileLocation;
+use actions::editor::InsertUuidV4;
+use actions::editor::InsertUuidV7;
+use actions::editor::OpenContextMenu;
+use actions::editor::Redo;
+use actions::editor::Rename;
+use actions::editor::ShowCharacterPalette;
+use actions::editor::Undo;
+use actions::git::Blame;
 use aho_corasick::AhoCorasick;
 use aho_corasick::AhoCorasickBuilder;
 use aho_corasick::BuildError;
@@ -193,7 +205,6 @@ use project::CompletionDisplayOptions;
 use project::CompletionIntent;
 use project::CompletionResponse;
 use project::CompletionSource;
-use project::LocationLink;
 use project::LspAction;
 use project::Project;
 use project::ProjectPath;
@@ -271,7 +282,6 @@ use crate::scroll::ScrollOffset;
 use crate::selections_collection::resolve_selections_wrapping_blocks;
 use crate::semantic_tokens::SemanticTokenState;
 
-pub mod actions;
 pub mod blink_manager;
 mod clipboard;
 mod code_actions;
@@ -293,7 +303,7 @@ mod folding_ranges;
 mod git;
 mod highlight_matching_bracket;
 mod highlights;
-pub mod hover_links;
+mod hover_links;
 pub mod hover_popover;
 mod indent_guides;
 mod inlays;
@@ -326,171 +336,6 @@ mod split_editor_view;
 mod text_transform;
 mod workspace_actions;
 
-pub(crate) use actions::AcceptInlayHint;
-pub(crate) use actions::AddSelectionAbove;
-pub(crate) use actions::AddSelectionBelow;
-pub(crate) use actions::Backspace;
-pub(crate) use actions::BlamePreviousRevision;
-pub(crate) use actions::BlameRevision;
-pub(crate) use actions::Cancel;
-pub(crate) use actions::CodeActionSource;
-pub(crate) use actions::CollapseAllDiffHunks;
-pub(crate) use actions::ComposeCompletion;
-pub(crate) use actions::ConfirmCodeAction;
-pub(crate) use actions::ConfirmCompletion;
-pub(crate) use actions::ConfirmCompletionInsert;
-pub(crate) use actions::ConfirmCompletionReplace;
-pub(crate) use actions::ContextMenuFirst;
-pub(crate) use actions::ContextMenuLast;
-pub(crate) use actions::ContextMenuNext;
-pub(crate) use actions::ContextMenuPrevious;
-pub(crate) use actions::Copy;
-pub(crate) use actions::CopyFileLocation;
-pub(crate) use actions::Cut;
-pub(crate) use actions::CutToEndOfLine;
-pub(crate) use actions::Delete;
-pub(crate) use actions::DeleteToBeginningOfLine;
-pub(crate) use actions::DeleteToEndOfLine;
-pub(crate) use actions::DeleteToNextSubwordEnd;
-pub(crate) use actions::DeleteToNextWordEnd;
-pub(crate) use actions::DeleteToPreviousSubwordStart;
-pub(crate) use actions::DeleteToPreviousWordStart;
-pub(crate) use actions::DiffClipboardWithSelection;
-pub(crate) use actions::DiffClipboardWithSelectionData;
-pub(crate) use actions::ExpandAllDiffHunks;
-pub(crate) use actions::ExpandExcerpts;
-pub(crate) use actions::ExpandExcerptsDown;
-pub(crate) use actions::ExpandExcerptsUp;
-pub(crate) use actions::ExpandMacroRecursively;
-pub(crate) use actions::FindAllReferences;
-pub(crate) use actions::FindNextMatch;
-pub(crate) use actions::FindPreviousMatch;
-pub(crate) use actions::FoldRecursive;
-pub(crate) use actions::FoldSelectedRanges;
-pub(crate) use actions::GoToDefinition;
-pub(crate) use actions::GoToDiagnostic;
-pub(crate) use actions::GoToHunk;
-pub(crate) use actions::GoToImplementation;
-pub(crate) use actions::GoToNextChange;
-pub(crate) use actions::GoToNextDocumentHighlight;
-pub(crate) use actions::GoToNextReference;
-pub(crate) use actions::GoToNextSymbol;
-pub(crate) use actions::GoToPreviousChange;
-pub(crate) use actions::GoToPreviousDiagnostic;
-pub(crate) use actions::GoToPreviousDocumentHighlight;
-pub(crate) use actions::GoToPreviousHunk;
-pub(crate) use actions::GoToPreviousReference;
-pub(crate) use actions::GoToPreviousSymbol;
-pub(crate) use actions::GoToRelatedTests;
-pub(crate) use actions::GoToTypeDefinition;
-pub(crate) use actions::HalfPageDown;
-pub(crate) use actions::HalfPageUp;
-pub(crate) use actions::HandleInput;
-pub(crate) use actions::Hover;
-pub(crate) use actions::InsertSnippet;
-pub(crate) use actions::InsertUuidV4;
-pub(crate) use actions::InsertUuidV7;
-pub(crate) use actions::LineDown;
-pub(crate) use actions::LineUp;
-pub(crate) use actions::MoveDownByLines;
-pub(crate) use actions::MoveLeft;
-pub(crate) use actions::MovePageDown;
-pub(crate) use actions::MovePageUp;
-pub(crate) use actions::MoveRight;
-pub(crate) use actions::MoveToBeginning;
-pub(crate) use actions::MoveToBeginningOfLine;
-pub(crate) use actions::MoveToEnclosingBracket;
-pub(crate) use actions::MoveToEnd;
-pub(crate) use actions::MoveToEndOfExcerpt;
-pub(crate) use actions::MoveToEndOfLargerSyntaxNode;
-pub(crate) use actions::MoveToEndOfLine;
-pub(crate) use actions::MoveToEndOfParagraph;
-pub(crate) use actions::MoveToEndOfPreviousExcerpt;
-pub(crate) use actions::MoveToNextCommentParagraph;
-pub(crate) use actions::MoveToNextSubwordEnd;
-pub(crate) use actions::MoveToNextWordEnd;
-pub(crate) use actions::MoveToPreviousCommentParagraph;
-pub(crate) use actions::MoveToPreviousSubwordStart;
-pub(crate) use actions::MoveToPreviousWordStart;
-pub(crate) use actions::MoveToStartOfExcerpt;
-pub(crate) use actions::MoveToStartOfLargerSyntaxNode;
-pub(crate) use actions::MoveToStartOfNextExcerpt;
-pub(crate) use actions::MoveToStartOfParagraph;
-pub(crate) use actions::MoveUpByLines;
-pub(crate) use actions::Newline;
-pub(crate) use actions::NewlineAbove;
-pub(crate) use actions::NewlineBelow;
-pub(crate) use actions::NextScreen;
-pub(crate) use actions::OpenContextMenu;
-pub(crate) use actions::OpenDocs;
-pub(crate) use actions::OpenGitBlameCommit;
-pub use actions::OpenResultsIn;
-pub(crate) use actions::OpenSelectedFilename;
-pub(crate) use actions::OpenUrl;
-pub(crate) use actions::PageDown;
-pub(crate) use actions::PageUp;
-pub(crate) use actions::Paste;
-pub(crate) use actions::Redo;
-pub(crate) use actions::RedoSelection;
-pub(crate) use actions::Rename;
-pub(crate) use actions::ScrollCursorBottom;
-pub(crate) use actions::ScrollCursorCenter;
-pub(crate) use actions::ScrollCursorCenterTopBottom;
-pub(crate) use actions::ScrollCursorTop;
-pub(crate) use actions::SelectAll;
-pub(crate) use actions::SelectAllMatches;
-pub(crate) use actions::SelectAroundDelimiters;
-pub(crate) use actions::SelectDown;
-pub(crate) use actions::SelectDownByLines;
-pub(crate) use actions::SelectEnclosingSymbol;
-pub(crate) use actions::SelectInsideDelimiters;
-pub(crate) use actions::SelectLargerSyntaxNode;
-pub(crate) use actions::SelectLeft;
-pub(crate) use actions::SelectLine;
-pub(crate) use actions::SelectNext;
-pub(crate) use actions::SelectPageDown;
-pub(crate) use actions::SelectPageUp;
-pub(crate) use actions::SelectPrevious;
-pub(crate) use actions::SelectRight;
-pub(crate) use actions::SelectSmallerSyntaxNode;
-pub(crate) use actions::SelectToBeginning;
-pub(crate) use actions::SelectToBeginningOfLine;
-pub(crate) use actions::SelectToEnd;
-pub(crate) use actions::SelectToEndOfExcerpt;
-pub(crate) use actions::SelectToEndOfLargerSyntaxNode;
-pub(crate) use actions::SelectToEndOfLine;
-pub(crate) use actions::SelectToEndOfParagraph;
-pub(crate) use actions::SelectToEndOfPreviousExcerpt;
-pub(crate) use actions::SelectToNextSubwordEnd;
-pub(crate) use actions::SelectToNextWordEnd;
-pub(crate) use actions::SelectToPreviousSubwordStart;
-pub(crate) use actions::SelectToPreviousWordStart;
-pub(crate) use actions::SelectToStartOfExcerpt;
-pub(crate) use actions::SelectToStartOfLargerSyntaxNode;
-pub(crate) use actions::SelectToStartOfNextExcerpt;
-pub(crate) use actions::SelectToStartOfParagraph;
-pub(crate) use actions::SelectUp;
-pub(crate) use actions::SelectUpByLines;
-pub(crate) use actions::ShowCharacterPalette;
-pub(crate) use actions::ShowCompletions;
-pub(crate) use actions::ShowWordCompletions;
-pub(crate) use actions::SplitSelectionIntoLines;
-pub(crate) use actions::ToggleAllDiffHunks;
-pub(crate) use actions::ToggleBlockComments;
-pub(crate) use actions::ToggleBlockQuote;
-pub(crate) use actions::ToggleCodeActions;
-pub(crate) use actions::ToggleComments;
-pub(crate) use actions::ToggleDiagnostics;
-pub(crate) use actions::ToggleFold;
-pub(crate) use actions::ToggleFoldAll;
-pub(crate) use actions::ToggleSelectedDiffHunks;
-pub(crate) use actions::ToggleSoftWrap;
-pub(crate) use actions::Undo;
-pub(crate) use actions::UndoSelection;
-pub(crate) use actions::UnfoldLines;
-pub(crate) use actions::UnfoldRecursive;
-pub(crate) use actions::UnwrapSyntaxNode;
-pub(crate) use actions::UuidVersion;
 pub(crate) use completions::split_words;
 pub use diagnostics::DiagnosticRenderer;
 pub use diagnostics::set_diagnostic_renderer;
@@ -563,7 +408,7 @@ pub struct ConflictsOursMarker(!);
 pub struct ConflictsTheirsMarker(!);
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum Navigated {
+pub(crate) enum Navigated {
     Yes,
     No,
 }
@@ -599,9 +444,9 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     })
     .detach();
 
-    cx.on_action(move |_: &workspace::NewFile, cx| {
+    cx.on_action(move |_: &actions::workspace::NewFile, cx| {
         let task = workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
-            Editor::new_file(workspace, &workspace::NewFile, window, cx);
+            Editor::new_file(workspace, &actions::workspace::NewFile, window, cx);
         });
         cx.spawn(async move |_| {
             if let Err(error) = task.await {
@@ -610,10 +455,10 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
         })
         .detach();
     })
-    .on_action(move |_: &workspace::NewWindow, cx| {
+    .on_action(move |_: &actions::workspace::NewWindow, cx| {
         let task = workspace::open_new(&workspace::OpenOptions::default(), cx, |workspace, window, cx| {
             cx.activate(true);
-            Editor::new_file(workspace, &workspace::NewFile, window, cx);
+            Editor::new_file(workspace, &actions::workspace::NewFile, window, cx);
         });
         cx.spawn(async move |_| {
             if let Err(error) = task.await {
@@ -2314,7 +2159,7 @@ impl Editor {
         self.blink_manager.update(cx, BlinkManager::show_cursor);
     }
 
-    pub fn range_for_match<T: marker::Copy>(&self, range: &Range<T>) -> Range<T> {
+    pub fn range_for_match<T: Copy>(&self, range: &Range<T>) -> Range<T> {
         if self.collapse_matches {
             return range.start..range.start;
         }
@@ -2858,7 +2703,7 @@ impl Editor {
 
     fn toggle_focus(
         workspace: &mut Workspace,
-        _: &actions::ToggleFocus,
+        _: &actions::editor::ToggleFocus,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -3479,6 +3324,13 @@ pub(crate) struct LineHighlight {
     border: Option<Hsla>,
     include_gutter: bool,
     type_id: Option<TypeId>,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+pub(crate) enum UuidVersion {
+    #[default]
+    V4,
+    V7,
 }
 
 #[cfg(test)]

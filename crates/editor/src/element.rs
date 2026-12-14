@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ::actions::editor::CodeActionSource;
 use blocks::RenderBlocksOutput;
 use buffer_diff::DiffHunkStatus;
 use buffer_diff::DiffHunkStatusKind;
@@ -81,7 +82,6 @@ use workspace::item::ItemBufferKind;
 
 use crate::ACTIVE_TABSTOP_OPACITY;
 use crate::BlockId;
-use crate::CodeActionSource;
 use crate::ConflictsOurs;
 use crate::ConflictsOursMarker;
 use crate::ConflictsOuter;

@@ -3,23 +3,28 @@ use std::sync::Arc;
 
 use actions::editor::MoveDown;
 use actions::editor::MoveUp;
-use actions::menu;
+use actions::git::Amend;
+use actions::git::DeleteUntrackedFiles;
+use actions::git::Diff;
+use actions::git::DiffBranch;
+use actions::git::OpenFile;
+use actions::git::RestoreFile;
+use actions::git::RestoreTrackedFiles;
+use actions::git::Signoff;
+use actions::git::SkipHooks;
+use actions::git::StageAll;
+use actions::git::StashAll;
+use actions::git::StashPop;
+use actions::git::StashTracked;
+use actions::git::ToggleStaged;
+use actions::git::UnstageAll;
+use actions::git::ViewStash;
+use actions::git_panel::ToggleTreeView;
+use actions::pane::RevealInProjectPanel;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
 use editor::EditorElement;
 use file_icons::FileIcons;
-use git::Amend;
-use git::DeleteUntrackedFiles;
-use git::OpenFile;
-use git::RestoreFile;
-use git::RestoreTrackedFiles;
-use git::Signoff;
-use git::SkipHooks;
-use git::StageAll;
-use git::StashAll;
-use git::StashPop;
-use git::StashTracked;
-use git::ToggleStaged;
-use git::UnstageAll;
-use git::ViewStash;
 use git::commit::ParsedCommitMessage;
 use git::repository::GitAccess;
 use git::repository::RebaseAction;
@@ -99,9 +104,6 @@ use ui::WithScrollbar as _;
 use ui::h_flex;
 use ui::v_flex;
 use workspace::CARD_RADIUS;
-use workspace::CopyPath;
-use workspace::CopyRelativePath;
-use workspace::RevealInProjectPanel;
 use workspace::dock::Panel as _;
 
 use super::GitListEntry;
@@ -113,7 +115,6 @@ use super::GitTreeStatusEntry;
 use super::MAX_PANEL_EDITOR_LINES;
 use super::RemoteOperationKind;
 use super::SelectionTargetKind;
-use super::ToggleTreeView;
 use super::git_commit_editor_style;
 use super::git_commit_font_size;
 use super::panel_editor_container;
@@ -126,10 +127,6 @@ use crate::file_list::LIST_ITEM_HEIGHT;
 use crate::file_list::TREE_INDENT;
 use crate::git_panel_view_options::GitPanelViewOptions;
 use crate::git_status_icon;
-// lint: expect(module_cycle)
-use crate::project_diff::Diff;
-// lint: expect(module_cycle)
-use crate::project_diff::DiffBranch;
 use crate::render_remote_button;
 
 /// Label of the context-menu entry that reverts the selection. Untracked
@@ -541,11 +538,9 @@ impl GitPanel {
                                     ))
                                 }),
                         )
-                        // lint: expect(module_cycle)
                         .tooltip(Tooltip::for_action_title_in("Open Project Diff", &Diff, &self.focus_handle))
                         .on_click(|_, _, cx| {
                             cx.defer(|cx| {
-                                // lint: expect(module_cycle)
                                 cx.dispatch_action(&Diff);
                             });
                         }),
@@ -666,10 +661,14 @@ impl GitPanel {
                 .toggle_state(expanded)
                 .selected_icon(icons::MINIMIZE)
                 .tooltip({
-                    move |_window, cx| Tooltip::for_action_in(label, &git::ToggleFillCommitEditor, &focus_handle, cx)
+                    move |_window, cx| {
+                        Tooltip::for_action_in(label, &actions::git::ToggleFillCommitEditor, &focus_handle, cx)
+                    }
                 })
                 .on_click(cx.listener({
-                    move |_, _, window, cx| window.dispatch_action(git::ToggleFillCommitEditor.boxed_clone(), cx)
+                    move |_, _, window, cx| {
+                        window.dispatch_action(actions::git::ToggleFillCommitEditor.boxed_clone(), cx);
+                    }
                 }))
         });
 
@@ -684,9 +683,11 @@ impl GitPanel {
 
             IconButton::new("toggle-commit-editor", icon)
                 .icon_size(IconSize::Small)
-                .tooltip(move |_window, cx| Tooltip::for_action_in(label, &git::ToggleCommitEditor, &focus_handle, cx))
+                .tooltip(move |_window, cx| {
+                    Tooltip::for_action_in(label, &actions::git::ToggleCommitEditor, &focus_handle, cx)
+                })
                 .on_click(cx.listener(move |_, _, window, cx| {
-                    window.dispatch_action(git::ToggleCommitEditor.boxed_clone(), cx);
+                    window.dispatch_action(actions::git::ToggleCommitEditor.boxed_clone(), cx);
                 }))
         };
 
@@ -786,7 +787,7 @@ impl GitPanel {
                             if can_commit {
                                 Tooltip::with_meta_in(
                                     tooltip,
-                                    Some(&git::Commit),
+                                    Some(&actions::git::Commit),
                                     format!(
                                         "git commit{}{}{}",
                                         if amend { " --amend" } else { "" },
@@ -885,7 +886,7 @@ impl GitPanel {
                             .tooltip(move |_window, cx| {
                                 Tooltip::with_meta(
                                     "Uncommit",
-                                    Some(&git::Uncommit),
+                                    Some(&actions::git::Uncommit),
                                     if has_unstaged { "git reset HEAD^ --soft" } else { "git reset HEAD^" },
                                     cx,
                                 )
@@ -921,7 +922,6 @@ impl GitPanel {
                         .style(ButtonStyle::Outlined)
                         .on_click(move |_, _, cx| {
                             cx.defer(move |cx| {
-                                // lint: expect(module_cycle)
                                 cx.dispatch_action(&DiffBranch);
                             });
                         }),
@@ -999,10 +999,10 @@ impl GitPanel {
             ProjectEmptyState::new(
                 "Git Panel",
                 focus_handle.clone(),
-                KeyBinding::for_action_in(&workspace::Open::default(), &focus_handle, cx),
+                KeyBinding::for_action_in(&actions::workspace::Open::default(), &focus_handle, cx),
             )
             .on_open_project(|_, window, cx| {
-                window.dispatch_action(workspace::Open::default().boxed_clone(), cx);
+                window.dispatch_action(actions::workspace::Open::default().boxed_clone(), cx);
             })
             .into_any_element()
         } else {
@@ -1216,11 +1216,11 @@ impl GitPanel {
                 .context(self.focus_handle.clone())
                 .when(is_file_or_bulk, |context_menu| {
                     context_menu
-                        .action("Show in Project Diff", menu::Confirm.boxed_clone())
-                        .action(open_file_diff_title, menu::SecondaryConfirm.boxed_clone())
+                        .action("Show in Project Diff", actions::menu::Confirm.boxed_clone())
+                        .action(open_file_diff_title, actions::menu::SecondaryConfirm.boxed_clone())
                         .action(open_file_title, OpenFile.boxed_clone())
                         .when(has_tracked, |context_menu| {
-                            context_menu.action(open_file_history_title, Box::new(git::FileHistory))
+                            context_menu.action(open_file_history_title, Box::new(actions::git::FileHistory))
                         })
                         .separator()
                 })
@@ -1229,16 +1229,14 @@ impl GitPanel {
                 .action(copy_path_title, CopyPath.boxed_clone())
                 .action(copy_relative_path_title, CopyRelativePath.boxed_clone())
                 .when(can_reveal, |context_menu| {
-                    context_menu
-                        .separator()
-                        .action("Reveal In Project Panel", RevealInProjectPanel::default().boxed_clone())
+                    context_menu.separator().action("Reveal In Project Panel", RevealInProjectPanel.boxed_clone())
                 })
                 .when(can_ignore, |context_menu| {
                     context_menu
                         .separator()
                         .action(
                             if is_bulk && plural { "Add Files to .gitignore" } else { "Add to .gitignore" },
-                            git::AddToGitignore.boxed_clone(),
+                            actions::git::AddToGitignore.boxed_clone(),
                         )
                         .action(
                             if is_bulk && plural {
@@ -1246,7 +1244,7 @@ impl GitPanel {
                             } else {
                                 "Add to .git/info/exclude"
                             },
-                            git::AddToGitInfoExclude.boxed_clone(),
+                            actions::git::AddToGitInfoExclude.boxed_clone(),
                         )
                 })
                 .separator()

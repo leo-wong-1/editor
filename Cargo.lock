@@ -13,6 +13,7 @@ dependencies = [
 name = "activity_indicator"
 version = "0.1.0"
 dependencies = [
+ "actions",
  "editor",
  "exception",
  "gpui",
@@ -482,6 +483,7 @@ dependencies = [
 name = "diagnostics"
 version = "0.1.0"
 dependencies = [
+ "actions",
  "async_macos",
  "editor",
  "exception",
@@ -555,7 +557,6 @@ dependencies = [
  "languages",
  "libc",
  "log",
- "lsp_locations",
  "markdown",
  "markdown_preview",
  "multi_buffer",
@@ -1198,7 +1199,6 @@ dependencies = [
  "futures",
  "gpui_macros",
  "image",
- "inventory",
  "log",
  "lru",
  "lyon",
@@ -1527,15 +1527,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "inventory"
-version = "0.3.25"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c"
-dependencies = [
- "rustversion",
-]
-
-[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1610,6 +1601,7 @@ dependencies = [
 name = "language_selector"
 version = "0.1.0"
 dependencies = [
+ "actions",
  "editor",
  "file_icons",
  "fuzzy",
@@ -1644,6 +1636,7 @@ dependencies = [
 name = "language_tools"
 version = "0.1.0"
 dependencies = [
+ "actions",
  "editor",
  "exception",
  "gpui",
@@ -1809,28 +1802,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lsp_locations"
-version = "0.1.0"
-dependencies = [
- "editor",
- "exception",
- "file_icons",
- "fuzzy",
- "gpui",
- "language",
- "log",
- "path",
- "picker",
- "project",
- "rope",
- "rustc-hash",
- "text",
- "theme",
- "ui",
- "workspace",
-]
-
-[[package]]
 name = "lsp_types"
 version = "0.1.0"
 dependencies = [
@@ -1896,6 +1867,7 @@ dependencies = [
 name = "markdown"
 version = "0.1.0"
 dependencies = [
+ "actions",
  "gpui",
  "icons",
  "language",
@@ -2027,6 +1999,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 name = "notifications"
 version = "0.1.0"
 dependencies = [
+ "actions",
  "gpui",
  "icons",
  "theme",

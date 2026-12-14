@@ -2,7 +2,8 @@ use core::cmp;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use actions::menu;
+use actions::stash_picker::DropStashItem;
+use actions::stash_picker::ShowStashItem;
 use exception::Exception;
 use fuzzy::StringMatchCandidate;
 use git::stash::StashEntry;
@@ -32,7 +33,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use picker::Picker;
 use picker::PickerDelegate;
 use project::git_store::Repository;
@@ -63,16 +63,6 @@ use workspace::Workspace;
 use workspace::notifications::DetachAndPromptErr as _;
 
 use crate::commit_view::CommitView;
-
-actions!(
-    stash_picker,
-    [
-        /// Drop the selected stash entry.
-        pub DropStashItem,
-        /// Show the diff view of the selected stash entry.
-        pub ShowStashItem,
-    ]
-);
 
 pub(crate) fn create_embedded(
     repository: Option<Entity<Repository>>,
@@ -487,9 +477,11 @@ impl PickerDelegate for StashListDelegate {
             let focus_handle = self.focus_handle.clone();
             IconButton::new(("pop-stash", ix), icons::MAXIMIZE_ALT)
                 .icon_size(IconSize::Small)
-                .tooltip(move |_, cx| Tooltip::for_action_in("Pop Stash", &menu::SecondaryConfirm, &focus_handle, cx))
+                .tooltip(move |_, cx| {
+                    Tooltip::for_action_in("Pop Stash", &actions::menu::SecondaryConfirm, &focus_handle, cx)
+                })
                 .on_click(|_, window, cx| {
-                    window.dispatch_action(menu::SecondaryConfirm.boxed_clone(), cx);
+                    window.dispatch_action(actions::menu::SecondaryConfirm.boxed_clone(), cx);
                 })
         };
 
@@ -589,18 +581,20 @@ impl PickerDelegate for StashListDelegate {
                 .child(
                     Button::new("pop-stash", "Pop")
                         .key_binding(
-                            KeyBinding::for_action_in(&menu::SecondaryConfirm, &focus_handle, cx)
+                            KeyBinding::for_action_in(&actions::menu::SecondaryConfirm, &focus_handle, cx)
                                 .map(|kb| kb.size(rems_from_px(12_f32))),
                         )
-                        .on_click(|_, window, cx| window.dispatch_action(menu::SecondaryConfirm.boxed_clone(), cx)),
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(actions::menu::SecondaryConfirm.boxed_clone(), cx);
+                        }),
                 )
                 .child(
                     Button::new("apply-stash", "Apply")
                         .key_binding(
-                            KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
+                            KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx)
                                 .map(|kb| kb.size(rems_from_px(12_f32))),
                         )
-                        .on_click(|_, window, cx| window.dispatch_action(menu::Confirm.boxed_clone(), cx)),
+                        .on_click(|_, window, cx| window.dispatch_action(actions::menu::Confirm.boxed_clone(), cx)),
                 )
                 .into_any(),
         )

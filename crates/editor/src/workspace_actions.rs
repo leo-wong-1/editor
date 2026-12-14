@@ -6,6 +6,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ::actions::editor::RevealInFileManager;
+use actions::editor::CopyFileLocation;
+use actions::editor::CopyFileName;
+use actions::editor::OpenSelectionsInMultibuffer;
+use actions::editor::ReloadFile;
+use actions::pane::SplitDirection;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
+use actions::workspace::OpenInTerminal;
+use actions::workspace::OpenTerminal;
 use exception::Exception;
 use gpui::Action as _;
 use gpui::App;
@@ -29,13 +38,8 @@ use rope::Point;
 use rustc_hash::FxHashMap;
 use sum_tree::Bias;
 use text::OffsetRangeExt as _;
-use workspace::CopyPath;
-use workspace::CopyRelativePath;
 use workspace::Item as _;
-use workspace::OpenInTerminal;
-use workspace::OpenTerminal;
 use workspace::Pane;
-use workspace::SplitDirection;
 use workspace::Workspace;
 use workspace::notifications::DetachAndPromptErr as _;
 
@@ -45,10 +49,6 @@ use super::JumpData;
 use super::MultibufferSelectionMode;
 use super::SelectionEffects;
 use crate::SemanticsProvider;
-use crate::actions::CopyFileLocation;
-use crate::actions::CopyFileName;
-use crate::actions::OpenSelectionsInMultibuffer;
-use crate::actions::ReloadFile;
 use crate::display_map::DisplayRow;
 use crate::display_map::HighlightKey;
 use crate::scroll::Autoscroll;
@@ -69,7 +69,7 @@ impl Editor {
 
     pub fn new_file(
         workspace: &mut Workspace,
-        _: &workspace::NewFile,
+        _: &actions::workspace::NewFile,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -101,7 +101,7 @@ impl Editor {
 
     pub(super) fn new_file_vertical(
         workspace: &mut Workspace,
-        _: &workspace::NewFileSplitVertical,
+        _: &actions::workspace::NewFileSplitVertical,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -110,7 +110,7 @@ impl Editor {
 
     pub(super) fn new_file_horizontal(
         workspace: &mut Workspace,
-        _: &workspace::NewFileSplitHorizontal,
+        _: &actions::workspace::NewFileSplitHorizontal,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -119,7 +119,7 @@ impl Editor {
 
     pub(super) fn new_file_split(
         workspace: &mut Workspace,
-        action: &workspace::NewFileSplit,
+        action: &actions::workspace::NewFileSplit,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {

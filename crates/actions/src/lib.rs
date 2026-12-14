@@ -1,168 +1,120 @@
-use gpui::actions;
+use gpui::ActionData;
+use gpui::App;
 
-actions!(
-    ed,
-    [
-        /// Quits the application.
-        pub Quit,
-        /// Shows information about ed.
-        pub About,
-    ]
-);
+pub mod activity_indicator;
+pub mod branch_picker;
+pub mod buffer_search;
+pub mod diagnostics;
+pub mod ed;
+pub mod editor;
+pub mod finder;
+pub mod git;
+pub mod git_graph;
+pub mod git_panel;
+pub mod git_picker;
+pub mod go_to_line;
+pub mod image_viewer;
+pub mod language_selector;
+pub mod lsp_tool;
+pub mod markdown;
+pub mod menu;
+pub mod mode;
+pub mod outline_panel;
+pub mod pane;
+pub mod picker;
+pub mod preview;
+pub mod project_panel;
+pub mod project_search;
+pub mod projects;
+pub mod recent_projects;
+pub mod rust;
+pub mod search;
+pub mod stash_picker;
+pub mod terminal;
+pub mod terminal_panel;
+pub mod text_finder;
+pub mod title_bar;
+pub mod toast;
+pub mod workspace;
+pub mod worktree_picker;
 
-actions!(
-    ed,
-    [
-        /// Decreases the font size in the editor buffer.
-        pub DecreaseBufferFontSize,
-        /// Increases the font size in the editor buffer.
-        pub IncreaseBufferFontSize,
-        /// Resets the buffer font size to the default value.
-        pub ResetBufferFontSize,
-        /// Decreases the font size of the user interface.
-        pub DecreaseUiFontSize,
-        /// Increases the font size of the user interface.
-        pub IncreaseUiFontSize,
-        /// Resets the UI font size to the default value.
-        pub ResetUiFontSize,
-        /// Resets all zoom levels (UI and buffer font sizes) to their default values.
-        pub ResetAllZoom,
-        /// Scales the focused image down to fit its pane.
-        pub FitToView,
-    ]
-);
+const LISTS: &[&[ActionData]] = &[
+    activity_indicator::ACTIONS,
+    branch_picker::ACTIONS,
+    buffer_search::ACTIONS,
+    diagnostics::ACTIONS,
+    ed::ACTIONS,
+    editor::ACTIONS,
+    finder::ACTIONS,
+    git::ACTIONS,
+    git_graph::ACTIONS,
+    git_panel::ACTIONS,
+    git_picker::ACTIONS,
+    go_to_line::ACTIONS,
+    image_viewer::ACTIONS,
+    language_selector::ACTIONS,
+    lsp_tool::ACTIONS,
+    markdown::ACTIONS,
+    menu::ACTIONS,
+    mode::ACTIONS,
+    outline_panel::ACTIONS,
+    pane::ACTIONS,
+    picker::ACTIONS,
+    preview::ACTIONS,
+    project_panel::ACTIONS,
+    project_search::ACTIONS,
+    projects::ACTIONS,
+    recent_projects::ACTIONS,
+    rust::ACTIONS,
+    search::ACTIONS,
+    stash_picker::ACTIONS,
+    terminal::ACTIONS,
+    terminal_panel::ACTIONS,
+    text_finder::ACTIONS,
+    title_bar::ACTIONS,
+    toast::ACTIONS,
+    workspace::ACTIONS,
+    worktree_picker::ACTIONS,
+];
 
-pub mod editor {
-    use gpui::actions;
-    actions!(
-        editor,
-        [
-            /// Moves cursor up.
-            pub MoveUp,
-            /// Moves cursor down.
-            pub MoveDown,
-            /// Reveals the current file in the system file manager.
-            pub RevealInFileManager,
-        ]
-    );
-}
-
-pub mod git_graph {
-    use gpui::actions;
-
-    actions!(
-        git_graph,
-        [
-            /// Switches the window to Git History mode and brings the active
-            /// repository's graph to the front, even over its own commit tabs.
-            pub Open
-        ]
-    );
-}
-
-pub mod search {
-
-    use gpui::actions;
-
-    /// Internal forwarding target: the keybindable entry point is `project_panel::NewSearchInDirectory`,
-    /// which resolves the selected directory and dispatches this.
-    #[derive(Clone, Default, PartialEq, Eq)]
-    pub struct NewSearchInDirectory {
-        pub directory: String,
+/// Makes every app action known by name; call once, before the first window opens.
+pub fn register(cx: &mut App) {
+    for list in LISTS {
+        cx.register_actions(list);
     }
-    gpui::action!(search, NewSearchInDirectory, no_build, no_register);
-
-    actions!(
-        search,
-        [
-            /// Focuses on the search input field.
-            pub FocusSearch,
-            /// Selects the next search match.
-            pub SelectNextMatch,
-            /// Selects the previous search match.
-            pub SelectPreviousMatch,
-            /// Toggles case-sensitive search.
-            pub ToggleCaseSensitive,
-            /// Toggles searching in ignored files.
-            pub ToggleIncludeIgnored
-        ]
-    );
 }
-pub mod buffer_search {
 
-    use gpui::actions;
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
 
-    /// Opens the buffer search interface with the specified configuration.
-    #[derive(PartialEq, Eq, Clone)]
-    pub struct Deploy {
-        pub focus: bool,
-        pub replace_enabled: bool,
-    }
-    gpui::action!(buffer_search, Deploy);
+    use super::LISTS;
 
-    impl Default for Deploy {
-        fn default() -> Deploy {
-            Deploy::find()
+    #[test]
+    fn names_are_unique_across_modules() {
+        let mut seen = HashSet::new();
+        for action in LISTS.iter().copied().flatten() {
+            assert!(seen.insert(action.name), "{} is declared twice", action.name);
         }
     }
 
-    impl Deploy {
-        pub const fn find() -> Self {
-            Self { focus: true, replace_enabled: false }
-        }
-
-        pub const fn replace() -> Self {
-            Self { focus: true, replace_enabled: true }
+    #[test]
+    fn every_module_declares_one_namespace() {
+        for list in LISTS {
+            let namespaces: HashSet<_> = list.iter().map(|action| action.name.split("::").next()).collect();
+            assert_eq!(namespaces.len(), 1, "{namespaces:?}");
         }
     }
 
-    actions!(
-        buffer_search,
-        [
-            /// Deploys the search and replace interface.
-            pub DeployReplace,
-            /// Dismisses the search bar.
-            pub Dismiss,
-            /// Focuses back on the editor.
-            pub FocusEditor,
-            /// Sets the search query from the selection or word under cursor.
-            pub UseSelectionForFind,
-        ]
-    );
-}
-/// Opens the recent projects interface.
-#[derive(PartialEq, Eq, Clone, Default)]
-pub struct OpenRecent {
-    pub create_new_window: Option<bool>,
-}
-gpui::action!(projects, OpenRecent);
-
-pub mod menu {
-    use gpui::actions;
-
-    actions!(
-        menu,
-        [
-            /// Cancels the current menu operation.
-            pub Cancel,
-            /// Confirms the selected menu item.
-            pub Confirm,
-            /// Performs secondary confirmation action.
-            pub SecondaryConfirm,
-            /// Selects the previous item in the menu.
-            pub SelectPrevious,
-            /// Selects the next item in the menu.
-            pub SelectNext,
-            /// Selects the first item in the menu.
-            pub SelectFirst,
-            /// Selects the last item in the menu.
-            pub SelectLast,
-            /// Enters a submenu (navigates to child menu).
-            pub SelectChild,
-            /// Exits a submenu (navigates to parent menu).
-            pub SelectParent,
-            /// Restarts the menu from the beginning.
-            pub Restart,
-        ]
-    );
+    #[test]
+    fn unit_actions_build_and_input_actions_do_not() {
+        let build = |name: &str| {
+            let action = LISTS.iter().copied().flatten().find(|action| action.name == name).expect(name);
+            action.build.map(|build| build().name())
+        };
+        assert_eq!(build("pane::CloseActiveItem"), Some("pane::CloseActiveItem"));
+        assert_eq!(build("ed::Quit"), Some("ed::Quit"));
+        assert_eq!(build("pane::ActivateItem"), None);
+        assert!(LISTS.iter().copied().flatten().all(|action| action.name != "search::NewSearchInDirectory"));
+    }
 }

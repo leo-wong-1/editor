@@ -2,22 +2,23 @@ use std::any::Any;
 use std::any::TypeId;
 use std::sync::Arc;
 
+use actions::editor::GoToHunk;
+use actions::editor::GoToPreviousHunk;
+use actions::git::Add;
+use actions::git::Commit;
+use actions::git::Diff;
+use actions::git::StageAll;
+use actions::git::StageAndNext;
+use actions::git::ToggleStaged;
+use actions::git::UnstageAll;
+use actions::git::UnstageAndNext;
 use buffer_diff::DiffHunkSecondaryStatus;
 use editor::DefaultDiffHunkRenderer;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::SplittableEditor;
-use editor::actions::GoToHunk;
-use editor::actions::GoToPreviousHunk;
 use exception::Exception;
 use exception::exception;
-use git as git_actions;
-use git::Commit;
-use git::StageAll;
-use git::StageAndNext;
-use git::ToggleStaged;
-use git::UnstageAll;
-use git::UnstageAndNext;
 use gpui::Action;
 use gpui::App;
 use gpui::AppContext as _;
@@ -35,7 +36,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use gpui::rems;
 use language::Capability;
@@ -75,24 +75,6 @@ use crate::file_list::GitStatusEntry;
 use crate::git_panel::GitPanel;
 use crate::git_panel::GitPanelAddon;
 
-actions!(
-    git,
-    [
-        /// Shows working changes relative to HEAD.
-        pub(crate) Diff,
-        /// Adds files to the git staging area.
-        Add,
-        /// Compare with a specific branch
-        pub(crate) CompareWithBranch,
-    ]
-);
-
-/// Shows the diff between the working directory and your default
-/// branch (typically main or master).
-#[derive(PartialEq, Eq, Clone, Default)]
-pub(crate) struct DiffBranch;
-gpui::action!(git, DiffBranch);
-
 pub(crate) struct ProjectDiff {
     workspace: WeakEntity<Workspace>,
     diff: Entity<DiffMultibuffer>,
@@ -101,7 +83,7 @@ pub(crate) struct ProjectDiff {
 impl ProjectDiff {
     pub(crate) fn register(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
         workspace_actions.register_action(Self::deploy);
-        workspace_actions.register_action(|workspace, _: &git_actions::ViewUncommittedChanges, window, cx| {
+        workspace_actions.register_action(|workspace, _: &actions::git::ViewUncommittedChanges, window, cx| {
             Self::deploy_at(workspace, None, window, cx);
         });
         workspace_actions.register_action(|workspace, _: &Add, window, cx| {

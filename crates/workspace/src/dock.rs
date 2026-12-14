@@ -730,9 +730,9 @@ impl Dock {
 
     fn toggle_action(&self) -> Box<dyn Action> {
         match self.position {
-            DockPosition::Left => crate::ToggleLeftDock.boxed_clone(),
-            DockPosition::Bottom => crate::ToggleBottomDock.boxed_clone(),
-            DockPosition::Right => crate::ToggleRightDock.boxed_clone(),
+            DockPosition::Left => actions::workspace::ToggleLeftDock.boxed_clone(),
+            DockPosition::Bottom => actions::workspace::ToggleBottomDock.boxed_clone(),
+            DockPosition::Right => actions::workspace::ToggleRightDock.boxed_clone(),
         }
     }
 

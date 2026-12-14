@@ -12,6 +12,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
+use actions::markdown::Copy;
+use actions::markdown::CopyAsMarkdown;
 use builder::CheckboxToggleCallback;
 use builder::MarkdownElementBuilder;
 use builder::MarkdownHighlights;
@@ -60,7 +62,6 @@ use gpui::TextStyleRefinement;
 use gpui::UTF16Selection;
 use gpui::Window;
 use gpui::WrappedLineLayout;
-use gpui::actions;
 use gpui::point;
 use gpui::quad;
 use gpui::size;
@@ -188,16 +189,6 @@ impl<'a> CodeBlock<'a> {
         })
     }
 }
-
-actions!(
-    markdown,
-    [
-        /// Copies the selected text to the clipboard.
-        pub Copy,
-        /// Copies the selected text as markdown to the clipboard.
-        pub CopyAsMarkdown
-    ]
-);
 
 enum EscapeAction {
     PassThrough,

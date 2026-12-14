@@ -47,13 +47,18 @@ impl Render for SearchButton {
                 .tab_index(0_isize)
                 .tooltip(move |_window, cx| {
                     if let Some(focus_handle) = &focus_handle {
-                        Tooltip::for_action_in("Project Search", &workspace::DeploySearch::default(), focus_handle, cx)
+                        Tooltip::for_action_in(
+                            "Project Search",
+                            &actions::pane::DeploySearch::default(),
+                            focus_handle,
+                            cx,
+                        )
                     } else {
-                        Tooltip::for_action("Project Search", &workspace::DeploySearch::default(), cx)
+                        Tooltip::for_action("Project Search", &actions::pane::DeploySearch::default(), cx)
                     }
                 })
                 .on_click(cx.listener(|_this, _, window, cx| {
-                    window.dispatch_action(Box::new(workspace::DeploySearch::default()), cx);
+                    window.dispatch_action(Box::new(actions::pane::DeploySearch::default()), cx);
                 })),
         )
     }

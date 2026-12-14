@@ -1,6 +1,20 @@
 use std::cmp;
 use std::iter;
 
+use actions::editor::AlignSelections;
+use actions::editor::ConvertFromBase64;
+use actions::editor::ConvertToBase64;
+use actions::editor::ConvertToKebabCase;
+use actions::editor::ConvertToLowerCamelCase;
+use actions::editor::ConvertToLowerCase;
+use actions::editor::ConvertToOppositeCase;
+use actions::editor::ConvertToSentenceCase;
+use actions::editor::ConvertToSnakeCase;
+use actions::editor::ConvertToTitleCase;
+use actions::editor::ConvertToUpperCamelCase;
+use actions::editor::ConvertToUpperCase;
+use actions::editor::ToggleCase;
+use actions::editor::WrapSelectionsInTag;
 use base64::engine::general_purpose::STANDARD;
 use convert_case::Case;
 use convert_case::Casing as _;
@@ -18,20 +32,6 @@ use text::SelectionGoal;
 
 use super::Editor;
 use super::SelectionEffects;
-use crate::actions::AlignSelections;
-use crate::actions::ConvertFromBase64;
-use crate::actions::ConvertToBase64;
-use crate::actions::ConvertToKebabCase;
-use crate::actions::ConvertToLowerCamelCase;
-use crate::actions::ConvertToLowerCase;
-use crate::actions::ConvertToOppositeCase;
-use crate::actions::ConvertToSentenceCase;
-use crate::actions::ConvertToSnakeCase;
-use crate::actions::ConvertToTitleCase;
-use crate::actions::ConvertToUpperCamelCase;
-use crate::actions::ConvertToUpperCase;
-use crate::actions::ToggleCase;
-use crate::actions::WrapSelectionsInTag;
 use crate::scroll::Autoscroll;
 
 impl Editor {

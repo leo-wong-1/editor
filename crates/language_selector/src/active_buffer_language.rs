@@ -1,3 +1,4 @@
+use actions::language_selector::Toggle;
 use editor::Editor;
 use gpui::Context;
 use gpui::Entity;
@@ -23,7 +24,6 @@ use workspace::item::ItemHandle;
 use workspace::status_item_color;
 
 use crate::LanguageSelector;
-use crate::Toggle;
 
 pub struct ActiveBufferLanguage {
     // `None` hides the button; `Some` holds the label to show.

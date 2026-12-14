@@ -2,7 +2,17 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use actions::editor::FoldAll;
 use actions::editor::RevealInFileManager;
+use actions::editor::ToggleFold;
+use actions::editor::ToggleFoldAll;
+use actions::editor::ToggleTestReferences;
+use actions::editor::UnfoldAll;
+use actions::pane::RevealInProjectPanel;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
+use actions::workspace::OpenInTerminal;
+use actions::workspace::OpenTerminal;
 use buffer_diff::BufferDiffSnapshot;
 use file_icons::FileIcons;
 use git::status::FileStatus;
@@ -62,11 +72,6 @@ use ui::text_for_keystroke;
 use ui::utils;
 use ui::utils::WithRemSize;
 use ui::v_flex;
-use workspace::CopyPath;
-use workspace::CopyRelativePath;
-use workspace::OpenInTerminal;
-use workspace::OpenTerminal;
-use workspace::RevealInProjectPanel;
 use worktree::Entry;
 
 use super::BlockLayout;
@@ -79,11 +84,6 @@ use crate::FILE_HEADER_HEIGHT;
 use crate::JumpData;
 use crate::MULTI_BUFFER_EXCERPT_HEADER_HEIGHT;
 use crate::StickyHeaderExcerpt;
-use crate::ToggleFold;
-use crate::ToggleFoldAll;
-use crate::actions::FoldAll;
-use crate::actions::ToggleTestReferences;
-use crate::actions::UnfoldAll;
 use crate::scroll::ScrollOffset;
 use crate::scroll::ScrollPixelOffset;
 
@@ -594,7 +594,7 @@ fn build_header_menu(
                         .when_some(reveal_in_project_panel, |menu, entry_id| {
                             menu.entry(
                                 "Reveal In Project Panel",
-                                Some(Box::new(RevealInProjectPanel::default())),
+                                Some(Box::new(RevealInProjectPanel)),
                                 window.handler_for(&editor, move |editor, _, cx| {
                                     if let Some(project) = &mut editor.project {
                                         project.update(cx, |_, cx| {

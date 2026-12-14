@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::project_panel::NewFile;
 use editor::items::entry_diagnostic_aware_icon_decoration_and_color;
 use file_icons::FileIcons;
 use gpui::Action as _;
@@ -89,7 +90,6 @@ use super::EntryDetails;
 use super::FoldedAncestors;
 use super::FoldedDirectoryDragTarget;
 use super::INDENT_SIZE;
-use super::NewFile;
 use super::ProjectPanel;
 use super::StickyDetails;
 use super::TITLE_TOOLTIP_DELAY;
@@ -1439,11 +1439,11 @@ impl Render for ProjectPanel {
                 ProjectEmptyState::new(
                     "Project Panel",
                     focus_handle.clone(),
-                    KeyBinding::for_action_in(&workspace::Open::default(), &focus_handle, cx),
+                    KeyBinding::for_action_in(&actions::workspace::Open::default(), &focus_handle, cx),
                 )
                 .on_open_project(move |_, window, cx| {
                     if let Err(error) = workspace.update(cx, |_, cx| {
-                        window.dispatch_action(workspace::Open::default().boxed_clone(), cx);
+                        window.dispatch_action(actions::workspace::Open::default().boxed_clone(), cx);
                     }) {
                         log::error!("{error:#}");
                     }

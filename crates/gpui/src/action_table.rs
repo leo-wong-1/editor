@@ -179,9 +179,16 @@ impl DispatchActionTable {
 
 #[cfg(test)]
 mod tests {
+    use test_actions::First;
+    use test_actions::Second;
+    use test_actions::Third;
+
     use super::*;
     use crate::app::EntityMap;
-    actions!(action_table_test, [First, Second, Third]);
+    #[expect(dead_code, reason = "bound and compared, never registered by name")]
+    mod test_actions {
+        actions!(action_table_test, [pub(super) First, pub(super) Second, pub(super) Third]);
+    }
 
     fn noop<A: Action>(_: &mut (), _: &A, _: &mut Window, _: &mut Context<()>) {}
 

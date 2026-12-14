@@ -1,3 +1,6 @@
+use actions::editor::CodeActionSource;
+use actions::editor::ConfirmCodeAction;
+use actions::editor::ToggleCodeActions;
 use exception::Exception;
 use exception::exception;
 use gpui::FluentBuilder as _;
@@ -22,7 +25,6 @@ use super::CodeActionsForSelection;
 use super::CodeActionsItem;
 use super::CodeActionsMenu;
 use super::CodeContextMenu;
-use super::ConfirmCodeAction;
 use super::Context;
 use super::DisplayPoint;
 use super::DisplayRow;
@@ -47,8 +49,6 @@ use super::UniformListScrollHandle;
 use super::Window;
 use super::future;
 use crate::CodeActionProvider;
-use crate::actions::CodeActionSource;
-use crate::actions::ToggleCodeActions;
 use crate::hover_popover;
 
 /// rust-analyzer's "Remove all unused imports" assist, recognised by the assist id in its resolve data.
@@ -89,7 +89,7 @@ impl Editor {
 
         let multibuffer_point = match &action.deployed_from {
             Some(CodeActionSource::Indicator(row) | CodeActionSource::RunMenu(row)) => {
-                DisplayPoint::new(*row, 0).to_point(&snapshot)
+                DisplayPoint::new(DisplayRow(*row), 0).to_point(&snapshot)
             }
             _ => self.selections.newest::<Point>(&snapshot.display_snapshot).head(),
         };
@@ -273,7 +273,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<(BufferId, BufferRow)> {
         let display_row = match source {
-            Some(CodeActionSource::RunMenu(row)) => *row,
+            Some(CodeActionSource::RunMenu(row)) => DisplayRow(*row),
             _ => return None,
         };
         let snapshot = self.snapshot(cx);
@@ -320,7 +320,7 @@ impl Editor {
                 window.focus(&editor.focus_handle(cx), cx);
                 editor.toggle_code_actions(
                     &ToggleCodeActions {
-                        deployed_from: Some(CodeActionSource::Indicator(display_row)),
+                        deployed_from: Some(CodeActionSource::Indicator(display_row.0)),
                         quick_launch: false,
                     },
                     window,

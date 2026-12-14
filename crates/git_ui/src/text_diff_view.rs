@@ -8,13 +8,13 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::editor::DiffClipboardWithSelectionData;
 use buffer_diff::BufferDiff;
 use editor::DiffViewStyle;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::HiddenUnstagedDiffHunkRenderer;
 use editor::SplittableEditor;
-use editor::actions::DiffClipboardWithSelectionData;
 use exception::Exception;
 use futures::FutureExt as _;
 use futures::select_biased;
@@ -66,7 +66,7 @@ impl TextDiffView {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Task<Result<Entity<Self>, Exception>>> {
-        let source_editor = diff_data.editor.clone();
+        let source_editor = diff_data.editor.clone().downcast::<Editor>().ok()?;
 
         let selection_data = source_editor.update(cx, |editor, cx| {
             let multibuffer = editor.buffer();

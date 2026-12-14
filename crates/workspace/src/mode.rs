@@ -13,7 +13,6 @@ use gpui::Render;
 use gpui::Styled as _;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use ui::utils::CARD_GAP;
 
@@ -32,20 +31,6 @@ pub(crate) use terminal::TerminalLayout;
 pub use terminal::TerminalModeDelegate;
 pub(crate) use terminal::is_dragged_terminal;
 pub use terminal::set_terminal_mode_delegate;
-
-actions!(
-    mode,
-    [
-        /// Switches the window to Editor mode.
-        pub Editor,
-        /// Keeps the active history tab if it belongs to the active repository, otherwise shows
-        /// the repository's graph.
-        pub GitHistory,
-        /// Switches the window to Terminal mode, starting a shell (or the
-        /// saved layout) when it has no terminals yet.
-        pub Terminal
-    ]
-);
 
 /// Everything above the status bar. Only the shown mode's view is drawn, cached, so a mode is laid
 /// out only while shown and chrome redraws reuse it.

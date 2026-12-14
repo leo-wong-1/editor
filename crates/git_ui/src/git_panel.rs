@@ -3,22 +3,32 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::time::Duration;
 
-use actions::DecreaseBufferFontSize;
-use actions::IncreaseBufferFontSize;
-use actions::ResetBufferFontSize;
-use actions::menu;
+use actions::ed::DecreaseBufferFontSize;
+use actions::ed::IncreaseBufferFontSize;
+use actions::ed::ResetBufferFontSize;
+use actions::editor::Copy;
+use actions::editor::Cut;
+use actions::editor::Paste;
+use actions::git::Amend;
+use actions::git::Commit;
+use actions::git::OpenFile;
+use actions::git::ToggleCommitEditor;
+use actions::git::ToggleFillCommitEditor;
+use actions::git_panel::Close;
+use actions::git_panel::CollapseSelectedEntry;
+use actions::git_panel::ExpandSelectedEntry;
+use actions::git_panel::FocusChanges;
+use actions::git_panel::FocusEditor;
+use actions::git_panel::Toggle;
+use actions::git_panel::ToggleFocus;
+use actions::git_panel::ToggleTreeView;
+use actions::pane::RevealInProjectPanel;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
 use editor::Editor;
 use editor::EditorStyle;
-use editor::actions::Copy;
-use editor::actions::Cut;
-use editor::actions::Paste;
 use exception::Exception;
-use git::Amend;
-use git::Commit;
-use git::OpenFile;
 use git::RepoPath;
-use git::ToggleCommitEditor;
-use git::ToggleFillCommitEditor;
 use git::repository::GitAccess;
 use git::repository::GitCommitTemplate;
 use git::repository::LogSource;
@@ -51,7 +61,6 @@ use gpui::TextStyle;
 use gpui::UniformListScrollHandle;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::px;
 use language::Buffer;
 use multi_buffer::ExcerptBoundaryInfo;
@@ -70,10 +79,7 @@ use ui::ContextMenu;
 use ui::PopoverMenuHandle;
 use ui::font;
 use ui::v_flex;
-use workspace::CopyPath;
-use workspace::CopyRelativePath;
 use workspace::Item as _;
-use workspace::RevealInProjectPanel;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::dock::DockPosition;
@@ -83,8 +89,6 @@ use workspace::dock::SIDEBAR_MIN_WIDTH;
 use workspace::notifications::NotifyTaskExt as _;
 use worktree::ProjectEntryId;
 
-use crate::file_list::CollapseSelectedEntry;
-use crate::file_list::ExpandSelectedEntry;
 use crate::file_list::GitStatusEntry;
 // lint: expect(module_cycle) the graph shows the panel's remote button
 use crate::git_graph;
@@ -104,32 +108,6 @@ mod stash;
 const GIT_PANEL_KEY: &str = "GitPanel";
 const UPDATE_DEBOUNCE: Duration = Duration::from_millis(50);
 const DEFAULT_WIDTH: Pixels = px(360.0);
-
-actions!(
-    git_panel,
-    [
-        /// Toggles focus on the git panel.
-        pub ToggleFocus,
-        /// Closes the git panel.
-        Close,
-        /// Toggles the git panel.
-        Toggle,
-        /// Focuses on the commit message editor.
-        pub FocusEditor,
-        /// Focuses on the changes list.
-        pub FocusChanges,
-        /// Select next git panel menu item, and show it in the diff view
-        pub NextEntry,
-        /// Select previous git panel menu item, and show it in the diff view
-        pub PreviousEntry,
-        /// Select first git panel menu item, and show it in the diff view
-        pub FirstEntry,
-        /// Select last git panel menu item, and show it in the diff view
-        pub LastEntry,
-        /// Toggles showing entries in tree vs flat view.
-        ToggleTreeView,
-    ]
-);
 
 // We only allow a single remote operation at a time to avoid concurrent
 // credential prompts and competing ref/working-tree updates.
@@ -662,7 +640,7 @@ impl GitPanel {
         self.select_first_entry_if_none(window, cx);
     }
 
-    fn open_diff(&mut self, _: &menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_diff(&mut self, _: &actions::menu::Confirm, window: &mut Window, cx: &mut Context<Self>) {
         if self.selection_target_kind() == Some(SelectionTargetKind::Directory)
             && let Some(GitListEntry::Directory(dir_entry)) =
                 self.selected_entry.and_then(|i| self.entries.get(i)).cloned()
@@ -699,7 +677,7 @@ impl GitPanel {
         })();
     }
 
-    fn open_solo_diff(&mut self, _: &menu::SecondaryConfirm, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_solo_diff(&mut self, _: &actions::menu::SecondaryConfirm, window: &mut Window, cx: &mut Context<Self>) {
         let Some(repository) = self.active_repository.clone() else {
             return;
         };
@@ -732,7 +710,7 @@ impl GitPanel {
         }
     }
 
-    fn view_file_history(&mut self, _: &git::FileHistory, window: &mut Window, cx: &mut Context<Self>) {
+    fn view_file_history(&mut self, _: &actions::git::FileHistory, window: &mut Window, cx: &mut Context<Self>) {
         let entries = self.effective_status_entries();
         let git_store = self.project.read(cx).git_store().clone();
         if entries.len() <= 1 {
@@ -835,9 +813,9 @@ impl GitPanel {
 
     fn open_selected_entry_on_click(&mut self, secondary: bool, window: &mut Window, cx: &mut Context<Self>) {
         if secondary {
-            self.open_solo_diff(&menu::SecondaryConfirm, window, cx);
+            self.open_solo_diff(&actions::menu::SecondaryConfirm, window, cx);
         } else {
-            self.open_diff(&menu::Confirm, window, cx);
+            self.open_diff(&actions::menu::Confirm, window, cx);
             self.focus_handle.focus(window, cx);
         }
     }

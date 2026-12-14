@@ -29,9 +29,9 @@ pub(crate) struct HoverCodeLens {
 
 fn try_handle_client_command(
     action: &CodeAction,
-    editor: &mut Editor,
+    editor: &Editor,
     workspace: &Entity<workspace::Workspace>,
-    window: &mut Window,
+    window: &Window,
     cx: &mut Context<Editor>,
 ) -> bool {
     let Some(command) = action.lsp_action.command() else {
@@ -62,8 +62,8 @@ fn try_handle_client_command(
 fn try_show_references(
     arguments: &[serde_json::Value],
     action: &CodeAction,
-    editor: &mut Editor,
-    window: &mut Window,
+    editor: &Editor,
+    window: &Window,
     cx: &mut Context<Editor>,
 ) -> bool {
     if arguments.len() < 3 {

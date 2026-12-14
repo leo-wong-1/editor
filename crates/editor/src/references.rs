@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use actions::editor::ToggleTestReferences;
 use gpui::App;
 use gpui::Context;
 use gpui::Entity;
@@ -16,7 +17,6 @@ use text::ToOffset as _;
 
 use crate::Editor;
 use crate::HighlightKey;
-use crate::actions::ToggleTestReferences;
 
 pub(crate) struct ReferenceFile {
     buffer: Entity<Buffer>,

@@ -127,7 +127,7 @@ Actions that work wherever focus is in a window.
 
 - One table for all editors, collected at startup like workspace actions:
   `main` creates an `ActionTable<Editor>`, passes it to the crates that add
-  editor actions (`go_to_line`, `lsp_locations`), and calls
+  editor actions (`go_to_line`), and calls
   `editor::install_actions`, which appends the editor's own.
 - The editor has no per-instance action list. What an action depends on
   (read-only, multibuffer, blame, minimap, LSP, a Rust buffer, full mode) is
@@ -150,25 +150,53 @@ Actions that work wherever focus is in a window.
   implement `Deserialize`, and the keymap binds values
   (`k.bind("cmd-1", pane::ActivateItem(0))`), so a wrong action or field is a
   compile error instead of a startup panic.
-- Each action also registers its name, always `namespace::TypeName`: there is
-  no name override. A name builds the action's argument-free
-  form: the unit struct, or `Default` for an action with fields. That is what
-  availability queries, the finder's commands and `edctl action` produce.
-- `actions!` declares unit struct actions; `action!(namespace, Type)` makes a
-  type with fields an action. Both are `macro_rules!` in gpui, there is no
-  derive.
-- An action that only makes sense with its fields set by the caller is marked
-  `no_build` (`action!(pane, ActivateItem, no_build)`, `terminal::SendText`). Its name is listed by `edctl actions`, but it is never
-  reported as available and can only be dispatched from code or a key binding.
+- An action's name is always `namespace::TypeName`: there is no name
+  override. A name builds the action's argument-free form: the unit struct, or
+  `Default` for an action with fields. That is what availability queries, the
+  finder's commands and `edctl action` produce.
+- A module declares all of its actions in one `actions!(namespace, [...])`
+  call (a `macro_rules!` in gpui, there is no derive). The first list defines
+  unit structs. The optional lists after it name types defined beside the
+  call: `with_fields [..]` (built with `Default`), `no_build [..]` and
+  `no_register [..]`.
+- An action that only makes sense with its fields set by the caller goes in
+  `no_build` (`pane::ActivateItem`, `terminal::SendText`). Its name is listed
+  by `edctl actions`, but it is never reported as available and can only be
+  dispatched from code or a key binding. A `no_register` action has no
+  registered name at all: it is an internal message between two crates.
 - Trade-off: `edctl action` takes no arguments. Automation reaches an action
   that needs input through a key bound to it (`edctl keys`).
 
 ## Where action types are declared
 
-See "Crate layering" in `model.md`: a type is declared in the crate that owns
-its behaviour when every crate naming it can depend on that crate, otherwise
-in the `actions` crate.
+- Every app action is declared in the `actions` crate, one module per
+  namespace (`actions::pane::CloseActiveItem` is `pane::CloseActiveItem`). The
+  crate is the list of what the app can do; the crate that owns the behaviour
+  registers the handler and holds all the logic.
+- An action is data only: a unit struct, or a struct of primitives, std types
+  and gpui types. Small enums that exist to parameterise actions live next to
+  them (`pane::SaveIntent`, `pane::SplitDirection`, `pane::SplitMode`,
+  `editor::CodeActionSource`,
+  `git::NewWorktreeBranchTarget`).
+- An action never names a type of a feature crate. A row is a `u32`, and a
+  view is passed as `gpui::AnyEntity` and downcast by the handler
+  (`editor::DiffClipboardWithSelectionData`).
+- `actions` depends only on gpui. Everything in it is `pub`, fields included;
+  an action nothing outside the crate names is dead and is removed.
+- gpui keeps the few actions it handles itself (`NoAction`, `Unbind`), and
+  tests declare their own next to the test.
+- Trade-off: adding or changing an action recompiles every crate that depends
+  on `actions`.
 
-`actions!` writes no visibility of its own: each name carries the one it
-needs (`pub Copy`, `pub(crate) Fold`, or none), so an action is no wider than
-its users.
+## Registration
+
+- Nothing registers an action behind the scenes (no `inventory`, no link-time
+  collection). `actions!` also writes the module's `ACTIONS` list, and names
+  become known only when a list is passed to `App::register_actions`.
+- `main` calls `actions::register` first, which registers every module's list.
+  gpui registers its own two actions itself.
+- Registration happens before the first window opens: windows share the
+  registry, and registering later panics. A name registered twice panics too.
+- A module added to `actions` without being added to its `LISTS` does not
+  compile (its `ACTIONS` is unused), so a declared action cannot be left
+  unregistered.

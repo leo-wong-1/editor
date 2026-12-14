@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use actions::workspace::OpenWithSystem;
 use exception::Exception;
 use gpui::App;
 use gpui::Context;
@@ -26,7 +27,6 @@ use ui::v_flex;
 
 // lint: expect(module_cycle)
 use crate::Item;
-use crate::OpenWithSystem;
 
 /// A view to display when a certain buffer/image/other item fails to open.
 #[derive(Debug)]

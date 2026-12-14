@@ -3,13 +3,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use actions::menu;
+use actions::git::CreateWorktree;
+use actions::git::NewWorktreeBranchTarget;
+use actions::git::OpenWorktreeInNewWindow;
+use actions::git::SwitchWorktree;
+use actions::worktree_picker::DeleteWorktree;
+use actions::worktree_picker::ForceDeleteWorktree;
 use exception::Exception;
 use fuzzy::StringMatchCandidate;
-use git::CreateWorktree;
-use git::NewWorktreeBranchTarget;
-use git::OpenWorktreeInNewWindow;
-use git::SwitchWorktree;
 use git::repository::Worktree as GitWorktree;
 use gpui::Action as _;
 use gpui::AnyElement;
@@ -36,7 +37,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use path::PathExt as _;
 use picker::Picker;
@@ -79,16 +79,6 @@ use crate::notifications::show_error_toast;
 use crate::worktree_service;
 use crate::worktree_service::RemoteBranchName;
 use crate::worktree_service::WorktreeCreateTarget;
-
-actions!(
-    worktree_picker,
-    [
-        /// Deletes the selected git worktree.
-        pub DeleteWorktree,
-        /// Force deletes the selected git worktree.
-        pub ForceDeleteWorktree
-    ]
-);
 
 pub struct WorktreePicker {
     picker: Entity<Picker<WorktreePickerDelegate>>,
@@ -1159,10 +1149,10 @@ impl PickerDelegate for WorktreePickerDelegate {
                     .child(
                         Button::new("create-worktree", "Create")
                             .key_binding(
-                                KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
+                                KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx)
                                     .map(|kb| kb.size(rems_from_px(12_f32))),
                             )
-                            .on_click(|_, window, cx| window.dispatch_action(menu::Confirm.boxed_clone(), cx)),
+                            .on_click(|_, window, cx| window.dispatch_action(actions::menu::Confirm.boxed_clone(), cx)),
                     )
                     .into_any(),
             )
@@ -1193,11 +1183,15 @@ impl PickerDelegate for WorktreePickerDelegate {
                                 this.child(
                                     Button::new("open-in-new-window", "Open in New Window")
                                         .key_binding(
-                                            KeyBinding::for_action_in(&menu::SecondaryConfirm, &focus_handle, cx)
-                                                .map(|kb| kb.size(rems_from_px(12_f32))),
+                                            KeyBinding::for_action_in(
+                                                &actions::menu::SecondaryConfirm,
+                                                &focus_handle,
+                                                cx,
+                                            )
+                                            .map(|kb| kb.size(rems_from_px(12_f32))),
                                         )
                                         .on_click(|_, window, cx| {
-                                            window.dispatch_action(menu::SecondaryConfirm.boxed_clone(), cx);
+                                            window.dispatch_action(actions::menu::SecondaryConfirm.boxed_clone(), cx);
                                         }),
                                 )
                             })
@@ -1205,11 +1199,11 @@ impl PickerDelegate for WorktreePickerDelegate {
                                 this.child(
                                     Button::new("open-worktree", "Open")
                                         .key_binding(
-                                            KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
+                                            KeyBinding::for_action_in(&actions::menu::Confirm, &focus_handle, cx)
                                                 .map(|kb| kb.size(rems_from_px(12_f32))),
                                         )
                                         .on_click(|_, window, cx| {
-                                            window.dispatch_action(menu::Confirm.boxed_clone(), cx);
+                                            window.dispatch_action(actions::menu::Confirm.boxed_clone(), cx);
                                         }),
                                 )
                             }),

@@ -187,6 +187,8 @@ fn humanize_action_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use actions::finder::NextScope;
+    use actions::finder::PreviousScope;
     use gpui::Action;
 
     use super::Command;
@@ -196,15 +198,13 @@ mod tests {
     use super::normalize_action_query;
     use super::push_recent;
     use super::sort_commands;
-    use crate::NextScope;
-    use crate::PreviousScope;
 
     #[test]
     fn sort_commands_puts_recent_first_then_by_name() {
         let command = |name: &str, action: Box<dyn Action>| Command { name: name.to_owned().into(), action };
         let mut commands = vec![
             command("pane: split", Box::new(NextScope)),
-            command("editor: copy", Box::new(workspace::ToggleFinder)),
+            command("editor: copy", Box::new(actions::finder::ToggleFinder)),
             command("buffer search: deploy", Box::new(PreviousScope)),
         ];
         sort_commands(&mut commands, &[]);
@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn update_matches_reports_only_a_changed_query() {
         let actions: Vec<Box<dyn Action>> =
-            vec![Box::new(NextScope), Box::new(PreviousScope), Box::new(workspace::ToggleFinder)];
+            vec![Box::new(NextScope), Box::new(PreviousScope), Box::new(actions::finder::ToggleFinder)];
         let mut commands = Commands::with_recents(actions, &["finder::PreviousScope"]);
         assert!(!commands.has_query());
         assert_eq!(commands.matches.len(), 3);

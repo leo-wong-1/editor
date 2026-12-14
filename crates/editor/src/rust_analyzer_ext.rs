@@ -2,6 +2,12 @@ use std::fmt;
 use std::fs;
 use std::sync::Arc;
 
+use actions::rust::ExpandMacroRecursively;
+use actions::rust::GoToRelatedTests;
+use actions::rust::OpenDocs;
+use actions::rust::ViewHir;
+use actions::rust::ViewMemoryLayout;
+use actions::rust::ViewMir;
 use exception::Exception;
 use exception::exception;
 use gpui::App;
@@ -31,12 +37,6 @@ use workspace::Workspace;
 use workspace::notifications::NotificationId;
 
 use crate::Editor;
-use crate::ExpandMacroRecursively;
-use crate::GoToRelatedTests;
-use crate::OpenDocs;
-use crate::actions::ViewHir;
-use crate::actions::ViewMemoryLayout;
-use crate::actions::ViewMir;
 use crate::hover_links::HoverLink;
 
 pub(crate) fn is_rust_language(language: &Language) -> bool {

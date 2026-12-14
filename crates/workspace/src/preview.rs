@@ -1,3 +1,4 @@
+use actions::preview::OpenPreview;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Context;
@@ -5,7 +6,6 @@ use gpui::Entity;
 use gpui::Global;
 use gpui::IntoElement as _;
 use gpui::Window;
-use gpui::actions;
 use ui::ButtonCommon as _;
 use ui::Clickable as _;
 use ui::Tooltip;
@@ -14,16 +14,6 @@ use crate::ItemHandle;
 use crate::Pane;
 use crate::Workspace;
 use crate::pane;
-
-actions!(
-    preview,
-    [
-        /// Opens a preview of the current Markdown file.
-        pub OpenPreview,
-        /// Opens a preview of the current file in a split pane.
-        pub(crate) OpenPreviewToTheSide,
-    ]
-);
 
 /// The file preview, set by the crate that renders it (Markdown).
 pub struct PreviewProvider {

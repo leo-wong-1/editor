@@ -1,3 +1,4 @@
+use actions::pane::RevealInProjectPanel;
 use gpui::Context;
 use gpui::Entity;
 use gpui::FluentBuilder as _;
@@ -23,7 +24,6 @@ use ui::h_flex;
 use workspace::StatusItemView;
 use workspace::Workspace;
 use workspace::item::ItemHandle;
-use workspace::pane::RevealInProjectPanel;
 
 /// The active file's path in the status bar; a click reveals it in the project panel.
 pub(crate) struct ActiveFilePath {
@@ -68,9 +68,7 @@ impl Render for ActiveFilePath {
                     })
                     .child(div().flex_none().child(Label::new(file_name).size(LabelSize::Small)))
                     .on_click(cx.listener(|this, _, _, cx| this.reveal(cx)))
-                    .tooltip(|_, cx| {
-                        Tooltip::for_action("Reveal in Project Panel", &RevealInProjectPanel::default(), cx)
-                    }),
+                    .tooltip(|_, cx| Tooltip::for_action("Reveal in Project Panel", &RevealInProjectPanel, cx)),
             )
         })
     }

@@ -6,9 +6,26 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use actions::menu;
+use actions::editor::SelectAll;
+use actions::pane::CloseActiveItem;
+use actions::terminal::Clear;
+use actions::terminal::Copy;
+use actions::terminal::Paste;
+use actions::terminal::PasteText;
+use actions::terminal::RenameTerminal;
+use actions::terminal::RerunTask;
+use actions::terminal::ScrollLineDown;
+use actions::terminal::ScrollLineUp;
+use actions::terminal::ScrollPageDown;
+use actions::terminal::ScrollPageUp;
+use actions::terminal::ScrollToBottom;
+use actions::terminal::ScrollToTop;
+use actions::terminal::SendKeystroke;
+use actions::terminal::SendText;
+use actions::terminal::ShowCharacterPalette;
+use actions::terminal::ToggleViMode;
+use actions::workspace::NewTerminal;
 use editor::Editor;
-use editor::actions::SelectAll;
 use editor::blink_manager::BlinkManager;
 use exception::Exception;
 use gpui::Action;
@@ -42,35 +59,22 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::anchored;
 use gpui::deferred;
 use gpui::div;
 use project::Project;
 use project::search::SearchQuery;
 use task::SpawnInTerminal;
-use terminal::Clear;
-use terminal::Copy;
 use terminal::Event;
 use terminal::HoveredWord;
 use terminal::MaybeNavigationTarget;
 use terminal::Modes;
-use terminal::Paste;
-use terminal::PasteText;
 use terminal::Range;
-use terminal::ScrollLineDown;
-use terminal::ScrollLineUp;
-use terminal::ScrollPageDown;
-use terminal::ScrollPageUp;
-use terminal::ScrollToBottom;
-use terminal::ScrollToTop;
 use terminal::Search;
-use terminal::ShowCharacterPalette;
 use terminal::TaskState;
 use terminal::TaskStatus;
 use terminal::Terminal;
 use terminal::TerminalBounds;
-use terminal::ToggleViMode;
 use terminal::terminal_settings::CursorShape;
 use terminal::terminal_settings::TerminalSettings;
 use terminal_element::TerminalElement;
@@ -97,10 +101,8 @@ use ui::VisibleOnHover as _;
 use ui::WithScrollbar as _;
 use ui::h_flex;
 use ui::v_flex;
-use workspace::CloseActiveItem;
 use workspace::DraggedSelection;
 use workspace::DraggedTab;
-use workspace::NewTerminal;
 use workspace::Pane;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
@@ -129,29 +131,6 @@ struct ImeState {
 }
 
 const CURSOR_BLINK_INTERVAL: Duration = Duration::from_millis(500);
-
-/// Sends the specified text directly to the terminal.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct SendText(pub String);
-gpui::action!(terminal, SendText, no_build);
-
-/// Sends a keystroke sequence to the terminal.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct SendKeystroke(pub String);
-gpui::action!(terminal, SendKeystroke, no_build);
-
-actions!(
-    terminal,
-    [
-        /// Reruns this terminal's task in place.
-        pub RerunTask,
-    ]
-);
-
-/// Renames the terminal tab.
-#[derive(Clone, Default, PartialEq, Eq)]
-struct RenameTerminal;
-gpui::action!(terminal, RenameTerminal);
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     terminal_panel::init(workspace_actions);
@@ -528,7 +507,7 @@ impl TerminalView {
     }
 
     /// The `Edit > Copy` menu item is enabled only when this action has a handler.
-    fn editor_copy(&mut self, _: &editor::actions::Copy, window: &mut Window, cx: &mut Context<Self>) {
+    fn editor_copy(&mut self, _: &actions::editor::Copy, window: &mut Window, cx: &mut Context<Self>) {
         self.copy(&Copy, window, cx);
     }
 
@@ -554,7 +533,7 @@ impl TerminalView {
     }
 
     /// The `Edit > Paste` menu item is enabled only when this action has a handler.
-    fn editor_paste(&mut self, _: &editor::actions::Paste, window: &mut Window, cx: &mut Context<Self>) {
+    fn editor_paste(&mut self, _: &actions::editor::Paste, window: &mut Window, cx: &mut Context<Self>) {
         self.paste(&Paste, window, cx);
     }
 
@@ -860,8 +839,8 @@ static TERMINAL_TAB_ACTIONS: std::sync::LazyLock<gpui::ActionTable<TerminalView>
 static TERMINAL_TAB_RENAME_ACTIONS: std::sync::LazyLock<gpui::ActionTable<TerminalView>> =
     std::sync::LazyLock::new(|| {
         let mut t = gpui::ActionTable::<TerminalView>::default();
-        t.add(|this, _: &menu::Confirm, window, cx| this.finish_renaming(true, window, cx));
-        t.add(|this, _: &menu::Cancel, window, cx| this.finish_renaming(false, window, cx));
+        t.add(|this, _: &actions::menu::Confirm, window, cx| this.finish_renaming(true, window, cx));
+        t.add(|this, _: &actions::menu::Cancel, window, cx| this.finish_renaming(false, window, cx));
         t
     });
 

@@ -6,7 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use actions::menu;
+use actions::git_graph::ToggleChangedFilesView;
+use actions::git_panel::CollapseSelectedEntry;
+use actions::git_panel::ExpandSelectedEntry;
+use actions::pane::RevealInProjectPanel;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
+use actions::workspace::CycleLeftDock;
 use file_icons::FileIcons;
 use git::Oid;
 use git::RepoPath;
@@ -48,7 +54,6 @@ use gpui::Task;
 use gpui::UniformListScrollHandle;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::anchored;
 use gpui::deferred;
 use gpui::div;
@@ -91,13 +96,7 @@ use ui::Tooltip;
 use ui::WithScrollbar as _;
 use ui::h_flex;
 use ui::v_flex;
-use workspace::CopyPath;
-use workspace::CopyRelativePath;
-use workspace::CycleLeftDock;
-use workspace::RevealInProjectPanel;
 
-use crate::file_list::CollapseSelectedEntry;
-use crate::file_list::ExpandSelectedEntry;
 use crate::file_list::INDENT_GUIDE_LEFT_OFFSET;
 use crate::file_list::LIST_ITEM_HEIGHT;
 use crate::file_list::TREE_INDENT;
@@ -508,25 +507,25 @@ impl CommitDetailsPanel {
         }
     }
 
-    fn select_next(&mut self, _: &menu::SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+    fn select_next(&mut self, _: &actions::menu::SelectNext, _: &mut Window, cx: &mut Context<Self>) {
         self.step_selection(true, cx);
     }
 
-    fn select_previous(&mut self, _: &menu::SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
+    fn select_previous(&mut self, _: &actions::menu::SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
         self.step_selection(false, cx);
     }
 
-    fn select_first(&mut self, _: &menu::SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
+    fn select_first(&mut self, _: &actions::menu::SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
         self.select_row(&self.rows(), 0, cx);
     }
 
-    fn select_last(&mut self, _: &menu::SelectLast, _: &mut Window, cx: &mut Context<Self>) {
+    fn select_last(&mut self, _: &actions::menu::SelectLast, _: &mut Window, cx: &mut Context<Self>) {
         let rows = self.rows();
         self.select_row(&rows, rows.len().saturating_sub(1), cx);
     }
 
     /// "Show in Commit Diff" for the selected file, or toggles the selected folder (as the git panel does).
-    fn confirm(&mut self, _: &menu::Confirm, _: &mut Window, cx: &mut Context<Self>) {
+    fn confirm(&mut self, _: &actions::menu::Confirm, _: &mut Window, cx: &mut Context<Self>) {
         let rows = self.rows();
         match self.selected_row(&rows).and_then(|ix| rows.get(ix)) {
             Some(ChangedFileTreeEntry::Directory(dir)) => self.set_dir_expanded(dir.path.clone(), !dir.expanded, cx),
@@ -538,7 +537,7 @@ impl CommitDetailsPanel {
     }
 
     /// "Open File Diff" for the selected file.
-    fn secondary_confirm(&mut self, _: &menu::SecondaryConfirm, _: &mut Window, cx: &mut Context<Self>) {
+    fn secondary_confirm(&mut self, _: &actions::menu::SecondaryConfirm, _: &mut Window, cx: &mut Context<Self>) {
         let rows = self.rows();
         if let Some(ChangedFileTreeEntry::File(file)) = self.selected_row(&rows).and_then(|ix| rows.get(ix)) {
             cx.emit(CommitDetailsEvent::OpenFileDiff(file.entry.repo_path.clone()));
@@ -644,8 +643,16 @@ impl CommitDetailsPanel {
             let relative_path = repo_path.display().to_owned();
             menu.context(focus_handle)
                 // The keys the git panel's file menu shows for the same entries.
-                .entry("Show in Commit Diff", Some(Box::new(menu::Confirm)), emit(CommitDetailsEvent::OpenDiff))
-                .entry("Open File Diff", Some(Box::new(menu::SecondaryConfirm)), emit(CommitDetailsEvent::OpenFileDiff))
+                .entry(
+                    "Show in Commit Diff",
+                    Some(Box::new(actions::menu::Confirm)),
+                    emit(CommitDetailsEvent::OpenDiff),
+                )
+                .entry(
+                    "Open File Diff",
+                    Some(Box::new(actions::menu::SecondaryConfirm)),
+                    emit(CommitDetailsEvent::OpenFileDiff),
+                )
                 .item(
                     ContextMenuEntry::new("Open Revision")
                         .disabled(is_binary)
@@ -663,7 +670,7 @@ impl CommitDetailsPanel {
                 .separator()
                 .entry(
                     REVEAL_FILE_IN_PROJECT,
-                    Some(Box::new(RevealInProjectPanel::default())),
+                    Some(Box::new(RevealInProjectPanel)),
                     emit(CommitDetailsEvent::RevealFileInProject),
                 )
         });
@@ -1134,7 +1141,7 @@ static COMMIT_DETAILS_ACTIONS: std::sync::LazyLock<gpui::ActionTable<CommitDetai
         t.add(CommitDetailsPanel::reveal_selected_in_project);
         t.add(|this, _: &ToggleChangedFilesView, _, cx| this.toggle_view_mode(cx));
         // Back to the history tab: in Git History mode this toggles sidebar focus.
-        t.add(|_, _: &menu::Cancel, window, cx| window.dispatch_action(Box::new(CycleLeftDock), cx));
+        t.add(|_, _: &actions::menu::Cancel, window, cx| window.dispatch_action(Box::new(CycleLeftDock), cx));
         t
     });
 
@@ -1190,14 +1197,6 @@ fn render_copy_button(
             .detach();
         })
 }
-
-actions!(
-    git_graph,
-    [
-        /// Toggles the selected commit's changed files between flat and tree views.
-        pub(crate) ToggleChangedFilesView,
-    ]
-);
 
 pub(crate) fn format_timestamp(timestamp: i64) -> String {
     let Ok(datetime) = OffsetDateTime::from_unix_timestamp(timestamp) else {

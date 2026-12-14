@@ -13,7 +13,43 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use actions::editor::RevealInFileManager;
-use actions::menu;
+use actions::finder::ToggleFinder;
+use actions::pane::ActivateItem;
+use actions::pane::ActivateLastItem;
+use actions::pane::ActivateNextItem;
+use actions::pane::ActivatePreviousItem;
+use actions::pane::AlternateFile;
+use actions::pane::CloseActiveItem;
+use actions::pane::CloseAllItems;
+use actions::pane::CloseMultibufferItems;
+use actions::pane::CloseOtherItems;
+use actions::pane::GoToNewerTag;
+use actions::pane::GoToOlderTag;
+use actions::pane::JoinAll;
+use actions::pane::JoinIntoNext;
+use actions::pane::RevealInProjectPanel;
+use actions::pane::SaveIntent;
+use actions::pane::SplitDirection;
+use actions::pane::SplitDown;
+use actions::pane::SplitLeft;
+use actions::pane::SplitMode;
+use actions::pane::SplitRight;
+use actions::pane::SplitUp;
+use actions::pane::SwapItemLeft;
+use actions::pane::SwapItemRight;
+use actions::pane::TogglePinTab;
+use actions::pane::TogglePreviewTab;
+use actions::pane::UnpinAllTabs;
+use actions::workspace::CloseWindow;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
+use actions::workspace::NewFile;
+use actions::workspace::Open;
+use actions::workspace::OpenInTerminal;
+use actions::workspace::OpenTerminal;
+use actions::workspace::ToggleZoom;
+use actions::workspace::ZoomIn;
+use actions::workspace::ZoomOut;
 use exception::Exception;
 use gpui::Action;
 use gpui::ActionTable;
@@ -22,7 +58,6 @@ use gpui::AnyView;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncWindowContext;
-use gpui::Axis;
 use gpui::ClickEvent;
 use gpui::ClipboardItem;
 use gpui::Context;
@@ -59,7 +94,6 @@ use gpui::Task;
 use gpui::WeakEntity;
 use gpui::WeakFocusHandle;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use gpui::px;
 use gpui::relative;
@@ -109,18 +143,7 @@ use util::disambiguate;
 use util::truncate_and_remove_front;
 use worktree::ProjectEntryId;
 
-use crate::CloseWindow;
-use crate::CopyPath;
-use crate::CopyRelativePath;
-use crate::NewFile;
-use crate::Open;
-use crate::OpenInTerminal;
-use crate::OpenTerminal;
-use crate::ToggleFinder;
-use crate::ToggleZoom;
 use crate::Workspace;
-use crate::ZoomIn;
-use crate::ZoomOut;
 use crate::invalid_item_view::InvalidItemView;
 use crate::item::Item;
 use crate::item::ItemBufferKind;
@@ -161,28 +184,6 @@ impl DraggedSelection {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SaveIntent {
-    /// write all files (even if unchanged)
-    /// prompt before overwriting on-disk changes.
-    Save,
-    /// same as Save, but always formats regardless of the format_on_save setting.
-    FormatAndSave,
-    /// same as Save, but without auto formatting.
-    SaveWithoutFormat,
-    /// write any files that have local changes
-    /// prompt before overwriting on-disk changes.
-    SaveAll,
-    /// always prompt for a new path.
-    SaveAs,
-    /// prompt "you have unsaved changes" before writing.
-    Close,
-    /// write all dirty files, don't prompt on conflict.
-    Overwrite,
-    /// skip all save-related behavior.
-    Skip,
-}
-
 /// Asks before closing `items`, which still run a process. Resolves to false
 /// if the user cancels.
 pub(crate) async fn confirm_close_running_items(
@@ -200,174 +201,6 @@ pub(crate) async fn confirm_close_running_items(
 }
 
 const RUNNING_PROCESS_MESSAGE: &str = "A process is still running in the following terminals. Close them anyway?";
-
-/// Activates a specific item in the pane by its index.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct ActivateItem(pub usize);
-gpui::action!(pane, ActivateItem, no_build);
-
-/// Closes the currently active item in the pane.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct CloseActiveItem {
-    pub save_intent: Option<SaveIntent>,
-    pub close_pinned: bool,
-}
-gpui::action!(pane, CloseActiveItem);
-
-/// Closes all inactive items in the pane.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct CloseOtherItems {
-    pub save_intent: Option<SaveIntent>,
-    pub close_pinned: bool,
-}
-gpui::action!(pane, CloseOtherItems);
-
-/// Closes all multibuffers in the pane.
-#[derive(Clone, PartialEq, Eq, Default)]
-struct CloseMultibufferItems {
-    save_intent: Option<SaveIntent>,
-    close_pinned: bool,
-}
-gpui::action!(pane, CloseMultibufferItems);
-
-/// Closes all items in the pane.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub(crate) struct CloseAllItems {
-    pub(crate) save_intent: Option<SaveIntent>,
-    pub(crate) close_pinned: bool,
-}
-gpui::action!(pane, CloseAllItems);
-
-/// Reveals the current item in the project panel.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct RevealInProjectPanel {
-    entry_id: Option<u64>,
-}
-gpui::action!(pane, RevealInProjectPanel);
-
-/// Opens the search interface with the specified configuration.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct DeploySearch {
-    pub replace_enabled: bool,
-    pub included_files: Option<String>,
-    pub excluded_files: Option<String>,
-    pub query: Option<String>,
-    pub regex: Option<bool>,
-    pub case_sensitive: Option<bool>,
-    pub whole_word: Option<bool>,
-    pub include_ignored: Option<bool>,
-}
-gpui::action!(pane, DeploySearch);
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum SplitMode {
-    /// Move the active tab into a new pane. A lone tab stays and an empty pane
-    /// opens on the other side; terminals open a new shell beside it instead.
-    #[default]
-    MovePane,
-    /// Open an empty pane; terminals open a new shell in the active one's folder.
-    EmptyPane,
-}
-
-/// Splits the pane to the left.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct SplitLeft {
-    mode: SplitMode,
-}
-gpui::action!(pane, SplitLeft);
-
-/// Splits the pane to the right.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct SplitRight {
-    mode: SplitMode,
-}
-gpui::action!(pane, SplitRight);
-
-/// Splits the pane upward.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct SplitUp {
-    mode: SplitMode,
-}
-gpui::action!(pane, SplitUp);
-
-/// Splits the pane downward.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct SplitDown {
-    mode: SplitMode,
-}
-gpui::action!(pane, SplitDown);
-
-/// Splits the pane horizontally.
-#[derive(Clone, PartialEq, Eq, Default)]
-struct SplitHorizontal {
-    mode: SplitMode,
-}
-gpui::action!(pane, SplitHorizontal);
-
-/// Splits the pane vertically.
-#[derive(Clone, PartialEq, Eq, Default)]
-struct SplitVertical {
-    mode: SplitMode,
-}
-gpui::action!(pane, SplitVertical);
-
-/// Activates the previous item in the pane.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ActivatePreviousItem {
-    /// Whether to wrap from the first item to the last item.
-    pub(crate) wrap_around: bool,
-}
-gpui::action!(pane, ActivatePreviousItem);
-
-impl Default for ActivatePreviousItem {
-    fn default() -> Self {
-        Self { wrap_around: true }
-    }
-}
-
-/// Activates the next item in the pane.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ActivateNextItem {
-    /// Whether to wrap from the last item to the first item.
-    pub(crate) wrap_around: bool,
-}
-gpui::action!(pane, ActivateNextItem);
-
-impl Default for ActivateNextItem {
-    fn default() -> Self {
-        Self { wrap_around: true }
-    }
-}
-
-actions!(
-    pane,
-    [
-        /// Activates the last item in the pane.
-        pub ActivateLastItem,
-        /// Switches to the alternate file.
-        AlternateFile,
-        /// Navigates back in the tag stack.
-        GoToOlderTag,
-        /// Navigates forward in the tag stack.
-        GoToNewerTag,
-        /// Joins this pane into the next pane.
-        JoinIntoNext,
-        /// Joins all panes into one.
-        JoinAll,
-        /// Reopens the most recently closed item.
-        pub ReopenClosedItem,
-        /// Swaps the current item with the one to the left.
-        pub SwapItemLeft,
-        /// Swaps the current item with the one to the right.
-        pub SwapItemRight,
-        /// Toggles preview mode for the current tab.
-        TogglePreviewTab,
-        /// Toggles pin status for the current tab.
-        TogglePinTab,
-        /// Unpins all tabs in the pane.
-        UnpinAllTabs,
-    ]
-);
 
 const MAX_NAVIGATION_HISTORY_LEN: usize = 1024;
 const TAB_DROP_MARKER_WIDTH: Pixels = px(2.);
@@ -1312,21 +1145,21 @@ impl Pane {
         }
     }
 
-    fn activate_previous_item(&mut self, action: &ActivatePreviousItem, window: &mut Window, cx: &mut Context<Self>) {
+    fn activate_previous_item(&mut self, _: &ActivatePreviousItem, window: &mut Window, cx: &mut Context<Self>) {
         let mut index = self.active_item_index;
         if index > 0 {
             index -= 1;
-        } else if action.wrap_around && !self.items.is_empty() {
+        } else if !self.items.is_empty() {
             index = self.items.len() - 1;
         }
         self.activate_item(index, true, true, window, cx);
     }
 
-    fn activate_next_item(&mut self, action: &ActivateNextItem, window: &mut Window, cx: &mut Context<Self>) {
+    fn activate_next_item(&mut self, _: &ActivateNextItem, window: &mut Window, cx: &mut Context<Self>) {
         let mut index = self.active_item_index;
         if index + 1 < self.items.len() {
             index += 1;
-        } else if action.wrap_around {
+        } else {
             index = 0;
         }
         self.activate_item(index, true, true, window, cx);
@@ -2505,7 +2338,7 @@ impl Pane {
                             menu.when_some(reveal_entry, |menu, entry| {
                                 menu.entry(
                                     "Reveal In Project Panel",
-                                    Some(Box::new(RevealInProjectPanel::default())),
+                                    Some(Box::new(RevealInProjectPanel)),
                                     window.handler_for(&pane, move |pane, _, cx| {
                                         pane.project
                                             .update(cx, |_, cx| cx.emit(project::Event::RevealInProjectPanel(entry)))
@@ -2530,8 +2363,7 @@ impl Pane {
                                 let item_handle = item_handle.boxed_clone();
                                 menu.entry(
                                     "Open Preview",
-                                    // lint: expect(module_cycle)
-                                    Some(Box::new(preview::OpenPreview)),
+                                    Some(Box::new(actions::preview::OpenPreview)),
                                     window.handler_for(&pane, move |pane, window, cx| {
                                         pane.open_preview(item_handle.boxed_clone(), false, window, cx);
                                     }),
@@ -3035,7 +2867,7 @@ fn empty_pane_hints(hints: EmptyPaneHints) -> Vec<(&'static str, &'static str, S
             ("empty-pane-go-to-file", "Go to File", icons::MAGNIFYING_GLASS, ToggleFinder.boxed_clone()),
         ],
         EmptyPaneHints::Terminal => vec![
-            ("empty-pane-new-terminal", "New Terminal", icons::PLUS, crate::NewTerminal.boxed_clone()),
+            ("empty-pane-new-terminal", "New Terminal", icons::PLUS, actions::workspace::NewTerminal.boxed_clone()),
             ("empty-pane-run-command", "Run Command", icons::COMMAND, ToggleFinder.boxed_clone()),
         ],
     }
@@ -3136,24 +2968,20 @@ static ACTIONS: LazyLock<ActionTable<Pane>> = LazyLock::new(|| {
 
 fn add_actions(t: &mut ActionTable<Pane>) {
     let has_preview: fn(&Pane, &App) -> bool = |pane, _| pane.has_preview;
-    // lint: expect(module_cycle)
-    t.add_if(has_preview, |pane, _: &preview::OpenPreview, window, cx| {
+    t.add_if(has_preview, |pane, _: &actions::preview::OpenPreview, window, cx| {
         if let Some(item) = pane.active_item() {
             pane.open_preview(item, false, window, cx);
         }
     });
-    // lint: expect(module_cycle)
-    t.add_if(has_preview, |pane, _: &preview::OpenPreviewToTheSide, window, cx| {
+    t.add_if(has_preview, |pane, _: &actions::preview::OpenPreviewToTheSide, window, cx| {
         if let Some(item) = pane.active_item() {
             pane.open_preview(item, true, window, cx);
         }
     });
-    t.add(|pane, split: &SplitLeft, _, cx| pane.split(SplitDirection::Left, split.mode, cx));
-    t.add(|pane, split: &SplitUp, _, cx| pane.split(SplitDirection::Up, split.mode, cx));
-    t.add(|pane, split: &SplitHorizontal, _, cx| pane.split(SplitDirection::Down, split.mode, cx));
-    t.add(|pane, split: &SplitVertical, _, cx| pane.split(SplitDirection::Right, split.mode, cx));
-    t.add(|pane, split: &SplitRight, _, cx| pane.split(SplitDirection::Right, split.mode, cx));
-    t.add(|pane, split: &SplitDown, _, cx| pane.split(SplitDirection::Down, split.mode, cx));
+    t.add(|pane, _: &SplitLeft, _, cx| pane.split(SplitDirection::Left, SplitMode::MovePane, cx));
+    t.add(|pane, _: &SplitUp, _, cx| pane.split(SplitDirection::Up, SplitMode::MovePane, cx));
+    t.add(|pane, _: &SplitRight, _, cx| pane.split(SplitDirection::Right, SplitMode::MovePane, cx));
+    t.add(|pane, _: &SplitDown, _, cx| pane.split(SplitDirection::Down, SplitMode::MovePane, cx));
     t.add(|_, _: &JoinIntoNext, _, cx| cx.emit(Event::JoinIntoNext));
     t.add(|_, _: &JoinAll, _, cx| cx.emit(Event::JoinAll));
     t.add(Pane::toggle_zoom);
@@ -3217,14 +3045,12 @@ fn add_actions(t: &mut ActionTable<Pane>) {
         })
         .detach();
     });
-    t.add(|pane, action: &RevealInProjectPanel, _, cx| {
-        let entry_id = action.entry_id.map(|id| ProjectEntryId::from_usize(id as usize));
+    t.add(|pane, _: &RevealInProjectPanel, _, cx| {
         let active_project_path = pane.active_item().and_then(|item| item.project_path(cx));
 
         if let Err(error) = pane.project.update(cx, |project, cx| {
-            let entry_id = entry_id.or_else(|| {
-                active_project_path.as_ref().and_then(|path| project.entry_for_path(path, cx)).map(|entry| entry.id)
-            });
+            let entry_id =
+                active_project_path.as_ref().and_then(|path| project.entry_for_path(path, cx)).map(|entry| entry.id);
             if let Some(entry_id) = entry_id
                 && project.worktree_for_entry(entry_id, cx).is_some_and(|worktree| worktree.read(cx).is_visible())
             {
@@ -3238,7 +3064,7 @@ fn add_actions(t: &mut ActionTable<Pane>) {
             log::error!("{error:#}");
         }
     });
-    t.add(|_, _: &menu::Cancel, window, cx| {
+    t.add(|_, _: &actions::menu::Cancel, window, cx| {
         if !cx.stop_active_drag(window) {
             cx.propagate();
         }
@@ -3780,50 +3606,6 @@ fn tab_strip_height(tab_bar_displayed: bool, is_titlebar: bool, tab_bar_height: 
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SplitDirection {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-impl fmt::Display for SplitDirection {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SplitDirection::Up => write!(f, "up"),
-            SplitDirection::Down => write!(f, "down"),
-            SplitDirection::Left => write!(f, "left"),
-            SplitDirection::Right => write!(f, "right"),
-        }
-    }
-}
-
-impl SplitDirection {
-    pub(crate) const fn axis(self) -> Axis {
-        match self {
-            Self::Up | Self::Down => Axis::Vertical,
-            Self::Left | Self::Right => Axis::Horizontal,
-        }
-    }
-
-    pub(crate) const fn increasing(self) -> bool {
-        match self {
-            Self::Left | Self::Up => false,
-            Self::Down | Self::Right => true,
-        }
-    }
-
-    pub(crate) const fn opposite(self) -> SplitDirection {
-        match self {
-            Self::Down => Self::Up,
-            Self::Up => Self::Down,
-            Self::Left => Self::Right,
-            Self::Right => Self::Left,
-        }
-    }
-}
-
 pub fn move_item(
     source: &Entity<Pane>,
     destination: &Entity<Pane>,
@@ -3883,11 +3665,6 @@ mod tests {
     use super::tab_strip_height;
 
     #[test]
-    fn split_actions_move_by_default() {
-        assert_eq!(super::SplitRight::default().mode, super::SplitMode::MovePane);
-    }
-
-    #[test]
     fn tab_strip_height_works() {
         assert_eq!(tab_strip_height(false, true, px(36.)), px(0.));
         assert_eq!(tab_strip_height(true, false, px(36.)), px(36.));
@@ -3927,12 +3704,12 @@ mod tests {
         let hints = empty_pane_hints(EmptyPaneHints::Files);
         let labels: Vec<_> = hints.iter().map(|(_, label, _, _)| *label).collect();
         assert_eq!(labels, ["New File", "Open File", "Go to File"]);
-        assert!(hints[0].3.partial_eq(&crate::NewFile));
+        assert!(hints[0].3.partial_eq(&actions::workspace::NewFile));
 
         let hints = empty_pane_hints(EmptyPaneHints::Terminal);
         let labels: Vec<_> = hints.iter().map(|(_, label, _, _)| *label).collect();
         assert_eq!(labels, ["New Terminal", "Run Command"]);
-        assert!(hints[0].3.partial_eq(&crate::NewTerminal));
+        assert!(hints[0].3.partial_eq(&actions::workspace::NewTerminal));
     }
 
     #[test]

@@ -31,7 +31,6 @@ use ui::Tooltip;
 use ui::h_flex;
 use workspace::ToastAction;
 use workspace::ToastView;
-use workspace::toast;
 
 pub struct StatusToast {
     icon: Option<Icon>,
@@ -109,7 +108,7 @@ impl Render for StatusToast {
             .when_some(self.action.as_ref(), |this, action| {
                 this.child(
                     Button::new(action.id.clone(), action.label.clone())
-                        .tooltip(Tooltip::for_action_title(action.label.clone(), &toast::RunAction))
+                        .tooltip(Tooltip::for_action_title(action.label.clone(), &actions::toast::RunAction))
                         .color(Color::Muted)
                         .when_some(action.on_click.clone(), |el, handler| {
                             el.on_click(move |_click_event, window, cx| handler(window, cx))

@@ -4,9 +4,10 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use actions::OpenRecent;
 use actions::git_graph::Open;
-use actions::menu;
+use actions::projects::OpenRecent;
+use actions::recent_projects::AddToWorkspace;
+use actions::recent_projects::RemoveSelected;
 use fs::Fs;
 use fuzzy::StringMatch;
 use fuzzy::StringMatchCandidate;
@@ -33,7 +34,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use gpui::px;
 use gpui::rems;
@@ -79,14 +79,6 @@ use workspace::Workspace;
 use workspace::WorkspaceMode;
 use workspace::notifications::DetachAndPromptErr as _;
 use workspace::with_active_or_new_workspace;
-
-actions!(
-    recent_projects,
-    [
-        pub RemoveSelected,
-        pub AddToWorkspace,
-    ]
-);
 
 #[derive(Clone, Debug)]
 struct OpenFolderEntry {
@@ -193,40 +185,36 @@ fn repository_branch(repo: &Repository) -> Option<SharedString> {
 }
 
 pub fn init(cx: &mut App) {
-    cx.on_action(|open_recent: &OpenRecent, cx| {
-        let create_new_window = open_recent.create_new_window;
-
-        match cx.active_window().and_then(|w| w.downcast::<Workspace>()) {
-            Some(workspace) => {
-                cx.defer(move |cx| {
-                    if let Err(error) = workspace.update(cx, |workspace, window, cx| {
-                        let Some(recent_projects) = workspace.active_modal::<RecentProjects>(cx) else {
-                            let focus_handle = workspace.focus_handle(cx);
-                            RecentProjects::open(workspace, create_new_window, window, focus_handle, cx);
-                            return;
-                        };
-
-                        recent_projects.update(cx, |recent_projects, cx| {
-                            recent_projects.picker.update(cx, |picker, cx| picker.cycle_selection(window, cx));
-                        });
-                    }) {
-                        log::error!("{error:#}");
-                    }
-                });
-            }
-            None => {
-                with_active_or_new_workspace(cx, move |workspace, window, cx| {
+    cx.on_action(|_: &OpenRecent, cx| match cx.active_window().and_then(|w| w.downcast::<Workspace>()) {
+        Some(workspace) => {
+            cx.defer(move |cx| {
+                if let Err(error) = workspace.update(cx, |workspace, window, cx| {
                     let Some(recent_projects) = workspace.active_modal::<RecentProjects>(cx) else {
                         let focus_handle = workspace.focus_handle(cx);
-                        RecentProjects::open(workspace, create_new_window, window, focus_handle, cx);
+                        RecentProjects::open(workspace, window, focus_handle, cx);
                         return;
                     };
 
                     recent_projects.update(cx, |recent_projects, cx| {
                         recent_projects.picker.update(cx, |picker, cx| picker.cycle_selection(window, cx));
                     });
+                }) {
+                    log::error!("{error:#}");
+                }
+            });
+        }
+        None => {
+            with_active_or_new_workspace(cx, move |workspace, window, cx| {
+                let Some(recent_projects) = workspace.active_modal::<RecentProjects>(cx) else {
+                    let focus_handle = workspace.focus_handle(cx);
+                    RecentProjects::open(workspace, window, focus_handle, cx);
+                    return;
+                };
+
+                recent_projects.update(cx, |recent_projects, cx| {
+                    recent_projects.picker.update(cx, |picker, cx| picker.cycle_selection(window, cx));
                 });
-            }
+            });
         }
     });
 }
@@ -278,27 +266,13 @@ impl RecentProjects {
         Self { picker }
     }
 
-    fn open(
-        workspace: &mut Workspace,
-        create_new_window: Option<bool>,
-        window: &mut Window,
-        focus_handle: FocusHandle,
-        cx: &mut Context<Workspace>,
-    ) {
+    fn open(workspace: &mut Workspace, window: &mut Window, focus_handle: FocusHandle, cx: &mut Context<Workspace>) {
         let weak = cx.entity().downgrade();
         let open_folders = get_open_folders(workspace, cx);
         let fs = Fs::global(cx);
 
-        let create_new_window = create_new_window.unwrap_or(false);
-
         workspace.toggle_modal(window, cx, |window, cx| {
-            let delegate = RecentProjectsDelegate::new(
-                weak,
-                create_new_window,
-                focus_handle,
-                open_folders,
-                ProjectPickerStyle::Modal,
-            );
+            let delegate = RecentProjectsDelegate::new(weak, focus_handle, open_folders, ProjectPickerStyle::Modal);
 
             Self::new(delegate, fs, 42., window, cx)
         });
@@ -306,7 +280,6 @@ impl RecentProjects {
 
     pub fn popover(
         workspace: WeakEntity<Workspace>,
-        create_new_window: Option<bool>,
         focus_handle: FocusHandle,
         window: &mut Window,
         cx: &mut App,
@@ -314,16 +287,9 @@ impl RecentProjects {
         let open_folders = workspace.upgrade().map_or_default(|workspace| get_open_folders(workspace.read(cx), cx));
         let fs = Fs::global(cx);
 
-        let create_new_window = create_new_window.unwrap_or(false);
-
         cx.new(|cx| {
-            let delegate = RecentProjectsDelegate::new(
-                workspace,
-                create_new_window,
-                focus_handle,
-                open_folders,
-                ProjectPickerStyle::Popover,
-            );
+            let delegate =
+                RecentProjectsDelegate::new(workspace, focus_handle, open_folders, ProjectPickerStyle::Popover);
             let list = Self::new(delegate, fs, 20., window, cx);
             list.picker.focus_handle(cx).focus(window, cx);
             list
@@ -400,7 +366,6 @@ struct RecentProjectsDelegate {
     filtered_entries: Vec<ProjectPickerEntry>,
     selected_index: usize,
     render_paths: bool,
-    create_new_window: bool,
     snap_selection_to_first_non_header_match: bool,
     focus_handle: FocusHandle,
     style: ProjectPickerStyle,
@@ -409,7 +374,6 @@ struct RecentProjectsDelegate {
 impl RecentProjectsDelegate {
     fn new(
         workspace: WeakEntity<Workspace>,
-        create_new_window: bool,
         focus_handle: FocusHandle,
         open_folders: Vec<OpenFolderEntry>,
         style: ProjectPickerStyle,
@@ -421,7 +385,6 @@ impl RecentProjectsDelegate {
             workspaces: Vec::new(),
             filtered_entries: Vec::new(),
             selected_index: 0,
-            create_new_window,
             render_paths,
             snap_selection_to_first_non_header_match: true,
             focus_handle,
@@ -447,7 +410,7 @@ impl RecentProjectsDelegate {
             return;
         };
 
-        let replace_current_window = self.create_new_window == secondary;
+        let replace_current_window = !secondary;
         let candidate_project_location = ProjectLocation::new(&candidate_workspace.paths);
         let candidate_workspace_paths = candidate_workspace.paths.clone();
 
@@ -960,12 +923,9 @@ impl PickerDelegate for RecentProjectsDelegate {
                 };
 
                 let focus_handle = self.focus_handle.clone();
-                let secondary_confirm_tooltip =
-                    if self.create_new_window { "Open Project in This Window" } else { "Open Project in New Window" };
-                let primary_confirm_tooltip =
-                    if self.create_new_window { "Open Project in New Window" } else { "Open Project in This Window" };
-                let secondary_confirm_icon =
-                    if self.create_new_window { icons::THIS_WINDOW } else { icons::ARROW_UP_RIGHT };
+                let secondary_confirm_tooltip = "Open Project in New Window";
+                let primary_confirm_tooltip = "Open Project in This Window";
+                let secondary_confirm_icon = icons::ARROW_UP_RIGHT;
 
                 let secondary_actions = h_flex()
                     .gap_px()
@@ -1002,7 +962,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 move |_, cx| {
                                     Tooltip::for_action_in(
                                         secondary_confirm_tooltip,
-                                        &menu::SecondaryConfirm,
+                                        &actions::menu::SecondaryConfirm,
                                         &focus_handle,
                                         cx,
                                     )
@@ -1085,16 +1045,15 @@ impl PickerDelegate for RecentProjectsDelegate {
                     ButtonLike::new("open_local_folder")
                         .child(h_flex().w_full().gap_1().justify_between().child(Label::new("Open Folders")).child(
                             KeyBinding::for_action_in(
-                                &workspace::Open { create_new_window: Some(self.create_new_window) },
+                                &actions::workspace::Open { create_new_window: Some(false) },
                                 &focus_handle,
                                 cx,
                             ),
                         ))
                         .on_click({
                             let workspace = self.workspace.clone();
-                            let create_new_window = self.create_new_window;
                             move |_, window, cx| {
-                                open_local_project(workspace.clone(), create_new_window, window, cx);
+                                open_local_project(workspace.clone(), window, cx);
                             }
                         })
                 })
@@ -1146,7 +1105,7 @@ pub(crate) fn highlights_for_path(
 }
 
 #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
-fn open_local_project(workspace: WeakEntity<Workspace>, create_new_window: bool, window: &mut Window, cx: &mut App) {
+fn open_local_project(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut App) {
     use gpui::PathPromptOptions;
     use project::DirectoryLister;
 
@@ -1174,7 +1133,7 @@ fn open_local_project(workspace: WeakEntity<Workspace>, create_new_window: bool,
                     return;
                 }
             };
-            if !create_new_window && let Some(handle) = workspace_window {
+            if let Some(handle) = workspace_window {
                 match handle
                     .update(cx, |workspace, window, cx| workspace.open_project(paths, OpenMode::Activate, window, cx))
                 {

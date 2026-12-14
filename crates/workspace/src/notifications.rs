@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use actions::menu;
+use actions::workspace::SuppressNotification;
 use exception::Exception;
 use exception::exception;
 use gpui::AnyView;
@@ -63,7 +63,6 @@ use ui::h_flex;
 use ui::v_flex;
 use ui::vh;
 
-use crate::SuppressNotification;
 use crate::Toast;
 use crate::Workspace;
 use crate::workspace_error::WorkspaceError;
@@ -366,7 +365,7 @@ impl Render for LanguageServerPrompt {
                                                 } else {
                                                     Tooltip::with_meta(
                                                         "Close",
-                                                        Some(&menu::Cancel),
+                                                        Some(&actions::menu::Cancel),
                                                         "Suppress with shift-click",
                                                         cx,
                                                     )
@@ -451,7 +450,7 @@ pub mod simple_message_notification {
     use std::time::Duration;
     use std::time::Instant;
 
-    use actions::menu;
+    use actions::workspace::SuppressNotification;
     use gpui::AnyElement;
     use gpui::App;
     use gpui::Context;
@@ -493,7 +492,6 @@ pub mod simple_message_notification {
 
     use super::Notification;
     use super::SuppressEvent;
-    use crate::SuppressNotification;
     use crate::workspace_error::ErrorSeverity;
     use crate::workspace_error::WorkspaceError;
 
@@ -834,9 +832,14 @@ pub mod simple_message_notification {
                                 if suppress {
                                     Tooltip::with_meta("Suppress", Some(&SuppressNotification), "Click to Close", cx)
                                 } else if show_suppress_button {
-                                    Tooltip::with_meta("Close", Some(&menu::Cancel), "Shift-click to Suppress", cx)
+                                    Tooltip::with_meta(
+                                        "Close",
+                                        Some(&actions::menu::Cancel),
+                                        "Shift-click to Suppress",
+                                        cx,
+                                    )
                                 } else {
-                                    Tooltip::for_action("Close", &menu::Cancel, cx)
+                                    Tooltip::for_action("Close", &actions::menu::Cancel, cx)
                                 }
                             })
                             .on_click(cx.listener(move |_, _, _, cx| {

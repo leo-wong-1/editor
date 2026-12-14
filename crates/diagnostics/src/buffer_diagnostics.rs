@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 use std::sync::Arc;
 
+use actions::diagnostics::DeployCurrentFile;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::display_map::BlockPlacement;
@@ -30,7 +31,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use language::Buffer;
 use language::Capability;
@@ -76,14 +76,6 @@ use crate::context_range_for_entry;
 use crate::diagnostic_renderer::DiagnosticBlock;
 use crate::diagnostic_renderer::DiagnosticRenderer;
 use crate::diagnostic_renderer::DiagnosticsEditor;
-
-actions!(
-    diagnostics,
-    [
-        /// Opens the project diagnostics view for the currently focused file.
-        DeployCurrentFile,
-    ]
-);
 
 /// Shows only the excerpts of a single buffer where diagnostics are available.
 pub(crate) struct BufferDiagnosticsEditor {

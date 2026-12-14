@@ -3,6 +3,9 @@ use std::any::TypeId;
 use std::ops::Range;
 use std::sync::Arc;
 
+use actions::editor::ToggleSplitDiff;
+use actions::workspace::ActivatePaneLeft;
+use actions::workspace::ActivatePaneRight;
 use buffer_diff::BufferDiff;
 use buffer_diff::BufferDiffSnapshot;
 use buffer_diff::DiffHunkStatus;
@@ -55,8 +58,6 @@ use ui::LabelSize;
 use ui::Toggleable as _;
 use ui::Tooltip;
 use ui::h_flex;
-use workspace::ActivatePaneLeft;
-use workspace::ActivatePaneRight;
 use workspace::Item;
 use workspace::Workspace;
 use workspace::item::ItemBufferKind;
@@ -209,10 +210,6 @@ impl DiffHunkRenderer for SplitLhsDiffHunkRenderer {
         renderer.render_hunk_as_staged(status, cx)
     }
 }
-
-#[derive(Clone, PartialEq, Eq, Default)]
-struct ToggleSplitDiff;
-gpui::action!(editor, ToggleSplitDiff);
 
 /// Unified/split diff view toggle buttons, shared by the toolbars of every
 /// diff view (project diff, branch diff, solo diff) so they can't drift apart.

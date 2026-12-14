@@ -8,17 +8,64 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use actions::menu;
+use actions::editor::MoveToBeginningOfLine;
+use actions::editor::MoveToEndOfLine;
 use actions::menu::Confirm;
 use actions::menu::SelectFirst;
 use actions::menu::SelectLast;
 use actions::menu::SelectNext;
 use actions::menu::SelectPrevious;
-use actions::search as search_actions;
+use actions::pane::SplitDirection;
+use actions::project_panel::CollapseAllEntries;
+use actions::project_panel::CollapseSelectedEntry;
+use actions::project_panel::CollapseSelectedEntryAndChildren;
+use actions::project_panel::CompareMarkedFiles;
+use actions::project_panel::Copy;
+use actions::project_panel::Cut;
+use actions::project_panel::Delete;
+use actions::project_panel::Duplicate;
+use actions::project_panel::ExpandAllEntries;
+use actions::project_panel::ExpandSelectedEntry;
+use actions::project_panel::ExpandSelectedEntryAndChildren;
+use actions::project_panel::FoldDirectory;
+use actions::project_panel::NewDirectory;
+use actions::project_panel::NewFile;
+use actions::project_panel::NewSearchInDirectory;
+use actions::project_panel::Open;
+use actions::project_panel::OpenContextMenu;
+use actions::project_panel::OpenMarkdownPreview;
+use actions::project_panel::OpenPermanent;
+use actions::project_panel::OpenSplitHorizontal;
+use actions::project_panel::OpenSplitVertical;
+use actions::project_panel::Paste;
+use actions::project_panel::Redo;
+use actions::project_panel::RemoveFromProject;
+use actions::project_panel::Rename;
+use actions::project_panel::RevealInFileManager;
+use actions::project_panel::ScrollCursorBottom;
+use actions::project_panel::ScrollCursorCenter;
+use actions::project_panel::ScrollCursorTop;
+use actions::project_panel::ScrollDown;
+use actions::project_panel::ScrollUp;
+use actions::project_panel::SelectNextDiagnostic;
+use actions::project_panel::SelectNextDirectory;
+use actions::project_panel::SelectNextGitEntry;
+use actions::project_panel::SelectParent;
+use actions::project_panel::SelectPrevDiagnostic;
+use actions::project_panel::SelectPrevDirectory;
+use actions::project_panel::SelectPrevGitEntry;
+use actions::project_panel::Toggle;
+use actions::project_panel::ToggleFocus;
+use actions::project_panel::ToggleHideGitIgnore;
+use actions::project_panel::ToggleHideHidden;
+use actions::project_panel::Undo;
+use actions::project_panel::UnfoldDirectory;
+use actions::workspace::CopyPath;
+use actions::workspace::CopyRelativePath;
+use actions::workspace::OpenInTerminal;
+use actions::workspace::OpenWithSystem;
 use editor::Editor;
 use editor::EditorEvent;
-use editor::actions::MoveToBeginningOfLine;
-use editor::actions::MoveToEndOfLine;
 use exception::Exception;
 use exception::exception;
 use fuzzy::CharBag;
@@ -49,7 +96,6 @@ use gpui::Task;
 use gpui::UniformListScrollHandle;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::point;
 use gpui::px;
 use gpui::size;
@@ -76,12 +122,7 @@ use ui::IconDecorationKind;
 use ui::IconSize;
 use ui::ScrollableHandle as _;
 use ui::utils as ui_utils;
-use workspace::CopyPath;
-use workspace::CopyRelativePath;
-use workspace::OpenInTerminal;
-use workspace::OpenWithSystem;
 use workspace::SelectedEntry;
-use workspace::SplitDirection;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::dock::DockPosition;
@@ -368,105 +409,6 @@ struct EntryDetails {
 struct StickyDetails {
     sticky_index: usize,
 }
-
-/// Moves the selected files or directories to the system trash. Undoable.
-#[derive(PartialEq, Eq, Clone, Default)]
-pub struct Delete {
-    pub skip_prompt: bool,
-}
-gpui::action!(project_panel, Delete);
-
-actions!(
-    project_panel,
-    [
-        /// Selects the next entry with diagnostics.
-        SelectNextDiagnostic,
-        /// Selects the previous entry with diagnostics.
-        SelectPrevDiagnostic,
-        /// Toggles the project panel.
-        pub(crate) Toggle,
-        /// Toggles focus on the project panel.
-        pub ToggleFocus,
-        /// Expands the selected entry in the project tree.
-        pub ExpandSelectedEntry,
-        /// Collapses the selected entry in the project tree.
-        pub CollapseSelectedEntry,
-        /// Collapses the selected entry and its children in the project tree.
-        pub(crate) CollapseSelectedEntryAndChildren,
-        /// Expands the selected entry and its children in the project tree.
-        pub(crate) ExpandSelectedEntryAndChildren,
-        /// Collapses all entries in the project tree.
-        pub CollapseAllEntries,
-        /// Expands all entries in the project tree.
-        pub ExpandAllEntries,
-        /// Creates a new directory.
-        pub NewDirectory,
-        /// Creates a new file.
-        pub(crate) NewFile,
-        /// Copies the selected file or directory.
-        pub Copy,
-        /// Duplicates the selected file or directory.
-        pub Duplicate,
-        /// Reveals the selected item in the system file manager.
-        pub RevealInFileManager,
-        /// Removes the selected folder from the project.
-        pub(crate) RemoveFromProject,
-        /// Cuts the selected file or directory.
-        pub Cut,
-        /// Pastes the previously cut or copied item.
-        pub Paste,
-        /// Renames the selected file or directory.
-        pub Rename,
-        /// Opens the selected file in the editor.
-        pub Open,
-        /// Opens the selected file in a permanent tab.
-        pub(crate) OpenPermanent,
-        /// Opens the selected file in a vertical split.
-        pub(crate) OpenSplitVertical,
-        /// Opens the selected file in a horizontal split.
-        pub(crate) OpenSplitHorizontal,
-        /// Toggles visibility of git-ignored files.
-        pub(crate) ToggleHideGitIgnore,
-        /// Toggles visibility of hidden files.
-        pub(crate) ToggleHideHidden,
-        /// Starts a new search in the selected directory.
-        pub NewSearchInDirectory,
-        /// Unfolds the selected directory.
-        pub(crate) UnfoldDirectory,
-        /// Folds the selected directory.
-        pub(crate) FoldDirectory,
-        /// Scroll half a page upwards
-        pub(crate) ScrollUp,
-        /// Scroll half a page downwards
-        pub(crate) ScrollDown,
-        /// Scroll until the cursor displays at the center
-        pub(crate) ScrollCursorCenter,
-        /// Scroll until the cursor displays at the top
-        pub(crate) ScrollCursorTop,
-        /// Scroll until the cursor displays at the bottom
-        pub(crate) ScrollCursorBottom,
-        /// Selects the parent directory.
-        pub(crate) SelectParent,
-        /// Selects the next entry with git changes.
-        pub(crate) SelectNextGitEntry,
-        /// Selects the previous entry with git changes.
-        pub(crate) SelectPrevGitEntry,
-        /// Selects the next directory.
-        pub(crate) SelectNextDirectory,
-        /// Selects the previous directory.
-        pub(crate) SelectPrevDirectory,
-        /// Opens a diff view to compare two marked files.
-        pub CompareMarkedFiles,
-        /// Undoes the last file operation.
-        pub Undo,
-        /// Redoes the last undone file operation.
-        pub Redo,
-        /// Opens a markdown preview for the selected file.
-        pub(crate) OpenMarkdownPreview,
-        /// Opens the context menu for the selected entry.
-        pub OpenContextMenu,
-    ]
-);
 
 #[derive(Clone, Debug, Default)]
 struct FoldedAncestors {
@@ -1007,13 +949,15 @@ impl ProjectPanel {
                             .when(is_dir, |menu| menu.action("Find in Folder…", Box::new(NewSearchInDirectory)))
                             .action("Open in Terminal", Box::new(OpenInTerminal))
                             .when(is_root, |menu| {
-                                menu.action("Add Folders to Project…", Box::new(workspace::AddFolderToProject))
+                                menu.action("Add Folders to Project…", Box::new(actions::workspace::AddFolderToProject))
                             })
                             .separator()
                             .action(ui_utils::reveal_in_file_manager_label(), Box::new(RevealInFileManager))
                             .action("Open in Default App", Box::new(OpenWithSystem))
                             .when(is_previewable, |menu| menu.action("Open Preview", Box::new(OpenMarkdownPreview)))
-                            .when(has_history, |menu| menu.action("Open File History", Box::new(git::FileHistory)))
+                            .when(has_history, |menu| {
+                                menu.action("Open File History", Box::new(actions::git::FileHistory))
+                            })
                             .when(should_show_compare, |menu| {
                                 menu.separator().action("Compare Marked Files", Box::new(CompareMarkedFiles))
                             })
@@ -1029,8 +973,8 @@ impl ProjectPanel {
                             .action("Copy Relative Path", Box::new(CopyRelativePath))
                             .when(can_ignore, |menu| {
                                 menu.separator()
-                                    .action("Add to .gitignore", Box::new(git::AddToGitignore))
-                                    .action("Add to .git/info/exclude", Box::new(git::AddToGitInfoExclude))
+                                    .action("Add to .gitignore", Box::new(actions::git::AddToGitignore))
+                                    .action("Add to .git/info/exclude", Box::new(actions::git::AddToGitInfoExclude))
                             })
                             .when(is_dir, |menu| {
                                 menu.separator()
@@ -1053,7 +997,10 @@ impl ProjectPanel {
                             .action_disabled_when(!self.undo_manager.can_redo(), "Redo", Box::new(Redo))
                             .separator()
                             .when(has_git_changes, |menu| {
-                                menu.action("Discard Changes", Box::new(git::RestoreFile { skip_prompt: false }))
+                                menu.action(
+                                    "Discard Changes",
+                                    Box::new(actions::git::RestoreFile { skip_prompt: false }),
+                                )
                             })
                             .map(|menu| {
                                 if is_root {
@@ -1701,7 +1648,7 @@ impl ProjectPanel {
         }
     }
 
-    fn cancel(&mut self, _: &menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, _: &actions::menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if cx.stop_active_drag(window) {
             self.clear_drag_state(cx);
             return;
@@ -1754,7 +1701,7 @@ impl ProjectPanel {
         }
     }
 
-    fn restore_file(&mut self, action: &git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
+    fn restore_file(&mut self, action: &actions::git::RestoreFile, window: &mut Window, cx: &mut Context<Self>) {
         (|| {
             let selection = self.selection?;
             let project = self.project.read(cx);
@@ -1842,7 +1789,7 @@ impl ProjectPanel {
         })();
     }
 
-    fn add_to_gitignore(&mut self, _: &git::AddToGitignore, _window: &mut Window, cx: &mut Context<Self>) {
+    fn add_to_gitignore(&mut self, _: &actions::git::AddToGitignore, _window: &mut Window, cx: &mut Context<Self>) {
         (|| {
             let selection = self.selection?;
             let (_, entry) = self.selected_sub_entry(cx)?;
@@ -1885,7 +1832,12 @@ impl ProjectPanel {
         })();
     }
 
-    fn add_to_git_info_exclude(&mut self, _: &git::AddToGitInfoExclude, _window: &mut Window, cx: &mut Context<Self>) {
+    fn add_to_git_info_exclude(
+        &mut self,
+        _: &actions::git::AddToGitInfoExclude,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         (|| {
             let selection = self.selection?;
             let (_, entry) = self.selected_sub_entry(cx)?;
@@ -2341,7 +2293,7 @@ impl ProjectPanel {
             let working_directory =
                 if entry.is_dir() { Some(abs_path) } else { abs_path.parent().map(Path::to_path_buf) };
             if let Some(working_directory) = working_directory {
-                window.dispatch_action(workspace::OpenTerminal { working_directory }.boxed_clone(), cx);
+                window.dispatch_action(actions::workspace::OpenTerminal { working_directory }.boxed_clone(), cx);
             }
         }
     }
@@ -2356,7 +2308,7 @@ impl ProjectPanel {
                     Arc::from(parent)
                 } else {
                     // File at root, open search with empty filter
-                    window.dispatch_action(Box::new(search_actions::NewSearchInDirectory::default()), cx);
+                    window.dispatch_action(Box::new(actions::search::NewSearchInDirectory::default()), cx);
                     return;
                 }
             };
@@ -2366,7 +2318,7 @@ impl ProjectPanel {
                 if include_root { worktree.read(cx).root_name().join(&dir_path) } else { dir_path.to_rel_path_buf() };
 
             let directory = dir_path.display().to_owned();
-            window.dispatch_action(Box::new(search_actions::NewSearchInDirectory { directory }), cx);
+            window.dispatch_action(Box::new(actions::search::NewSearchInDirectory { directory }), cx);
         }
     }
 
@@ -2457,7 +2409,7 @@ impl ProjectPanel {
 
     /// Opens the history of the selected entry through the opener `git_ui` installs (it cannot
     /// be called directly: `git_ui` depends on this crate's siblings, not the other way round).
-    fn file_history(&mut self, _: &git::FileHistory, window: &mut Window, cx: &mut Context<Self>) {
+    fn file_history(&mut self, _: &actions::git::FileHistory, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project_path) = self.selected_entry_project_path(cx) else {
             cx.propagate();
             return;

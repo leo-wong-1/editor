@@ -1,3 +1,4 @@
+use actions::pane::SplitDirection;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -5,7 +6,6 @@ use gpui::Entity;
 use gpui::Window;
 use workspace::Item;
 use workspace::ItemHandle as _;
-use workspace::SplitDirection;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 

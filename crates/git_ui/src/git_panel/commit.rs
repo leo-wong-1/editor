@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
+use actions::git::Amend;
+use actions::git::Commit;
+use actions::git::Signoff;
+use actions::git::SkipHooks;
+use actions::git::ToggleCommitEditor;
+use actions::git::ToggleFillCommitEditor;
 use exception::Exception;
 use exception::exception;
-use git::Amend;
-use git::Commit;
-use git::Signoff;
-use git::SkipHooks;
-use git::ToggleCommitEditor;
-use git::ToggleFillCommitEditor;
 use git::repository::CommitDetails;
 use git::repository::CommitOptions;
 use git::repository::GitCommitTemplate;

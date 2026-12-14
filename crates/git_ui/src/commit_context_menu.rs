@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use actions::git_graph::CopyCommitSha;
+use actions::git_graph::CopyCommitTag;
+use actions::git_graph::OpenCommitView;
 use git::Oid;
 use gpui::Action as _;
 use gpui::App;
@@ -20,7 +23,6 @@ use gpui::SharedString;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::rems;
 use picker::Picker;
 use picker::PickerDelegate;
@@ -37,18 +39,6 @@ use workspace::Workspace;
 use crate::commit_view::CommitView;
 use crate::create_tag_at_commit;
 use crate::delete_tag;
-
-actions!(
-    git_graph,
-    [
-        /// Copies the short SHA of the selected commit to the clipboard.
-        pub(crate) CopyCommitSha,
-        /// Copies a tag from the selected commit to the clipboard.
-        pub(crate) CopyCommitTag,
-        /// Opens the commit view for the selected commit.
-        pub(crate) OpenCommitView,
-    ]
-);
 
 const COMMIT_TAG_LIST_WIDTH_IN_REMS: Rems = rems(10.);
 

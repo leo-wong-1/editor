@@ -4,6 +4,26 @@ use std::path::PathBuf;
 use std::process::ExitStatus;
 use std::sync::Arc;
 
+use actions::pane::SplitDirection;
+use actions::pane::SplitMode;
+use actions::terminal_panel::Toggle;
+use actions::terminal_panel::ToggleFocus;
+use actions::terminal_panel::ToggleShell;
+use actions::workspace::ActivateNextPane;
+use actions::workspace::ActivatePane;
+use actions::workspace::ActivatePaneDown;
+use actions::workspace::ActivatePaneLeft;
+use actions::workspace::ActivatePaneRight;
+use actions::workspace::ActivatePaneUp;
+use actions::workspace::ActivatePreviousPane;
+use actions::workspace::MoveItemToPaneDown;
+use actions::workspace::MoveItemToPaneLeft;
+use actions::workspace::MoveItemToPaneRight;
+use actions::workspace::MoveItemToPaneUp;
+use actions::workspace::MovePaneDown;
+use actions::workspace::MovePaneLeft;
+use actions::workspace::MovePaneRight;
+use actions::workspace::MovePaneUp;
 use exception::Exception;
 use futures::channel::oneshot;
 use futures::future::join_all;
@@ -28,7 +48,6 @@ use gpui::Styled as _;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::defer;
 use gpui::div;
 use icons::SvgIcon;
@@ -50,28 +69,9 @@ use ui::LabelSize;
 use ui::Tooltip;
 use ui::h_flex;
 use ui::v_flex;
-use workspace::ActivateNextPane;
-use workspace::ActivatePane;
-use workspace::ActivatePaneDown;
-use workspace::ActivatePaneLeft;
-use workspace::ActivatePaneRight;
-use workspace::ActivatePaneUp;
-use workspace::ActivatePreviousPane;
 use workspace::DraggedTab;
-use workspace::MoveItemToPane;
-use workspace::MoveItemToPaneInDirection;
-use workspace::MovePaneDown;
-use workspace::MovePaneLeft;
-use workspace::MovePaneRight;
-use workspace::MovePaneUp;
 use workspace::Pane;
 use workspace::PaneGroup;
-use workspace::SplitDirection;
-use workspace::SplitMode;
-use workspace::SwapPaneDown;
-use workspace::SwapPaneLeft;
-use workspace::SwapPaneRight;
-use workspace::SwapPaneUp;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::WorkspaceMode;
@@ -85,19 +85,6 @@ use crate::TerminalView;
 use crate::default_working_directory;
 
 const TERMINAL_PANEL_KEY: &str = "TerminalPanel";
-
-actions!(
-    terminal_panel,
-    [
-        /// Toggles the terminal panel.
-        pub Toggle,
-        /// Toggles focus on the terminal panel.
-        ToggleFocus,
-        /// Shows a shell (not task output), opening one if there is none, or hides
-        /// the panel when a shell is already shown.
-        pub ToggleShell
-    ]
-);
 
 pub(crate) fn init(workspace_actions: &mut WorkspaceActions) {
     workspace_actions.register_action(TerminalPanel::new_terminal);
@@ -345,7 +332,7 @@ impl TerminalPanel {
     /// "Open in Terminal" opens a shell in that directory in terminal mode.
     fn open_terminal(
         workspace: &mut Workspace,
-        action: &workspace::OpenTerminal,
+        action: &actions::workspace::OpenTerminal,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -392,7 +379,7 @@ impl TerminalPanel {
     /// active pane while that mode is shown, else in the terminal panel.
     fn new_terminal(
         workspace: &mut Workspace,
-        _: &workspace::NewTerminal,
+        _: &actions::workspace::NewTerminal,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -622,10 +609,14 @@ impl TerminalPanel {
         }
     }
 
-    fn swap_pane_in_direction(&mut self, direction: SplitDirection, cx: &mut Context<Self>) {
-        if let Some(to) = self.center.find_pane_in_direction(&self.active_pane, direction, cx).cloned() {
-            self.center.swap(&self.active_pane, &to);
-            cx.notify();
+    fn move_item_to_pane_in_direction(
+        &mut self,
+        direction: SplitDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(destination) = self.center.find_pane_in_direction(&self.active_pane, direction, cx) {
+            move_active_item(&self.active_pane, destination, true, true, window, cx);
         }
     }
 
@@ -652,9 +643,9 @@ pub(crate) fn set_terminal_tab_bar_buttons(pane: &mut Pane, with_splits: bool, c
             .child(
                 pane::top_row_icon_button("plus", icons::PLUS)
                     .on_click(|_, window, cx| {
-                        window.dispatch_action(workspace::NewTerminal.boxed_clone(), cx);
+                        window.dispatch_action(actions::workspace::NewTerminal.boxed_clone(), cx);
                     })
-                    .tooltip(Tooltip::for_action_title("New Terminal", &workspace::NewTerminal)),
+                    .tooltip(Tooltip::for_action_title("New Terminal", &actions::workspace::NewTerminal)),
             )
             .when(with_splits, |this| {
                 this.child(
@@ -662,14 +653,14 @@ pub(crate) fn set_terminal_tab_bar_buttons(pane: &mut Pane, with_splits: bool, c
                         .on_click(cx.listener(|pane, _, _, cx| {
                             pane.split(SplitDirection::Right, SplitMode::EmptyPane, cx);
                         }))
-                        .tooltip(Tooltip::for_action_title("Split Right", &workspace::SplitRight::default())),
+                        .tooltip(Tooltip::for_action_title("Split Right", &actions::pane::SplitRight)),
                 )
                 .child(
                     pane::top_row_icon_button("split-down", icons::SPLIT_DOWN)
                         .on_click(cx.listener(|pane, _, _, cx| {
                             pane.split(SplitDirection::Down, SplitMode::EmptyPane, cx);
                         }))
-                        .tooltip(Tooltip::for_action_title("Split Down", &workspace::SplitDown::default())),
+                        .tooltip(Tooltip::for_action_title("Split Down", &actions::pane::SplitDown)),
                 )
             })
             .children(pane::render_tab_bar_pane_buttons(pane, cx))
@@ -694,7 +685,7 @@ pub(crate) fn new_terminal_pane(
             project.clone(),
             Arc::default(),
             None,
-            workspace::NewTerminal.boxed_clone(),
+            actions::workspace::NewTerminal.boxed_clone(),
             window,
             cx,
         );
@@ -853,18 +844,6 @@ static TERMINAL_PANEL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<TerminalPan
             .detach();
         }
     });
-    t.add(|terminal_panel, _: &SwapPaneLeft, _, cx| {
-        terminal_panel.swap_pane_in_direction(SplitDirection::Left, cx);
-    });
-    t.add(|terminal_panel, _: &SwapPaneRight, _, cx| {
-        terminal_panel.swap_pane_in_direction(SplitDirection::Right, cx);
-    });
-    t.add(|terminal_panel, _: &SwapPaneUp, _, cx| {
-        terminal_panel.swap_pane_in_direction(SplitDirection::Up, cx);
-    });
-    t.add(|terminal_panel, _: &SwapPaneDown, _, cx| {
-        terminal_panel.swap_pane_in_direction(SplitDirection::Down, cx);
-    });
     t.add(|terminal_panel, _: &MovePaneLeft, _, cx| {
         terminal_panel.move_pane_to_border(SplitDirection::Left, cx);
     });
@@ -877,18 +856,17 @@ static TERMINAL_PANEL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<TerminalPan
     t.add(|terminal_panel, _: &MovePaneDown, _, cx| {
         terminal_panel.move_pane_to_border(SplitDirection::Down, cx);
     });
-    t.add(|terminal_panel, action: &MoveItemToPane, window, cx| {
-        let Some(&target_pane) = terminal_panel.center.panes().get(action.destination) else {
-            return;
-        };
-        move_active_item(&terminal_panel.active_pane, target_pane, action.focus, true, window, cx);
+    t.add(|terminal_panel, _: &MoveItemToPaneLeft, window, cx| {
+        terminal_panel.move_item_to_pane_in_direction(SplitDirection::Left, window, cx);
     });
-    t.add(|terminal_panel, action: &MoveItemToPaneInDirection, window, cx| {
-        let source_pane = &terminal_panel.active_pane;
-        if let Some(destination_pane) = terminal_panel.center.find_pane_in_direction(source_pane, action.direction, cx)
-        {
-            move_active_item(source_pane, destination_pane, action.focus, true, window, cx);
-        }
+    t.add(|terminal_panel, _: &MoveItemToPaneRight, window, cx| {
+        terminal_panel.move_item_to_pane_in_direction(SplitDirection::Right, window, cx);
+    });
+    t.add(|terminal_panel, _: &MoveItemToPaneUp, window, cx| {
+        terminal_panel.move_item_to_pane_in_direction(SplitDirection::Up, window, cx);
+    });
+    t.add(|terminal_panel, _: &MoveItemToPaneDown, window, cx| {
+        terminal_panel.move_item_to_pane_in_direction(SplitDirection::Down, window, cx);
     });
     t
 });

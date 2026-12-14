@@ -5,6 +5,14 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use actions::editor::GoToHunk;
+use actions::editor::GoToPreviousHunk;
+use actions::git::ApplyCurrentStash;
+use actions::git::DropCurrentStash;
+use actions::git::PopCurrentStash;
+use actions::git_graph::OpenAtCommit;
+use actions::pane::RevealInProjectPanel;
+use actions::pane::SaveIntent;
 use async_macos::yield_now;
 use buffer_diff::BufferDiff;
 use editor::Addon;
@@ -15,8 +23,6 @@ use editor::HiddenDiffHunkRenderer;
 use editor::SelectionEffects;
 use editor::SemanticsProvider;
 use editor::SplittableEditor;
-use editor::actions::GoToHunk;
-use editor::actions::GoToPreviousHunk;
 use editor::scroll::Autoscroll;
 use exception::Exception;
 use exception::exception;
@@ -52,7 +58,6 @@ use gpui::Subscription;
 use gpui::Task;
 use gpui::WeakEntity;
 use gpui::Window;
-use gpui::actions;
 use gpui::div;
 use language::Buffer;
 use language::Capability;
@@ -102,7 +107,6 @@ use util::truncate_and_trailoff;
 use workspace::Item;
 use workspace::ItemHandle;
 use workspace::ItemNavHistory;
-use workspace::RevealInProjectPanel;
 use workspace::Toast;
 use workspace::ToolbarItemEvent;
 use workspace::ToolbarItemLocation;
@@ -114,7 +118,6 @@ use workspace::item::ItemEvent;
 use workspace::item::TabTooltipContent;
 use workspace::notifications::NotificationId;
 use workspace::notifications::NotifyTaskExt as _;
-use workspace::pane::SaveIntent;
 use workspace::searchable::SearchableItemHandle;
 
 use crate::commit_details_panel::CommitDetailsEvent;
@@ -129,15 +132,6 @@ use crate::solo_diff_view::SoloDiffView;
 
 // Yield between excerpt batches so a file with many hunks doesn't block the main thread.
 const EXCERPT_BATCH_SIZE: usize = 10;
-
-actions!(
-    git,
-    [
-        pub ApplyCurrentStash,
-        pub PopCurrentStash,
-        pub DropCurrentStash,
-    ]
-);
 
 pub(crate) fn init(workspace_actions: &mut WorkspaceActions) {
     workspace_actions.register_action(|workspace, _: &ApplyCurrentStash, window, cx| {
@@ -203,15 +197,6 @@ pub(crate) fn worktree_id_for_repo_path(
         })
         .or_else(|| project.worktrees(cx).next().map(|worktree| worktree.read(cx).id()))
 }
-
-/// Opens the Git Graph Tab at a specific commit.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct OpenAtCommit {
-    pub(crate) sha: String,
-    /// The commit's repository; the active repository when omitted.
-    pub(crate) repo_id: Option<u64>,
-}
-gpui::action!(git_graph, OpenAtCommit, no_build);
 
 #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
 pub(crate) fn fetch_unshallow(
@@ -526,15 +511,15 @@ impl Addon for CommitDiffAddon {
         Some(
             repo_path
                 .map(|repo_path| {
-                    ContextMenuEntry::new(REVEAL_FILE_IN_PROJECT)
-                        .action(Box::new(RevealInProjectPanel::default()))
-                        .handler(move |window, cx| {
+                    ContextMenuEntry::new(REVEAL_FILE_IN_PROJECT).action(Box::new(RevealInProjectPanel)).handler(
+                        move |window, cx| {
                             if let Err(error) =
                                 commit_view.update(cx, |view, cx| view.reveal_file_in_project(&repo_path, window, cx))
                             {
                                 log::error!("{error:#}");
                             }
-                        })
+                        },
+                    )
                 })
                 .into_iter()
                 .collect(),

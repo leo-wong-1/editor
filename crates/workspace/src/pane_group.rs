@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use actions::pane::SplitDirection;
 use exception::Exception;
 use exception::exception;
 use gpui::AnyView;
@@ -26,7 +27,6 @@ use ui::StyledExt as _;
 
 use crate::Pane;
 use crate::Workspace;
-use crate::pane::SplitDirection;
 use crate::pane_group::element::pane_axis;
 use crate::pane_motion;
 use crate::pane_motion::PaneMotion;
@@ -174,13 +174,6 @@ impl PaneGroup {
             Member::Axis(axis) => {
                 axis.reset_pane_sizes();
             }
-        }
-    }
-
-    pub fn swap(&mut self, from: &Entity<Pane>, to: &Entity<Pane>) {
-        match &mut self.root {
-            Member::Pane(_) => {}
-            Member::Axis(axis) => axis.swap(from, to),
         }
     }
 
@@ -513,21 +506,6 @@ impl PaneAxis {
         for member in &self.members {
             if let Member::Axis(axis) = member {
                 axis.reset_pane_sizes();
-            }
-        }
-    }
-
-    fn swap(&mut self, from: &Entity<Pane>, to: &Entity<Pane>) {
-        for member in &mut self.members {
-            match member {
-                Member::Axis(axis) => axis.swap(from, to),
-                Member::Pane(pane) => {
-                    if pane == from {
-                        *member = Member::Pane(to.clone());
-                    } else if pane == to {
-                        *member = Member::Pane(from.clone());
-                    }
-                }
             }
         }
     }

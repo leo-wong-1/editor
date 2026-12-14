@@ -12,7 +12,70 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use actions::menu;
+use actions::mode::Editor;
+use actions::mode::Terminal;
+use actions::pane::ActivateNextItem;
+use actions::pane::ActivatePreviousItem;
+use actions::pane::CloseActiveItem;
+use actions::pane::CloseAllItems;
+use actions::pane::CloseOtherItems;
+use actions::pane::ReopenClosedItem;
+use actions::pane::SaveIntent;
+use actions::pane::SplitDirection;
+use actions::workspace::ActivateLastPane;
+use actions::workspace::ActivateNextPane;
+use actions::workspace::ActivateNextWindow;
+use actions::workspace::ActivatePaneDown;
+use actions::workspace::ActivatePaneLeft;
+use actions::workspace::ActivatePaneRight;
+use actions::workspace::ActivatePaneUp;
+use actions::workspace::ActivatePreviousPane;
+use actions::workspace::ActivatePreviousWindow;
+use actions::workspace::ClearAllNotifications;
+use actions::workspace::ClearNavigationHistory;
+use actions::workspace::CloseActiveDock;
+use actions::workspace::CloseAllDocks;
+use actions::workspace::CloseAllItemsAndPanes;
+use actions::workspace::CloseInactiveTabsAndPanes;
+use actions::workspace::CloseItemInAllPanes;
+use actions::workspace::CloseWindow;
+use actions::workspace::CycleLeftDock;
+use actions::workspace::CycleRightDock;
+use actions::workspace::DecreaseActiveDockSize;
+use actions::workspace::DecreaseOpenDocksSize;
+use actions::workspace::FocusCenterPane;
+use actions::workspace::FocusNextPart;
+use actions::workspace::FocusPreviousPart;
+use actions::workspace::FormatAndSave;
+use actions::workspace::GoBack;
+use actions::workspace::GoForward;
+use actions::workspace::IncreaseActiveDockSize;
+use actions::workspace::IncreaseOpenDocksSize;
+use actions::workspace::MoveItemToPaneDown;
+use actions::workspace::MoveItemToPaneLeft;
+use actions::workspace::MoveItemToPaneRight;
+use actions::workspace::MoveItemToPaneUp;
+use actions::workspace::MovePaneDown;
+use actions::workspace::MovePaneLeft;
+use actions::workspace::MovePaneRight;
+use actions::workspace::MovePaneUp;
+use actions::workspace::NewFile;
+use actions::workspace::Open;
+use actions::workspace::OpenFiles;
+use actions::workspace::ReloadProjectFiles;
+use actions::workspace::ReopenLastPicker;
+use actions::workspace::ResetActiveDockSize;
+use actions::workspace::ResetOpenDocksSize;
+use actions::workspace::ResetPaneSizes;
+use actions::workspace::Save;
+use actions::workspace::SaveAll;
+use actions::workspace::SaveAs;
+use actions::workspace::SaveWithoutFormat;
+use actions::workspace::SendKeystrokes;
+use actions::workspace::SuppressNotification;
+use actions::workspace::ToggleBottomDock;
+use actions::workspace::ToggleLeftDock;
+use actions::workspace::ToggleRightDock;
 use dock::Dock;
 use dock::DockPosition;
 use dock::PanelButtons;
@@ -63,7 +126,6 @@ use gpui::WindowBounds;
 use gpui::WindowHandle;
 use gpui::WindowKind;
 use gpui::WindowOptions;
-use gpui::actions;
 use gpui::div;
 use gpui::point;
 use gpui::px;
@@ -89,10 +151,8 @@ use crate::docks::adjust_open_docks_size_by_px;
 use crate::docks::px_with_ui_font_fallback;
 use crate::item::ItemBufferKind;
 use crate::mode::DockMotion;
-use crate::mode::Editor;
 use crate::mode::GIT_HISTORY_SIDEBAR_WIDTH;
 use crate::mode::ModeView;
-use crate::mode::Terminal;
 use crate::mode::TerminalLayout;
 use crate::mode::is_dragged_terminal;
 use crate::notifications::NotificationId;
@@ -106,7 +166,7 @@ pub mod invalid_item_view;
 pub mod item;
 mod item_registry;
 mod modal_layer;
-pub mod mode;
+mod mode;
 mod navigation_history;
 pub mod notifications;
 mod open;
@@ -146,14 +206,6 @@ pub use open::WorkspaceMatching;
 pub use open::open_new;
 pub use open::open_paths;
 pub use open::prompt_for_open_path_and_open;
-pub use pane::ActivateItem;
-pub use pane::ActivateLastItem;
-pub use pane::ActivateNextItem;
-pub use pane::ActivatePreviousItem;
-pub use pane::CloseActiveItem;
-pub(crate) use pane::CloseAllItems;
-pub use pane::CloseOtherItems;
-pub use pane::DeploySearch;
 pub use pane::DraggedSelection;
 pub use pane::DraggedTab;
 pub use pane::ItemNavHistory;
@@ -161,18 +213,7 @@ pub use pane::NavHistory;
 pub use pane::NavigationEntry;
 pub(crate) use pane::NavigationMode;
 pub use pane::Pane;
-pub use pane::ReopenClosedItem;
-pub use pane::RevealInProjectPanel;
-pub use pane::SaveIntent;
 pub use pane::SelectedEntry;
-pub use pane::SplitDirection;
-pub use pane::SplitDown;
-pub use pane::SplitLeft;
-pub use pane::SplitMode;
-pub use pane::SplitRight;
-pub use pane::SplitUp;
-pub use pane::SwapItemLeft;
-pub use pane::SwapItemRight;
 pub use pane::TOP_ROW_BUTTON_SIZE;
 pub(crate) use pane::TagNavigationMode;
 pub use pane::move_item;
@@ -240,291 +281,6 @@ pub trait TerminalProvider {
     ) -> Task<Option<Result<ExitStatus, Exception>>>;
 }
 
-/// Opens a file or directory.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Open {
-    /// When true, opens in a new window. When false, replaces the current
-    /// window's workspace. When omitted, uses `default_open_behavior`.
-    pub create_new_window: Option<bool>,
-}
-gpui::action!(workspace, Open);
-
-impl Open {
-    const DEFAULT: Self = Self { create_new_window: None };
-}
-
-impl Default for Open {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
-
-pub mod toast {
-    use gpui::actions;
-
-    actions!(
-        toast,
-        [
-            /// Runs the action associated with a toast notification.
-            pub RunAction
-        ]
-    );
-}
-
-actions!(
-    workspace,
-    [
-        pub CopyPath,
-        pub CopyRelativePath,
-        /// Opens the selected file with the system's default application.
-        pub OpenWithSystem,
-        /// Activates the next pane in the workspace.
-        pub ActivateNextPane,
-        /// Activates the previous pane in the workspace.
-        pub ActivatePreviousPane,
-        /// Activates the last pane in the workspace.
-        pub(crate) ActivateLastPane,
-        /// Cycles through open regions (editor, panels, status bar); a screen-reader-friendly way
-        /// to navigate.
-        pub FocusNextPart,
-        /// Moves focus to the previous major region of the window. See
-        /// [`FocusNextPart`].
-        pub FocusPreviousPart,
-        /// Switches to the next window.
-        pub(crate) ActivateNextWindow,
-        /// Switches to the previous window.
-        pub(crate) ActivatePreviousWindow,
-        /// Adds a folder to the current project.
-        pub AddFolderToProject,
-        /// Clears all notifications.
-        pub(crate) ClearAllNotifications,
-        /// Rotates the left dock through its panels, then closes it.
-        pub CycleLeftDock,
-        /// Rotates the right dock through its panels, then closes it.
-        pub CycleRightDock,
-        /// Clears back/forward history, recently opened files and recently closed tabs; irreversible.
-        pub(crate) ClearNavigationHistory,
-        /// Closes the active dock.
-        pub CloseActiveDock,
-        /// Closes all docks.
-        pub(crate) CloseAllDocks,
-        /// Closes the current window.
-        pub CloseWindow,
-        /// Closes the current project.
-        pub CloseProject,
-        /// Navigates back in the workspace's shared history.
-        pub GoBack,
-        /// Navigates forward in the workspace's shared history.
-        pub GoForward,
-        /// Creates a new file.
-        pub NewFile,
-        /// Creates a new file in a vertical split.
-        pub NewFileSplitVertical,
-        /// Creates a new file in a horizontal split.
-        pub NewFileSplitHorizontal,
-        /// Opens a new search.
-        pub NewSearch,
-        /// Opens a new window.
-        pub NewWindow,
-        /// Opens multiple files.
-        pub OpenFiles,
-        /// Opens the current location in terminal.
-        pub OpenInTerminal,
-        /// Rescans all project files and reloads git state, for changes the file
-        /// watcher missed (e.g. made by the host of a VM-mounted folder).
-        pub(crate) ReloadProjectFiles,
-        /// Reopens the most recently dismissed picker in the current window.
-        pub(crate) ReopenLastPicker,
-        /// Resets the active dock to its default size.
-        pub ResetActiveDockSize,
-        /// Resets all open docks to their default sizes.
-        pub ResetOpenDocksSize,
-        /// Resets all panes in the center group to equal sizes, preserving the split layout.
-        pub(crate) ResetPaneSizes,
-        /// Formats and saves the current file, regardless of the format_on_save setting.
-        pub(crate) FormatAndSave,
-        /// Saves the current file with a new name.
-        pub SaveAs,
-        /// Saves without formatting.
-        pub(crate) SaveWithoutFormat,
-        /// Suppresses the current notification.
-        pub(crate) SuppressNotification,
-        /// Toggles the bottom dock.
-        pub ToggleBottomDock,
-        /// Toggles the left dock.
-        pub(crate) ToggleLeftDock,
-        /// Toggles the right dock.
-        pub(crate) ToggleRightDock,
-        /// Toggles zoom on the active pane.
-        pub ToggleZoom,
-        /// Zooms in on the active pane.
-        pub(crate) ZoomIn,
-        /// Zooms out of the active pane.
-        pub(crate) ZoomOut,
-    ]
-);
-
-/// Activates a specific pane by its index.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ActivatePane(pub usize);
-gpui::action!(workspace, ActivatePane, no_build);
-
-/// Moves an item to a specific pane by index.
-#[derive(Clone, PartialEq, Eq)]
-pub struct MoveItemToPane {
-    pub destination: usize,
-    pub focus: bool,
-}
-gpui::action!(workspace, MoveItemToPane);
-
-impl Default for MoveItemToPane {
-    fn default() -> MoveItemToPane {
-        MoveItemToPane { destination: 1, focus: true }
-    }
-}
-
-/// Moves an item to a pane in the specified direction.
-#[derive(Clone, PartialEq, Eq)]
-pub struct MoveItemToPaneInDirection {
-    pub direction: SplitDirection,
-    pub focus: bool,
-}
-gpui::action!(workspace, MoveItemToPaneInDirection);
-
-impl Default for MoveItemToPaneInDirection {
-    fn default() -> MoveItemToPaneInDirection {
-        MoveItemToPaneInDirection { direction: SplitDirection::Right, focus: true }
-    }
-}
-
-/// Creates a new file in a split of the desired direction.
-#[derive(Clone, PartialEq, Eq)]
-pub struct NewFileSplit(pub SplitDirection);
-gpui::action!(workspace, NewFileSplit, no_build);
-
-/// Saves all open files in the workspace.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct SaveAll {
-    pub intent: Option<SaveIntent>,
-}
-gpui::action!(workspace, SaveAll);
-
-/// Saves the current file with the specified options.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct Save {
-    pub intent: Option<SaveIntent>,
-}
-gpui::action!(workspace, Save);
-
-/// Moves Focus to the central panes in the workspace.
-#[derive(Clone, Default, PartialEq, Eq)]
-struct FocusCenterPane;
-gpui::action!(workspace, FocusCenterPane);
-
-///  Closes all items and panes in the workspace.
-#[derive(Clone, PartialEq, Eq, Default)]
-struct CloseAllItemsAndPanes {
-    save_intent: Option<SaveIntent>,
-}
-gpui::action!(workspace, CloseAllItemsAndPanes);
-
-/// Closes all inactive tabs and panes in the workspace.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct CloseInactiveTabsAndPanes {
-    save_intent: Option<SaveIntent>,
-}
-gpui::action!(workspace, CloseInactiveTabsAndPanes);
-
-/// Closes the active item across all panes.
-#[derive(Clone, PartialEq, Eq, Default)]
-struct CloseItemInAllPanes {
-    save_intent: Option<SaveIntent>,
-    close_pinned: bool,
-}
-gpui::action!(workspace, CloseItemInAllPanes);
-
-/// Sends a sequence of keystrokes to the active element.
-#[derive(Clone, PartialEq, Eq)]
-struct SendKeystrokes(String);
-gpui::action!(workspace, SendKeystrokes, no_build);
-
-actions!(
-    finder,
-    [
-        /// Toggles the finder.
-        pub ToggleFinder
-    ]
-);
-
-/// Opens a new terminal.
-#[derive(Default, PartialEq, Eq, Clone)]
-pub struct NewTerminal;
-gpui::action!(workspace, NewTerminal);
-
-/// Increases size of a currently focused dock by a given amount of pixels.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct IncreaseActiveDockSize {
-    /// For 0px parameter, uses UI font size value.
-    pub px: u32,
-}
-gpui::action!(workspace, IncreaseActiveDockSize);
-
-/// Decreases size of a currently focused dock by a given amount of pixels.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct DecreaseActiveDockSize {
-    /// For 0px parameter, uses UI font size value.
-    pub px: u32,
-}
-gpui::action!(workspace, DecreaseActiveDockSize);
-
-/// Increases size of all currently visible docks uniformly, by a given amount of pixels.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct IncreaseOpenDocksSize {
-    /// For 0px parameter, uses UI font size value.
-    pub px: u32,
-}
-gpui::action!(workspace, IncreaseOpenDocksSize);
-
-/// Decreases size of all currently visible docks uniformly, by a given amount of pixels.
-#[derive(Clone, PartialEq, Eq, Default)]
-pub struct DecreaseOpenDocksSize {
-    /// For 0px parameter, uses UI font size value.
-    pub px: u32,
-}
-gpui::action!(workspace, DecreaseOpenDocksSize);
-
-actions!(
-    workspace,
-    [
-        /// Activates the pane to the left.
-        pub ActivatePaneLeft,
-        /// Activates the pane to the right.
-        pub ActivatePaneRight,
-        /// Activates the pane above.
-        pub ActivatePaneUp,
-        /// Activates the pane below.
-        pub ActivatePaneDown,
-        /// Swaps the current pane with the one to the left.
-        pub SwapPaneLeft,
-        /// Swaps the current pane with the one to the right.
-        pub SwapPaneRight,
-        /// Swaps the current pane with the one above.
-        pub SwapPaneUp,
-        /// Swaps the current pane with the one below.
-        pub SwapPaneDown,
-        // Swaps with the first adjacent pane (below, above, right, left) and activates it.
-        pub(crate) SwapPaneAdjacent,
-        /// Move the current pane to be at the far left.
-        pub MovePaneLeft,
-        /// Move the current pane to be at the far right.
-        pub MovePaneRight,
-        /// Move the current pane to be at the very top.
-        pub MovePaneUp,
-        /// Move the current pane to be at the very bottom.
-        pub MovePaneDown,
-    ]
-);
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CloseIntent {
     /// Quit the program entirely.
@@ -560,13 +316,6 @@ impl PartialEq for Toast {
         self.id == other.id && self.message == other.message && self.on_click.is_some() == other.on_click.is_some()
     }
 }
-
-/// Opens a new terminal with the specified working directory.
-#[derive(Default, Clone, PartialEq, Eq)]
-pub struct OpenTerminal {
-    pub working_directory: PathBuf,
-}
-gpui::action!(workspace, OpenTerminal, no_build);
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     toast_layer::init(workspace_actions);
@@ -1592,11 +1341,11 @@ impl Workspace {
 
     fn close_inactive_items_and_panes(
         &mut self,
-        action: &CloseInactiveTabsAndPanes,
+        _: &CloseInactiveTabsAndPanes,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(task) = self.close_all_internal(true, action.save_intent.unwrap_or(SaveIntent::Close), window, cx) {
+        if let Some(task) = self.close_all_internal(true, SaveIntent::Close, window, cx) {
             cx.spawn(async move |_, _| {
                 if let Err(error) = task.await {
                     log::error!("{error:#}");
@@ -1606,14 +1355,8 @@ impl Workspace {
         }
     }
 
-    fn close_all_items_and_panes(
-        &mut self,
-        action: &CloseAllItemsAndPanes,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(task) = self.close_all_internal(false, action.save_intent.unwrap_or(SaveIntent::Close), window, cx)
-        {
+    fn close_all_items_and_panes(&mut self, _: &CloseAllItemsAndPanes, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(task) = self.close_all_internal(false, SaveIntent::Close, window, cx) {
             cx.spawn(async move |_, _| {
                 if let Err(error) = task.await {
                     log::error!("{error:#}");
@@ -1625,17 +1368,16 @@ impl Workspace {
 
     /// Closes the active item and every other item for the same file across
     /// all panes. A multibuffer is closed on its own, in the active pane.
-    fn close_item_in_all_panes(&mut self, action: &CloseItemInAllPanes, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_item_in_all_panes(&mut self, _: &CloseItemInAllPanes, window: &mut Window, cx: &mut Context<Self>) {
         let Some(active_item) = self.active_pane().read(cx).active_item() else {
             return;
         };
 
-        let save_intent = action.save_intent.unwrap_or(SaveIntent::Close);
-        let close_pinned = action.close_pinned;
+        let save_intent = SaveIntent::Close;
 
         if let Some(project_path) = active_item.single_file_project_path(cx) {
-            self.close_items_with_project_path(&project_path, save_intent, close_pinned, window, cx);
-        } else if close_pinned || !self.active_pane().read(cx).is_active_item_pinned() {
+            self.close_items_with_project_path(&project_path, save_intent, window, cx);
+        } else if !self.active_pane().read(cx).is_active_item_pinned() {
             let item_id = active_item.item_id();
             self.active_pane().update(cx, |pane, cx| {
                 let task = pane.close_item_by_id(item_id, save_intent, window, cx);
@@ -1654,14 +1396,13 @@ impl Workspace {
         &self,
         project_path: &ProjectPath,
         save_intent: SaveIntent,
-        close_pinned: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
         let panes = self.panes().to_vec();
         for pane in panes {
             pane.update(cx, |pane, cx| {
-                let task = pane.close_items_for_project_path(project_path, save_intent, close_pinned, window, cx);
+                let task = pane.close_items_for_project_path(project_path, save_intent, false, window, cx);
                 cx.spawn(async move |_, _| {
                     if let Err(error) = task.await {
                         log::error!("{error:#}");
@@ -1995,7 +1736,6 @@ impl Workspace {
             );
         });
         t.add(Self::activate_pane_at_index);
-        t.add(Self::move_item_to_pane_at_index);
         t.add(Self::reopen_last_picker);
         t.add_if(Self::active_item_is_editable, |workspace, action: &Save, window, cx| {
             workspace.save_active_item(action.intent.unwrap_or(SaveIntent::Save), window, cx).detach_and_prompt_err(
@@ -2056,31 +1796,17 @@ impl Workspace {
         t.add(|workspace, _: &ActivatePaneDown, window, cx| {
             workspace.activate_pane_in_direction(SplitDirection::Down, window, cx);
         });
-        t.add(|workspace, action: &MoveItemToPaneInDirection, window, cx| {
-            workspace.move_item_to_pane_in_direction(action, window, cx);
+        t.add(|workspace, _: &MoveItemToPaneLeft, window, cx| {
+            workspace.move_item_to_pane_in_direction(SplitDirection::Left, window, cx);
         });
-        t.add(|workspace, _: &SwapPaneLeft, _, cx| {
-            workspace.swap_pane_in_direction(SplitDirection::Left, cx);
+        t.add(|workspace, _: &MoveItemToPaneRight, window, cx| {
+            workspace.move_item_to_pane_in_direction(SplitDirection::Right, window, cx);
         });
-        t.add(|workspace, _: &SwapPaneRight, _, cx| {
-            workspace.swap_pane_in_direction(SplitDirection::Right, cx);
+        t.add(|workspace, _: &MoveItemToPaneUp, window, cx| {
+            workspace.move_item_to_pane_in_direction(SplitDirection::Up, window, cx);
         });
-        t.add(|workspace, _: &SwapPaneUp, _, cx| {
-            workspace.swap_pane_in_direction(SplitDirection::Up, cx);
-        });
-        t.add(|workspace, _: &SwapPaneDown, _, cx| {
-            workspace.swap_pane_in_direction(SplitDirection::Down, cx);
-        });
-        t.add(|workspace, _: &SwapPaneAdjacent, window, cx| {
-            const DIRECTION_PRIORITY: [SplitDirection; 4] =
-                [SplitDirection::Down, SplitDirection::Up, SplitDirection::Right, SplitDirection::Left];
-            for dir in DIRECTION_PRIORITY {
-                if workspace.find_pane_in_direction(dir, cx).is_some() {
-                    workspace.swap_pane_in_direction(dir, cx);
-                    workspace.activate_pane_in_direction(dir.opposite(), window, cx);
-                    break;
-                }
-            }
+        t.add(|workspace, _: &MoveItemToPaneDown, window, cx| {
+            workspace.move_item_to_pane_in_direction(SplitDirection::Down, window, cx);
         });
         t.add(|workspace, _: &MovePaneLeft, _, cx| {
             workspace.move_pane_to_border(SplitDirection::Left, cx);
@@ -2169,24 +1895,17 @@ impl Workspace {
         t.add(|workspace: &mut Workspace, act: &DecreaseOpenDocksSize, window, cx| {
             adjust_open_docks_size_by_px(px_with_ui_font_fallback(act.px, cx) * -1., workspace, window, cx);
         });
-        t.add(|workspace: &mut Workspace, action: &ActivateNextItem, window, cx| {
+        t.add(|workspace: &mut Workspace, _: &ActivateNextItem, window, cx| {
             if let Some(active_dock) = workspace.active_dock(window, cx)
                 && let Some(active_panel) = active_dock.read(cx).active_panel()
                 && active_panel.pane(cx).is_none()
                 && let Some(pane) = workspace.most_recently_activated_pane(cx)
             {
-                let wrap_around = action.wrap_around;
                 pane.update(cx, |pane, cx| {
                     let current_index = pane.active_item_index();
                     let items_len = pane.items_len();
                     if items_len > 0 {
-                        let next_index = if current_index + 1 < items_len {
-                            current_index + 1
-                        } else if wrap_around {
-                            0
-                        } else {
-                            return;
-                        };
+                        let next_index = if current_index + 1 < items_len { current_index + 1 } else { 0 };
                         pane.activate_item(next_index, false, false, window, cx);
                     }
                 });
@@ -2194,24 +1913,17 @@ impl Workspace {
             }
             cx.propagate();
         });
-        t.add(|workspace: &mut Workspace, action: &ActivatePreviousItem, window, cx| {
+        t.add(|workspace: &mut Workspace, _: &ActivatePreviousItem, window, cx| {
             if let Some(active_dock) = workspace.active_dock(window, cx)
                 && let Some(active_panel) = active_dock.read(cx).active_panel()
                 && active_panel.pane(cx).is_none()
                 && let Some(pane) = workspace.most_recently_activated_pane(cx)
             {
-                let wrap_around = action.wrap_around;
                 pane.update(cx, |pane, cx| {
                     let current_index = pane.active_item_index();
                     let items_len = pane.items_len();
                     if items_len > 0 {
-                        let prev_index = if current_index > 0 {
-                            current_index - 1
-                        } else if wrap_around {
-                            items_len.saturating_sub(1)
-                        } else {
-                            return;
-                        };
+                        let prev_index = if current_index > 0 { current_index - 1 } else { items_len - 1 };
                         pane.activate_item(prev_index, false, false, window, cx);
                     }
                 });
@@ -2459,7 +2171,7 @@ impl Workspace {
         }
     }
 
-    fn cancel(&mut self, _: &menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, _: &actions::menu::Cancel, window: &mut Window, cx: &mut Context<Self>) {
         if cx.stop_active_drag(window) {
         } else if let Some((notification_id, _)) = self.notifications.pop() {
             dismiss_app_notification(&notification_id, cx);
@@ -2668,14 +2380,6 @@ fn window_bounds_or_fill(visible: Option<Bounds<Pixels>>) -> Bounds<Pixels> {
     visible.unwrap_or_else(|| Bounds::new(Point::default(), DEFAULT_WINDOW_SIZE))
 }
 
-actions!(
-    ed,
-    [
-        /// Opens the ed log file.
-        pub OpenLog
-    ]
-);
-
 fn workspace_windows(cx: &App) -> Vec<WindowHandle<Workspace>> {
     cx.windows().into_iter().filter_map(|window| window.downcast::<Workspace>()).collect()
 }
@@ -2785,9 +2489,10 @@ fn hidden_by_zoom(zoomed: bool, zoomed_position: Option<DockPosition>, position:
 
 #[cfg(test)]
 mod tests {
+    use actions::mode::Editor;
+    use actions::mode::GitHistory;
+
     use super::WorkspaceMode;
-    use crate::mode::Editor;
-    use crate::mode::GitHistory;
 
     #[test]
     fn mode_action_names() {

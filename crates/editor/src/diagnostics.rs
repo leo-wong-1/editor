@@ -1,5 +1,8 @@
 use std::slice;
 
+use actions::editor::GoToDiagnostic;
+use actions::editor::GoToPreviousDiagnostic;
+use actions::editor::ToggleDiagnostics;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferSnapshot;
@@ -20,8 +23,6 @@ use super::Editor;
 use super::EditorSnapshot;
 use super::Entity;
 use super::FxHashSet;
-use super::GoToDiagnostic;
-use super::GoToPreviousDiagnostic;
 use super::INLINE_DIAGNOSTICS_DEBOUNCE;
 use super::LanguageRegistry;
 use super::LspDataKind;
@@ -32,7 +33,6 @@ use super::Selection;
 use super::SelectionEffects;
 use super::SharedString;
 use super::Task;
-use super::ToggleDiagnostics;
 use super::WeakEntity;
 use super::Window;
 use super::mem;
