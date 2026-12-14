@@ -1,34 +1,22 @@
-use actions::menu;
-use diagnostics::items::DiagnosticIndicator;
-use exception::Exception;
-use exception::exception;
-use go_to_line::cursor_position::CursorPosition;
-use search::search_status_button::SearchButton;
-use ui::font;
-mod active_file_path;
-mod app_menus;
-pub(crate) mod control_server;
-mod cpu_usage;
-mod keymap;
-
-pub(crate) mod mac_only_instance;
-
-pub(crate) mod open_listener;
-
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use actions::About;
 use actions::Quit;
+use actions::menu;
 use app_menus::app_menus;
+use diagnostics::items::DiagnosticIndicator;
 use editor::Editor;
+use exception::Exception;
+use exception::exception;
 use git_ui::branch_diff::BranchDiffToolbar;
 use git_ui::commit_view::CommitViewToolbar;
 use git_ui::git_panel::GitPanel;
 use git_ui::project_diff::ProjectDiffToolbar;
 use git_ui::solo_diff_view::SoloDiffGitToolbar;
 use git_ui::solo_diff_view::SoloDiffStyleToolbar;
+use go_to_line::cursor_position::CursorPosition;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Bounds;
@@ -66,6 +54,7 @@ use language_tools::lsp_log_view::LspLogToolbarItemView;
 use outline_panel::OutlinePanel;
 use project_panel::ProjectPanel;
 use search::project_search::ProjectSearchBar;
+use search::search_status_button::SearchButton;
 use terminal_view::terminal_panel::TerminalPanel;
 use ui::Button;
 use ui::ButtonCommon as _;
@@ -73,6 +62,7 @@ use ui::ButtonStyle;
 use ui::Clickable as _;
 use ui::FixedWidth as _;
 use ui::Headline;
+use ui::font;
 use ui::v_flex;
 use workspace::CloseIntent;
 use workspace::CloseProject;
@@ -86,6 +76,14 @@ use workspace::notifications::NotificationId;
 use workspace::notifications::simple_message_notification::MessageNotification;
 use workspace::open_new;
 use workspace::with_active_or_new_workspace;
+
+mod active_file_path;
+mod app_menus;
+pub(crate) mod control_server;
+mod cpu_usage;
+mod keymap;
+pub(crate) mod mac_only_instance;
+pub(crate) mod open_listener;
 
 actions!(
     ed,

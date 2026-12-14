@@ -1,16 +1,3 @@
-mod actions;
-mod blocks;
-mod cursor;
-mod gutter;
-mod header;
-mod inline_diagnostics;
-mod line;
-mod line_cache;
-mod minimap;
-mod mouse;
-mod popovers;
-mod scrollbar;
-
 use std::any::TypeId;
 use std::cell::Cell;
 use std::cmp;
@@ -22,11 +9,9 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub use actions::install_actions;
 use blocks::RenderBlocksOutput;
 use buffer_diff::DiffHunkStatus;
 use buffer_diff::DiffHunkStatusKind;
-pub use cursor::CursorLayout;
 use cursor::SelectionLayout;
 use gpui::AbsoluteLength;
 use gpui::AnyElement;
@@ -70,21 +55,13 @@ use gpui::solid_background;
 use gpui::underline_y_offset;
 use gutter::Gutter;
 use gutter::mark_active_rows;
-pub(crate) use header::header_jump_data;
-pub(crate) use header::render_buffer_header;
-pub(crate) use header::sticky_header_neighbours;
-pub(crate) use header::sticky_header_top;
 use language::IndentGuideSettings;
 use language::LanguageAwareStyling;
 use language::language_settings::WHITESPACE_SPACE;
 use language::language_settings::WHITESPACE_TAB;
 use line::LineFragment;
-pub(crate) use line::LineWithInvisibles;
 use line::PointDiagnostic;
-pub(crate) use line_cache::LineCache;
-pub(crate) use minimap::MinimapInputs;
 use minimap::MinimapLayout;
-pub(crate) use minimap::MinimapRefresh;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferOffset;
 use multi_buffer::MultiBufferRow;
@@ -136,6 +113,30 @@ use crate::display_map::PointForPosition;
 use crate::display_map::ToDisplayPoint as _;
 use crate::scroll::ScrollOffset;
 use crate::scroll::ScrollPixelOffset;
+
+mod actions;
+mod blocks;
+mod cursor;
+mod gutter;
+mod header;
+mod inline_diagnostics;
+mod line;
+mod line_cache;
+mod minimap;
+mod mouse;
+mod popovers;
+mod scrollbar;
+
+pub use actions::install_actions;
+pub use cursor::CursorLayout;
+pub(crate) use header::header_jump_data;
+pub(crate) use header::render_buffer_header;
+pub(crate) use header::sticky_header_neighbours;
+pub(crate) use header::sticky_header_top;
+pub(crate) use line::LineWithInvisibles;
+pub(crate) use line_cache::LineCache;
+pub(crate) use minimap::MinimapInputs;
+pub(crate) use minimap::MinimapRefresh;
 
 /// Determines what kinds of highlights should be applied to a lines background.
 #[derive(Clone, Copy, Default)]

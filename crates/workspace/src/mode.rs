@@ -1,12 +1,6 @@
 //! What fills the window above the status bar: one view per
 //! [`WorkspaceMode`], with each mode's rendering in its own module.
 
-mod editor;
-mod git_history;
-mod terminal;
-
-pub(crate) use editor::DockMotion;
-pub(crate) use git_history::GIT_HISTORY_SIDEBAR_WIDTH;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::Context;
@@ -21,16 +15,23 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::actions;
 use gpui::div;
-pub(crate) use terminal::TerminalLayout;
-pub use terminal::TerminalModeDelegate;
-pub(crate) use terminal::is_dragged_terminal;
-pub use terminal::set_terminal_mode_delegate;
 use ui::utils::CARD_GAP;
 
 use crate::Pane;
 use crate::Workspace;
 use crate::WorkspaceMode;
 use crate::dock::Dock;
+
+mod editor;
+mod git_history;
+mod terminal;
+
+pub(crate) use editor::DockMotion;
+pub(crate) use git_history::GIT_HISTORY_SIDEBAR_WIDTH;
+pub(crate) use terminal::TerminalLayout;
+pub use terminal::TerminalModeDelegate;
+pub(crate) use terminal::is_dragged_terminal;
+pub use terminal::set_terminal_mode_delegate;
 
 actions!(
     mode,

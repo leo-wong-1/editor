@@ -1,12 +1,3 @@
-use actions::menu;
-use exception::Exception;
-use workspace::item::ItemBufferKind;
-mod terminal_element;
-mod terminal_mode;
-pub mod terminal_panel;
-mod terminal_path_like_target;
-mod terminal_scrollbar;
-
 use std::any::Any;
 use std::cmp;
 use std::ops::Range as StdRange;
@@ -15,9 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::menu;
 use editor::Editor;
 use editor::actions::SelectAll;
 use editor::blink_manager::BlinkManager;
+use exception::Exception;
 use gpui::Action;
 use gpui::AnyElement;
 use gpui::App;
@@ -112,6 +105,7 @@ use workspace::Pane;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::item::Item;
+use workspace::item::ItemBufferKind;
 use workspace::item::ItemEvent;
 use workspace::item::TabContentParams;
 use workspace::item::TabTooltipContent;
@@ -123,6 +117,12 @@ use workspace::searchable::SearchableItem;
 use workspace::searchable::SearchableItemHandle;
 use workspace::searchable::SeedQuery;
 use worktree::ProjectEntryId;
+
+mod terminal_element;
+mod terminal_mode;
+pub mod terminal_panel;
+mod terminal_path_like_target;
+mod terminal_scrollbar;
 
 struct ImeState {
     marked_text: String,

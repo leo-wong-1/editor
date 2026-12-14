@@ -4,11 +4,12 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+use exception::Exception;
+use exception::exception;
+
 mod paths;
 pub mod rel_path;
 
-use exception::Exception;
-use exception::exception;
 pub use paths::FILE_ROW_COLUMN_DELIMITER;
 pub use paths::NormalizeError;
 pub use paths::PathExt;

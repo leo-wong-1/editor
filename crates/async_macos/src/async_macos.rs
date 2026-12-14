@@ -1,13 +1,13 @@
 //! Async IO for macOS on GCD dispatch sources: no reactor, reaper, or
 //! blocking-pool threads.
 
+use std::future::poll_fn;
+use std::task::Poll;
+
 pub mod command;
 pub mod fs;
 mod gcd;
 pub mod net;
-
-use std::future::poll_fn;
-use std::task::Poll;
 
 pub use gcd::unblock;
 

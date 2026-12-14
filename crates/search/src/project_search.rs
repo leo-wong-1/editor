@@ -1,5 +1,3 @@
-pub mod text_finder;
-
 use std::any::Any;
 use std::any::TypeId;
 use std::iter::Peekable;
@@ -146,6 +144,8 @@ use crate::search_bar::HistoryNavigationDirection;
 use crate::search_bar::render_local_action_button;
 use crate::search_bar::render_text_input;
 use crate::search_bar::should_navigate_history;
+
+pub mod text_finder;
 
 actions!(
     project_search,

@@ -1,25 +1,17 @@
 use std::backtrace::Backtrace;
-use std::panic;
-use std::thread;
-
-use ed::control_server;
-use exception::Exception;
-use exception::exception;
-use search::buffer_search;
-use shell::shell_env;
-mod ed;
-mod logger;
-
 use std::cell::RefCell;
 use std::env;
 use std::io;
 use std::io::IsTerminal as _;
+use std::panic;
 use std::path::Path;
 use std::process;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::thread;
 
 use clap::Parser;
+use ed::control_server;
 use ed::initialize_keymap;
 use ed::initialize_workspace;
 use ed::open_listener::OpenListener;
@@ -28,6 +20,8 @@ use ed::open_listener::RawOpenRequest;
 use ed::open_listener::derive_paths_with_position;
 use ed::open_listener::open_paths_with_positions;
 use editor::Editor;
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
@@ -40,12 +34,17 @@ use gpui::Task;
 use gpui::UpdateGlobal as _;
 use language::LanguageRegistry;
 use rustc_hash::FxHashMap;
+use search::buffer_search;
+use shell::shell_env;
 use workspace::SessionWorkspace;
 use workspace::Toast;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::notifications::NotificationId;
 use workspace::restore_workspace;
+
+mod ed;
+mod logger;
 
 fn build_application() -> Application {
     Application::with_platform(Rc::new(gpui_macos::MacPlatform::new(false)))

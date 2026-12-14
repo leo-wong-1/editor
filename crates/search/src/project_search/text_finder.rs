@@ -2,6 +2,8 @@ use std::mem;
 use std::ops::Range;
 use std::sync::atomic::Ordering;
 
+use delegate::Delegate;
+use delegate::matches_to_multibuffer;
 use editor::Editor;
 use gpui::App;
 use gpui::AppContext as _;
@@ -23,23 +25,20 @@ use text::Anchor;
 use workspace::ItemHandle;
 use workspace::ModalView;
 use workspace::Workspace;
+use workspace::WorkspaceActions;
 use workspace::pane::SplitDown;
 use workspace::pane::SplitLeft;
 use workspace::pane::SplitRight;
 use workspace::pane::SplitUp;
 use workspace::searchable::SeedQuery;
 
+use crate::ProjectSearchView;
 use crate::project_search;
+use crate::project_search::QuerySeed;
+use crate::project_search::text_finder::delegate::PopulateProjectSearch;
 
 mod delegate;
 mod render;
-use delegate::Delegate;
-use delegate::matches_to_multibuffer;
-use workspace::WorkspaceActions;
-
-use crate::ProjectSearchView;
-use crate::project_search::QuerySeed;
-use crate::project_search::text_finder::delegate::PopulateProjectSearch;
 
 actions!(
     text_finder,

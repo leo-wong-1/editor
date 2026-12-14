@@ -1,6 +1,3 @@
-pub mod lsp_button;
-pub mod lsp_log_view;
-
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -11,6 +8,9 @@ use workspace::ItemHandle as _;
 use workspace::SplitDirection;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
+
+pub mod lsp_button;
+pub mod lsp_log_view;
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     lsp_log_view::init(cx);

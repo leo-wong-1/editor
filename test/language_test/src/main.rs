@@ -1,8 +1,6 @@
 //! Opens `assets/` samples with their language servers to check highlighting by eye; with
 //! `-- <sample> <file.png> [<line>]` it saves a screenshot of one sample and exits.
 
-mod samples;
-
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -37,6 +35,8 @@ use language::LanguageRegistry;
 use project::Project;
 use ui::font::ui_font;
 use workspace::WorkspaceActions;
+
+mod samples;
 
 const SETTLE_POLL: Duration = Duration::from_millis(100);
 /// A screenshot is taken once the sample stayed settled for this many polls.

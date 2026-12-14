@@ -1,21 +1,21 @@
 //! Vendored from trash-rs (MIT, see `LICENSE-MIT`) merged with Zed's fork for returning and restoring
 //! trashed items, trimmed to macOS.
 
-use std::os::unix;
-use std::path;
-mod macos;
-
 use std::ffi::OsString;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io;
 use std::io::ErrorKind;
+use std::os::unix;
+use std::path;
 use std::path::Path;
 use std::path::PathBuf;
 
 use exception::Exception;
 use exception::exception;
 use macos as platform;
+
+mod macos;
 
 /// An item in the trash, with enough information to restore it.
 #[derive(Debug, Clone, PartialEq, Eq)]

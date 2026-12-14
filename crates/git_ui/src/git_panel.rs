@@ -63,6 +63,8 @@ use project::git_store::RepositoryEvent;
 use project::git_store::pending_op;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
+use selection::MarkRangeGesture;
+use staging::BulkStaging;
 use theme::built_in::BUFFER_LINE_HEIGHT;
 use ui::ContextMenu;
 use ui::PopoverMenuHandle;
@@ -98,9 +100,6 @@ mod render;
 mod selection;
 mod staging;
 mod stash;
-
-use selection::MarkRangeGesture;
-use staging::BulkStaging;
 
 const GIT_PANEL_KEY: &str = "GitPanel";
 const UPDATE_DEBOUNCE: Duration = Duration::from_millis(50);

@@ -1,12 +1,10 @@
 use actions::menu;
-use editor::actions::ToggleGoToLine;
-pub mod cursor_position;
-
 use cursor_position::UserCaretPosition;
 use editor::Editor;
 use editor::RowHighlightOptions;
 use editor::SelectionEffects;
 use editor::actions::Tab;
+use editor::actions::ToggleGoToLine;
 use editor::scroll::Autoscroll;
 use editor::scroll::ScrollOffset;
 use gpui::ActionTable;
@@ -41,6 +39,8 @@ use ui::h_flex;
 use ui::v_flex;
 use workspace::DismissDecision;
 use workspace::ModalView;
+
+pub mod cursor_position;
 
 pub fn init(editor_actions: &mut ActionTable<Editor>) {
     editor_actions.add(GoToLine::toggle);

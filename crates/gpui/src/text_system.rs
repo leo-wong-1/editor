@@ -1,9 +1,3 @@
-use exception::exception;
-mod font_features;
-mod line;
-mod line_layout;
-mod line_wrapper;
-
 use core::fmt;
 use std::cell::Cell;
 use std::cmp;
@@ -19,25 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
 use exception::Exception;
-pub use font_features::FontFeatures;
-pub(crate) use line::DecorationRun;
-pub use line::ShapedLine;
-pub(crate) use line::WrappedLine;
-pub use line_layout::FontRun;
-pub use line_layout::LineLayout;
-pub use line_layout::LineLayoutCache;
-pub use line_layout::LineLayoutIndex;
-pub use line_layout::RECENT_LINES_CAPACITY;
-pub use line_layout::ShapedGlyph;
-pub use line_layout::ShapedRun;
-pub use line_layout::WrapBoundary;
-pub use line_layout::WrappedLineLayout;
-pub use line_wrapper::Boundary;
-pub(crate) use line_wrapper::CharWidthCache;
-pub use line_wrapper::IndentAdjustment;
-pub use line_wrapper::LineFragment;
-pub use line_wrapper::LineWrapper;
-pub use line_wrapper::TruncateFrom;
+use exception::exception;
 use parking_lot::Mutex;
 use parking_lot::RwLock;
 use parking_lot::RwLockUpgradableReadGuard;
@@ -62,6 +38,31 @@ use crate::StrikethroughStyle;
 use crate::UnderlineStyle;
 use crate::point;
 use crate::px;
+
+mod font_features;
+mod line;
+mod line_layout;
+mod line_wrapper;
+
+pub use font_features::FontFeatures;
+pub(crate) use line::DecorationRun;
+pub use line::ShapedLine;
+pub(crate) use line::WrappedLine;
+pub use line_layout::FontRun;
+pub use line_layout::LineLayout;
+pub use line_layout::LineLayoutCache;
+pub use line_layout::LineLayoutIndex;
+pub use line_layout::RECENT_LINES_CAPACITY;
+pub use line_layout::ShapedGlyph;
+pub use line_layout::ShapedRun;
+pub use line_layout::WrapBoundary;
+pub use line_layout::WrappedLineLayout;
+pub use line_wrapper::Boundary;
+pub(crate) use line_wrapper::CharWidthCache;
+pub use line_wrapper::IndentAdjustment;
+pub use line_wrapper::LineFragment;
+pub use line_wrapper::LineWrapper;
+pub use line_wrapper::TruncateFrom;
 
 /// An opaque identifier for a specific font.
 #[derive(Hash, PartialEq, Eq, Clone, Copy, Debug)]

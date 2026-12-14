@@ -1,6 +1,13 @@
 //! Flowcharts: Mermaid's `graph` and `flowchart` diagrams, which swimlane diagrams share. Port of
 //! Pele's `src/diagrams/flowchart/index.ts`.
 
+use super::Diagram;
+use super::Input;
+use super::Rendered;
+use crate::Options;
+use crate::error::Error;
+use crate::yaml::Value;
+
 mod db;
 mod graph;
 mod lexer;
@@ -10,12 +17,8 @@ mod shapes;
 mod tokens;
 mod types;
 
-use super::Diagram;
-use super::Input;
-use super::Rendered;
-use crate::Options;
-use crate::error::Error;
-use crate::yaml::Value;
+/// The parsed flowchart model: Pele's `FlowDb`.
+pub(crate) use db::FlowDb as Model;
 
 /// The `flowchart` diagram type.
 pub(crate) const DIAGRAM: Diagram = Diagram { keep_comments: false, render: render_input };
@@ -24,9 +27,6 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
     let db = parse(input.source, input.config, input.title, Some(input.max_edges))?;
     Ok(render::render(&db, input.config, options))
 }
-
-/// The parsed flowchart model: Pele's `FlowDb`.
-pub(crate) use db::FlowDb as Model;
 
 /// As Pele's `flowchart.parse`; of `config` only `flowchart.inheritDir` is read, and `max_edges`
 /// bounds the edge count.

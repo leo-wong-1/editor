@@ -1,8 +1,8 @@
+use std::cmp::Ordering;
+
 pub mod disambiguate;
 pub mod range;
 mod string;
-
-use std::cmp::Ordering;
 
 /// Removes characters from the end of the string if its length is greater than `max_chars` and
 /// appends "..." to the string. Returns string unchanged if its length is smaller than max_chars.

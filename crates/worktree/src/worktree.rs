@@ -1,17 +1,6 @@
-use std::borrow::Cow;
-use std::iter;
-use std::slice;
-use std::str;
-
-use exception::Exception;
-use exception::exception;
-use futures::future;
-mod gitignore;
-mod ignore;
-mod worktree_settings;
-
 use std::any::Any;
 use std::borrow::Borrow as _;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -20,6 +9,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::io::Read;
 use std::io::Seek as _;
+use std::iter;
 use std::mem;
 use std::ops::Bound;
 use std::ops::Deref;
@@ -28,6 +18,8 @@ use std::ops::Range;
 use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::slice;
+use std::str;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::SeqCst;
@@ -36,6 +28,8 @@ use std::time::Instant;
 
 use async_channel::Sender;
 use async_macos::yield_now;
+use exception::Exception;
+use exception::exception;
 use file_content::ByteContent;
 use file_content::DecodingReader;
 use file_content::decode_byte_header;
@@ -55,6 +49,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::channel::mpsc::UnboundedSender;
 use futures::channel::oneshot;
+use futures::future;
 use futures::select_biased;
 use futures::stream;
 use futures::task::Poll;
@@ -90,8 +85,6 @@ use gpui::Entity;
 use gpui::EventEmitter;
 use gpui::Priority;
 use gpui::Task;
-pub(crate) use ignore::IgnoreKind;
-pub(crate) use ignore::IgnoreStack;
 use language::DiskState;
 use language::WorktreeId;
 use parking_lot::Mutex;
@@ -114,6 +107,13 @@ use sum_tree::Summary;
 use sum_tree::TreeMap;
 use sum_tree::TreeSet;
 use text::LineEnding;
+
+mod gitignore;
+mod ignore;
+mod worktree_settings;
+
+pub(crate) use ignore::IgnoreKind;
+pub(crate) use ignore::IgnoreStack;
 pub use worktree_settings::WorktreeSettings;
 
 pub mod error_code {

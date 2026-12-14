@@ -1,15 +1,16 @@
+use std::cmp::Ordering;
+
+use nucleo::pattern::AtomKind;
+use nucleo::pattern::CaseMatching;
+use nucleo::pattern::Normalization;
+use nucleo::pattern::Pattern;
+
 mod char_bag;
 mod matcher;
 mod paths;
 mod strings;
 
-use std::cmp::Ordering;
-
 pub use char_bag::CharBag;
-use nucleo::pattern::AtomKind;
-use nucleo::pattern::CaseMatching;
-use nucleo::pattern::Normalization;
-use nucleo::pattern::Pattern;
 pub use paths::PathMatch;
 pub use paths::PathMatchCandidate;
 pub use paths::PathMatchCandidateSet;

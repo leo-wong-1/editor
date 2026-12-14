@@ -1,11 +1,11 @@
+use gpui::Hsla;
+use gpui::SharedString;
+use gpui::WindowBackgroundAppearance;
+
 pub mod built_in;
 pub mod contrast;
 mod styles;
 mod syntax_theme;
-
-use gpui::Hsla;
-use gpui::SharedString;
-use gpui::WindowBackgroundAppearance;
 
 pub use crate::built_in::theme;
 pub use crate::styles::AccentColors;

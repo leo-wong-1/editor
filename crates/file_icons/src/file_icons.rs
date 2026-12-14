@@ -1,5 +1,3 @@
-mod table;
-
 use std::path::Path;
 use std::str;
 
@@ -7,6 +5,8 @@ use icons::SvgIcon;
 use path::PathExt as _;
 
 use crate::table::ICONS;
+
+mod table;
 
 /// File and folder icons for panels and pickers, from the built-in tables in `table.rs`.
 #[derive(Debug)]

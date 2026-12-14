@@ -1,11 +1,7 @@
 use std::ffi::OsStr;
-
-use git::SelectRepo;
-use project::git_store::Repository;
-mod worktree_branch;
-
 use std::path::Path;
 
+use git::SelectRepo;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::Context;
@@ -22,6 +18,7 @@ use gpui::Window;
 use gpui::actions;
 use project::Project;
 use project::git_store::GitStoreEvent;
+use project::git_store::Repository;
 use project::linked_worktree_short_name;
 use project::repo_identity_path;
 use ui::Color;
@@ -35,6 +32,8 @@ use workspace::Workspace;
 use workspace::WorkspaceActions;
 
 use crate::worktree_branch::header_text_button;
+
+mod worktree_branch;
 
 const MAX_PROJECT_NAME_LENGTH: usize = 40;
 

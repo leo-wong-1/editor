@@ -1,9 +1,6 @@
 //! Inlays: non-buffer text attached to an [`Anchor`] (LSP hints, document colors), applied to the
 //! display map through [`InlaySplice`].
 
-/// Logic, related to managing LSP inlay hint inlays.
-pub(crate) mod inlay_hints;
-
 use gpui::Context;
 use gpui::HighlightStyle;
 use project::InlayId;
@@ -12,6 +9,9 @@ use crate::Editor;
 use crate::HighlightKey;
 use crate::display_map::Inlay;
 use crate::display_map::InlayHighlight;
+
+/// Logic, related to managing LSP inlay hint inlays.
+pub(crate) mod inlay_hints;
 
 /// Splices are built from, but never displayed straight out of, the cache to avoid races with LSP
 /// updates; they include hints ready for later scrolling, to avoid flicker.

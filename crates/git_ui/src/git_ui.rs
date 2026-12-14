@@ -1,20 +1,13 @@
 use std::time::Duration;
 
+use actions::menu::Cancel;
+use actions::menu::Confirm;
 use editor::Editor;
 use editor::actions::DiffClipboardWithSelectionData;
 use exception::Exception;
 use exception::exception;
-use git::Worktree;
-use git_ui_core::worktree_picker::WorktreePicker;
-use git_ui_core::worktree_service;
-use workspace::Toast;
-use workspace::notifications::NotificationId;
-
-mod blame_ui;
-
-use actions::menu::Cancel;
-use actions::menu::Confirm;
 use git::Oid;
+use git::Worktree;
 use git::repository::Branch;
 use git::repository::CommitDetails;
 use git::repository::RebaseAction;
@@ -22,6 +15,8 @@ use git::repository::Upstream;
 use git::repository::UpstreamTracking;
 use git::repository::UpstreamTrackingStatus;
 use git::status::FileStatus;
+use git_ui_core::worktree_picker::WorktreePicker;
+use git_ui_core::worktree_service;
 use gpui::Action;
 use gpui::Anchor;
 use gpui::AnyView;
@@ -85,9 +80,11 @@ use ui::rems_from_px;
 use ui::v_flex;
 use workspace::ModalView;
 use workspace::OpenMode;
+use workspace::Toast;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
 use workspace::notifications::DetachAndPromptErr as _;
+use workspace::notifications::NotificationId;
 use workspace::notifications::NotifyTaskExt as _;
 
 use crate::commit_view::CommitView;
@@ -97,6 +94,7 @@ use crate::git_panel::RemoteOperationKind;
 use crate::solo_diff_view::SoloDiffView;
 use crate::text_diff_view::TextDiffView;
 
+mod blame_ui;
 pub mod branch_diff;
 pub mod branch_picker;
 mod commit_context_menu;

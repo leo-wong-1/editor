@@ -1,26 +1,13 @@
-use std::cell::OnceCell;
-use std::env;
-use std::iter;
-use std::mem;
-
-use futures::channel::mpsc::UnboundedSender;
-use futures::future;
-use futures::io::AsyncRead;
-
-use crate::process::Child;
-mod mappings;
-
-mod alacritty;
-mod process;
-mod pty_info;
-pub mod terminal_settings;
-
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::cmp;
 use std::cmp::min;
 use std::collections::VecDeque;
+use std::env;
 use std::fmt;
 use std::fmt::Formatter;
+use std::iter;
+use std::mem;
 use std::ops::BitOr;
 use std::ops::BitOrAssign;
 use std::ops::Deref;
@@ -41,7 +28,10 @@ use exception::exception;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::mpsc::UnboundedSender;
 use futures::channel::mpsc::unbounded;
+use futures::future;
+use futures::io::AsyncRead;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::BackgroundExecutor;
@@ -85,11 +75,8 @@ use terminal_settings::CursorShape as SettingsCursorShape;
 use terminal_settings::TerminalSettings;
 use theme::Theme;
 use util::truncate_and_trailoff;
-pub use vte::ansi::Color;
 use vte::ansi::Handler;
-pub use vte::ansi::NamedColor;
 use vte::ansi::Processor;
-pub use vte::ansi::Rgb;
 use vte::ansi::StdSyncHandler;
 
 use crate::alacritty::AlacrittyCell;
@@ -131,6 +118,17 @@ use crate::alacritty::vi_goto_point;
 use crate::alacritty::vi_motion;
 use crate::mappings::colors::to_vte_rgb;
 use crate::mappings::keys::to_esc_str;
+use crate::process::Child;
+
+mod alacritty;
+mod mappings;
+mod process;
+mod pty_info;
+pub mod terminal_settings;
+
+pub use vte::ansi::Color;
+pub use vte::ansi::NamedColor;
+pub use vte::ansi::Rgb;
 
 /// Set by headless hosts (e.g. the eval CLI) where PTY allocation fails with `ENOTTY`;
 /// terminals then run their command as a plain subprocess with piped output.

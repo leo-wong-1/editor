@@ -1,5 +1,3 @@
-pub(super) mod blame;
-
 use std::iter;
 
 use ::git::Oid;
@@ -78,6 +76,8 @@ use super::Tooltip;
 use super::WeakEntity;
 use super::Window;
 use super::future;
+
+pub(super) mod blame;
 
 #[derive(Clone)]
 struct ResolvedDiffHunk {

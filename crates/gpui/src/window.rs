@@ -17,6 +17,7 @@ use std::thread::AccessError;
 use std::time::Duration;
 use std::time::Instant;
 
+use dispatch::PendingInput;
 use exception::Exception;
 use futures::channel::oneshot;
 use raw_window_handle::HandleError;
@@ -112,7 +113,6 @@ mod hitbox;
 mod paint;
 
 pub use dispatch::DispatchEventResult;
-use dispatch::PendingInput;
 pub use element_id::ElementId;
 pub(crate) use element_id::ElementIdStack;
 pub use focus::DismissEvent;

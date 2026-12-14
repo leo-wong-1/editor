@@ -63,13 +63,13 @@ use ui::h_flex;
 use ui::v_flex;
 use ui::vh;
 
-/// Language server prompts without actions auto-dismiss after this delay.
-const LSP_PROMPT_DISMISS_TIMEOUT: Duration = Duration::from_secs(5);
-
 use crate::SuppressNotification;
 use crate::Toast;
 use crate::Workspace;
 use crate::workspace_error::WorkspaceError;
+
+/// Language server prompts without actions auto-dismiss after this delay.
+const LSP_PROMPT_DISMISS_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(crate) struct Notifications {

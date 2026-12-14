@@ -1,20 +1,12 @@
-use std::fmt;
-use std::fmt::Formatter;
-use std::hash::Hash;
-use std::iter;
-
-mod anchor;
-mod locator;
-mod patch;
-mod selection;
-pub mod subscription;
-mod undo_map;
-
 use std::borrow::Cow;
 use std::cmp;
 use std::cmp::Ordering;
 use std::cmp::Reverse;
+use std::fmt;
 use std::fmt::Display;
+use std::fmt::Formatter;
+use std::hash::Hash;
+use std::iter;
 use std::num::NonZeroU64;
 use std::ops::Deref;
 use std::ops::Range;
@@ -25,14 +17,10 @@ use std::sync::LazyLock;
 use std::time::Duration;
 use std::time::Instant;
 
-pub use anchor::Anchor;
-pub use anchor::AnchorRangeExt;
-pub use anchor::OffsetRangeExt;
 use clock::Lamport;
 use exception::Exception;
 use exception::exception;
 use locator::Locator;
-pub use patch::Patch;
 use regex::Regex;
 use rope::Bytes;
 use rope::Chunks;
@@ -45,11 +33,7 @@ use rope::TextDimension;
 use rope::TextSummary;
 use rope::Unclipped;
 use rustc_hash::FxHashMap;
-pub use selection::Selection;
-pub use selection::SelectionGoal;
 use smallvec::SmallVec;
-pub use subscription::Subscription;
-pub use subscription::Topic;
 use sum_tree::Bias;
 use sum_tree::Dimensions;
 use sum_tree::FilterCursor;
@@ -57,6 +41,22 @@ use sum_tree::SumTree;
 use sum_tree::Summary as _;
 use sum_tree::TreeSet;
 use undo_map::UndoMap;
+
+mod anchor;
+mod locator;
+mod patch;
+mod selection;
+pub mod subscription;
+mod undo_map;
+
+pub use anchor::Anchor;
+pub use anchor::AnchorRangeExt;
+pub use anchor::OffsetRangeExt;
+pub use patch::Patch;
+pub use selection::Selection;
+pub use selection::SelectionGoal;
+pub use subscription::Subscription;
+pub use subscription::Topic;
 
 static LINE_SEPARATORS_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\r\n|\r").expect("Failed to create LINE_SEPARATORS_REGEX"));

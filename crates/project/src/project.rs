@@ -1,44 +1,12 @@
+use std::borrow::Cow;
 use std::env;
 use std::fmt;
 use std::fmt::Debug;
 use std::fmt::Formatter;
 use std::hash::Hash;
 use std::hash::Hasher;
-use std::path::Component;
-
-mod error_code {
-    use exception::ErrorCode;
-
-    /// A file the search reads is not valid UTF-8.
-    pub(crate) const INVALID_UTF8: ErrorCode = ErrorCode::new("INVALID_UTF8");
-    /// A queued git job was dropped before it ran.
-    pub(crate) const GIT_JOB_CANCELED: ErrorCode = ErrorCode::new("GIT_JOB_CANCELED");
-}
-
-mod biome;
-mod buffer_store;
-mod color_extractor;
-pub mod git_store;
-pub mod library;
-pub mod lsp_store;
-mod manifest_tree;
-mod project_search;
-mod runnables;
-pub mod search;
-mod terminals;
-pub mod worktree_store;
-
-mod environment;
-use buffer_diff::BufferDiff;
-pub use environment::ProjectEnvironmentEvent;
-use exception::Exception;
-use exception::exception;
-use git_store::Repository;
-use git_store::RepositoryId;
-pub mod search_history;
-
-use std::borrow::Cow;
 use std::ops::Range;
+use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::str;
@@ -46,23 +14,16 @@ use std::sync::Arc;
 
 use ::git::blame::Blame;
 use ::git::status::FileStatus;
+use buffer_diff::BufferDiff;
 use buffer_store::BufferStore;
 use buffer_store::BufferStoreEvent;
-pub use buffer_store::ProjectTransaction;
-pub use environment::ProjectEnvironment;
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
-pub use fs::TrashId;
 use futures::StreamExt as _;
 use futures::future::try_join_all;
-pub use git_store::ConflictRegion;
-pub use git_store::ConflictSet;
-pub use git_store::ConflictSetSnapshot;
-pub use git_store::ConflictSetUpdate;
-pub use git_store::git_traversal::ChildEntriesGitIter;
-pub use git_store::git_traversal::GitEntry;
-pub use git_store::git_traversal::GitEntryRef;
-pub use git_store::git_traversal::GitTraversal;
-pub use git_store::linked_worktree_short_name;
+use git_store::Repository;
+use git_store::RepositoryId;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncApp;
@@ -87,19 +48,8 @@ use lsp::LanguageServerId;
 use lsp::LanguageServerName;
 use lsp::LanguageServerSelector;
 use lsp_store::CompletionDocumentation;
-pub use lsp_store::DiagnosticSummary;
-pub use lsp_store::InvalidationStrategy;
-pub use lsp_store::LanguageServerLogType;
-pub use lsp_store::LanguageServerProgress;
-pub use lsp_store::LanguageServerPromptRequest;
-pub use lsp_store::LanguageServerShowDocumentRequest;
-pub use lsp_store::LanguageServerStatus;
-pub use lsp_store::LanguageServerToQuery;
 use lsp_store::LspFormatTarget;
-pub use lsp_store::LspStore;
-pub use lsp_store::LspStoreEvent;
 use lsp_store::OpenLspBufferHandle;
-pub use lsp_store::ProgressToken;
 use lsp_store::lsp_command::GetDocumentHighlights;
 use lsp_store::lsp_command::InlayHints;
 use lsp_store::lsp_command::LspCommand;
@@ -113,12 +63,8 @@ use lsp_types::CompletionItemKind;
 use lsp_types::DocumentHighlightKind;
 use lsp_types::InsertTextMode;
 use lsp_types::request::Request;
-pub use manifest_tree::ManifestProvidersStore;
-pub(crate) use manifest_tree::ManifestTree;
 use path::SanitizedPath;
 use path::rel_path::RelPath;
-pub use project_search::Search;
-pub use project_search::SearchResults;
 use rope::PointUtf16;
 use rope::Rope;
 use rope::Unclipped;
@@ -145,12 +91,66 @@ use worktree::UpdatedEntriesSet;
 use worktree::Worktree;
 use worktree_store::WorktreeStore;
 use worktree_store::WorktreeStoreEvent;
-pub use worktree_store::repo_identity_path;
 
 use crate::git_store::GitStore;
 use crate::lsp_store::SymbolLocation;
 use crate::project_search::SearchResultsHandle;
 use crate::worktree_store::WorktreeIdCounter;
+
+mod biome;
+mod buffer_store;
+mod color_extractor;
+mod environment;
+pub mod git_store;
+pub mod library;
+pub mod lsp_store;
+mod manifest_tree;
+mod project_search;
+mod runnables;
+pub mod search;
+pub mod search_history;
+mod terminals;
+pub mod worktree_store;
+
+pub use buffer_store::ProjectTransaction;
+pub use environment::ProjectEnvironment;
+pub use environment::ProjectEnvironmentEvent;
+pub use fs::TrashId;
+pub use git_store::ConflictRegion;
+pub use git_store::ConflictSet;
+pub use git_store::ConflictSetSnapshot;
+pub use git_store::ConflictSetUpdate;
+pub use git_store::git_traversal::ChildEntriesGitIter;
+pub use git_store::git_traversal::GitEntry;
+pub use git_store::git_traversal::GitEntryRef;
+pub use git_store::git_traversal::GitTraversal;
+pub use git_store::linked_worktree_short_name;
+pub use lsp_store::DiagnosticSummary;
+pub use lsp_store::InvalidationStrategy;
+pub use lsp_store::LanguageServerLogType;
+pub use lsp_store::LanguageServerProgress;
+pub use lsp_store::LanguageServerPromptRequest;
+pub use lsp_store::LanguageServerShowDocumentRequest;
+pub use lsp_store::LanguageServerStatus;
+pub use lsp_store::LanguageServerToQuery;
+pub use lsp_store::LspStore;
+pub use lsp_store::LspStoreEvent;
+pub use lsp_store::ProgressToken;
+pub use manifest_tree::ManifestProvidersStore;
+pub(crate) use manifest_tree::ManifestTree;
+pub use project_search::Search;
+pub use project_search::SearchResults;
+pub use worktree_store::repo_identity_path;
+
+mod error_code {
+    use exception::ErrorCode;
+
+    /// A file the search reads is not valid UTF-8.
+    pub(crate) const INVALID_UTF8: ErrorCode = ErrorCode::new("INVALID_UTF8");
+    /// A queued git job was dropped before it ran.
+    pub(crate) const GIT_JOB_CANCELED: ErrorCode = ErrorCode::new("GIT_JOB_CANCELED");
+}
+
 const MAX_PROJECT_SEARCH_HISTORY_SIZE: usize = 500;
 
 pub trait ProjectItem: 'static {

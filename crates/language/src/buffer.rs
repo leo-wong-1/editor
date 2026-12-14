@@ -1,6 +1,3 @@
-mod bracket_ranges;
-pub mod row_chunk;
-
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::cmp;
@@ -18,7 +15,6 @@ use std::sync::Arc;
 use std::time::Instant;
 use std::vec;
 
-pub use bracket_ranges::BracketMatch;
 use exception::Exception;
 use file_content::decode_text;
 use fs::MTime;
@@ -73,6 +69,11 @@ use crate::lexer_tokens::Tokens;
 use crate::outline::OutlineItem;
 use crate::test_code;
 use crate::text_diff::text_diff;
+
+mod bracket_ranges;
+pub mod row_chunk;
+
+pub use bracket_ranges::BracketMatch;
 
 /// Indicate whether a [`Buffer`] has permissions to edit.
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]

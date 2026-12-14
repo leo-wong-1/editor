@@ -1,6 +1,12 @@
 //! Railroad diagrams: grammar rules drawn as tracks, written in Mermaid's own notation, EBNF,
 //! ABNF, or PEG. Port of Pele's `src/diagrams/railroad/index.ts`.
 
+use super::Diagram;
+use super::Input;
+use super::Rendered;
+use crate::Options;
+use crate::error::Error;
+
 mod abnf;
 mod common;
 mod db;
@@ -10,11 +16,8 @@ mod peg;
 mod render;
 pub(crate) mod types;
 
-use super::Diagram;
-use super::Input;
-use super::Rendered;
-use crate::Options;
-use crate::error::Error;
+/// The parsed railroad diagram: Pele's `RailroadDb`.
+pub(crate) use types::RailroadModel as Model;
 
 /// The `railroad` diagram type.
 pub(crate) const DIAGRAM: Diagram = Diagram { keep_comments: false, render: render_input };
@@ -24,9 +27,6 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
     let model = parse(input.source, input.title)?;
     Ok(render::render(&model, input.config, options))
 }
-
-/// The parsed railroad diagram: Pele's `RailroadDb`.
-pub(crate) use types::RailroadModel as Model;
 
 /// As Pele's `railroad.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {

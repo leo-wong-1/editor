@@ -1,19 +1,14 @@
 use std::fs as std_fs;
-
-use exception::Exception;
-use exception::exception;
-use futures::future;
-use project::git_store;
-pub(crate) mod model;
-pub(crate) mod path_list;
-
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
+use exception::Exception;
+use exception::exception;
 use fs::Fs;
+use futures::future;
 use gpui::App;
 use gpui::AppContext as _;
 use gpui::AsyncApp;
@@ -23,6 +18,7 @@ use gpui::Task;
 use parking_lot::Mutex;
 use path::rel_path::RelPath;
 use project::Project;
+use project::git_store;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
 use serde::Serialize;
@@ -32,6 +28,9 @@ use self::model::SerializedWorkspace;
 use self::model::SessionWorkspace;
 use crate::PathList;
 use crate::Workspace;
+
+pub(crate) mod model;
+pub(crate) mod path_list;
 
 /// Name of the global file, under the data dir, that lists recent projects,
 /// marking the ones open when ed last quit.

@@ -1,6 +1,13 @@
 //! Sequence diagrams: participants on lifelines, the messages between them, notes, and blocks.
 //! Port of Pele's `src/diagrams/sequence/index.ts`.
 
+use super::Diagram;
+use super::Input;
+use super::Rendered;
+use crate::Options;
+use crate::error::Error;
+use crate::yaml::Value;
+
 mod actors;
 mod colors;
 mod db;
@@ -10,12 +17,8 @@ mod render;
 mod tokens;
 mod types;
 
-use super::Diagram;
-use super::Input;
-use super::Rendered;
-use crate::Options;
-use crate::error::Error;
-use crate::yaml::Value;
+/// The parsed sequence diagram model: Pele's `SeqDb`.
+pub(crate) use db::SeqDb as Model;
 
 /// The `sequence` diagram type.
 pub(crate) const DIAGRAM: Diagram = Diagram { keep_comments: false, render: render_input };
@@ -24,9 +27,6 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
     let db = parse(input.source, input.config, input.title)?;
     Ok(render::render(&db, input.config, options))
 }
-
-/// The parsed sequence diagram model: Pele's `SeqDb`.
-pub(crate) use db::SeqDb as Model;
 
 /// As Pele's `sequence.parse`; of `config` only `wrap` and `sequence.wrap` are read.
 fn parse(source: &str, config: &Value, title: Option<&str>) -> Result<Model, Error> {

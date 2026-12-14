@@ -1,12 +1,6 @@
-mod binding;
-mod context;
-
 use std::any::TypeId;
 use std::collections::HashMap;
 
-pub use binding::KeyBinding;
-pub use context::KeyBindingContextPredicate;
-pub use context::KeyContext;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
@@ -17,6 +11,13 @@ use crate::TypeIdHashBuilder;
 use crate::Unbind;
 use crate::is_no_action;
 use crate::is_unbind;
+
+mod binding;
+mod context;
+
+pub use binding::KeyBinding;
+pub use context::KeyBindingContextPredicate;
+pub use context::KeyContext;
 
 /// An opaque identifier of which version of the keymap is currently active.
 /// The keymap's version is changed whenever bindings are added or removed.

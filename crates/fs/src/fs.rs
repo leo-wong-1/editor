@@ -1,21 +1,7 @@
+use std::ffi::CString;
 use std::fmt::Debug;
 use std::fs;
 use std::fs::File;
-use std::path;
-use std::sync::Weak;
-use std::thread::Builder;
-
-use futures::channel::oneshot;
-pub mod error_code {
-    use exception::ErrorCode;
-
-    pub const NOT_FOUND: ErrorCode = ErrorCode::new("NOT_FOUND");
-    pub const ALREADY_EXISTS: ErrorCode = ErrorCode::new("ALREADY_EXISTS");
-}
-mod fs_watcher;
-mod fsevents;
-
-use std::ffi::CString;
 use std::io;
 use std::io::Write as _;
 use std::mem::MaybeUninit;
@@ -25,10 +11,13 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::FileTypeExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::fs::PermissionsExt as _;
+use std::path;
 use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::Weak;
+use std::thread::Builder;
 use std::time::Duration;
 use std::time::SystemTime;
 
@@ -38,6 +27,7 @@ use exception::Exception;
 use exception::exception;
 use futures::Stream;
 use futures::StreamExt as _;
+use futures::channel::oneshot;
 use futures::future::BoxFuture;
 use futures::stream::iter;
 use git::repository::GitRepository;
@@ -52,6 +42,16 @@ use serde::Deserialize;
 use serde::Serialize;
 use slotmap::SlotMap;
 use text::LineEnding;
+
+mod fs_watcher;
+mod fsevents;
+
+pub mod error_code {
+    use exception::ErrorCode;
+
+    pub const NOT_FOUND: ErrorCode = ErrorCode::new("NOT_FOUND");
+    pub const ALREADY_EXISTS: ErrorCode = ErrorCode::new("ALREADY_EXISTS");
+}
 
 pub trait Watcher: Send + Sync {
     fn add(&self, path: &Path) -> Result<(), Exception>;
@@ -567,7 +567,7 @@ impl Fs {
             return Err(exception!("{err}"));
         }
 
-        String::from_utf8(output.stdout).map_err(Into::into)
+        Ok(String::from_utf8(output.stdout)?)
     }
 
     pub fn original_path_for_trash_id(&self, trash_id: TrashId) -> Option<PathBuf> {

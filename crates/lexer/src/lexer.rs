@@ -1,16 +1,16 @@
 //! A syntax lexer driven by grammar files (`grammars/*.toml`, format in `spec/lexer.md`): a stack
 //! of modes, each an ordered rule list where the first match wins.
 
-mod compile;
-mod scan;
-mod words;
-
 use std::sync::LazyLock;
 
 use serde::Deserialize;
 
 use crate::scan::ScanFn;
 use crate::words::Words;
+
+mod compile;
+mod scan;
+mod words;
 
 /// What kind of text a token is, whatever its highlight.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

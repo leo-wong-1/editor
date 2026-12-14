@@ -1,6 +1,15 @@
+use std::fmt;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::str::FromStr;
+
 use exception::Exception;
 use exception::exception;
+use gpui::actions;
+use serde::Deserialize;
+use serde::Serialize;
 use serde::de;
+
 mod binary;
 pub mod blame;
 pub mod commit;
@@ -9,16 +18,8 @@ pub mod repository;
 pub mod stash;
 pub mod status;
 
-use std::fmt;
-use std::fmt::Write as _;
-use std::path::PathBuf;
-use std::str::FromStr;
-
-use gpui::actions;
 pub use repo_path::RepoPath;
 pub use repository::RemoteCommandOutput;
-use serde::Deserialize;
-use serde::Serialize;
 
 pub const DOT_GIT: &str = ".git";
 pub const GITIGNORE: &str = ".gitignore";

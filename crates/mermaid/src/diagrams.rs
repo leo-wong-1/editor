@@ -1,15 +1,8 @@
 //! Diagram types and the contract each one implements.
 
-mod common {
-    pub(crate) mod acc_descr;
-    pub(crate) mod fit;
-    pub(crate) mod fit_text;
-    pub(crate) mod generics;
-    mod literal_label;
-    pub(crate) mod outline;
-    pub(crate) mod scan;
-    pub(crate) mod tokens;
-}
+use crate::Options;
+use crate::error::Error;
+use crate::yaml::Value;
 
 mod architecture;
 mod c4;
@@ -28,9 +21,16 @@ mod treemap;
 mod usecase;
 mod xychart;
 
-use crate::Options;
-use crate::error::Error;
-use crate::yaml::Value;
+mod common {
+    pub(crate) mod acc_descr;
+    pub(crate) mod fit;
+    pub(crate) mod fit_text;
+    pub(crate) mod generics;
+    mod literal_label;
+    pub(crate) mod outline;
+    pub(crate) mod scan;
+    pub(crate) mod tokens;
+}
 
 /// What a diagram type receives, as Pele's `Diagram.parse` does.
 pub(crate) struct Input<'a> {

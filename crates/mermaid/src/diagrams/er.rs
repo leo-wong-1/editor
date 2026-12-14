@@ -1,6 +1,12 @@
 //! Entity relationship diagrams: entities with attributes, relationships, and subgraphs. Port of
 //! Pele's `src/diagrams/er/index.ts`.
 
+use super::Diagram;
+use super::Input;
+use super::Rendered;
+use crate::Options;
+use crate::error::Error;
+
 mod db;
 mod graph;
 mod lexer;
@@ -10,11 +16,8 @@ mod render;
 mod tokens;
 mod types;
 
-use super::Diagram;
-use super::Input;
-use super::Rendered;
-use crate::Options;
-use crate::error::Error;
+/// The parsed ER model: Pele's `ErDb`.
+pub(crate) use db::ErDb as Model;
 
 /// The `er` diagram type.
 pub(crate) const DIAGRAM: Diagram = Diagram { keep_comments: false, render: render_input };
@@ -24,9 +27,6 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
     let db = parse(input.source, input.title)?;
     Ok(render::render(&db, input.config, options))
 }
-
-/// The parsed ER model: Pele's `ErDb`.
-pub(crate) use db::ErDb as Model;
 
 /// As Pele's `er.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {

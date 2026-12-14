@@ -1,13 +1,7 @@
-mod actions;
-mod autoscroll;
-pub(crate) mod scroll_amount;
-
 use core::fmt::Debug;
 use std::time::Duration;
 use std::time::Instant;
 
-pub use autoscroll::Autoscroll;
-pub use autoscroll::AutoscrollStrategy;
 use gpui::Along as _;
 use gpui::App;
 use gpui::AppContext as _;
@@ -24,7 +18,6 @@ use gpui::point;
 use multi_buffer::Anchor;
 use multi_buffer::MultiBufferSnapshot;
 use multi_buffer::ToPoint as _;
-pub(crate) use scroll_amount::ScrollAmount;
 use sum_tree::Bias;
 use ui::scrollbars::ScrollbarAutoHide;
 
@@ -38,6 +31,14 @@ use crate::SelectionEffects;
 use crate::display_map::DisplaySnapshot;
 use crate::display_map::ToDisplayPoint as _;
 use crate::hover_popover::hide_hover;
+
+mod actions;
+mod autoscroll;
+pub(crate) mod scroll_amount;
+
+pub use autoscroll::Autoscroll;
+pub use autoscroll::AutoscrollStrategy;
+pub(crate) use scroll_amount::ScrollAmount;
 
 const SCROLLBAR_SHOW_INTERVAL: Duration = Duration::from_secs(1);
 /// Ease-out cubic is ~95% there at 63% of its duration; scale so it matches `motion::NAVIGATION`.

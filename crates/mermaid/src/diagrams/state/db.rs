@@ -1,8 +1,6 @@
 //! Mermaid's v2 `StateDB`, used for both diagram versions (Pele's `state/db.ts`). States and classes
 //! are insertion-ordered `Vec`s with a `BTreeMap` index, so iteration order never depends on hashing.
 
-pub(super) mod graph;
-
 use std::collections::BTreeMap;
 use std::mem;
 
@@ -19,6 +17,8 @@ use super::types::Stmt;
 use crate::error::Error;
 use crate::error::push_u32;
 use crate::text::label::trim;
+
+pub(super) mod graph;
 
 /// The parsed state diagram: Pele's `StateDb`.
 #[derive(Clone, Debug, Default)]

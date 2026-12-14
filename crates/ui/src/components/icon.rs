@@ -1,9 +1,5 @@
-mod decorated_icon;
-mod icon_decoration;
-
 use std::time::Duration;
 
-pub use decorated_icon::DecoratedIcon;
 use gpui::App;
 use gpui::FluentBuilder as _;
 use gpui::InteractiveElement as _;
@@ -16,14 +12,19 @@ use gpui::Svg;
 use gpui::Transformation;
 use gpui::Window;
 use gpui::svg;
-pub use icon_decoration::IconDecoration;
-pub use icon_decoration::IconDecorationKind;
 use icons::SvgIcon;
 
 use crate::Color;
 use crate::DynamicSpacing;
 use crate::styles::rems_from_px;
 use crate::traits::transformable::Transformable;
+
+mod decorated_icon;
+mod icon_decoration;
+
+pub use decorated_icon::DecoratedIcon;
+pub use icon_decoration::IconDecoration;
+pub use icon_decoration::IconDecorationKind;
 
 #[derive(Default, PartialEq, Copy, Clone)]
 pub enum IconSize {

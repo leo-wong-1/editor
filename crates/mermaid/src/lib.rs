@@ -3,9 +3,15 @@
 #![expect(dead_code, reason = "Shared helpers are ported ahead of the diagram types that use them.")]
 
 mod detect;
+mod diagrams;
 mod error;
 mod preprocess;
 mod yaml;
+
+pub(crate) use error::Code;
+pub use error::Error;
+pub use svg::theme::Color;
+pub use svg::theme::Theme;
 
 mod layout {
     pub(crate) mod compound;
@@ -34,13 +40,6 @@ mod util {
     pub(crate) mod float;
     pub(crate) mod unicode;
 }
-
-mod diagrams;
-
-pub(crate) use error::Code;
-pub use error::Error;
-pub use svg::theme::Color;
-pub use svg::theme::Theme;
 
 /// What the host sets for a render. There are no font options, since the font comes from the
 /// [`Theme`] and every width is monospace.

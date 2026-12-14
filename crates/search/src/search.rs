@@ -1,7 +1,6 @@
 use actions::search::ToggleCaseSensitive;
 use actions::search::ToggleIncludeIgnored;
 use bitflags::bitflags;
-pub use buffer_search::BufferSearchBar;
 use exception::Exception;
 use gpui::Action;
 use gpui::App;
@@ -15,7 +14,6 @@ use gpui::actions;
 use icons::SvgIcon;
 use path::PathMatcher;
 use project::search::SearchQuery;
-pub use project_search::ProjectSearchView;
 use ui::ButtonCommon as _;
 use ui::Clickable as _;
 use ui::IconButton;
@@ -30,6 +28,9 @@ pub mod buffer_search;
 pub mod project_search;
 pub(crate) mod search_bar;
 pub mod search_status_button;
+
+pub use buffer_search::BufferSearchBar;
+pub use project_search::ProjectSearchView;
 
 pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     buffer_search::init(workspace_actions);

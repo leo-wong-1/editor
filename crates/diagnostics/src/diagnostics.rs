@@ -1,9 +1,3 @@
-use crate::diagnostic_renderer::DiagnosticRenderer;
-pub mod items;
-
-mod buffer_diagnostics;
-mod diagnostic_renderer;
-
 use std::any::Any;
 use std::any::TypeId;
 use std::cmp;
@@ -78,6 +72,12 @@ use workspace::item::ItemHandle as _;
 use workspace::item::SaveOptions;
 use workspace::item::TabContentParams;
 use workspace::searchable::SearchableItemHandle;
+
+use crate::diagnostic_renderer::DiagnosticRenderer;
+
+mod buffer_diagnostics;
+mod diagnostic_renderer;
+pub mod items;
 
 actions!(
     diagnostics,

@@ -1,6 +1,21 @@
 //! macOS platform for GPUI: screens have y going up with the origin at the main display's bottom
 //! left. Scenes render with Metal; text is shaped and rasterized with Core Text.
 
+use std::ffi::CStr;
+use std::ffi::c_char;
+use std::ffi::c_void;
+use std::ops::Range;
+
+use metal_renderer as renderer;
+use ns::NSNotFound;
+use ns::NSUInteger;
+use ns::id;
+use objc2::Encode;
+use objc2::Encoding;
+use objc2::RefEncode;
+use objc2::class;
+use objc2::msg_send;
+
 mod carbon;
 mod dispatcher;
 mod display;
@@ -17,22 +32,8 @@ mod text_system;
 mod window;
 mod window_appearance;
 
-use std::ffi::CStr;
-use std::ffi::c_char;
-use std::ffi::c_void;
-use std::ops::Range;
-
 pub(crate) use dispatcher::AppleDispatcher;
 pub(crate) use display::MacDisplay;
-use metal_renderer as renderer;
-use ns::NSNotFound;
-use ns::NSUInteger;
-use ns::id;
-use objc2::Encode;
-use objc2::Encoding;
-use objc2::RefEncode;
-use objc2::class;
-use objc2::msg_send;
 pub use platform::MacPlatform;
 pub use text_system::AppleTextSystem;
 pub(crate) use window::MacWindow;

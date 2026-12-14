@@ -1,19 +1,3 @@
-use std::hash::Hash;
-use std::hash::Hasher;
-
-use text::OffsetRangeExt as _;
-
-mod anchor;
-mod anchor_resolve;
-mod cursor;
-mod dimension;
-mod iterators;
-mod path_excerpts;
-mod path_key;
-mod sync;
-mod syntax;
-mod transaction;
-
 use std::any::type_name;
 use std::borrow::Cow;
 use std::cell::OnceCell;
@@ -24,6 +8,8 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::collections::Bound;
 use std::fmt;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::iter;
 use std::mem;
 use std::ops;
@@ -35,8 +21,6 @@ use std::rc::Rc;
 use std::str;
 use std::sync::Arc;
 
-pub use anchor::Anchor;
-pub use anchor::AnchorRangeExt;
 use anchor::AnchorSeekTarget;
 use anchor::ExcerptAnchor;
 use buffer_diff::BufferDiff;
@@ -80,6 +64,7 @@ use sum_tree::SumTree;
 use sum_tree::TreeMap;
 use text::BufferId;
 use text::Edit;
+use text::OffsetRangeExt as _;
 use text::ToOffset as _;
 use text::ToPoint as _;
 use text::TransactionId;
@@ -87,26 +72,41 @@ use text::subscription::Subscription;
 use text::subscription::Topic;
 
 use self::cursor::MultiBufferCursor;
-pub use self::dimension::BufferOffset;
 use self::dimension::ExcerptDimension;
 use self::dimension::ExcerptOffset;
+use self::dimension::OutputDimension;
+use self::iterators::ExcerptChunks;
+use self::transaction::History;
+
+mod anchor;
+mod anchor_resolve;
+mod cursor;
+mod dimension;
+mod iterators;
+mod path_excerpts;
+mod path_key;
+mod sync;
+mod syntax;
+mod transaction;
+
+pub use anchor::Anchor;
+pub use anchor::AnchorRangeExt;
+
+pub use self::dimension::BufferOffset;
 pub use self::dimension::MBTextSummary;
 pub use self::dimension::MultiBufferDimension;
 pub use self::dimension::MultiBufferOffset;
 pub use self::dimension::MultiBufferOffsetUtf16;
 pub use self::dimension::MultiBufferPoint;
 pub use self::dimension::MultiBufferRow;
-use self::dimension::OutputDimension;
 pub use self::dimension::ToOffset;
 pub use self::dimension::ToPoint;
-use self::iterators::ExcerptChunks;
 pub use self::iterators::MultiBufferBytes;
 pub use self::iterators::MultiBufferChunks;
 pub use self::iterators::MultiBufferRows;
 pub use self::iterators::ReversedMultiBufferBytes;
 pub(crate) use self::iterators::ReversedMultiBufferChunks;
 pub use self::path_key::PathKey;
-use self::transaction::History;
 
 /// Lines of context shown around each multibuffer excerpt.
 pub const EXCERPT_CONTEXT_LINES: u32 = 8;

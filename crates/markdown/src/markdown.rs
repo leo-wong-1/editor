@@ -1,18 +1,8 @@
-use std::hash::DefaultHasher;
-
-mod builder;
-mod element;
-pub mod parser;
-mod path_range;
-mod rendered_text;
-mod selection;
-mod style;
-mod text;
-
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::hash::DefaultHasher;
 use std::hash::Hash as _;
 use std::hash::Hasher as _;
 use std::mem;
@@ -22,13 +12,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
-pub(crate) use builder::AnyDiv;
 use builder::CheckboxToggleCallback;
 use builder::MarkdownElementBuilder;
 use builder::MarkdownHighlights;
 use builder::MetadataCellStyle;
-pub use element::MarkdownElement;
-pub use element::MarkdownListState;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
@@ -102,14 +89,8 @@ use rope::Rope;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
-pub use style::BlockQuoteKindColors;
-pub use style::HeadingLevelStyles;
-pub use style::MarkdownStyle;
 use sum_tree::Bias;
 use sum_tree::TreeMap;
-pub use text::MarkdownInlineCode;
-pub use text::source_position_from_fragment;
-pub use text::split_local_url_fragment;
 use theme::SyntaxTheme;
 use ui::Checkbox;
 use ui::CopyButton;
@@ -120,6 +101,25 @@ use ui::utils::merge_highlight_backgrounds;
 
 use crate::parser::CodeBlockKind;
 use crate::parser::CodeBlockMetadata;
+
+mod builder;
+mod element;
+pub mod parser;
+mod path_range;
+mod rendered_text;
+mod selection;
+mod style;
+mod text;
+
+pub(crate) use builder::AnyDiv;
+pub use element::MarkdownElement;
+pub use element::MarkdownListState;
+pub use style::BlockQuoteKindColors;
+pub use style::HeadingLevelStyles;
+pub use style::MarkdownStyle;
+pub use text::MarkdownInlineCode;
+pub use text::source_position_from_fragment;
+pub use text::split_local_url_fragment;
 
 pub struct Markdown {
     source: SharedString,

@@ -23,17 +23,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-pub use async_context::AsyncApp;
-pub use async_context::AsyncWindowContext;
-pub use context::Context;
-pub use entity_map::AnyEntity;
-pub use entity_map::AnyWeakEntity;
-pub use entity_map::Entity;
-pub use entity_map::EntityId;
-pub(crate) use entity_map::EntityMap;
-pub(crate) use entity_map::Lease;
-pub(crate) use entity_map::Slot;
-pub use entity_map::WeakEntity;
 use exception::Exception;
 use exception::exception;
 use futures::FutureExt as _;
@@ -105,6 +94,18 @@ use crate::init_app_menus;
 mod async_context;
 mod context;
 mod entity_map;
+
+pub use async_context::AsyncApp;
+pub use async_context::AsyncWindowContext;
+pub use context::Context;
+pub use entity_map::AnyEntity;
+pub use entity_map::AnyWeakEntity;
+pub use entity_map::Entity;
+pub use entity_map::EntityId;
+pub(crate) use entity_map::EntityMap;
+pub(crate) use entity_map::Lease;
+pub(crate) use entity_map::Slot;
+pub use entity_map::WeakEntity;
 
 /// The duration for which native applications wait for futures returned from
 /// [Context::on_app_quit] before fully quitting.

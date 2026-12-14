@@ -1,9 +1,3 @@
-mod chunk;
-mod offset_utf16;
-mod point;
-mod point_utf16;
-mod unclipped;
-
 use std::cmp;
 use std::fmt;
 use std::io;
@@ -13,19 +7,26 @@ use std::ops::AddAssign;
 use std::ops::Range;
 use std::str;
 
-pub use chunk::Chunk;
-pub use chunk::ChunkSlice;
 use heapless::Vec as ArrayVec;
-pub use offset_utf16::OffsetUtf16;
-pub use point::Point;
-pub use point_utf16::PointUtf16;
 use sum_tree::Bias;
 use sum_tree::Dimension;
 use sum_tree::Dimensions;
 use sum_tree::SumTree;
-pub use unclipped::Unclipped;
 
 use crate::chunk::Bitmap;
+
+mod chunk;
+mod offset_utf16;
+mod point;
+mod point_utf16;
+mod unclipped;
+
+pub use chunk::Chunk;
+pub use chunk::ChunkSlice;
+pub use offset_utf16::OffsetUtf16;
+pub use point::Point;
+pub use point_utf16::PointUtf16;
+pub use unclipped::Unclipped;
 
 #[derive(Clone, Default)]
 pub struct Rope {

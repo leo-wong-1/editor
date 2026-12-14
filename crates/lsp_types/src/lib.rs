@@ -12,8 +12,258 @@ use serde::de;
 use serde::de::Error as Error_;
 use serde_json::Value;
 
+macro_rules! lsp_enum {
+    (impl $typ: ident { $( $(#[$attr:meta])* $vis:vis const $name: ident : $enum_type: ty = $value: expr; )* }) => {
+        impl $typ {
+            $(
+            $(#[$attr])*
+            $vis const $name: $enum_type = $value;
+            )*
+        }
+
+        impl std::fmt::Debug for $typ {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                match *self {
+                    $(
+                    Self::$name => crate::fmt_pascal_case(f, stringify!($name)),
+                    )*
+                    _ => write!(f, "{}({})", stringify!($typ), self.0),
+                }
+            }
+        }
+
+        impl std::convert::TryFrom<&str> for $typ {
+            type Error = &'static str;
+            fn try_from(value: &str) -> Result<Self, Self::Error> {
+                match () {
+                    $(
+                        _ if {
+                            const X: (crate::PascalCaseBuf, usize) = crate::fmt_pascal_case_const(stringify!($name));
+                            let (buf, len) = X;
+                            &buf[..len] == value.as_bytes()
+                        } => Ok(Self::$name),
+                    )*
+                    _ => Err("unknown enum variant"),
+                }
+            }
+        }
+
+    }
+}
+
+mod code_action;
+mod code_lens;
+mod color;
+mod completion;
+mod document_diagnostic;
+mod document_highlight;
+mod document_link;
+mod document_symbols;
+pub mod error_codes;
+mod file_operations;
+mod folding_range;
+mod formatting;
+mod hover;
+mod inlay_hint;
+mod inline_value;
+mod linked_editing;
+mod moniker;
+pub mod notification;
+mod progress;
+mod references;
+mod rename;
+pub mod request;
+mod selection_range;
+mod semantic_tokens;
+mod signature_help;
+mod trace;
+mod type_hierarchy;
 mod uri;
+mod window;
+mod workspace_diagnostic;
+mod workspace_folders;
+mod workspace_symbols;
+
+pub use code_action::CodeAction;
+pub use code_action::CodeActionClientCapabilities;
+pub use code_action::CodeActionContext;
+pub use code_action::CodeActionKind;
+pub use code_action::CodeActionKindLiteralSupport;
+pub use code_action::CodeActionLiteralSupport;
+pub use code_action::CodeActionOptions;
+pub use code_action::CodeActionOrCommand;
+pub use code_action::CodeActionParams;
+pub use code_action::CodeActionProviderCapability;
+pub use code_action::CodeActionResponse;
+pub use code_lens::CodeLens;
+pub use code_lens::CodeLensClientCapabilities;
+pub use code_lens::CodeLensOptions;
+pub use code_lens::CodeLensParams;
+pub use code_lens::CodeLensWorkspaceClientCapabilities;
+pub use color::Color;
+pub use color::ColorInformation;
+pub use color::ColorProviderCapability;
+pub use color::ColorProviderOptions;
+pub use color::DocumentColorClientCapabilities;
+pub use color::DocumentColorParams;
+pub use color::StaticTextDocumentColorProviderOptions;
+pub use completion::CompletionClientCapabilities;
+pub use completion::CompletionContext;
+pub use completion::CompletionItem;
+pub use completion::CompletionItemCapability;
+pub use completion::CompletionItemKind;
+pub use completion::CompletionItemLabelDetails;
+pub use completion::CompletionItemTag;
+pub use completion::CompletionListCapability;
+pub use completion::CompletionListItemDefaults;
+pub use completion::CompletionListItemDefaultsEditRange;
+pub use completion::CompletionOptions;
+pub use completion::CompletionParams;
+pub use completion::CompletionRegistrationOptions;
+pub use completion::CompletionResponse;
+pub use completion::CompletionTextEdit;
+pub use completion::CompletionTriggerKind;
+pub use completion::InsertReplaceEdit;
+pub use completion::InsertTextFormat;
+pub use completion::InsertTextMode;
+pub use completion::InsertTextModeSupport;
+pub use document_diagnostic::DiagnosticClientCapabilities;
+pub use document_diagnostic::DiagnosticOptions;
+pub use document_diagnostic::DiagnosticServerCancellationData;
+pub use document_diagnostic::DiagnosticServerCapabilities;
+pub use document_diagnostic::DocumentDiagnosticParams;
+pub use document_diagnostic::DocumentDiagnosticReport;
+pub use document_diagnostic::DocumentDiagnosticReportKind;
+pub use document_diagnostic::DocumentDiagnosticReportResult;
+pub use document_diagnostic::FullDocumentDiagnosticReport;
+pub use document_diagnostic::UnchangedDocumentDiagnosticReport;
+pub use document_highlight::DocumentHighlight;
+pub use document_highlight::DocumentHighlightClientCapabilities;
+pub use document_highlight::DocumentHighlightKind;
+pub use document_highlight::DocumentHighlightParams;
+pub use document_link::DocumentLink;
+pub use document_link::DocumentLinkClientCapabilities;
+pub use document_link::DocumentLinkOptions;
+pub use document_link::DocumentLinkParams;
+pub use document_symbols::DocumentSymbol;
+pub use document_symbols::DocumentSymbolClientCapabilities;
+pub use document_symbols::DocumentSymbolParams;
+pub use document_symbols::DocumentSymbolResponse;
+pub use document_symbols::SymbolInformation;
+pub use file_operations::FileOperationFilter;
+pub use file_operations::FileOperationPatternKind;
+pub use file_operations::FileOperationRegistrationOptions;
+pub use file_operations::FileRename;
+pub use file_operations::RenameFilesParams;
+pub use file_operations::WorkspaceFileOperationsClientCapabilities;
+pub use file_operations::WorkspaceFileOperationsServerCapabilities;
+pub use folding_range::FoldingProviderOptions;
+pub use folding_range::FoldingRange;
+pub use folding_range::FoldingRangeCapability;
+pub use folding_range::FoldingRangeClientCapabilities;
+pub use folding_range::FoldingRangeKind;
+pub use folding_range::FoldingRangeKindCapability;
+pub use folding_range::FoldingRangeParams;
+pub use folding_range::FoldingRangeProviderCapability;
+pub use formatting::DocumentFormattingClientCapabilities;
+pub use formatting::DocumentFormattingParams;
+pub use formatting::DocumentOnTypeFormattingClientCapabilities;
+pub use formatting::DocumentOnTypeFormattingOptions;
+pub use formatting::DocumentOnTypeFormattingParams;
+pub use formatting::DocumentRangeFormattingClientCapabilities;
+pub use formatting::DocumentRangeFormattingParams;
+pub use formatting::FormattingOptions;
+pub use hover::Hover;
+pub use hover::HoverClientCapabilities;
+pub use hover::HoverContents;
+pub use hover::HoverParams;
+pub use hover::HoverProviderCapability;
+pub use inlay_hint::InlayHint;
+pub use inlay_hint::InlayHintClientCapabilities;
+pub use inlay_hint::InlayHintKind;
+pub use inlay_hint::InlayHintLabel;
+pub use inlay_hint::InlayHintLabelPart;
+pub use inlay_hint::InlayHintLabelPartTooltip;
+pub use inlay_hint::InlayHintParams;
+pub use inlay_hint::InlayHintServerCapabilities;
+pub use inlay_hint::InlayHintTooltip;
+pub use inlay_hint::InlayHintWorkspaceClientCapabilities;
+pub use inline_value::InlineValueClientCapabilities;
+pub use inline_value::InlineValueServerCapabilities;
+pub use inline_value::InlineValueWorkspaceClientCapabilities;
+pub use linked_editing::LinkedEditingRangeClientCapabilities;
+pub use linked_editing::LinkedEditingRangeParams;
+pub use linked_editing::LinkedEditingRangeServerCapabilities;
+pub use linked_editing::LinkedEditingRanges;
+pub use moniker::MonikerClientCapabilities;
+pub use moniker::MonikerServerCapabilities;
+pub use notification::ProgressParams;
+pub use notification::ProgressParamsValue;
+pub use progress::ProgressToken;
+pub use progress::WorkDoneProgress;
+pub use progress::WorkDoneProgressCancelParams;
+pub use progress::WorkDoneProgressCreateParams;
+pub use progress::WorkDoneProgressParams;
+pub use references::ReferenceClientCapabilities;
+pub use references::ReferenceContext;
+pub use references::ReferenceParams;
+pub use rename::PrepareRenameResponse;
+pub use rename::PrepareSupportDefaultBehavior;
+pub use rename::RenameClientCapabilities;
+pub use rename::RenameOptions;
+pub use rename::RenameParams;
+pub use selection_range::SelectionRangeClientCapabilities;
+pub use selection_range::SelectionRangeProviderCapability;
+pub use semantic_tokens::SemanticTokenModifier;
+pub use semantic_tokens::SemanticTokenType;
+pub use semantic_tokens::SemanticTokensClientCapabilities;
+pub use semantic_tokens::SemanticTokensClientCapabilitiesRequests;
+pub use semantic_tokens::SemanticTokensDelta;
+pub use semantic_tokens::SemanticTokensDeltaParams;
+pub use semantic_tokens::SemanticTokensEdit;
+pub use semantic_tokens::SemanticTokensFullDeltaResult;
+pub use semantic_tokens::SemanticTokensFullOptions;
+pub use semantic_tokens::SemanticTokensLegend;
+pub use semantic_tokens::SemanticTokensOptions;
+pub use semantic_tokens::SemanticTokensParams;
+pub use semantic_tokens::SemanticTokensRegistrationOptions;
+pub use semantic_tokens::SemanticTokensResult;
+pub use semantic_tokens::SemanticTokensServerCapabilities;
+pub use semantic_tokens::SemanticTokensWorkspaceClientCapabilities;
+pub use semantic_tokens::TokenFormat;
+pub use signature_help::SignatureHelpClientCapabilities;
+pub use signature_help::SignatureHelpOptions;
+pub use trace::LogTraceParams;
+pub use trace::SetTraceParams;
+pub use trace::TraceValue;
+pub use type_hierarchy::TypeHierarchyClientCapabilities;
 pub use uri::Uri;
+pub use window::LogMessageParams;
+pub use window::MessageActionItem;
+pub use window::MessageActionItemCapabilities;
+pub use window::MessageType;
+pub use window::ShowDocumentClientCapabilities;
+pub use window::ShowDocumentParams;
+pub use window::ShowDocumentResult;
+pub use window::ShowMessageParams;
+pub use window::ShowMessageRequestClientCapabilities;
+pub use window::ShowMessageRequestParams;
+pub use window::WindowClientCapabilities;
+pub use workspace_diagnostic::DiagnosticWorkspaceClientCapabilities;
+pub use workspace_diagnostic::PreviousResultId;
+pub use workspace_diagnostic::WorkspaceDiagnosticParams;
+pub use workspace_diagnostic::WorkspaceDiagnosticReportResult;
+pub use workspace_diagnostic::WorkspaceDocumentDiagnosticReport;
+pub use workspace_diagnostic::WorkspaceFullDocumentDiagnosticReport;
+pub use workspace_diagnostic::WorkspaceUnchangedDocumentDiagnosticReport;
+pub use workspace_folders::DidChangeWorkspaceFoldersParams;
+pub use workspace_folders::WorkspaceFolder;
+pub use workspace_folders::WorkspaceFoldersChangeEvent;
+pub use workspace_folders::WorkspaceFoldersServerCapabilities;
+pub use workspace_symbols::WorkspaceSymbol;
+pub use workspace_symbols::WorkspaceSymbolClientCapabilities;
+pub use workspace_symbols::WorkspaceSymbolParams;
+pub use workspace_symbols::WorkspaceSymbolResponse;
 
 // Large enough to contain any enumeration name defined in this crate
 type PascalCaseBuf = [u8; 32];
@@ -54,284 +304,6 @@ fn fmt_pascal_case(f: &mut Formatter<'_>, name: &str) -> fmt::Result {
     }
     Ok(())
 }
-
-macro_rules! lsp_enum {
-    (impl $typ: ident { $( $(#[$attr:meta])* $vis:vis const $name: ident : $enum_type: ty = $value: expr; )* }) => {
-        impl $typ {
-            $(
-            $(#[$attr])*
-            $vis const $name: $enum_type = $value;
-            )*
-        }
-
-        impl std::fmt::Debug for $typ {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                match *self {
-                    $(
-                    Self::$name => crate::fmt_pascal_case(f, stringify!($name)),
-                    )*
-                    _ => write!(f, "{}({})", stringify!($typ), self.0),
-                }
-            }
-        }
-
-        impl std::convert::TryFrom<&str> for $typ {
-            type Error = &'static str;
-            fn try_from(value: &str) -> Result<Self, Self::Error> {
-                match () {
-                    $(
-                        _ if {
-                            const X: (crate::PascalCaseBuf, usize) = crate::fmt_pascal_case_const(stringify!($name));
-                            let (buf, len) = X;
-                            &buf[..len] == value.as_bytes()
-                        } => Ok(Self::$name),
-                    )*
-                    _ => Err("unknown enum variant"),
-                }
-            }
-        }
-
-    }
-}
-
-pub mod error_codes;
-pub mod notification;
-pub mod request;
-
-mod code_action;
-pub use code_action::CodeAction;
-pub use code_action::CodeActionClientCapabilities;
-pub use code_action::CodeActionContext;
-pub use code_action::CodeActionKind;
-pub use code_action::CodeActionKindLiteralSupport;
-pub use code_action::CodeActionLiteralSupport;
-pub use code_action::CodeActionOptions;
-pub use code_action::CodeActionOrCommand;
-pub use code_action::CodeActionParams;
-pub use code_action::CodeActionProviderCapability;
-pub use code_action::CodeActionResponse;
-
-mod code_lens;
-pub use code_lens::CodeLens;
-pub use code_lens::CodeLensClientCapabilities;
-pub use code_lens::CodeLensOptions;
-pub use code_lens::CodeLensParams;
-pub use code_lens::CodeLensWorkspaceClientCapabilities;
-
-mod color;
-pub use color::Color;
-pub use color::ColorInformation;
-pub use color::ColorProviderCapability;
-pub use color::ColorProviderOptions;
-pub use color::DocumentColorClientCapabilities;
-pub use color::DocumentColorParams;
-pub use color::StaticTextDocumentColorProviderOptions;
-
-mod completion;
-pub use completion::CompletionClientCapabilities;
-pub use completion::CompletionContext;
-pub use completion::CompletionItem;
-pub use completion::CompletionItemCapability;
-pub use completion::CompletionItemKind;
-pub use completion::CompletionItemLabelDetails;
-pub use completion::CompletionItemTag;
-pub use completion::CompletionListCapability;
-pub use completion::CompletionListItemDefaults;
-pub use completion::CompletionListItemDefaultsEditRange;
-pub use completion::CompletionOptions;
-pub use completion::CompletionParams;
-pub use completion::CompletionRegistrationOptions;
-pub use completion::CompletionResponse;
-pub use completion::CompletionTextEdit;
-pub use completion::CompletionTriggerKind;
-pub use completion::InsertReplaceEdit;
-pub use completion::InsertTextFormat;
-pub use completion::InsertTextMode;
-pub use completion::InsertTextModeSupport;
-
-mod document_diagnostic;
-pub use document_diagnostic::DiagnosticClientCapabilities;
-pub use document_diagnostic::DiagnosticOptions;
-pub use document_diagnostic::DiagnosticServerCancellationData;
-pub use document_diagnostic::DiagnosticServerCapabilities;
-pub use document_diagnostic::DocumentDiagnosticParams;
-pub use document_diagnostic::DocumentDiagnosticReport;
-pub use document_diagnostic::DocumentDiagnosticReportKind;
-pub use document_diagnostic::DocumentDiagnosticReportResult;
-pub use document_diagnostic::FullDocumentDiagnosticReport;
-pub use document_diagnostic::UnchangedDocumentDiagnosticReport;
-
-mod document_highlight;
-pub use document_highlight::DocumentHighlight;
-pub use document_highlight::DocumentHighlightClientCapabilities;
-pub use document_highlight::DocumentHighlightKind;
-pub use document_highlight::DocumentHighlightParams;
-
-mod document_link;
-pub use document_link::DocumentLink;
-pub use document_link::DocumentLinkClientCapabilities;
-pub use document_link::DocumentLinkOptions;
-pub use document_link::DocumentLinkParams;
-
-mod document_symbols;
-pub use document_symbols::DocumentSymbol;
-pub use document_symbols::DocumentSymbolClientCapabilities;
-pub use document_symbols::DocumentSymbolParams;
-pub use document_symbols::DocumentSymbolResponse;
-pub use document_symbols::SymbolInformation;
-
-mod file_operations;
-pub use file_operations::FileOperationFilter;
-pub use file_operations::FileOperationPatternKind;
-pub use file_operations::FileOperationRegistrationOptions;
-pub use file_operations::FileRename;
-pub use file_operations::RenameFilesParams;
-pub use file_operations::WorkspaceFileOperationsClientCapabilities;
-pub use file_operations::WorkspaceFileOperationsServerCapabilities;
-
-mod folding_range;
-pub use folding_range::FoldingProviderOptions;
-pub use folding_range::FoldingRange;
-pub use folding_range::FoldingRangeCapability;
-pub use folding_range::FoldingRangeClientCapabilities;
-pub use folding_range::FoldingRangeKind;
-pub use folding_range::FoldingRangeKindCapability;
-pub use folding_range::FoldingRangeParams;
-pub use folding_range::FoldingRangeProviderCapability;
-
-mod formatting;
-pub use formatting::DocumentFormattingClientCapabilities;
-pub use formatting::DocumentFormattingParams;
-pub use formatting::DocumentOnTypeFormattingClientCapabilities;
-pub use formatting::DocumentOnTypeFormattingOptions;
-pub use formatting::DocumentOnTypeFormattingParams;
-pub use formatting::DocumentRangeFormattingClientCapabilities;
-pub use formatting::DocumentRangeFormattingParams;
-pub use formatting::FormattingOptions;
-
-mod hover;
-pub use hover::Hover;
-pub use hover::HoverClientCapabilities;
-pub use hover::HoverContents;
-pub use hover::HoverParams;
-pub use hover::HoverProviderCapability;
-
-mod inlay_hint;
-pub use inlay_hint::InlayHint;
-pub use inlay_hint::InlayHintClientCapabilities;
-pub use inlay_hint::InlayHintKind;
-pub use inlay_hint::InlayHintLabel;
-pub use inlay_hint::InlayHintLabelPart;
-pub use inlay_hint::InlayHintLabelPartTooltip;
-pub use inlay_hint::InlayHintParams;
-pub use inlay_hint::InlayHintServerCapabilities;
-pub use inlay_hint::InlayHintTooltip;
-pub use inlay_hint::InlayHintWorkspaceClientCapabilities;
-
-mod inline_value;
-pub use inline_value::InlineValueClientCapabilities;
-pub use inline_value::InlineValueServerCapabilities;
-pub use inline_value::InlineValueWorkspaceClientCapabilities;
-
-mod moniker;
-pub use moniker::MonikerClientCapabilities;
-pub use moniker::MonikerServerCapabilities;
-
-mod progress;
-pub use notification::ProgressParams;
-pub use notification::ProgressParamsValue;
-pub use progress::ProgressToken;
-pub use progress::WorkDoneProgress;
-pub use progress::WorkDoneProgressCancelParams;
-pub use progress::WorkDoneProgressCreateParams;
-pub use progress::WorkDoneProgressParams;
-
-mod references;
-pub use references::ReferenceClientCapabilities;
-pub use references::ReferenceContext;
-pub use references::ReferenceParams;
-
-mod rename;
-pub use rename::PrepareRenameResponse;
-pub use rename::PrepareSupportDefaultBehavior;
-pub use rename::RenameClientCapabilities;
-pub use rename::RenameOptions;
-pub use rename::RenameParams;
-
-mod selection_range;
-pub use selection_range::SelectionRangeClientCapabilities;
-pub use selection_range::SelectionRangeProviderCapability;
-
-mod semantic_tokens;
-pub use semantic_tokens::SemanticTokenModifier;
-pub use semantic_tokens::SemanticTokenType;
-pub use semantic_tokens::SemanticTokensClientCapabilities;
-pub use semantic_tokens::SemanticTokensClientCapabilitiesRequests;
-pub use semantic_tokens::SemanticTokensDelta;
-pub use semantic_tokens::SemanticTokensDeltaParams;
-pub use semantic_tokens::SemanticTokensEdit;
-pub use semantic_tokens::SemanticTokensFullDeltaResult;
-pub use semantic_tokens::SemanticTokensFullOptions;
-pub use semantic_tokens::SemanticTokensLegend;
-pub use semantic_tokens::SemanticTokensOptions;
-pub use semantic_tokens::SemanticTokensParams;
-pub use semantic_tokens::SemanticTokensRegistrationOptions;
-pub use semantic_tokens::SemanticTokensResult;
-pub use semantic_tokens::SemanticTokensServerCapabilities;
-pub use semantic_tokens::SemanticTokensWorkspaceClientCapabilities;
-pub use semantic_tokens::TokenFormat;
-
-mod signature_help;
-pub use signature_help::SignatureHelpClientCapabilities;
-pub use signature_help::SignatureHelpOptions;
-
-mod type_hierarchy;
-pub use type_hierarchy::TypeHierarchyClientCapabilities;
-
-mod linked_editing;
-pub use linked_editing::LinkedEditingRangeClientCapabilities;
-pub use linked_editing::LinkedEditingRangeParams;
-pub use linked_editing::LinkedEditingRangeServerCapabilities;
-pub use linked_editing::LinkedEditingRanges;
-
-mod window;
-pub use window::LogMessageParams;
-pub use window::MessageActionItem;
-pub use window::MessageActionItemCapabilities;
-pub use window::MessageType;
-pub use window::ShowDocumentClientCapabilities;
-pub use window::ShowDocumentParams;
-pub use window::ShowDocumentResult;
-pub use window::ShowMessageParams;
-pub use window::ShowMessageRequestClientCapabilities;
-pub use window::ShowMessageRequestParams;
-pub use window::WindowClientCapabilities;
-
-mod workspace_diagnostic;
-pub use workspace_diagnostic::DiagnosticWorkspaceClientCapabilities;
-pub use workspace_diagnostic::PreviousResultId;
-pub use workspace_diagnostic::WorkspaceDiagnosticParams;
-pub use workspace_diagnostic::WorkspaceDiagnosticReportResult;
-pub use workspace_diagnostic::WorkspaceDocumentDiagnosticReport;
-pub use workspace_diagnostic::WorkspaceFullDocumentDiagnosticReport;
-pub use workspace_diagnostic::WorkspaceUnchangedDocumentDiagnosticReport;
-
-mod workspace_folders;
-pub use workspace_folders::DidChangeWorkspaceFoldersParams;
-pub use workspace_folders::WorkspaceFolder;
-pub use workspace_folders::WorkspaceFoldersChangeEvent;
-pub use workspace_folders::WorkspaceFoldersServerCapabilities;
-
-mod workspace_symbols;
-pub use workspace_symbols::WorkspaceSymbol;
-pub use workspace_symbols::WorkspaceSymbolClientCapabilities;
-pub use workspace_symbols::WorkspaceSymbolParams;
-pub use workspace_symbols::WorkspaceSymbolResponse;
-
-mod trace;
-pub use trace::LogTraceParams;
-pub use trace::SetTraceParams;
-pub use trace::TraceValue;
 
 /* ----------------- Auxiliary types ----------------- */
 

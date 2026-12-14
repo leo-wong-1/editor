@@ -1,22 +1,10 @@
-use std::ffi::OsStr;
-use std::ops::Deref;
-
-use exception::Exception;
-use exception::exception;
-use git::repository;
-mod buffer_git_state;
-mod commit_graph;
-mod conflict_set;
-mod diff_base_load;
-pub mod diff_buffer_list;
-mod diffs;
-pub mod git_traversal;
-pub mod pending_op;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::mem;
+use std::ops::Deref;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
@@ -33,17 +21,11 @@ use buffer_diff::BufferDiff;
 use buffer_git_state::BufferGitState;
 use buffer_git_state::DiffBasesChange;
 use commit_graph::CommitDataHandlerState;
-pub use commit_graph::CommitDataState;
-pub use commit_graph::GitGraphEvent;
-pub use commit_graph::GraphDataResponse;
-pub use commit_graph::InitialGitGraphData;
-pub use conflict_set::ConflictRegion;
-pub use conflict_set::ConflictSet;
-pub use conflict_set::ConflictSetSnapshot;
-pub use conflict_set::ConflictSetUpdate;
 use diff_base_load::DiffBaseLoad;
 use diff_base_load::DiffBaseLoadKind;
 use diff_base_load::load_revision_groups;
+use exception::Exception;
+use exception::exception;
 use file_content::decode_text;
 use fs::Fs;
 use fs::RemoveOptions;
@@ -58,6 +40,7 @@ use futures::stream::FuturesOrdered;
 use git::Oid;
 use git::RepoPath;
 use git::blame::Blame;
+use git::repository;
 use git::repository::Branch;
 use git::repository::BranchesScanResult;
 use git::repository::CommitDetails;
@@ -133,6 +116,24 @@ use crate::buffer_store::BufferStoreEvent;
 use crate::worktree_store::WorktreeStore;
 use crate::worktree_store::WorktreeStoreEvent;
 use crate::worktree_store::repo_identity_path;
+
+mod buffer_git_state;
+mod commit_graph;
+mod conflict_set;
+mod diff_base_load;
+pub mod diff_buffer_list;
+mod diffs;
+pub mod git_traversal;
+pub mod pending_op;
+
+pub use commit_graph::CommitDataState;
+pub use commit_graph::GitGraphEvent;
+pub use commit_graph::GraphDataResponse;
+pub use commit_graph::InitialGitGraphData;
+pub use conflict_set::ConflictRegion;
+pub use conflict_set::ConflictSet;
+pub use conflict_set::ConflictSetSnapshot;
+pub use conflict_set::ConflictSetUpdate;
 
 pub struct GitStore {
     state: GitStoreState,

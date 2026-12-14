@@ -1,13 +1,14 @@
-mod built_in;
-
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-pub use built_in::SnippetDefinition;
-pub use built_in::snippets_for;
 use exception::Exception;
 use exception::exception;
 use smallvec::SmallVec;
+
+mod built_in;
+
+pub use built_in::SnippetDefinition;
+pub use built_in::snippets_for;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snippet {

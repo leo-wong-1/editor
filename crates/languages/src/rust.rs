@@ -615,7 +615,23 @@ fn merge_json_value_into(source: serde_json::Value, target: &mut serde_json::Val
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use serde_json::json;
+
+    use super::CargoLibraryProvider;
+    use super::LanguageServerId;
+    use super::LibraryProvider as _;
+    use super::LibraryRoot;
+    use super::LspAdapter as _;
+    use super::Path;
+    use super::PathBuf;
+    use super::RustLspAdapter;
+    use super::dedup_diagnostics;
+    use super::existing_clippy_configs;
+    use super::initialization_options;
     use super::merge_json_value_into;
+    use super::str;
 
     #[test]
     fn semantic_token_rules_map_to_theme_styles() {
@@ -666,23 +682,6 @@ mod tests {
         assert_eq!(rules[control_flow].style, ["keyword"]);
         assert!(rules[control_flow + 1..].iter().any(|rule| rule.token_type.as_deref() == Some("operator")));
     }
-
-    use std::fs;
-
-    use serde_json::json;
-
-    use super::CargoLibraryProvider;
-    use super::LanguageServerId;
-    use super::LibraryProvider as _;
-    use super::LibraryRoot;
-    use super::LspAdapter as _;
-    use super::Path;
-    use super::PathBuf;
-    use super::RustLspAdapter;
-    use super::dedup_diagnostics;
-    use super::existing_clippy_configs;
-    use super::initialization_options;
-    use super::str;
 
     fn diagnostic(line: u32, message: &str) -> lsp_types::Diagnostic {
         lsp_types::Diagnostic {

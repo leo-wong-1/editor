@@ -6,6 +6,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::process::ExitStatus;
 use std::process::Output;
+pub use std::process::Stdio;
 use std::sync::Arc;
 use std::task::Context;
 use std::task::Poll;
@@ -20,8 +21,6 @@ use crate::gcd::ProcessExit;
 pub fn new_command(program: impl AsRef<OsStr>) -> Command {
     Command::new(program)
 }
-
-pub use std::process::Stdio;
 
 #[derive(Debug)]
 pub struct Command {

@@ -1,16 +1,17 @@
-use editor::actions::Cancel;
-use editor::actions::SelectAll;
-use project::search_history::QueryInsertionBehavior;
-use workspace::searchable;
-mod registrar;
-
 use std::sync::Arc;
 
+use actions::buffer_search::Deploy;
+use actions::buffer_search::DeployReplace;
+use actions::buffer_search::Dismiss;
+use actions::buffer_search::FocusEditor;
+use actions::buffer_search::UseSelectionForFind;
 use actions::search::FocusSearch;
 use actions::search::SelectNextMatch;
 use actions::search::SelectPreviousMatch;
 use actions::search::ToggleCaseSensitive;
 use editor::Editor;
+use editor::actions::Cancel;
+use editor::actions::SelectAll;
 use editor::scroll::Autoscroll;
 use futures::channel::oneshot;
 use gpui::App;
@@ -33,12 +34,12 @@ use gpui::div;
 use multi_buffer::MultiBufferOffset;
 use path::PathMatcher;
 use project::search::SearchQuery;
+use project::search_history::QueryInsertionBehavior;
 use project::search_history::SearchHistory;
 use project::search_history::SearchHistoryCursor;
 use registrar::ForDeployed;
 use registrar::ForDismissed;
 use registrar::SearchActionsRegistrar;
-pub use registrar::register_pane_search_actions;
 use rustc_hash::FxHashMap;
 use ui::Color;
 use ui::Icon;
@@ -56,6 +57,7 @@ use workspace::ToolbarItemLocation;
 use workspace::ToolbarItemView;
 use workspace::WorkspaceActions;
 use workspace::item::ItemHandle;
+use workspace::searchable;
 use workspace::searchable::AnyMatches;
 use workspace::searchable::Direction;
 use workspace::searchable::SearchEvent;
@@ -85,13 +87,11 @@ use crate::search_bar::render_local_action_button;
 use crate::search_bar::render_text_input;
 use crate::search_bar::should_navigate_history;
 
-const MAX_BUFFER_SEARCH_HISTORY_SIZE: usize = 50;
+mod registrar;
 
-use actions::buffer_search::Deploy;
-use actions::buffer_search::DeployReplace;
-use actions::buffer_search::Dismiss;
-use actions::buffer_search::FocusEditor;
-use actions::buffer_search::UseSelectionForFind;
+pub use registrar::register_pane_search_actions;
+
+const MAX_BUFFER_SEARCH_HISTORY_SIZE: usize = 50;
 
 enum Event {
     UpdateLocation,

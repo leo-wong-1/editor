@@ -1,9 +1,5 @@
 //! Locates subproject manifests in a project, to give language servers their roots.
 
-mod manifest_store;
-mod path_trie;
-mod server_tree;
-
 use std::borrow::Borrow as _;
 use std::collections::hash_map::Entry;
 use std::ops::ControlFlow;
@@ -17,15 +13,11 @@ use language::ManifestDelegate;
 use language::ManifestName;
 use language::ManifestQuery;
 use language::WorktreeId;
-pub use manifest_store::ManifestProvidersStore;
 use path::rel_path::RelPath;
 use path_trie::LabelPresence;
 use path_trie::RootPathTrie;
 use path_trie::TriePath;
 use rustc_hash::FxHashMap;
-pub(crate) use server_tree::LanguageServerTree;
-pub(crate) use server_tree::LanguageServerTreeNode;
-pub(crate) use server_tree::LaunchDisposition;
 use worktree::Event as WorktreeEvent;
 use worktree::Snapshot;
 use worktree::Worktree;
@@ -33,6 +25,15 @@ use worktree::Worktree;
 use crate::ProjectPath;
 use crate::worktree_store::WorktreeStore;
 use crate::worktree_store::WorktreeStoreEvent;
+
+mod manifest_store;
+mod path_trie;
+mod server_tree;
+
+pub use manifest_store::ManifestProvidersStore;
+pub(crate) use server_tree::LanguageServerTree;
+pub(crate) use server_tree::LanguageServerTreeNode;
+pub(crate) use server_tree::LaunchDisposition;
 
 struct WorktreeRoots {
     roots: RootPathTrie<ManifestName>,

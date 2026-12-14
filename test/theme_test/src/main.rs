@@ -1,9 +1,6 @@
 //! Shows dark and light themes side by side to tune the palette by eye; with `-- <file.png>` it
 //! saves a screenshot and exits.
 
-mod preview;
-mod sample;
-
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -24,6 +21,9 @@ use gpui::div;
 use gpui::px;
 use gpui::size;
 use theme::Appearance;
+
+mod preview;
+mod sample;
 
 struct Preview;
 

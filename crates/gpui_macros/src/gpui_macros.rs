@@ -1,7 +1,7 @@
+use proc_macro::TokenStream;
+
 mod derive_into_element;
 mod styles;
-
-use proc_macro::TokenStream;
 
 /// #[derive(IntoElement)] generates an `IntoElement` impl for any `RenderOnce`
 /// type, wrapping it in a `ViewElement` so it can be used as a child.

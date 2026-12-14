@@ -1,37 +1,31 @@
-use std::error;
-use std::fmt::Display;
-use std::mem;
-use std::process;
-use std::task::Context;
-
-use async_macos::command;
-use exception::Exception;
-use exception::exception;
-use lsp_types::error_codes::CONTENT_MODIFIED;
-use lsp_types::error_codes::REQUEST_FAILED;
-use lsp_types::error_codes::SERVER_CANCELLED;
-mod input_handler;
-
 use std::any::TypeId;
 use std::collections::BTreeSet;
+use std::error;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fmt;
+use std::fmt::Display;
 use std::io::Write as _;
+use std::mem;
 use std::ops::DerefMut as _;
 use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::process;
 use std::sync::Arc;
 use std::sync::Weak;
 use std::sync::atomic::AtomicI32;
 use std::sync::atomic::Ordering::SeqCst;
+use std::task::Context;
 use std::task::Poll;
 use std::time::Duration;
 use std::time::Instant;
 
+use async_macos::command;
 use async_macos::command::Child;
 use async_macos::command::Stdio;
+use exception::Exception;
+use exception::exception;
 use futures::AsyncBufReadExt as _;
 use futures::AsyncRead;
 use futures::AsyncWrite;
@@ -124,6 +118,9 @@ use lsp_types::WorkspaceFileOperationsClientCapabilities;
 use lsp_types::WorkspaceFolder;
 use lsp_types::WorkspaceFoldersChangeEvent;
 use lsp_types::WorkspaceSymbolClientCapabilities;
+use lsp_types::error_codes::CONTENT_MODIFIED;
+use lsp_types::error_codes::REQUEST_FAILED;
+use lsp_types::error_codes::SERVER_CANCELLED;
 use lsp_types::notification;
 use lsp_types::request;
 use notification::DidChangeWorkspaceFolders;
@@ -136,6 +133,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 use serde_json::value::RawValue;
+
+mod input_handler;
 
 const JSON_RPC_VERSION: &str = "2.0";
 const CONTENT_LEN_HEADER: &str = "Content-Length: ";

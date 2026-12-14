@@ -1,6 +1,3 @@
-mod cursor;
-mod tree_map;
-
 use std::cmp::Ordering;
 use std::fmt;
 use std::iter::FromIterator as _;
@@ -8,10 +5,14 @@ use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
 
+use heapless::Vec as ArrayVec;
+
+mod cursor;
+mod tree_map;
+
 pub use cursor::Cursor;
 pub use cursor::FilterCursor;
 pub use cursor::Iter;
-use heapless::Vec as ArrayVec;
 pub use tree_map::TreeMap;
 pub use tree_map::TreeSet;
 

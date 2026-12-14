@@ -1,10 +1,7 @@
-use std::sync::atomic::AtomicBool;
-mod active_buffer_language;
-
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
-pub use active_buffer_language::ActiveBufferLanguage;
 use editor::Editor;
 use fuzzy::StringMatch;
 use fuzzy::StringMatchCandidate;
@@ -40,6 +37,10 @@ use ui::v_flex;
 use workspace::ModalView;
 use workspace::Workspace;
 use workspace::WorkspaceActions;
+
+mod active_buffer_language;
+
+pub use active_buffer_language::ActiveBufferLanguage;
 
 actions!(
     language_selector,

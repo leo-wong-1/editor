@@ -8,8 +8,6 @@ use std::path::PathBuf;
 use std::ptr;
 use std::sync::Arc;
 
-mod hyperlinks;
-
 use alacritty_terminal::event::Event as AlacTermEvent;
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::event::Notify as _;
@@ -49,8 +47,6 @@ use alacritty_terminal::vte::ansi::CursorStyle as AlacCursorStyle;
 use exception::Exception;
 use exception::exception;
 use futures::channel::mpsc::UnboundedSender;
-pub(super) use hyperlinks::HyperlinkMatch;
-pub(super) use hyperlinks::RegexSearches;
 use vte::ansi::Handler as _;
 
 use crate::Cell;
@@ -77,6 +73,11 @@ use crate::TerminalBounds;
 use crate::ViMotion;
 use crate::pty_info::ProcessIdGetter;
 use crate::terminal_settings::CursorShape as SettingsCursorShape;
+
+mod hyperlinks;
+
+pub(super) use hyperlinks::HyperlinkMatch;
+pub(super) use hyperlinks::RegexSearches;
 
 pub(super) type AlacrittyPty = tty::Pty;
 pub(super) type AlacrittyTerm = Term<ZedListener>;

@@ -1,27 +1,13 @@
 //! Layers, bottom up: inlay -> fold -> tab -> wrap -> block; each maps edits from the layer below into its
 //! own coordinate space (see `inlay_map` for a single layer in depth).
 
-use std::fmt;
-use std::fmt::Formatter;
-
-#[macro_use]
-mod dimensions;
-
-mod block_map;
-mod companion;
-mod crease_map;
-mod custom_highlights;
-mod fold_map;
-mod inlay_map;
-mod invisibles;
-mod tab_map;
-mod wrap_map;
-
 use std::any::TypeId;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
+use std::fmt;
 use std::fmt::Debug;
+use std::fmt::Formatter;
 use std::iter;
 use std::num::NonZeroU32;
 use std::ops;
@@ -34,33 +20,10 @@ use std::ops::Sub;
 use std::slice;
 use std::sync::Arc;
 
-pub(crate) use block_map::Block;
-pub(crate) use block_map::BlockChunks as DisplayChunks;
-pub use block_map::BlockContext;
-pub use block_map::BlockId;
-pub(crate) use block_map::BlockMap;
-pub use block_map::BlockPlacement;
-pub(crate) use block_map::BlockPoint;
 use block_map::BlockPointCursor;
-pub use block_map::BlockProperties;
 use block_map::BlockRow;
 use block_map::BlockSnapshot;
-pub use block_map::BlockStyle;
-pub(crate) use block_map::CompanionView;
-pub(crate) use block_map::CompanionViewMut;
-pub use block_map::CustomBlockId;
-pub use block_map::EditorMargins;
-pub use block_map::RenderBlock;
-pub(crate) use block_map::StickyHeaderExcerpt;
-pub(crate) use block_map::render_spacer_block;
-pub(crate) use crease_map::Crease;
-pub(crate) use crease_map::CreaseId;
-pub(crate) use crease_map::CreaseMap;
-pub(crate) use crease_map::CreaseSnapshot;
-pub(crate) use fold_map::Fold;
 use fold_map::FoldId;
-pub(crate) use fold_map::FoldPlaceholder;
-pub(crate) use fold_map::FoldPoint;
 use fold_map::FoldPointCursor;
 use fold_map::FoldSnapshot;
 use gpui::AnyElement;
@@ -79,13 +42,8 @@ use gpui::WeakEntity;
 use gpui::px;
 use indexmap::IndexSet;
 use inlay_map::BufferOffsetToInlayPointCursor;
-pub(crate) use inlay_map::Inlay;
-pub(crate) use inlay_map::InlayOffset;
-pub(crate) use inlay_map::InlayPoint;
 use inlay_map::InlaySnapshot;
-pub(crate) use invisibles::is_invisible;
 use invisibles::is_standalone_grapheme;
-pub(crate) use invisibles::replacement;
 use language::LanguageAwareStyling;
 use language::language_settings::AllLanguageSettings;
 use multi_buffer::Anchor;
@@ -109,7 +67,6 @@ use serde::Deserialize;
 use smallvec::SmallVec;
 use sum_tree::Bias;
 use sum_tree::TreeMap;
-pub(crate) use tab_map::TabPoint;
 use tab_map::TabPointCursor;
 use tab_map::TabSnapshot;
 use text::BufferId;
@@ -120,14 +77,57 @@ use theme::StatusColors;
 use unicode_segmentation::UnicodeSegmentation as _;
 use wrap_map::WrapMap;
 use wrap_map::WrapPatch;
-pub(crate) use wrap_map::WrapPoint;
 use wrap_map::WrapPointCursor;
-pub(crate) use wrap_map::WrapRow;
-pub use wrap_map::WrapSnapshot;
 
 use crate::EditorStyle;
 use crate::RowExt as _;
 use crate::TextLayoutDetails;
+
+#[macro_use]
+mod dimensions;
+mod block_map;
+mod companion;
+mod crease_map;
+mod custom_highlights;
+mod fold_map;
+mod inlay_map;
+mod invisibles;
+mod tab_map;
+mod wrap_map;
+
+pub(crate) use block_map::Block;
+pub(crate) use block_map::BlockChunks as DisplayChunks;
+pub use block_map::BlockContext;
+pub use block_map::BlockId;
+pub(crate) use block_map::BlockMap;
+pub use block_map::BlockPlacement;
+pub(crate) use block_map::BlockPoint;
+pub use block_map::BlockProperties;
+pub use block_map::BlockStyle;
+pub(crate) use block_map::CompanionView;
+pub(crate) use block_map::CompanionViewMut;
+pub use block_map::CustomBlockId;
+pub use block_map::EditorMargins;
+pub use block_map::RenderBlock;
+pub(crate) use block_map::StickyHeaderExcerpt;
+pub(crate) use block_map::render_spacer_block;
+pub(crate) use crease_map::Crease;
+pub(crate) use crease_map::CreaseId;
+pub(crate) use crease_map::CreaseMap;
+pub(crate) use crease_map::CreaseSnapshot;
+pub(crate) use fold_map::Fold;
+pub(crate) use fold_map::FoldPlaceholder;
+pub(crate) use fold_map::FoldPoint;
+pub(crate) use inlay_map::Inlay;
+pub(crate) use inlay_map::InlayOffset;
+pub(crate) use inlay_map::InlayPoint;
+pub(crate) use invisibles::is_invisible;
+pub(crate) use invisibles::replacement;
+pub(crate) use tab_map::TabPoint;
+pub(crate) use wrap_map::WrapPoint;
+pub(crate) use wrap_map::WrapRow;
+pub use wrap_map::WrapSnapshot;
+
 pub(crate) use crate::display_map::fold_map::FoldMap;
 pub(crate) use crate::display_map::inlay_map::InlayMap;
 pub(crate) use crate::display_map::tab_map::TabMap;

@@ -1,16 +1,20 @@
 #![allow(clippy::type_complexity)] // Not useful, GPUI makes heavy use of callbacks
 
-use std::borrow;
-#[cfg(not(target_os = "macos"))]
-compile_error!("macOS is the only supported target.");
-
 extern crate self as gpui;
+
+use std::any::Any;
+use std::borrow;
+
+use exception::Exception;
+use key_dispatch::DispatchNodeId;
+use key_dispatch::DispatchTree;
+use key_dispatch::Replay;
+use taffy::TaffyLayoutEngine;
 
 #[macro_use]
 mod action;
 mod action_table;
 mod app;
-
 mod arena;
 mod assets;
 mod bounds_tree;
@@ -43,8 +47,6 @@ mod ui_snapshot;
 mod util;
 mod view;
 mod window;
-
-use std::any::Any;
 
 pub use action::Action;
 pub(crate) use action::ActionRegistry;
@@ -144,7 +146,6 @@ pub use elements::list;
 pub use elements::pulsating_between;
 pub use elements::svg;
 pub use elements::uniform_list;
-use exception::Exception;
 pub use executor::BackgroundExecutor;
 pub use executor::ForegroundExecutor;
 pub use executor::Priority;
@@ -218,9 +219,6 @@ pub use interactive::TouchPhase;
 // used by the `action!` macro expansion in other crates
 #[doc(hidden)]
 pub use inventory;
-use key_dispatch::DispatchNodeId;
-use key_dispatch::DispatchTree;
-use key_dispatch::Replay;
 pub use keymap::KeyBinding;
 pub use keymap::KeyBindingContextPredicate;
 pub use keymap::KeyContext;
@@ -332,7 +330,6 @@ pub(crate) use tab_stop::TabStopMap;
 pub use taffy::AvailableSpace;
 pub use taffy::LayoutId;
 pub use taffy::MeasureState;
-use taffy::TaffyLayoutEngine;
 pub use text_system::Boundary;
 pub use text_system::Font;
 pub use text_system::FontFeatures;
@@ -408,6 +405,9 @@ pub(crate) use window::WindowInvalidator;
 pub use window::fill;
 pub use window::outline;
 pub use window::quad;
+
+#[cfg(not(target_os = "macos"))]
+compile_error!("macOS is the only supported target.");
 
 /// The context trait, allows the different contexts in GPUI to be used
 /// interchangeably for certain operations.

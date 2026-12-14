@@ -1,8 +1,6 @@
 //! SPMC latest-value channel: sends coalesce and always count as changes, and an unseen final value is
 //! delivered before the drop is reported. A [`Receiver::borrow`] guard blocks sends; don't hold it across await.
 
-mod error;
-
 use std::collections::BTreeMap;
 use std::mem;
 use std::pin::Pin;
@@ -11,11 +9,14 @@ use std::task::Context;
 use std::task::Poll;
 use std::task::Waker;
 
-pub use error::NoReceiverError;
-pub use error::NoSenderError;
 use parking_lot::RwLock;
 use parking_lot::RwLockReadGuard;
 use parking_lot::RwLockUpgradableReadGuard;
+
+mod error;
+
+pub use error::NoReceiverError;
+pub use error::NoSenderError;
 
 pub fn channel<T>(value: T) -> (Sender<T>, Receiver<T>) {
     let state = Arc::new(RwLock::new(State {

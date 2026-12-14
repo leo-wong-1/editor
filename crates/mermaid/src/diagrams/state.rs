@@ -1,6 +1,12 @@
 //! State diagrams: Mermaid's `stateDiagram` and `stateDiagram-v2`. Port of Pele's
 //! `src/diagrams/state/index.ts`.
 
+use super::Diagram;
+use super::Input;
+use super::Rendered;
+use crate::Options;
+use crate::error::Error;
+
 mod db;
 mod lexer;
 mod parser;
@@ -8,11 +14,8 @@ mod render;
 mod tokens;
 mod types;
 
-use super::Diagram;
-use super::Input;
-use super::Rendered;
-use crate::Options;
-use crate::error::Error;
+/// The parsed state diagram model: Pele's `StateDb`.
+pub(crate) use db::StateDb as Model;
 
 /// The `state` diagram type.
 pub(crate) const DIAGRAM: Diagram = Diagram { keep_comments: false, render: render_input };
@@ -21,9 +24,6 @@ fn render_input(input: &Input<'_>, options: &Options) -> Result<Rendered, Error>
     let db = parse(input.source, input.title)?;
     Ok(render::render(&db, input.config, options))
 }
-
-/// The parsed state diagram model: Pele's `StateDb`.
-pub(crate) use db::StateDb as Model;
 
 /// As Pele's `state.parse`; `title` comes from front matter.
 fn parse(source: &str, title: Option<&str>) -> Result<Model, Error> {

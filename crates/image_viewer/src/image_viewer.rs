@@ -1,16 +1,6 @@
 use std::mem;
-use std::path::PathBuf;
-
-use exception::Exception;
-use exception::exception;
-use git::status::FileStatus;
-use workspace::item::ItemBufferKind;
-use workspace::item::ItemEvent;
-mod decode;
-mod image_info;
-mod image_item;
-
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use actions::DecreaseBufferFontSize;
@@ -20,7 +10,10 @@ use actions::ResetBufferFontSize;
 use actions::editor::RevealInFileManager;
 use editor::Editor;
 use editor::items::entry_git_aware_label_color;
+use exception::Exception;
+use exception::exception;
 use file_icons::FileIcons;
+use git::status::FileStatus;
 use gpui::AnyElement;
 use gpui::App;
 use gpui::AppContext as _;
@@ -90,17 +83,24 @@ use workspace::Pane;
 use workspace::Workspace;
 use workspace::invalid_item_view::InvalidItemView;
 use workspace::item::Item;
+use workspace::item::ItemBufferKind;
+use workspace::item::ItemEvent;
 use workspace::item::ProjectItem;
 use workspace::item::SerializableItem;
 use workspace::item::TabContentParams;
 
-pub use crate::image_info::ImageInfo;
 use crate::image_item::ImageFormat;
 use crate::image_item::ImageItem;
 use crate::image_item::ImageItemEvent;
 use crate::image_item::ImageMetadata;
 use crate::image_item::ImageSource;
 use crate::image_item::LoadedImage;
+
+mod decode;
+mod image_info;
+mod image_item;
+
+pub use crate::image_info::ImageInfo;
 
 actions!(
     image_viewer,
@@ -870,8 +870,12 @@ mod tests {
 
     use super::Decoded;
     use super::clamped_zoom;
+    use super::contrasting_background;
     use super::decode;
+    use super::is_svg_path;
     use super::kept_background;
+    use super::svg_raster_scale;
+    use super::zoomed_pan;
     use crate::image_item::ImageFormat;
     use crate::image_item::ImageMetadata;
     use crate::image_item::ImageSource;
@@ -935,10 +939,6 @@ mod tests {
         assert_eq!(pixels.size(0), size(5.into(), 7.into()));
         decode(&loaded(image::ImageFormat::Gif), 1., None, &renderer).unwrap_err();
     }
-    use super::contrasting_background;
-    use super::is_svg_path;
-    use super::svg_raster_scale;
-    use super::zoomed_pan;
 
     #[test]
     fn svg_paths_are_told_by_extension_in_any_case() {

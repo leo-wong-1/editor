@@ -1,6 +1,3 @@
-mod app_menu;
-mod keystroke;
-
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::fmt;
@@ -15,22 +12,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use app_menu::Menu;
-pub use app_menu::MenuItem;
-pub use app_menu::OsAction;
-pub use app_menu::OsMenu;
-pub use app_menu::SystemMenuType;
-pub(crate) use app_menu::init_app_menus;
 use async_task::Runnable;
 use exception::Exception;
 use exception::exception;
 use futures::channel::oneshot;
-pub(crate) use keystroke::AsKeystroke;
-pub use keystroke::Capslock;
-pub use keystroke::InvalidKeystrokeError;
-pub use keystroke::KeybindingKeystroke;
-pub use keystroke::Keystroke;
-pub use keystroke::Modifiers;
 use raw_window_handle::HasDisplayHandle;
 use raw_window_handle::HasWindowHandle;
 use rustc_hash::FxHashMap;
@@ -79,6 +64,22 @@ use crate::Window;
 use crate::WindowControlArea;
 use crate::point;
 use crate::px;
+
+mod app_menu;
+mod keystroke;
+
+pub use app_menu::Menu;
+pub use app_menu::MenuItem;
+pub use app_menu::OsAction;
+pub use app_menu::OsMenu;
+pub use app_menu::SystemMenuType;
+pub(crate) use app_menu::init_app_menus;
+pub(crate) use keystroke::AsKeystroke;
+pub use keystroke::Capslock;
+pub use keystroke::InvalidKeystrokeError;
+pub use keystroke::KeybindingKeystroke;
+pub use keystroke::Keystroke;
+pub use keystroke::Modifiers;
 
 /// Whether frames are presented (`NSWindow.occlusionState`), not shown/hidden state: fully covered,
 /// minimized, on another Space or a sleeping display is `Hidden`; partly covered is `Visible`.
