@@ -5,6 +5,7 @@ use crate::Range;
 use crate::TextDocumentPositionParams;
 use crate::WorkDoneProgressOptions;
 use crate::WorkDoneProgressParams;
+use crate::lsp_enum::lsp_enum;
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -6,6 +6,7 @@ use crate::PartialResultParams;
 use crate::Range;
 use crate::TextDocumentPositionParams;
 use crate::WorkDoneProgressParams;
+use crate::lsp_enum::lsp_enum;
 
 pub type DocumentHighlightClientCapabilities = DynamicRegistrationClientCapabilities;
 

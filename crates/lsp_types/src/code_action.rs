@@ -13,6 +13,8 @@ use crate::TextDocumentIdentifier;
 use crate::WorkDoneProgressOptions;
 use crate::WorkDoneProgressParams;
 use crate::WorkspaceEdit;
+use crate::lsp_enum::lsp_enum;
+
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum CodeActionProviderCapability {

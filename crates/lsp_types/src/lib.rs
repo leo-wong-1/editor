@@ -12,44 +12,7 @@ use serde::de;
 use serde::de::Error as Error_;
 use serde_json::Value;
 
-macro_rules! lsp_enum {
-    (impl $typ: ident { $( $(#[$attr:meta])* $vis:vis const $name: ident : $enum_type: ty = $value: expr; )* }) => {
-        impl $typ {
-            $(
-            $(#[$attr])*
-            $vis const $name: $enum_type = $value;
-            )*
-        }
-
-        impl std::fmt::Debug for $typ {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                match *self {
-                    $(
-                    Self::$name => crate::fmt_pascal_case(f, stringify!($name)),
-                    )*
-                    _ => write!(f, "{}({})", stringify!($typ), self.0),
-                }
-            }
-        }
-
-        impl std::convert::TryFrom<&str> for $typ {
-            type Error = &'static str;
-            fn try_from(value: &str) -> Result<Self, Self::Error> {
-                match () {
-                    $(
-                        _ if {
-                            const X: (crate::PascalCaseBuf, usize) = crate::fmt_pascal_case_const(stringify!($name));
-                            let (buf, len) = X;
-                            &buf[..len] == value.as_bytes()
-                        } => Ok(Self::$name),
-                    )*
-                    _ => Err("unknown enum variant"),
-                }
-            }
-        }
-
-    }
-}
+use crate::lsp_enum::lsp_enum;
 
 mod code_action;
 mod code_lens;
@@ -67,6 +30,7 @@ mod hover;
 mod inlay_hint;
 mod inline_value;
 mod linked_editing;
+mod lsp_enum;
 mod moniker;
 pub mod notification;
 mod progress;
@@ -264,46 +228,6 @@ pub use workspace_symbols::WorkspaceSymbol;
 pub use workspace_symbols::WorkspaceSymbolClientCapabilities;
 pub use workspace_symbols::WorkspaceSymbolParams;
 pub use workspace_symbols::WorkspaceSymbolResponse;
-
-// Large enough to contain any enumeration name defined in this crate
-type PascalCaseBuf = [u8; 32];
-const fn fmt_pascal_case_const(name: &str) -> (PascalCaseBuf, usize) {
-    let mut buf = [0; 32];
-    let mut buf_i = 0;
-    let mut name_i = 0;
-    let name = name.as_bytes();
-    while name_i < name.len() {
-        let first = name[name_i];
-        name_i += 1;
-
-        buf[buf_i] = first;
-        buf_i += 1;
-
-        while name_i < name.len() {
-            let rest = name[name_i];
-            name_i += 1;
-            if rest == b'_' {
-                break;
-            }
-
-            buf[buf_i] = rest.to_ascii_lowercase();
-            buf_i += 1;
-        }
-    }
-    (buf, buf_i)
-}
-
-fn fmt_pascal_case(f: &mut Formatter<'_>, name: &str) -> fmt::Result {
-    for word in name.split('_') {
-        let mut chars = word.chars();
-        let first = chars.next().expect("split words are non-empty");
-        write!(f, "{first}")?;
-        for rest in chars {
-            write!(f, "{}", rest.to_lowercase())?;
-        }
-    }
-    Ok(())
-}
 
 /* ----------------- Auxiliary types ----------------- */
 

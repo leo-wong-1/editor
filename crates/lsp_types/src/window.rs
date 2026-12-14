@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::Range;
 use crate::Uri;
+use crate::lsp_enum::lsp_enum;
 
 #[derive(Eq, PartialEq, Clone, Copy, Deserialize, Serialize)]
 #[serde(transparent)]

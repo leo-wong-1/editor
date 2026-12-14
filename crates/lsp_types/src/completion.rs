@@ -23,6 +23,7 @@ use crate::TextDocumentRegistrationOptions;
 use crate::TextEdit;
 use crate::WorkDoneProgressOptions;
 use crate::WorkDoneProgressParams;
+use crate::lsp_enum::lsp_enum;
 
 /// Defines how to interpret the insert text in a completion item.
 #[derive(Eq, PartialEq, Clone, Copy, Serialize, Deserialize)]
