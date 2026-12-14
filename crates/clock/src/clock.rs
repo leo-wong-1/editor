@@ -21,10 +21,6 @@ impl Global {
         Self(0)
     }
 
-    pub const fn value(&self) -> Seq {
-        self.0
-    }
-
     pub fn observe(&mut self, timestamp: Lamport) {
         self.0 = cmp::max(self.0, timestamp.value);
     }
@@ -108,10 +104,10 @@ mod tests {
         let mut global = Global::new();
         global.observe(Lamport { value: 3 });
         global.observe(Lamport { value: 2 });
-        assert_eq!(global.value(), 3);
+        assert_eq!(global.0, 3);
 
         global.join(&version(5));
-        assert_eq!(global.value(), 5);
+        assert_eq!(global.0, 5);
     }
 
     #[test]

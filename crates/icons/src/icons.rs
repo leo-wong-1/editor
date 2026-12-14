@@ -111,7 +111,6 @@ pub const GIT_GRAPH: SvgIcon = icon!("git_graph");
 pub const GIT_WORKTREE: SvgIcon = icon!("git_worktree");
 pub const HASH: SvgIcon = icon!("hash");
 pub const HISTORY_RERUN: SvgIcon = icon!("history_rerun");
-pub const IMAGE: SvgIcon = icon!("image");
 pub const INFO: SvgIcon = icon!("info");
 pub const LIBRARY: SvgIcon = icon!("library");
 pub const LIST_TREE: SvgIcon = icon!("list_tree");

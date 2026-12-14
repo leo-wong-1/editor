@@ -30,7 +30,6 @@ path.workspace = true
 project.workspace = true
 rustc-hash.workspace = true
 smallvec.workspace = true
-svg_preview.workspace = true
 theme.workspace = true
 trash.workspace = true
 ui.workspace = true

@@ -256,8 +256,8 @@ from the installed app only resolve the panic location itself.
   by `ssh`/git run from the terminal) are lost. `Info.plist` carries
   `NSLocalNetworkUsageDescription`.
 - App icon: Nord-dark rounded square with an inset screen showing `</>` in
-  `#88C0D0`. Source is `crates/ed/resources/app-icon.svg`; the PNGs are rendered
-  from it at 512 and 1024 px.
+  `#88C0D0`. Source is `crates/ed/resources/app-icon.svg`, which the About window
+  rasterizes directly; `app-icon@2x.png` is rendered from it at 1024 px for the bundle.
 - The bundle is for local use only: no Developer ID signing, entitlements,
   hardened runtime, provisioning profiles, notarization, DMG, or universal binary. No `cargo-bundle` metadata.
 - Build scripts do not query git.

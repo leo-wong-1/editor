@@ -85,7 +85,7 @@ impl IconButton {
     }
 
     /// Rounds the button into a circle or pill.
-    pub(crate) fn rounded_full(mut self) -> Self {
+    pub fn rounded_full(mut self) -> Self {
         self.base = self.base.rounded_full();
         self
     }

@@ -18,15 +18,14 @@ use crate::pane;
 actions!(
     preview,
     [
-        /// Opens a preview of the current file (Markdown/HTML or SVG).
+        /// Opens a preview of the current Markdown file.
         pub OpenPreview,
         /// Opens a preview of the current file in a split pane.
         pub(crate) OpenPreviewToTheSide,
     ]
 );
 
-/// A kind of file preview, registered by the crate that renders it. The first
-/// registered provider that can preview an item wins.
+/// The file preview, set by the crate that renders it (Markdown).
 pub struct PreviewProvider {
     /// The tab bar button's tooltip for `item`, `None` when it can't be previewed.
     pub label: fn(&dyn ItemHandle, &App) -> Option<&'static str>,
@@ -36,18 +35,11 @@ pub struct PreviewProvider {
 
 pub type OpenPreviewFn = fn(&mut Workspace, &dyn ItemHandle, Entity<Pane>, bool, &mut Window, &mut Context<Workspace>);
 
-#[derive(Default)]
-struct PreviewProviders(Vec<PreviewProvider>);
-
-impl Global for PreviewProviders {}
-
-pub fn register_preview_provider(provider: PreviewProvider, cx: &mut App) {
-    cx.default_global::<PreviewProviders>().0.push(provider);
-}
+impl Global for PreviewProvider {}
 
 fn find_provider<'a>(item: &dyn ItemHandle, cx: &'a App) -> Option<(&'a PreviewProvider, &'static str)> {
-    let providers = cx.try_global::<PreviewProviders>()?;
-    providers.0.iter().find_map(|provider| (provider.label)(item, cx).map(|label| (provider, label)))
+    let provider = cx.try_global::<PreviewProvider>()?;
+    (provider.label)(item, cx).map(|label| (provider, label))
 }
 
 /// Whether `item` has a preview. Panes only handle the preview actions then,

@@ -36,8 +36,6 @@ use gpui::Context;
 use gpui::Entity;
 use gpui::FocusHandle;
 use gpui::Focusable;
-use gpui::Image;
-use gpui::ImageFormat;
 use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
@@ -47,6 +45,7 @@ use gpui::RenderImage;
 use gpui::SharedString;
 use gpui::Size;
 use gpui::Styled as _;
+use gpui::SvgRenderer;
 use gpui::Task;
 use gpui::TitlebarOptions;
 use gpui::VisualContext as _;
@@ -368,6 +367,12 @@ fn initialize_pane(workspace: &Workspace, pane: &Entity<Pane>, window: &mut Wind
     });
 }
 
+/// The About window shows the icon at 64 px; the SVG is authored at 1024.
+fn about_icon(renderer: &SvgRenderer) -> Arc<RenderImage> {
+    let svg = renderer.parse_svg(include_bytes!("../resources/app-icon.svg")).expect("the bundled app icon parses");
+    renderer.render_parsed(&svg, 64. / 1024.).expect("the bundled app icon renders")
+}
+
 fn open_about_window(cx: &mut App) {
     struct AboutWindow {
         ok_focus_handle: FocusHandle,
@@ -382,13 +387,7 @@ fn open_about_window(cx: &mut App) {
 
             let message: SharedString = format!("{app_name} {version}").into();
 
-            Self {
-                ok_focus_handle: cx.focus_handle(),
-                app_icon: Image::from_bytes(ImageFormat::Png, include_bytes!("../resources/app-icon.png").to_vec())
-                    .to_render_image(&cx.svg_renderer())
-                    .expect("the bundled app icon decodes"),
-                message,
-            }
+            Self { ok_focus_handle: cx.focus_handle(), app_icon: about_icon(&cx.svg_renderer()), message }
         }
     }
 
@@ -660,7 +659,17 @@ mod tests {
     use gpui::WindowAppearance;
     use theme::Appearance;
 
+    use super::about_icon;
     use super::theme_appearance;
+
+    #[test]
+    fn about_icon_is_rasterized_for_a_64_px_slot() {
+        let icon = about_icon(&gpui::SvgRenderer::new());
+        let size = icon.size(0);
+        let side = (64. * gpui::SMOOTH_SVG_SCALE_FACTOR) as i32;
+        assert_eq!((i32::from(size.width), i32::from(size.height)), (side, side));
+        assert!(icon.as_bytes(0).unwrap().as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
+    }
 
     #[test]
     fn theme_appearance_follows_window_appearance() {

@@ -1,6 +1,5 @@
 use gpui::App;
 use gpui::actions;
-use workspace::preview;
 
 mod markdown_preview_style;
 pub mod markdown_preview_view;
@@ -35,5 +34,5 @@ actions!(
 
 pub fn init(cx: &mut App) {
     workspace::register_serializable_item::<MarkdownPreviewView>(cx);
-    preview::register_preview_provider(preview_provider::PROVIDER, cx);
+    cx.set_global(preview_provider::PROVIDER);
 }

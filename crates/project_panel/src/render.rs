@@ -1017,7 +1017,6 @@ static PROJECT_PANEL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<ProjectPanel
     t.add(ProjectPanel::open_split_vertical);
     t.add(ProjectPanel::open_split_horizontal);
     t.add(ProjectPanel::open_markdown_preview);
-    t.add(ProjectPanel::open_svg_preview);
     // Without a selection the workspace decides, from the active editor's file.
     t.add_if(|panel, _| panel.selection.is_some(), ProjectPanel::file_history);
     t.add(ProjectPanel::new_file);

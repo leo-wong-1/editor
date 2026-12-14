@@ -89,7 +89,7 @@ struct PopoverMenuHandleState<M> {
 }
 
 impl<M: ManagedView> PopoverMenuHandle<M> {
-    pub fn show(&self, window: &mut Window, cx: &mut App) {
+    fn show(&self, window: &mut Window, cx: &mut App) {
         if let Some(state) = self.0.borrow().as_ref() {
             show_menu(&state.menu_builder, &state.menu, state.on_open.clone(), window, cx);
         }

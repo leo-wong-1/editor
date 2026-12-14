@@ -26,7 +26,7 @@ use crate::styles::rems_from_px;
 /// Scales the zoom buttons step through; the first and last are the limits.
 const ZOOM_STEPS: [f32; 8] = [0.1, 0.25, 0.5, 1., 2., 4., 8., 16.];
 
-/// The floating pill at a viewer's top right: zoom out, the percentage (click resets to 100%), zoom in, fit.
+/// A floating pill the viewer places (top right): zoom out, the percentage (click resets to 100%), zoom in, fit.
 /// Buttons dispatch the global zoom actions and `FitToView` on `focus_handle`.
 #[derive(IntoElement)]
 pub struct ZoomControls {
@@ -80,9 +80,6 @@ impl RenderOnce for ZoomControls {
         let can_zoom_in = Self::next_zoom_in(self.scale).is_some();
 
         h_flex()
-            .absolute()
-            .top_2()
-            .right_2()
             .h_8()
             .px(rems_from_px(3_f32))
             .gap_0p5()

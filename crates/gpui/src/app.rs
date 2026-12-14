@@ -1323,13 +1323,13 @@ impl App {
         // remove the texture from all other windows
         for window in self.windows.values_mut().flatten() {
             // lint: expect(module_cycle)
-            _ = window.drop_image(&image);
+            window.drop_image(&image);
         }
 
         // remove the texture from the current window
         if let Some(window) = current_window {
             // lint: expect(module_cycle)
-            _ = window.drop_image(&image);
+            window.drop_image(&image);
         } else if !self.window_update_stack.is_empty() {
             // The windows being updated are not in `windows`.
             self.pending_image_drops.push(image);
@@ -1346,11 +1346,11 @@ impl App {
     ) {
         self.update(|cx| {
             // lint: expect(module_cycle)
-            fn trail(window_id: WindowId, mut window: Box<Window>, cx: &mut App) -> Option<()> {
+            fn trail(window_id: WindowId, window: Box<Window>, cx: &mut App) -> Option<()> {
                 cx.window_update_stack.pop();
                 for image in &cx.pending_image_drops {
                     // lint: expect(module_cycle)
-                    _ = window.drop_image(image);
+                    window.drop_image(image);
                 }
                 if cx.window_update_stack.is_empty() {
                     cx.pending_image_drops.clear();

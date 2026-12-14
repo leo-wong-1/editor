@@ -625,8 +625,6 @@ impl Window {
 
             self.next_frame.scene.insert_primitive(PolychromeSprite {
                 order: 0,
-                pad: 0,
-                grayscale: false.into(),
                 bounds,
                 corner_radii: Corners::default(),
                 content_mask,
@@ -693,22 +691,15 @@ impl Window {
         Ok(())
     }
 
-    /// Positions and scales the image by `image_bounds`; the visible region is
-    /// `bounds.intersect(&image_bounds)`, with `corner_radii` applied to `bounds`.
+    /// Stretches the frame over `bounds`, rounded by `corner_radii`.
     pub(crate) fn paint_image(
         &mut self,
         bounds: Bounds<Pixels>,
-        image_bounds: Bounds<Pixels>,
         corner_radii: Corners<Pixels>,
         data: &RenderImage,
         frame_index: usize,
-        grayscale: bool,
     ) -> Result<(), Exception> {
-        let visible_bounds = bounds.intersect(&image_bounds);
-        if visible_bounds.size.width <= Pixels::ZERO || visible_bounds.size.height <= Pixels::ZERO {
-            return Ok(());
-        }
-        if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
+        if bounds.size.width <= Pixels::ZERO || bounds.size.height <= Pixels::ZERO {
             return Ok(());
         }
 
@@ -726,74 +717,35 @@ impl Window {
             })?
             .expect("Callback above only returns Some");
 
-        let visible_bounds_snapped = self.snap_bounds(visible_bounds);
-
-        let sub_tile = if visible_bounds == image_bounds {
-            tile
-        } else {
-            let x_offset_ratio = (visible_bounds.origin.x - image_bounds.origin.x) / image_bounds.size.width;
-            let y_offset_ratio = (visible_bounds.origin.y - image_bounds.origin.y) / image_bounds.size.height;
-            let width_ratio = visible_bounds.size.width / image_bounds.size.width;
-            let height_ratio = visible_bounds.size.height / image_bounds.size.height;
-
-            let tile_origin_x = tile.bounds.origin.x.0;
-            let tile_origin_y = tile.bounds.origin.y.0;
-            let tile_width = tile.bounds.size.width.0;
-            let tile_height = tile.bounds.size.height.0;
-
-            let sub_origin_x = tile_origin_x + (x_offset_ratio * tile_width as f32).round() as i32;
-            let sub_origin_y = tile_origin_y + (y_offset_ratio * tile_height as f32).round() as i32;
-            let sub_width = (width_ratio * tile_width as f32).round() as i32;
-            let sub_height = (height_ratio * tile_height as f32).round() as i32;
-
-            let max_x = tile_origin_x + tile_width;
-            let max_y = tile_origin_y + tile_height;
-
-            let clamped_origin_x = sub_origin_x.clamp(tile_origin_x, max_x);
-            let clamped_origin_y = sub_origin_y.clamp(tile_origin_y, max_y);
-            let clamped_width = sub_width.min(max_x - clamped_origin_x).max(0);
-            let clamped_height = sub_height.min(max_y - clamped_origin_y).max(0);
-
-            AtlasTile {
-                bounds: Bounds {
-                    origin: point(DevicePixels(clamped_origin_x), DevicePixels(clamped_origin_y)),
-                    size: size(DevicePixels(clamped_width), DevicePixels(clamped_height)),
-                },
-                ..tile
-            }
-        };
+        let bounds_snapped = self.snap_bounds(bounds);
 
         let content_mask = self.snapped_content_mask();
         let corner_radii = snap_corner_radii(
-            corner_radii.clamp_radii_for_quad_size(visible_bounds.size),
-            visible_bounds.size,
-            visible_bounds_snapped.size,
+            corner_radii.clamp_radii_for_quad_size(bounds.size),
+            bounds.size,
+            bounds_snapped.size,
             self.scale_factor(),
         );
         let opacity = self.element_opacity();
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,
-            pad: 0,
-            grayscale: grayscale.into(),
-            bounds: visible_bounds_snapped,
+            bounds: bounds_snapped,
             content_mask,
             corner_radii,
-            tile: sub_tile,
+            tile,
             opacity,
         });
         Ok(())
     }
 
     /// Removes an image from the sprite atlas.
-    pub fn drop_image(&mut self, data: &RenderImage) -> Result<(), Exception> {
+    pub(crate) fn drop_image(&self, data: &RenderImage) {
         for frame_index in 0..data.frame_count() {
             let params = RenderImageParams { image_id: data.id, frame_index };
 
             self.sprite_atlas.remove(&params.into());
         }
-
-        Ok(())
     }
 }
 

@@ -615,7 +615,7 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-shift-i", git_ui::branch_picker::CycleBranchFilter);
     k.bind("cmd-k", git_ui::branch_picker::ToggleFilterMenu);
 
-    k.group(Some("ImageViewer || SvgPreview"));
+    k.group(Some("ImageViewer"));
     k.bind("cmd-shift-0", actions::FitToView);
 
     k.group(Some("WorktreePicker || (WorktreePicker > Picker > Editor)"));

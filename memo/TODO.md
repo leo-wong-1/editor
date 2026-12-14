@@ -1,6 +1,6 @@
 # macos
 - no support for hard click touchpad (lookup), add or put right click menu
-- port: Add macOS Quick Look to the Project Panel (#67202)? so i don't need image and svg  viewer?
+- port: Add macOS Quick Look to the Project Panel (#67202)? so i don't need image and svg viewer?
 
 # support to open in restricted mode? like not starting LSP?
 
@@ -14,5 +14,4 @@
 
 # framework
 - move to pure server/client arch? easy to test, easy for agent, but with latency
-
-- put svg preview ad image viewer (make open source?)
+- for exception should be handled, add wrapper enum?

@@ -59,7 +59,6 @@ shell = { path = "crates/shell" }
 snippet = { path = "crates/snippet" }
 spell_check = { path = "crates/spell_check" }
 sum_tree = { path = "crates/sum_tree" }
-svg_preview = { path = "crates/svg_preview" }
 task = { path = "crates/task" }
 terminal = { path = "crates/terminal" }
 terminal_view = { path = "crates/terminal_view" }
@@ -149,7 +148,6 @@ time = {
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 unicode-segmentation = "1"
 url = "2"
-usvg = { version = "0", default-features = false }
 which = "8"
 
 [workspace.lints.clippy]

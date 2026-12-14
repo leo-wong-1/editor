@@ -27,7 +27,7 @@ actions!(
         pub ResetUiFontSize,
         /// Resets all zoom levels (UI and buffer font sizes) to their default values.
         pub ResetAllZoom,
-        /// Scales the focused image or SVG preview down to fit its pane.
+        /// Scales the focused image down to fit its pane.
         pub FitToView,
     ]
 );

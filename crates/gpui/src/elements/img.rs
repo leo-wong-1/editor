@@ -40,14 +40,6 @@ pub fn img(image: Arc<RenderImage>) -> Img {
     Img { interactivity: Interactivity::default(), image }
 }
 
-impl Img {
-    /// A list of all format extensions currently supported by this img element.
-    pub const fn extensions() -> &'static [&'static str] {
-        // The `image` crate is built with only these decoders enabled, plus `svg` via resvg
-        &["jpg", "jpeg", "png", "gif", "webp", "svg"]
-    }
-}
-
 impl Deref for Stateful<Img> {
     type Target = Img;
 
@@ -181,9 +173,9 @@ impl Element for Img {
             if data.frame_count() == 0 {
                 return;
             }
-            let new_bounds = contain_bounds(bounds, data.size(frame_index));
+            let image_bounds = contain_bounds(bounds, data.size(frame_index));
             let corner_radii = style.corner_radii.to_pixels(window.rem_size());
-            if let Err(error) = window.paint_image(bounds, new_bounds, corner_radii, &data, frame_index, false) {
+            if let Err(error) = window.paint_image(image_bounds, corner_radii, &data, frame_index) {
                 log::error!("{error:#}");
             }
         });
@@ -228,5 +220,23 @@ fn contain_bounds(bounds: Bounds<Pixels>, image_size: Size<DevicePixels>) -> Bou
             bounds.origin.y + (bounds.size.height - new_size.height) / 2.0,
         ),
         size: new_size,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contain_bounds;
+    use crate::Bounds;
+    use crate::point;
+    use crate::px;
+    use crate::size;
+
+    #[test]
+    fn contain_bounds_letterboxes_and_centers() {
+        let bounds = Bounds { origin: point(px(10.), px(20.)), size: size(px(100.), px(100.)) };
+        let wide = contain_bounds(bounds, size(200.into(), 100.into()));
+        assert_eq!(wide, Bounds { origin: point(px(10.), px(45.)), size: size(px(100.), px(50.)) });
+        let tall = contain_bounds(bounds, size(50.into(), 100.into()));
+        assert_eq!(tall, Bounds { origin: point(px(35.), px(20.)), size: size(px(50.), px(100.)) });
     }
 }

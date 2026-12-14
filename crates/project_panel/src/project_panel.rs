@@ -81,7 +81,6 @@ use project::ProjectPath;
 use project::git_store::GitStoreEvent;
 use project::git_store::RepositoryEvent;
 use rustc_hash::FxHashMap;
-use svg_preview::svg_preview_view::SvgPreviewView;
 use ui::Color;
 use ui::ContextMenu;
 use ui::Icon;
@@ -467,8 +466,6 @@ actions!(
         pub(crate) OpenMarkdownPreview,
         /// Opens the context menu for the selected entry.
         pub OpenContextMenu,
-        /// Opens an SVG preview for the selected file.
-        pub(crate) OpenSvgPreview,
     ]
 );
 
@@ -965,7 +962,6 @@ impl ProjectPanel {
             let is_library = worktree.library_name().is_some();
             let file_name = Path::new(entry_file_name(entry, worktree.root_name()));
             let is_previewable = !is_dir && MarkdownPreviewView::is_markdown_path(file_name, project.languages());
-            let is_svg = !is_dir && SvgPreviewView::is_svg_path(file_name);
 
             let should_show_compare = !is_dir && self.file_abs_paths_to_diff(cx).is_some();
 
@@ -988,7 +984,6 @@ impl ProjectPanel {
                         menu.action("Open in Terminal", Box::new(OpenInTerminal))
                             .action(ui_utils::reveal_in_file_manager_label(), Box::new(RevealInFileManager))
                             .when(is_previewable, |menu| menu.action("Open Preview", Box::new(OpenMarkdownPreview)))
-                            .when(is_svg, |menu| menu.action("Open Preview", Box::new(OpenSvgPreview)))
                             .separator()
                             .action("Copy", Box::new(Copy))
                             .separator()
@@ -1019,7 +1014,6 @@ impl ProjectPanel {
                             .action(ui_utils::reveal_in_file_manager_label(), Box::new(RevealInFileManager))
                             .action("Open in Default App", Box::new(OpenWithSystem))
                             .when(is_previewable, |menu| menu.action("Open Preview", Box::new(OpenMarkdownPreview)))
-                            .when(is_svg, |menu| menu.action("Open Preview", Box::new(OpenSvgPreview)))
                             .when(has_history, |menu| menu.action("Open File History", Box::new(git::FileHistory)))
                             .when(should_show_compare, |menu| {
                                 menu.separator().action("Compare Marked Files", Box::new(CompareMarkedFiles))
@@ -1679,18 +1673,6 @@ impl ProjectPanel {
             .update(cx, |workspace, cx| {
                 MarkdownPreviewView::open_for_project_path(project_path, workspace, window, cx);
             })
-            .ok();
-    }
-
-    fn open_svg_preview(&mut self, _: &OpenSvgPreview, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((project_path, file_name)) = self.selected_file(cx) else {
-            return;
-        };
-        if !SvgPreviewView::is_svg_path(Path::new(file_name)) {
-            return;
-        }
-        self.workspace
-            .update(cx, |workspace, cx| SvgPreviewView::open_for_project_path(project_path, workspace, window, cx))
             .ok();
     }
 

@@ -571,7 +571,6 @@ dependencies = [
  "search",
  "serde_json",
  "shell",
- "svg_preview",
  "terminal",
  "terminal_view",
  "theme",
@@ -1488,13 +1487,13 @@ dependencies = [
  "image",
  "language",
  "log",
+ "multi_buffer",
  "path",
  "project",
  "serde",
  "serde_json",
  "theme",
  "ui",
- "usvg",
  "workspace",
  "worktree",
 ]
@@ -2512,7 +2511,6 @@ dependencies = [
  "project",
  "rustc-hash",
  "smallvec",
- "svg_preview",
  "theme",
  "trash",
  "ui",
@@ -2997,22 +2995,6 @@ name = "sum_tree"
 version = "0.1.0"
 dependencies = [
  "heapless",
-]
-
-[[package]]
-name = "svg_preview"
-version = "0.1.0"
-dependencies = [
- "actions",
- "file_icons",
- "gpui",
- "icons",
- "language",
- "multi_buffer",
- "project",
- "theme",
- "ui",
- "workspace",
 ]
 
 [[package]]

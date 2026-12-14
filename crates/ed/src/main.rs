@@ -249,7 +249,6 @@ fn main() {
         title_bar::init(&mut workspace_actions, cx);
         git_ui::init(&mut workspace_actions, cx);
         markdown_preview::init(cx);
-        svg_preview::init(cx);
 
         initialize_workspace(&mut workspace_actions, cx);
         workspace_actions.install();

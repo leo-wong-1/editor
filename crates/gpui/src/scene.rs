@@ -709,9 +709,7 @@ impl From<MonochromeSprite> for Primitive {
 #[repr(C)]
 pub struct PolychromeSprite {
     pub(crate) order: DrawOrder,
-    pub(crate) pad: u32,
     pub(crate) tile: AtlasTile,
-    pub(crate) grayscale: PaddedBool32,
     pub(crate) opacity: f32,
     pub(crate) bounds: Bounds<ScaledPixels>,
     // lint: expect(module_cycle)

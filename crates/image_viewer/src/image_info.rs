@@ -1,5 +1,4 @@
 use gpui::Context;
-use gpui::Entity;
 use gpui::IntoElement;
 use gpui::ParentElement as _;
 use gpui::Render;
@@ -22,23 +21,11 @@ use crate::image_item::ImageMetadata;
 pub struct ImageInfo {
     metadata: Option<ImageMetadata>,
     observe_active_image: Option<Subscription>,
-    observe_image_item: Option<Subscription>,
 }
 
 impl ImageInfo {
     pub const fn new(_workspace: &Workspace) -> Self {
-        Self { metadata: None, observe_active_image: None, observe_image_item: None }
-    }
-
-    fn update_metadata(&mut self, image_view: &Entity<ImageView>, cx: &mut Context<Self>) {
-        let image_item = image_view.read(cx).image_item.clone();
-        self.metadata = Some(image_item.read(cx).image_metadata);
-        cx.notify();
-        // A reload replaces the metadata along with the image.
-        self.observe_image_item = Some(cx.observe(&image_item, |this, item, cx| {
-            this.metadata = Some(item.read(cx).image_metadata);
-            cx.notify();
-        }));
+        Self { metadata: None, observe_active_image: None }
     }
 }
 
@@ -82,16 +69,15 @@ impl StatusItemView for ImageInfo {
         cx: &mut Context<Self>,
     ) {
         self.observe_active_image = None;
-        self.observe_image_item = None;
+        self.metadata = None;
 
         if let Some(image_view) = active_pane_item.and_then(|item| item.act_as::<ImageView>(cx)) {
-            self.update_metadata(&image_view, cx);
-
+            // The view notifies when a decode lands, so the numbers change together with the pixels.
+            self.metadata = image_view.read(cx).metadata(cx);
             self.observe_active_image = Some(cx.observe(&image_view, |this, view, cx| {
-                this.update_metadata(&view, cx);
+                this.metadata = view.read(cx).metadata(cx);
+                cx.notify();
             }));
-        } else {
-            self.metadata = None;
         }
         cx.notify();
     }

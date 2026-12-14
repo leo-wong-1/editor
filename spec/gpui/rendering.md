@@ -214,20 +214,28 @@ the fallback). There are no raster or on-disk icon sources.
 ## Images
 
 `img()` only paints a decoded `RenderImage`: it has no loading, error or
-fallback state, and gpui has no asset trait or image cache. Elements are
-rebuilt every frame, so whoever shows an image decodes it
-(`Image::to_render_image`), owns it between frames and drops it (and its atlas
-texture, `drop_image`) when done:
+fallback state, and gpui has no asset trait, image cache or raster decoder
+(`gpui::Image` is only a clipboard payload). gpui rasterizes SVG; raster
+formats are decoded by the image viewer, their only user. Elements are
+rebuilt every frame, so whoever shows an image produces the `RenderImage`,
+owns it between frames and drops it (and its atlas texture, `drop_image`)
+when done:
 
-- bundled bytes (the about window's app icon) decode once on the main thread
-  and panic on failure, like any other state unreachable by design;
+- the about window rasterizes the bundled app icon SVG once on the main thread
+  and panics on failure, like any other state unreachable by design;
 - a user's file can be large or broken, so the image viewer decodes it in a
   background task it owns, keeps the previous image on screen meanwhile, and
   on failure logs the error and shows no image;
-  An `ImageItem` holds the file's bytes with the metadata read from their
-  headers (size, colours, format), both produced off the main thread and
-  replaced together on reload, so the status bar and layout never describe a
-  different file than the pixels;
-- the SVG preview and mermaid diagrams rasterize their own output.
+- an `ImageItem` reads each file revision once, off the main thread: a raster
+  file's headers and detected format, or the parsed SVG, together with the
+  metadata from the same bytes. The viewer keeps the decoded pixels with the
+  revision they came from, and layout, background and the status bar read
+  that pair, so they never describe a different file than the pixels. A
+  revision that cannot be read leaves the item without an image;
+- `SvgRenderer::render_parsed` takes a scale of the authored size (the only
+  sizing callers use); the image viewer rasterizes its SVG again as the zoom
+  grows (`ui-layout.md`), mermaid diagrams rasterize their own output;
+- `paint_image` stretches a frame over the bounds it is given; `img()` fits
+  those inside its own, and the content mask does any clipping.
 
 Markdown shows no images, see `markdown/rendering.md`.

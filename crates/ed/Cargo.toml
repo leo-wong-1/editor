@@ -50,7 +50,6 @@ rustc-hash.workspace = true
 search.workspace = true
 serde_json.workspace = true
 shell.workspace = true
-svg_preview.workspace = true
 terminal.workspace = true
 terminal_view.workspace = true
 theme.workspace = true

@@ -9,7 +9,8 @@ use gpui::AppContext as _;
 use gpui::Context;
 use gpui::Entity;
 use gpui::EventEmitter;
-use gpui::Img;
+use gpui::ParsedSvg;
+use gpui::SvgRenderer;
 use gpui::Task;
 use image::ExtendedColorType;
 use image::ImageDecoder as _;
@@ -81,13 +82,27 @@ impl ImageColorInfo {
     }
 }
 
+pub(crate) enum ImageSource {
+    /// Parsed once per file revision; the viewer rasterizes it again as the zoom grows.
+    Svg(Box<ParsedSvg>),
+    Raster {
+        bytes: Vec<u8>,
+        format: RasterImageFormat,
+    },
+}
+
+/// One revision of the file: what to decode and what its headers say, read from the same bytes.
+pub(crate) struct LoadedImage {
+    pub(crate) source: ImageSource,
+    pub(crate) metadata: ImageMetadata,
+}
+
 /// One image file as its tab sees it: it follows its own file in the worktree
 /// and reloads itself when the file changes on disk.
 pub(crate) struct ImageItem {
     pub(crate) file: Arc<worktree::File>,
-    pub(crate) image: Arc<gpui::Image>,
-    /// Read from the same bytes as `image`, so the two never disagree.
-    pub(crate) image_metadata: ImageMetadata,
+    /// `None` when the file's latest content could not be read as an image.
+    pub(crate) image: Option<Arc<LoadedImage>>,
     reload_task: Task<()>,
 }
 
@@ -103,10 +118,11 @@ impl ImageItem {
         let load_file = worktree.update(cx, |worktree, cx| worktree.load_binary_file(&path.path, cx));
         cx.spawn(async move |cx| {
             let LoadedBinaryFile { file, content } = load_file.await?;
-            let (image, image_metadata) = cx.background_spawn(async move { read_image(content) }).await?;
+            let svg_renderer = cx.update(|cx| cx.svg_renderer());
+            let image = cx.background_spawn(async move { read_image(content, &svg_renderer) }).await?;
             Ok(cx.new(|cx| {
                 cx.subscribe(&worktree, Self::on_worktree_event).detach();
-                Self { file, image, image_metadata, reload_task: Task::ready(()) }
+                Self { file, image: Some(Arc::new(image)), reload_task: Task::ready(()) }
             }))
         })
     }
@@ -167,20 +183,21 @@ impl ImageItem {
     /// A newer reload replaces the task, so only the latest read lands.
     fn reload(&mut self, cx: &Context<Self>) {
         let content = self.file.load_bytes(cx);
+        let svg_renderer = cx.svg_renderer();
         let read = cx.background_spawn(async move {
-            read_image(content.await.map_err(|error| exception!(source = error, "Failed to load image content"))?)
+            let content = content.await.map_err(|error| exception!(source = error, "Failed to load image content"))?;
+            read_image(content, &svg_renderer)
         });
         self.reload_task = cx.spawn(async move |this, cx| {
-            let (image, image_metadata) = match read.await {
-                Ok(read) => read,
+            let image = match read.await {
+                Ok(image) => Some(Arc::new(image)),
                 Err(error) => {
                     log::error!("{error:#}");
-                    return;
+                    None
                 }
             };
             let result = this.update(cx, |this, cx| {
                 this.image = image;
-                this.image_metadata = image_metadata;
                 cx.emit(ImageItemEvent::Reloaded);
                 cx.notify();
             });
@@ -191,10 +208,11 @@ impl ImageItem {
     }
 }
 
-/// SVG files go to the SVG preview, not the image viewer.
+/// The `image` crate is built with only these decoders enabled; `svg` goes through resvg.
+const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "svg"];
+
 fn is_image_extension(extension: &str) -> bool {
-    let extension = extension.to_lowercase();
-    Img::extensions().contains(&extension.as_str()) && !extension.contains("svg")
+    IMAGE_EXTENSIONS.contains(&extension.to_lowercase().as_str())
 }
 
 impl ProjectItem for ImageItem {
@@ -222,53 +240,56 @@ impl ProjectItem for ImageItem {
     }
 }
 
-/// Reads headers only, off the main thread: the viewer decodes the pixels.
-fn read_image(content: Vec<u8>) -> Result<(Arc<gpui::Image>, ImageMetadata), Exception> {
+/// Blocking. Reads a raster file's headers only (the viewer decodes the pixels) and parses an SVG.
+fn read_image(content: Vec<u8>, svg_renderer: &SvgRenderer) -> Result<LoadedImage, Exception> {
     let file_size = content.len() as u64;
-    let Ok(raster_format) = image::guess_format(&content) else {
+    let Ok(format) = image::guess_format(&content) else {
         // SVG has no magic bytes; accept content that parses as one.
-        let svg = usvg::Tree::from_data(&content, &usvg::Options::default(), &usvg::Resolvers::default())?;
-        let size = svg.size().to_int_size();
+        let svg = svg_renderer.parse_svg(&content)?;
+        let size = svg.size();
         let metadata = ImageMetadata {
-            width: size.width(),
-            height: size.height(),
+            width: f32::from(size.width).ceil() as u32,
+            height: f32::from(size.height).ceil() as u32,
             file_size,
             format: ImageFormat::Svg,
             colors: None,
         };
-        return Ok((Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, content)), metadata));
+        return Ok(LoadedImage { source: ImageSource::Svg(Box::new(svg)), metadata });
     };
-    let format = match raster_format {
-        RasterImageFormat::Png => gpui::ImageFormat::Png,
-        RasterImageFormat::Jpeg => gpui::ImageFormat::Jpeg,
-        RasterImageFormat::WebP => gpui::ImageFormat::Webp,
-        RasterImageFormat::Gif => gpui::ImageFormat::Gif,
-        format => return Err(exception!("Image format {format:?} not supported")),
-    };
+    if !matches!(
+        format,
+        RasterImageFormat::Png | RasterImageFormat::Jpeg | RasterImageFormat::WebP | RasterImageFormat::Gif
+    ) {
+        return Err(exception!("Image format {format:?} not supported"));
+    }
 
     let metadata = {
-        let decoder = ImageReader::with_format(Cursor::new(&content), raster_format).into_decoder()?;
+        let decoder = ImageReader::with_format(Cursor::new(&content), format).into_decoder()?;
         let (width, height) = decoder.dimensions();
         ImageMetadata {
             width,
             height,
             file_size,
-            format: ImageFormat::Raster(raster_format),
+            format: ImageFormat::Raster(format),
             colors: ImageColorInfo::from_color_type(decoder.color_type()),
         }
     };
-    Ok((Arc::new(gpui::Image::from_bytes(format, content)), metadata))
+    Ok(LoadedImage { source: ImageSource::Raster { bytes: content, format }, metadata })
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::Cursor;
 
+    use gpui::SvgRenderer;
+    use gpui::px;
+    use gpui::size;
     use image::DynamicImage;
     use image::ExtendedColorType;
 
     use super::ImageColorInfo;
     use super::ImageFormat;
+    use super::ImageSource;
     use super::RasterImageFormat;
     use super::is_image_extension;
     use super::read_image;
@@ -277,14 +298,14 @@ mod tests {
         br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16"/></svg>"#;
 
     #[test]
-    fn is_image_extension_takes_raster_formats_in_any_case() {
+    fn is_image_extension_takes_raster_formats_and_svg_in_any_case() {
         assert!(is_image_extension("png"));
         assert!(is_image_extension("PNG"));
         assert!(is_image_extension("jpg"));
         assert!(is_image_extension("gif"));
         assert!(is_image_extension("webp"));
-        assert!(!is_image_extension("svg"));
-        assert!(!is_image_extension("SVG"));
+        assert!(is_image_extension("svg"));
+        assert!(is_image_extension("SVG"));
         assert!(!is_image_extension("rs"));
         assert!(!is_image_extension(""));
     }
@@ -299,22 +320,30 @@ mod tests {
     }
 
     #[test]
-    fn read_image_takes_svg_metadata_from_its_own_size() {
-        let (image, metadata) = read_image(SVG.to_vec()).unwrap();
-        assert_eq!(image.format, gpui::ImageFormat::Svg);
+    fn read_image_parses_svg_and_takes_metadata_from_its_own_size() {
+        let renderer = SvgRenderer::new();
+        let image = read_image(SVG.to_vec(), &renderer).unwrap();
+        let ImageSource::Svg(svg) = &image.source else { panic!("expected an SVG") };
+        assert_eq!(svg.size(), size(px(24.), px(16.)));
+        let metadata = image.metadata;
         assert_eq!((metadata.width, metadata.height), (24, 16));
         assert_eq!(metadata.format, ImageFormat::Svg);
         assert_eq!(metadata.file_size, SVG.len() as u64);
         assert!(metadata.colors.is_none());
-        read_image(b"not an image".to_vec()).unwrap_err();
+        assert!(read_image(b"not an image".to_vec(), &renderer).is_err());
+        let fractional = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10.2" height="3"/>"#.to_vec();
+        assert_eq!(read_image(fractional, &renderer).unwrap().metadata.width, 11);
     }
 
     #[test]
     fn read_image_takes_raster_metadata_from_the_header() {
+        let renderer = SvgRenderer::new();
         let mut png = Vec::new();
         DynamicImage::new_rgb8(5, 7).write_to(&mut Cursor::new(&mut png), RasterImageFormat::Png).unwrap();
-        let (image, metadata) = read_image(png.clone()).unwrap();
-        assert_eq!(image.format, gpui::ImageFormat::Png);
+        let image = read_image(png.clone(), &renderer).unwrap();
+        let ImageSource::Raster { bytes, format } = &image.source else { panic!("expected a raster image") };
+        assert_eq!((bytes, *format), (&png, RasterImageFormat::Png));
+        let metadata = image.metadata;
         assert_eq!((metadata.width, metadata.height, metadata.file_size), (5, 7, png.len() as u64));
         assert_eq!(metadata.format, ImageFormat::Raster(RasterImageFormat::Png));
         let colors = metadata.colors.unwrap();
@@ -322,6 +351,14 @@ mod tests {
 
         // Only the header is read: a file cut off inside its pixel data still reports its size.
         png.truncate(png.len() - 20);
-        assert_eq!(read_image(png).unwrap().1.width, 5);
+        assert_eq!(read_image(png, &renderer).unwrap().metadata.width, 5);
+    }
+
+    #[test]
+    fn read_image_refuses_formats_without_a_decoder() {
+        let Err(error) = read_image(b"BM\0\0\0\0\0\0\0\0\0\0\0\0".to_vec(), &SvgRenderer::new()) else {
+            panic!("a BMP was read")
+        };
+        assert!(error.message.contains("not supported"), "{}", error.message);
     }
 }

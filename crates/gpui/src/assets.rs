@@ -41,8 +41,8 @@ impl PartialEq for RenderImage {
 impl Eq for RenderImage {}
 
 impl RenderImage {
-    /// Create a new image from the given data.
-    pub(crate) fn new(data: impl Into<SmallVec<[Frame; 1]>>) -> Self {
+    /// Wraps decoded frames, each BGRA with straight alpha.
+    pub fn new(data: impl Into<SmallVec<[Frame; 1]>>) -> Self {
         static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
 
         Self { id: ImageId(NEXT_ID.fetch_add(1, SeqCst)), scale_factor: 1.0, data: data.into() }

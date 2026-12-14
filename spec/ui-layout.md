@@ -48,7 +48,8 @@ changes to GPUI's clipping. Theme: see `theme.md`.
   separates a group only when it and what precedes it are both non-empty, so
   no builder tracks group emptiness by hand.
 - Tab menu: Close, Close Others, (Close Multibuffers,) Close All | Pin Tab
-  and the item's own entries (terminal Rename) | copy | places. No Close
+  and the item's own entries (terminal Rename) | copy |
+  places. No Close
   Left / Close Right: rarely used, they crowded the close group.
 - Hide entries that never apply to the target; disable ones that can't run now.
 - Every context menu closes on focus loss, including the window going inactive.
@@ -167,35 +168,48 @@ changes to GPUI's clipping. Theme: see `theme.md`.
 
 ## Previews
 
-- Previews go through `workspace::preview`: preview crates register a
-  `PreviewProvider` (tooltip, how to open); the first match wins.
-  `preview::OpenPreview` (`cmd-shift-v`) and `OpenPreviewToTheSide` serve every
-  type, as do the tab bar button and "Open Preview" menu entries. A pane
-  handles them only while its active item has a preview. A language change
-  updates the tab. A preview is bound to one file.
-- The SVG preview shows at authored size, scaled down to fit. The SVG keeps
-  its own colours on a bordered box with a margin, whose background is
-  whichever of light/dark the drawing's pixels, blended over it, contrast
-  with more (APCA);
-  there is no switch. Oversized previews scroll under the zoom pill; source
-  edits keep the zoom.
-- The SVG preview and the image viewer share one zoom pill
-  (`ui::ZoomControls`, floating top right; the image viewer has no toolbar
+- Only Markdown has a preview. It goes through `workspace::preview`: the
+  preview crate sets the one `PreviewProvider` (tooltip, how to open), since
+  `workspace` can't depend on it. `preview::OpenPreview` (`cmd-shift-v`),
+  `OpenPreviewToTheSide`, the tab bar button and the "Open Preview" menu
+  entries all use it. A pane handles them only while its active item has a
+  preview. A language change updates the tab. A preview is bound to one file.
+
+## Image viewer
+
+- An SVG is an image, not a source file with a preview: it opens in the image
+  viewer like any other format. Its XML is for looking at, not editing:
+  `image_viewer::ToggleSource` (the `</>` button left of the zoom pill, SVG
+  only) swaps the image for a read-only editor inside the same tab, and back.
+  That editor has no minimap, which the button would cover.
+  So a file still has one tab, the tab never holds unsaved changes, and
+  panes need no rule for two views of one file. The source takes the
+  keyboard while shown; search, go to line and the status bar's editor items
+  do not follow it. Both views follow the file on disk.
+- A file that stops being readable as an image shows no image and no status
+  bar entry until it reads again; a broken SVG keeps the source toggle (told
+  by its extension then).
+- An SVG is rasterized again as the zoom grows, so it stays sharp: at the next
+  power of two above the zoom, with the texture's long side bounded.
+- The image sits on a checkerboard box whose colours are from whichever of
+  light/dark the image's pixels, blended over it, contrast with more (APCA),
+  so a light icon stays visible in a light theme; there is no switch. Zooming
+  and panning never flip it; a reload decides again.
+- The zoom pill (`ui::ZoomControls`, floating top right; there is no toolbar
   item): zoom out, the percentage, zoom in, fit (`icons::FIT_TO_SCREEN`,
   corner brackets around a box; Maximize stays for pane zoom). The pill is
-  given only the scale; it is hidden while an SVG has no scale (loading or
-  failed to parse).
-- Both viewers handle the global zoom actions (`IncreaseBufferFontSize`,
+  given only the scale.
+- The viewer handles the global zoom actions (`IncreaseBufferFontSize`,
   `DecreaseBufferFontSize`, `ResetBufferFontSize`) and `actions::FitToView`
   (`cmd-shift-0`), so the View menu, the zoom keys and the pill act on the
-  focused viewer and never on the editor font. Neither has zoom actions of
-  its own.
+  focused viewer and never on the editor font. It has no zoom actions of its
+  own.
 - The percentage is the real scale; clicking it resets to 100%. Fit shrinks
-  to the pane without enlarging and is the starting state; a fitted SVG
-  follows the pane's size. Buttons and keys step through the same round
-  scales, 10%–1600% (`ZoomControls::next_zoom_in/out`). The image viewer also
-  zooms continuously by pinch and cmd-scroll within that range; an image
-  fitted below 10% stays put on a zoom-out gesture instead of growing to 10%.
+  to the pane without enlarging and is the starting state. Buttons and keys
+  step through the same round scales, 10%–1600%
+  (`ZoomControls::next_zoom_in/out`). Pinch and cmd-scroll zoom continuously
+  within that range; an image fitted below 10% stays put on a zoom-out
+  gesture instead of growing to 10%.
 
 ## Toolbars and empty panes
 
