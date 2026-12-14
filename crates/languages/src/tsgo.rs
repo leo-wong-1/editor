@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use exception::Exception;
 use exception::exception;
 use fs::Fs;
 use gpui::AsyncApp;
+use language::FindBinaryException;
 use language::LanguageName;
 use language::LspAdapter;
 use language::LspAdapterDelegate;
@@ -73,7 +73,7 @@ impl LspAdapter for TsgoLspAdapter {
         &self,
         delegate: &Arc<LspAdapterDelegate>,
         _: &AsyncApp,
-    ) -> Result<LanguageServerBinary, Exception> {
+    ) -> Result<LanguageServerBinary, FindBinaryException> {
         if let Some(installed) = self.installed_typescript(delegate.worktree_root_path()).await {
             let supported = major_version(&installed.version).is_some_and(|major| major >= Self::MIN_MAJOR_VERSION);
             if !(supported) {
@@ -84,7 +84,8 @@ impl LspAdapter for TsgoLspAdapter {
                     Self::MIN_MAJOR_VERSION,
                     installed.version,
                     installed.bin.display()
-                ));
+                )
+                .into());
             }
             return Ok(LanguageServerBinary {
                 path: installed.bin,
@@ -94,12 +95,11 @@ impl LspAdapter for TsgoLspAdapter {
         }
 
         npx::npx_binary(delegate, &[Self::NPX_PACKAGE], "tsc", Self::ARGUMENTS).await.ok_or_else(|| {
-            exception!(
-                code = language::error_code::SERVER_NOT_INSTALLED,
+            FindBinaryException::NotInstalled(exception!(
                 "language server {} is not installed: `node_modules/.bin/tsc` was not \
                     found in the project, and `npx` was not found on your PATH",
                 Self::SERVER_NAME
-            )
+            ))
         })
     }
 

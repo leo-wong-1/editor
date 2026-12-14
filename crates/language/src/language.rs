@@ -255,7 +255,7 @@ impl CachedLspAdapter {
         &self,
         delegate: &Arc<LspAdapterDelegate>,
         cx: &AsyncApp,
-    ) -> Result<LanguageServerBinary, Exception> {
+    ) -> Result<LanguageServerBinary, FindBinaryException> {
         self.adapter.find_binary(delegate, cx).await
     }
 
@@ -300,12 +300,26 @@ impl CachedLspAdapter {
     }
 }
 
-pub mod error_code {
-    use exception::ErrorCode;
+/// Why [`LspAdapter::find_binary`] has no binary.
+#[derive(Debug)]
+pub enum FindBinaryException {
+    /// Reported as `BinaryStatus::NotInstalled` instead of a failure.
+    NotInstalled(Exception),
+    Other(Exception),
+}
 
-    /// [`super::LspAdapter::find_binary`] found no binary; reported as `BinaryStatus::NotInstalled`
-    /// instead of a failure.
-    pub const SERVER_NOT_INSTALLED: ErrorCode = ErrorCode::new("SERVER_NOT_INSTALLED");
+impl From<FindBinaryException> for Exception {
+    fn from(error: FindBinaryException) -> Self {
+        match error {
+            FindBinaryException::NotInstalled(exception) | FindBinaryException::Other(exception) => exception,
+        }
+    }
+}
+
+impl From<Exception> for FindBinaryException {
+    fn from(exception: Exception) -> Self {
+        Self::Other(exception)
+    }
 }
 
 // async_trait marks its boxed futures `#[must_use]`
@@ -335,14 +349,13 @@ pub trait LspAdapter: 'static + Send + Sync {
         &self,
         delegate: &Arc<LspAdapterDelegate>,
         cx: &AsyncApp,
-    ) -> Result<LanguageServerBinary, Exception> {
+    ) -> Result<LanguageServerBinary, FindBinaryException> {
         self.check_if_user_installed(delegate, cx).await.ok_or_else(|| {
-            exception!(
-                code = error_code::SERVER_NOT_INSTALLED,
+            FindBinaryException::NotInstalled(exception!(
                 "language server {} is not installed: `{}` was not found on your PATH",
                 self.name(),
                 self.binary_name()
-            )
+            ))
         })
     }
 
@@ -778,6 +791,18 @@ mod tests {
     use super::build_highlight_map;
     use super::highlight_id_for_name;
     use super::highlight_map::CaptureId;
+
+    #[test]
+    fn find_binary_exception_converts_to_and_from_exception() {
+        use exception::Exception;
+        use exception::exception;
+
+        use super::FindBinaryException;
+
+        let not_installed = FindBinaryException::NotInstalled(exception!("missing"));
+        assert_eq!(Exception::from(not_installed).message, "missing");
+        assert!(matches!(FindBinaryException::from(exception!("failed")), FindBinaryException::Other(_)));
+    }
 
     #[test]
     fn build_highlight_map_resolves_captures_against_the_theme() {

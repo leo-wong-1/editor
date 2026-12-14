@@ -38,7 +38,6 @@ use gpui::Task;
 use language::Buffer;
 use language::BufferSnapshot;
 use path::rel_path::RelPath;
-use rope::Point;
 use rope::Rope;
 use rustc_hash::FxHashMap;
 use worktree::Entry;
@@ -50,7 +49,7 @@ use worktree::WorktreeSettings;
 use crate::ProjectItem as _;
 use crate::ProjectPath;
 use crate::buffer_store::BufferStore;
-use crate::search::MatchPositionHint;
+use crate::search::DetectException;
 use crate::search::SearchQuery;
 use crate::search::SearchResult;
 use crate::worktree_store::WorktreeStore;
@@ -160,11 +159,11 @@ impl Search {
         let open_buffers = Arc::new(open_buffers);
         let executor = cx.background_executor().clone();
         let (tx, rx) = unbounded();
-        let (grab_buffer_snapshot_tx, grab_buffer_snapshot_rx) = unbounded::<(Entity<Buffer>, MatchPositionHint)>();
+        let (grab_buffer_snapshot_tx, grab_buffer_snapshot_rx) = unbounded::<Entity<Buffer>>();
         let trigger_search = Box::new(move |cx: &mut App| {
             cx.spawn(async move |cx| {
                 for buffer in unnamed_buffers {
-                    _ = grab_buffer_snapshot_tx.send((buffer, MatchPositionHint::default())).await;
+                    _ = grab_buffer_snapshot_tx.send(buffer).await;
                 }
 
                 let (find_all_matches_tx, find_all_matches_rx) = bounded(MAX_CONCURRENT_BUFFER_OPENS);
@@ -175,11 +174,7 @@ impl Search {
                         let fill_requests = cx
                             .background_spawn(async move {
                                 for buffer in open_buffers {
-                                    if grab_buffer_snapshot_tx
-                                        .send((buffer, MatchPositionHint::default()))
-                                        .await
-                                        .is_err()
-                                    {
+                                    if grab_buffer_snapshot_tx.send(buffer).await.is_err() {
                                         return;
                                     }
                                 }
@@ -297,7 +292,7 @@ impl Search {
         worktrees: Vec<Entity<Worktree>>,
         query: Arc<SearchQuery>,
         tx: Sender<InputPath>,
-        results: Sender<oneshot::Receiver<(ProjectPath, MatchPositionHint)>>,
+        results: Sender<oneshot::Receiver<ProjectPath>>,
         results_tx: Sender<SearchResult>,
     ) -> impl AsyncFnOnce(&mut AsyncApp) {
         async move |cx| {
@@ -368,18 +363,18 @@ impl Search {
     }
 
     async fn maintain_sorted_search_results(
-        rx: Receiver<oneshot::Receiver<(ProjectPath, MatchPositionHint)>>,
-        paths_for_full_scan: Sender<(ProjectPath, MatchPositionHint)>,
+        rx: Receiver<oneshot::Receiver<ProjectPath>>,
+        paths_for_full_scan: Sender<ProjectPath>,
         limit: usize,
     ) {
         let mut rx = pin!(rx);
         let mut matched = 0;
         while let Some(next_path_result) = rx.next().await {
-            let Ok((successful_path, line_hint)) = next_path_result.await else {
+            let Ok(successful_path) = next_path_result.await else {
                 // This file did not produce a match, hence skip it.
                 continue;
             };
-            if paths_for_full_scan.send((successful_path, line_hint)).await.is_err() {
+            if paths_for_full_scan.send(successful_path).await.is_err() {
                 return;
             }
             matched += 1;
@@ -393,8 +388,8 @@ impl Search {
     #[allow(clippy::type_complexity)]
     async fn open_buffers(
         buffer_store: Entity<BufferStore>,
-        rx: Receiver<(ProjectPath, MatchPositionHint)>,
-        find_all_matches_tx: Sender<(Entity<Buffer>, MatchPositionHint)>,
+        rx: Receiver<ProjectPath>,
+        find_all_matches_tx: Sender<Entity<Buffer>>,
         sorted_entryless_file_buffers: Vec<((usize, Arc<RelPath>), Entity<Buffer>)>,
         mut cx: AsyncApp,
     ) {
@@ -403,31 +398,26 @@ impl Search {
         _ = async move {
             while let Some(requested_paths) = rx.next().await {
                 let mut buffers = buffer_store.update(&mut cx, |this, cx| {
-                    requested_paths
-                        .iter()
-                        .map(|(path, _)| this.open_buffer(path.clone(), cx))
-                        .collect::<FuturesOrdered<_>>()
+                    requested_paths.iter().map(|path| this.open_buffer(path.clone(), cx)).collect::<FuturesOrdered<_>>()
                 });
-                let mut line_hints = requested_paths.iter().map(|(_, line)| *line);
                 let mut sort_keys =
-                    requested_paths.iter().map(|(path, _)| (path.worktree_id.to_usize(), Arc::clone(&path.path)));
+                    requested_paths.iter().map(|path| (path.worktree_id.to_usize(), Arc::clone(&path.path)));
                 while let Some(buffer) = buffers.next().await {
-                    let line_hint = line_hints.next().unwrap_or_default();
                     if let Some(sort_key) = sort_keys.next() {
                         while let Some((_, entryless_buffer)) =
                             entryless_file_buffers.next_if(|(key, _)| *key < sort_key)
                         {
-                            find_all_matches_tx.send((entryless_buffer, MatchPositionHint::default())).await?;
+                            find_all_matches_tx.send(entryless_buffer).await?;
                         }
                     }
                     match buffer {
-                        Ok(buffer) => find_all_matches_tx.send((buffer, line_hint)).await?,
+                        Ok(buffer) => find_all_matches_tx.send(buffer).await?,
                         Err(error) => log::error!("{error:#}"),
                     }
                 }
             }
             for (_, entryless_buffer) in entryless_file_buffers {
-                find_all_matches_tx.send((entryless_buffer, MatchPositionHint::default())).await?;
+                find_all_matches_tx.send(entryless_buffer).await?;
             }
             Result::<_, Exception>::Ok(())
         }
@@ -436,18 +426,16 @@ impl Search {
 
     #[allow(clippy::type_complexity)]
     async fn grab_buffer_snapshots(
-        rx: Receiver<(Entity<Buffer>, MatchPositionHint)>,
+        rx: Receiver<Entity<Buffer>>,
         find_all_matches_tx: Sender<FindAllMatchesRequest>,
         results: Sender<oneshot::Receiver<(Entity<Buffer>, Vec<Range<text::Anchor>>)>>,
         cx: AsyncApp,
     ) {
         _ = async move {
-            while let Ok((buffer, line_hint)) = rx.recv().await {
+            while let Ok(buffer) = rx.recv().await {
                 let snapshot = buffer.read_with(&cx, |buffer, _| buffer.snapshot());
                 let (tx, rx) = oneshot::channel();
-                find_all_matches_tx
-                    .send(FindAllMatchesRequest { buffer, snapshot, line_hint, report_matches: tx })
-                    .await?;
+                find_all_matches_tx.send(FindAllMatchesRequest { buffer, snapshot, report_matches: tx }).await?;
                 results.send(rx).await?;
             }
             Result::<_, Exception>::Ok(())
@@ -604,24 +592,13 @@ struct RequestHandler<'worker> {
 
 impl RequestHandler<'_> {
     async fn handle_find_all_matches(&self, request: FindAllMatchesRequest) {
-        let FindAllMatchesRequest { buffer, snapshot, line_hint, report_matches } = request;
-        let range_offset = match line_hint {
-            MatchPositionHint::Line(line_number) if line_number > 0 => {
-                snapshot.point_to_offset(Point::new(line_number, 0))
-            }
-            MatchPositionHint::ByteOffset(offset) => offset,
-            MatchPositionHint::Line(_) => 0,
-        };
-
-        let subrange = (range_offset > 0).then(|| range_offset..snapshot.len());
+        let FindAllMatchesRequest { buffer, snapshot, report_matches } = request;
         let ranges = self
             .query
-            .search(&snapshot, subrange, Search::MAX_SEARCH_RESULT_RANGES + 1)
+            .search(&snapshot, None, Search::MAX_SEARCH_RESULT_RANGES + 1)
             .await
             .iter()
-            .map(|range| {
-                snapshot.anchor_before(range.start + range_offset)..snapshot.anchor_after(range.end + range_offset)
-            })
+            .map(|range| snapshot.anchor_before(range.start)..snapshot.anchor_after(range.end))
             .collect::<Vec<_>>();
 
         _ = report_matches.send((buffer, ranges));
@@ -652,21 +629,19 @@ impl RequestHandler<'_> {
                 bom_encoding.is_none() && byte_content == ByteContent::Unknown && is_utf8_prefix(&file_start);
             let encoding = bom_encoding.or_else(|| byte_content.encoding());
 
-            let first_match = if is_plain_utf8 {
+            let matched = if is_plain_utf8 {
                 match self.query.detect(&mut Cursor::new(file_start).chain(&mut file)).await {
-                    Ok(line_hint) => line_hint,
-                    Err(error) if error.code == Some(crate::error_code::INVALID_UTF8) => {
-                        self.detect_in_decoded_file(&mut file, encoding).await?
-                    }
-                    Err(error) => return Err(error),
+                    Ok(matched) => matched,
+                    Err(DetectException::InvalidUtf8(_)) => self.detect_in_decoded_file(&mut file, encoding).await?,
+                    Err(DetectException::Other(error)) => return Err(error),
                 }
             } else {
                 self.detect_in_decoded_file(&mut file, encoding).await?
             };
 
-            if first_match.is_some() {
+            if matched {
                 // Yes, we should scan the whole file.
-                _ = entry.should_scan_tx.send((entry.path, MatchPositionHint::default()));
+                _ = entry.should_scan_tx.send(entry.path);
             }
             Ok(())
         }
@@ -678,7 +653,7 @@ impl RequestHandler<'_> {
         &self,
         file: &mut std::fs::File,
         encoding: Option<&'static Encoding>,
-    ) -> Result<Option<MatchPositionHint>, Exception> {
+    ) -> Result<bool, Exception> {
         file.rewind()?;
         let encoding = if let Some(encoding) = encoding {
             encoding
@@ -687,7 +662,7 @@ impl RequestHandler<'_> {
             file.rewind()?;
             encoding
         };
-        self.query.detect(&mut DecodingReader::new(file, encoding)).await
+        Ok(self.query.detect(&mut DecodingReader::new(file, encoding)).await?)
     }
 
     async fn handle_scan_path(&self, req: InputPath) {
@@ -712,13 +687,10 @@ impl RequestHandler<'_> {
             }
 
             if let Some(text) = self.open_entries.get(&entry.id) {
-                if self.query.detect(&mut text.bytes_in_range(0..text.len())).await?.is_none() {
+                if !self.query.detect(&mut text.bytes_in_range(0..text.len())).await? {
                     return Ok(());
                 }
-                _ = should_scan_tx.send((
-                    ProjectPath { worktree_id: snapshot.id(), path: Arc::clone(&entry.path) },
-                    MatchPositionHint::default(),
-                ));
+                _ = should_scan_tx.send(ProjectPath { worktree_id: snapshot.id(), path: Arc::clone(&entry.path) });
             } else {
                 self.confirm_contents_will_match_tx
                     .send(MatchingEntry {
@@ -745,19 +717,18 @@ const fn is_utf8_prefix(bytes: &[u8]) -> bool {
 struct InputPath {
     entry: Entry,
     snapshot: Arc<Snapshot>,
-    should_scan_tx: oneshot::Sender<(ProjectPath, MatchPositionHint)>,
+    should_scan_tx: oneshot::Sender<ProjectPath>,
 }
 
 struct MatchingEntry {
     worktree_root: Arc<Path>,
     path: ProjectPath,
-    should_scan_tx: oneshot::Sender<(ProjectPath, MatchPositionHint)>,
+    should_scan_tx: oneshot::Sender<ProjectPath>,
 }
 
 struct FindAllMatchesRequest {
     buffer: Entity<Buffer>,
     snapshot: BufferSnapshot,
-    line_hint: MatchPositionHint,
     report_matches: oneshot::Sender<(Entity<Buffer>, Vec<Range<text::Anchor>>)>,
 }
 

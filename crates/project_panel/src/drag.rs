@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use exception::Exception;
+use fs::IoException;
 use gpui::Context;
 use gpui::CursorStyle;
 use gpui::Entity;
@@ -52,7 +53,7 @@ impl ProjectPanel {
         destination_entry: ProjectEntryId,
         destination_is_file: bool,
         cx: &mut Context<Self>,
-    ) -> Option<(ProjectPath, Task<Result<CreatedEntry, Exception>>)> {
+    ) -> Option<(ProjectPath, Task<Result<CreatedEntry, IoException>>)> {
         if entry_to_move == destination_entry {
             return None;
         }

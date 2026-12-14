@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 use actions::pane::SaveIntent;
 use exception::Exception;
 use exception::exception;
+use fs::IoException;
 use fs::TrashId;
 use futures::channel::mpsc;
 use gpui::App;
@@ -27,6 +28,7 @@ use markdown::MarkdownElement;
 use path::rel_path::RelPath;
 use project::Project;
 use project::ProjectPath;
+use trash::RestoreException;
 use ui::TextSize;
 use workspace::Pane;
 use workspace::Workspace;
@@ -251,10 +253,6 @@ pub(crate) fn project_path_display(project: &Project, project_path: &ProjectPath
     project.short_full_path_for_project_path(project_path, cx).unwrap_or_else(|| project_path.path.display().to_owned())
 }
 
-pub(crate) fn already_exists_error(err: &Exception) -> bool {
-    err.code == Some(fs::error_code::ALREADY_EXISTS)
-}
-
 impl Inner {
     async fn manage_undo_and_redo(mut self, mut cx: AsyncApp) {
         loop {
@@ -403,7 +401,7 @@ impl Inner {
         // Rename also moves, so it is a rename only when both paths share a parent.
         let operation = if from.path.parent() == to.path.parent() { "rename" } else { "move" };
 
-        let res: Result<Task<Result<CreatedEntry, Exception>>, Exception> = workspace.update(cx, |workspace, cx| {
+        let res: Result<Task<Result<CreatedEntry, IoException>>, Exception> = workspace.update(cx, |workspace, cx| {
             workspace.project().update(cx, |project, cx| {
                 let entry_id = project
                     .entry_for_path(from, cx)
@@ -414,12 +412,11 @@ impl Inner {
             })
         });
 
-        res?.await.map_err(|err| {
-            if already_exists_error(&err) {
+        res?.await.map_err(|error| match error {
+            IoException::AlreadyExists(_) => {
                 exception!("Failed to {operation} `{from_name}` to `{to_name}`. A file or folder already exists there.")
-            } else {
-                err
             }
+            error @ (IoException::NotFound(_) | IoException::Other(_)) => error.into(),
         })
     }
 
@@ -652,11 +649,12 @@ impl Inner {
     }
 }
 
-fn restore_error(error: &Exception, name: &str) -> Exception {
-    if error.code == Some(trash::error_code::RESTORE_COLLISION) {
-        exception!("Failed to restore `{name}`. Something already exists at its original location.")
-    } else {
-        exception!("Failed to restore `{name}`. It may have been permanently deleted.")
+fn restore_error(error: &RestoreException, name: &str) -> Exception {
+    match error {
+        RestoreException::Collision(_) => {
+            exception!("Failed to restore `{name}`. Something already exists at its original location.")
+        }
+        RestoreException::Other(_) => exception!("Failed to restore `{name}`. It may have been permanently deleted."),
     }
 }
 
@@ -664,28 +662,18 @@ fn restore_error(error: &Exception, name: &str) -> Exception {
 mod tests {
     use exception::exception;
 
-    use super::already_exists_error;
+    use super::RestoreException;
     use super::restore_error;
 
     #[test]
     fn restore_error_tells_collision_from_other_failures() {
-        let collision = exception!(code = trash::error_code::RESTORE_COLLISION, "taken");
-        let error = exception!(source = collision, "restore");
         assert_eq!(
-            restore_error(&error, "a").message,
+            restore_error(&RestoreException::Collision(exception!("taken")), "a").message,
             "Failed to restore `a`. Something already exists at its original location."
         );
         assert_eq!(
-            restore_error(&exception!("gone"), "a").message,
+            restore_error(&RestoreException::Other(exception!("gone")), "a").message,
             "Failed to restore `a`. It may have been permanently deleted."
         );
-    }
-
-    #[test]
-    fn already_exists_error_finds_code_in_stack() {
-        let exists = exception!(code = fs::error_code::ALREADY_EXISTS, "exists");
-        assert!(already_exists_error(&exception!(source = exists, "renaming")));
-        assert!(!already_exists_error(&exception!(code = fs::error_code::NOT_FOUND, "missing")));
-        assert!(!already_exists_error(&exception!("already exists")));
     }
 }

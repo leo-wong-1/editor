@@ -5,25 +5,9 @@ use std::fmt::Display;
 use std::fmt::Formatter;
 use std::panic::Location;
 
-/// Declare each code once as a `const`, in the `error_code` module of its crate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ErrorCode(&'static str);
-
-impl ErrorCode {
-    pub const fn new(code: &'static str) -> Self {
-        Self(code)
-    }
-}
-
-impl Display for ErrorCode {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
+/// For reporting only: a failure a caller handles is a typed error in the signature instead.
 #[derive(Clone)]
 pub struct Exception {
-    pub code: Option<ErrorCode>,
     pub message: String,
     pub location: Option<&'static Location<'static>>,
     pub source: Option<Box<Exception>>,
@@ -39,9 +23,6 @@ impl Exception {
                 trace.push('\n');
             }
             util::write_str!(trace, "{index}: ");
-            if let Some(code) = exception.code {
-                util::write_str!(trace, "[{code}] ");
-            }
             trace.push_str(&exception.message);
             if let Some(location) = exception.location {
                 util::write_str!(trace, " at {location}");
@@ -78,23 +59,19 @@ impl Display for Exception {
 
 #[macro_export]
 macro_rules! exception {
-    ($(code = $code:expr,)? $(source = $source:expr,)? $format:literal $($arg:tt)*) => {{
+    ($(source = $source:expr,)? $format:literal $($arg:tt)*) => {{
         #[allow(unused_mut)]
         let mut result = $crate::Exception {
-            code: ::core::option::Option::None,
             message: ::std::format!($format $($arg)*),
             location: ::core::option::Option::Some(::core::panic::Location::caller()),
             source: ::core::option::Option::None,
         };
-        $( result.code = ::core::option::Option::Some($code); )?
         $(
             let mut source: $crate::Exception = ::core::convert::Into::into($source);
             // a std error converted here was not raised here, this frame already has the location
             if source.location == result.location {
                 source.location = ::core::option::Option::None;
             }
-            // inherit the cause's code, so callers only ever compare the top level `code`
-            result.code = result.code.or(source.code);
             result.source = ::core::option::Option::Some(::std::boxed::Box::new(source));
         )?
         result
@@ -102,21 +79,15 @@ macro_rules! exception {
 }
 
 fn source(error: Option<&(dyn Error + 'static)>) -> Option<Box<Exception>> {
-    error.map(|error| {
-        Box::new(Exception { code: None, message: error.to_string(), location: None, source: source(error.source()) })
-    })
+    error
+        .map(|error| Box::new(Exception { message: error.to_string(), location: None, source: source(error.source()) }))
 }
 
 impl<T: Error + 'static> From<T> for Exception {
     /// The location is where `?` converted the error.
     #[track_caller]
     fn from(error: T) -> Self {
-        Self {
-            code: None,
-            message: error.to_string(),
-            location: Some(Location::caller()),
-            source: source(error.source()),
-        }
+        Self { message: error.to_string(), location: Some(Location::caller()), source: source(error.source()) }
     }
 }
 
@@ -127,12 +98,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn macro_sets_location_and_options() {
-        let exception = exception!(code = ErrorCode::new("E1"), "bad");
+    fn macro_sets_location() {
+        let exception = exception!("bad");
         let line = line!() - 1;
         let location = exception.location.unwrap();
         assert_eq!(exception.message, "bad");
-        assert_eq!(exception.code, Some(ErrorCode::new("E1")));
+        assert!(exception.source.is_none());
         assert_eq!((location.file(), location.line()), (file!(), line));
     }
 
@@ -150,7 +121,7 @@ mod tests {
         let name = "a.txt";
         assert_eq!(exception!("read {name}").message, "read a.txt");
         assert_eq!(exception!("read {}, attempt {}", name, 2).message, "read a.txt, attempt 2");
-        assert_eq!(exception!(code = ErrorCode::new("E1"), "read {name:?}",).message, "read \"a.txt\"");
+        assert_eq!(exception!("read {name:?}",).message, "read \"a.txt\"");
     }
 
     #[test]
@@ -196,21 +167,18 @@ mod tests {
 
     #[test]
     fn backtrace_with_single() {
-        let exception = exception!(code = ErrorCode::new("E001"), "bad input");
+        let exception = exception!("bad input");
         let location = exception.location.unwrap();
-        assert_eq!(exception.backtrace(), format!("0: [E001] bad input at {location}"));
+        assert_eq!(exception.backtrace(), format!("0: bad input at {location}"));
     }
 
     #[test]
     fn backtrace_with_nested_error() {
-        let middle = exception!(code = ErrorCode::new("MID"), source = io::Error::other("root cause"), "middle");
+        let middle = exception!(source = io::Error::other("root cause"), "middle");
         let middle_location = middle.location.unwrap();
-        let top = exception!(code = ErrorCode::new("TOP"), source = middle, "top");
+        let top = exception!(source = middle, "top");
         let top_location = top.location.unwrap();
-        assert_eq!(
-            top.backtrace(),
-            format!("0: [TOP] top at {top_location}\n1: [MID] middle at {middle_location}\n2: root cause")
-        );
+        assert_eq!(top.backtrace(), format!("0: top at {top_location}\n1: middle at {middle_location}\n2: root cause"));
     }
 
     #[test]
@@ -220,22 +188,6 @@ mod tests {
         assert_eq!(format!("{exception}"), "top\ncause");
         assert_eq!(format!("{exception:#}"), backtrace);
         assert_eq!(format!("{exception:?}"), backtrace);
-    }
-
-    #[test]
-    fn macro_inherits_source_code() {
-        let inner_code = ErrorCode::new("E1");
-        let outer = exception!(source = exception!(code = inner_code, "inner"), "outer");
-        assert_eq!(outer.code, Some(inner_code));
-        let top = exception!(source = outer, "top");
-        assert_eq!(top.code, Some(inner_code));
-
-        let outer_code = ErrorCode::new("E2");
-        let outer = exception!(code = outer_code, source = exception!(code = inner_code, "inner"), "outer");
-        assert_eq!(outer.code, Some(outer_code));
-
-        let outer = exception!(source = io::Error::other("denied"), "outer");
-        assert_eq!(outer.code, None);
     }
 
     #[test]

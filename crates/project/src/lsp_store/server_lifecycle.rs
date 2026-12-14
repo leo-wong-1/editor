@@ -31,6 +31,7 @@ use language::CachedLspAdapter;
 use language::DiagnosticSet;
 use language::DiagnosticSourceKind;
 use language::File as _;
+use language::FindBinaryException;
 use language::LanguageName;
 use language::LanguageRegistry;
 use language::LanguageServerStatusUpdate;
@@ -301,7 +302,7 @@ impl LocalLspStore {
                     Some(pending_workspace_folders),
                     cx,
                 )?;
-                Ok::<_, Exception>((server, overridden))
+                Ok::<_, FindBinaryException>((server, overridden))
             }
         });
 
@@ -361,7 +362,7 @@ impl LocalLspStore {
 
                     language_server.notify::<DidChangeConfiguration>(did_change_configuration_params)?;
 
-                    Ok::<_, Exception>(language_server)
+                    Ok::<_, FindBinaryException>(language_server)
                 }
                 .await;
 
@@ -384,7 +385,7 @@ impl LocalLspStore {
                         Some(server)
                     }
 
-                    Err(err) if err.code == Some(language::error_code::SERVER_NOT_INSTALLED) => {
+                    Err(FindBinaryException::NotInstalled(err)) => {
                         delegate.update_status(
                             &adapter.name(),
                             &BinaryStatus::NotInstalled { message: err.message.clone() },
@@ -393,7 +394,7 @@ impl LocalLspStore {
                         None
                     }
 
-                    Err(err) => {
+                    Err(FindBinaryException::Other(err)) => {
                         let log = stderr_capture.lock().take().unwrap_or_default();
                         delegate.update_status(
                             &adapter.name(),
@@ -432,7 +433,7 @@ impl LocalLspStore {
         adapter: Arc<CachedLspAdapter>,
         delegate: Arc<LspAdapterDelegate>,
         cx: &App,
-    ) -> Task<Result<(LanguageServerBinary, bool), Exception>> {
+    ) -> Task<Result<(LanguageServerBinary, bool), FindBinaryException>> {
         cx.spawn(async move |cx| {
             let overrides = delegate.fs.load(&delegate.worktree_root_path().join(LSP_OVERRIDES_PATH)).await.ok();
             let command = match &overrides {

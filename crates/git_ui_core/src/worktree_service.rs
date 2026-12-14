@@ -113,12 +113,6 @@ impl RemoteBranchFetchMode {
     }
 }
 
-mod error_code {
-    use exception::ErrorCode;
-
-    pub(super) const WORKTREE_FETCH_FAILED: ErrorCode = ErrorCode::new("WORKTREE_FETCH_FAILED");
-}
-
 /// The fetch failure's causes, one per line, as the toast's output.
 fn fetch_output(remote_name: &str, error: &Exception) -> String {
     match &error.source {
@@ -526,12 +520,42 @@ fn create_worktree_workspace_inner(
     workspace.set_active_worktree_creation(Some(display_name), false, cx);
 
     cx.spawn_in(window, async move |_workspace_entity, cx| {
+        // A failed fetch has its own toast, which offers to go on without fetching.
+        if remote_branch_fetch_mode.should_fetch()
+            && let Some((remote_name, branch_name)) = remote_branch_to_fetch(&branch_target)
+            && let Err(error) = fetch_remote_for_worktree_base(&git_repos, remote_name.to_owned(), cx).await
+        {
+            let error = exception!(
+                source = error,
+                "git fetch {remote_name} failed while creating worktree from {remote_name}/{branch_name}"
+            );
+            log::error!("Failed to create worktree: {error:#}");
+            let remote_branch = (remote_name.to_owned(), branch_name.to_owned());
+            workspace_handle
+                .update(cx, |workspace, cx| {
+                    workspace.set_active_worktree_creation(None, false, cx);
+                    let toast = cx.new(|cx| {
+                        WorktreeFetchFailedToast::new(
+                            workspace.weak_handle(),
+                            worktree_name,
+                            branch_target,
+                            fallback_focused_dock,
+                            (&remote_branch.0, &remote_branch.1),
+                            &error,
+                            cx,
+                        )
+                    });
+                    workspace.toggle_status_toast(toast, cx);
+                })
+                .ok();
+            return Err(error);
+        }
+
         let result = do_create_worktree(
             git_repos,
             non_git_paths,
-            worktree_name.clone(),
-            branch_target.clone(),
-            remote_branch_fetch_mode,
+            worktree_name,
+            branch_target,
             previous_state,
             workspace_handle.clone(),
             window_handle,
@@ -544,25 +568,7 @@ fn create_worktree_workspace_inner(
             workspace_handle
                 .update(cx, |workspace, cx| {
                     workspace.set_active_worktree_creation(None, false, cx);
-                    if err.code == Some(error_code::WORKTREE_FETCH_FAILED)
-                        && let Some((remote_name, branch_name)) = remote_branch_to_fetch(&branch_target)
-                    {
-                        let remote_branch = (remote_name.to_owned(), branch_name.to_owned());
-                        let toast = cx.new(|cx| {
-                            WorktreeFetchFailedToast::new(
-                                workspace.weak_handle(),
-                                worktree_name,
-                                branch_target,
-                                fallback_focused_dock,
-                                (&remote_branch.0, &remote_branch.1),
-                                err,
-                                cx,
-                            )
-                        });
-                        workspace.toggle_status_toast(toast, cx);
-                    } else {
-                        show_error_toast(cx.entity(), "worktree create", err, cx);
-                    }
+                    show_error_toast(cx.entity(), "worktree create", err, cx);
                 })
                 .ok();
         }
@@ -639,7 +645,6 @@ async fn do_create_worktree(
     non_git_paths: Vec<PathBuf>,
     worktree_name: Option<String>,
     branch_target: NewWorktreeBranchTarget,
-    remote_branch_fetch_mode: RemoteBranchFetchMode,
     previous_state: PreviousWorkspaceState,
     workspace: WeakEntity<Workspace>,
     window_handle: Option<gpui::WindowHandle<Workspace>>,
@@ -665,20 +670,6 @@ async fn do_create_worktree(
                 log::error!("{err:#}");
             }
             Err(_) => {}
-        }
-    }
-
-    if remote_branch_fetch_mode.should_fetch()
-        && let Some((remote_name, branch_name)) = remote_branch_to_fetch(&branch_target)
-    {
-        let remote_name = remote_name.to_owned();
-        let branch_name = branch_name.to_owned();
-        if let Err(error) = fetch_remote_for_worktree_base(&git_repos, remote_name.clone(), cx).await {
-            return Err(exception!(
-                code = error_code::WORKTREE_FETCH_FAILED,
-                source = error,
-                "git fetch {remote_name} failed while creating worktree from {remote_name}/{branch_name}"
-            ));
         }
     }
 

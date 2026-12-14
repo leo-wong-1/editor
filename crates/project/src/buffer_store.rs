@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use exception::Exception;
 use exception::exception;
+use fs::IoException;
 use futures::FutureExt as _;
 use futures::future::Shared;
 use gpui::App;
@@ -283,25 +284,17 @@ impl LocalBufferStore {
         worktree: Entity<Worktree>,
         cx: &mut Context<BufferStore>,
     ) -> Task<Result<Entity<Buffer>, Exception>> {
-        let load_file = worktree.update(cx, |worktree, cx| worktree.load_file(path.as_ref(), cx));
+        // Reserved up front: the text buffer is built off the main thread and needs the entity's id.
+        let reservation = cx.reserve_entity::<Buffer>();
+        let buffer_id = BufferId::from(reservation.entity_id().as_non_zero_u64());
+        let load_file = worktree.update(cx, |worktree, cx| worktree.load_file(path.as_ref(), buffer_id, cx));
         cx.spawn(async move |this, cx| {
-            let path = Arc::clone(&path);
             let buffer = match load_file.await {
-                Ok(loaded) => {
-                    let reservation = cx.reserve_entity::<Buffer>();
-                    let buffer_id = BufferId::from(reservation.entity_id().as_non_zero_u64());
-                    let text_buffer = cx
-                        .background_spawn(async move {
-                            text::Buffer::new_normalized(buffer_id, loaded.line_ending, loaded.text)
-                        })
-                        .await;
-                    cx.insert_entity(reservation, |cx| {
-                        let capability = worktree_file_capability(&loaded.file, loaded.is_writable, cx);
-                        Buffer::build(text_buffer, Some(loaded.file), capability, cx)
-                    })
-                }
-                Err(error) if is_not_found_error(&error) => cx.new(|cx| {
-                    let buffer_id = BufferId::from(cx.entity_id().as_non_zero_u64());
+                Ok(loaded) => cx.insert_entity(reservation, |cx| {
+                    let capability = worktree_file_capability(&loaded.file, loaded.is_writable, cx);
+                    Buffer::build(loaded.text, Some(loaded.file), capability, cx)
+                }),
+                Err(IoException::NotFound(_)) => cx.insert_entity(reservation, |cx| {
                     let text_buffer = text::Buffer::new(buffer_id, "");
                     let mut buffer = Buffer::build(
                         text_buffer,
@@ -312,7 +305,7 @@ impl LocalBufferStore {
                     apply_initial_line_ending(&mut buffer, cx);
                     buffer
                 }),
-                Err(e) => return Err(e),
+                Err(error) => return Err(error.into()),
             };
             this.update(cx, |this, cx| {
                 this.add_buffer(buffer.clone(), cx)?;
@@ -573,10 +566,6 @@ impl BufferStore {
         }
         self.local.reload_buffers(buffers, push_to_history, cx)
     }
-}
-
-fn is_not_found_error(error: &Exception) -> bool {
-    error.code == Some(fs::error_code::NOT_FOUND)
 }
 
 fn apply_initial_line_ending(buffer: &mut Buffer, cx: &mut Context<Buffer>) {

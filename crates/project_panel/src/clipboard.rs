@@ -10,6 +10,7 @@ use actions::project_panel::Duplicate;
 use actions::project_panel::Paste;
 use exception::Exception;
 use exception::exception;
+use fs::IoException;
 use gpui::App;
 use gpui::ClipboardEntry as GpuiClipboardEntry;
 use gpui::ClipboardItem;
@@ -35,7 +36,7 @@ use super::ProjectPanel;
 use crate::undo::Change;
 
 enum EntryTransferTask {
-    Rename { task: Task<Result<CreatedEntry, Exception>>, from: ProjectPath, to: ProjectPath },
+    Rename { task: Task<Result<CreatedEntry, IoException>>, from: ProjectPath, to: ProjectPath },
     Copy { task: Task<Result<Option<Entry>, Exception>>, destination: ProjectPath },
 }
 

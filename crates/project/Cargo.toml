@@ -43,6 +43,7 @@ sum_tree.workspace = true
 task.workspace = true
 terminal.workspace = true
 text.workspace = true
+trash.workspace = true
 util.workspace = true
 watch.workspace = true
 which.workspace = true

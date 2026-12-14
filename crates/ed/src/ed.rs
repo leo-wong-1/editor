@@ -474,7 +474,7 @@ fn open_log_file(window: &Window, cx: &Context<Workspace>) {
         let log = {
             let result = futures::join!(fs.load(app_paths::old_log_file()), fs.load(app_paths::log_file()));
             match result {
-                (Err(_), Err(e)) => Err(e),
+                (Err(_), Err(e)) => Err(Exception::from(e)),
                 (old_log, new_log) => {
                     let mut lines = VecDeque::with_capacity(MAX_LINES);
                     for line in

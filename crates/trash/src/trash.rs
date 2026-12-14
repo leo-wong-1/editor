@@ -2,6 +2,8 @@
 //! trashed items, trimmed to macOS.
 
 use std::ffi::OsString;
+use std::fmt;
+use std::fmt::Display;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io;
@@ -34,11 +36,34 @@ impl TrashItem {
     }
 }
 
-pub mod error_code {
-    use exception::ErrorCode;
+#[derive(Debug, Clone)]
+pub enum RestoreException {
+    /// The original path is taken.
+    Collision(Exception),
+    Other(Exception),
+}
 
-    /// A restore whose original path is taken.
-    pub const RESTORE_COLLISION: ErrorCode = ErrorCode::new("RESTORE_COLLISION");
+/// Formats as its exception does.
+impl Display for RestoreException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Collision(exception) | Self::Other(exception) => Display::fmt(exception, f),
+        }
+    }
+}
+
+impl From<RestoreException> for Exception {
+    fn from(error: RestoreException) -> Self {
+        match error {
+            RestoreException::Collision(exception) | RestoreException::Other(exception) => exception,
+        }
+    }
+}
+
+impl From<Exception> for RestoreException {
+    fn from(exception: Exception) -> Self {
+        Self::Other(exception)
+    }
 }
 
 /// Moves `path` to the trash. Symlinks are trashed themselves, not their
@@ -47,9 +72,9 @@ pub fn delete_with_info(path: impl AsRef<Path>) -> Result<TrashItem, Exception> 
     platform::delete(&canonicalize_parent(path.as_ref())?)
 }
 
-/// Moves `item` back to its original path, failing with [`error_code::RESTORE_COLLISION`] if something
+/// Moves `item` back to its original path, failing with [`RestoreException::Collision`] if something
 /// exists there.
-pub fn restore(item: &TrashItem) -> Result<(), Exception> {
+pub fn restore(item: &TrashItem) -> Result<(), RestoreException> {
     platform::restore(item)
 }
 
@@ -76,18 +101,18 @@ fn virtually_exists(path: &Path) -> Result<bool, Exception> {
     }
 }
 
-fn restore_from(file_in_trash: &Path, item: &TrashItem) -> Result<(), Exception> {
+fn restore_from(file_in_trash: &Path, item: &TrashItem) -> Result<(), RestoreException> {
     if !virtually_exists(file_in_trash)? {
-        return Err(exception!("{} is no longer in the trash", file_in_trash.display()));
+        return Err(exception!("{} is no longer in the trash", file_in_trash.display()).into());
     }
     let original_path = item.original_path();
     fs::create_dir_all(&item.original_parent)
         .map_err(|error| exception!(source = error, "could not create {}", item.original_parent.display()))?;
     move_no_replace(file_in_trash, &original_path).map_err(|(path, error)| {
         if error.kind() == ErrorKind::AlreadyExists && path == original_path {
-            exception!(code = error_code::RESTORE_COLLISION, "{} already exists", path.display())
+            RestoreException::Collision(exception!("{} already exists", path.display()))
         } else {
-            exception!(source = error, "could not restore {}", path.display())
+            RestoreException::Other(exception!(source = error, "could not restore {}", path.display()))
         }
     })
 }
@@ -143,8 +168,10 @@ mod tests {
     use std::os::unix;
     use std::path::PathBuf;
 
+    use exception::Exception;
+
+    use crate::RestoreException;
     use crate::delete_with_info;
-    use crate::error_code::RESTORE_COLLISION;
     use crate::move_no_replace;
     use crate::restore;
 
@@ -212,14 +239,16 @@ mod tests {
 
         fs::write(&file, "replacement").unwrap();
         let error = restore(&file_item).unwrap_err();
-        assert_eq!(error.code, Some(RESTORE_COLLISION), "{error}");
-        assert_eq!(error.message, format!("{} already exists", file.display()));
+        assert!(matches!(error, RestoreException::Collision(_)), "{error:?}");
+        assert_eq!(Exception::from(error).message, format!("{} already exists", file.display()));
         assert_eq!(fs::read_to_string(&file).unwrap(), "replacement");
 
         fs::remove_file(&file).unwrap();
         restore(&file_item).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "content");
-        assert!(restore(&file_item).unwrap_err().message.ends_with("is no longer in the trash"));
+        let error = restore(&file_item).unwrap_err();
+        assert!(matches!(error, RestoreException::Other(_)), "{error:?}");
+        assert!(Exception::from(error).message.ends_with("is no longer in the trash"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

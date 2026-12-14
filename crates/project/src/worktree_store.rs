@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use exception::Exception;
 use exception::exception;
 use fs::Fs;
+use fs::IoException;
 use fs::copy_recursive;
 use futures::FutureExt as _;
 use futures::future;
@@ -282,15 +283,15 @@ impl WorktreeStore {
         entry_id: ProjectEntryId,
         new_project_path: ProjectPath,
         cx: &Context<Self>,
-    ) -> Task<Result<CreatedEntry, Exception>> {
+    ) -> Task<Result<CreatedEntry, IoException>> {
         let Some(old_worktree) = self.worktree_for_entry(entry_id, cx) else {
-            return Task::ready(Err(exception!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree").into()));
         };
         let Some(old_entry) = old_worktree.read(cx).entry_for_id(entry_id).cloned() else {
-            return Task::ready(Err(exception!("no such entry")));
+            return Task::ready(Err(exception!("no such entry").into()));
         };
         let Some(new_worktree) = self.worktree_for_id(new_project_path.worktree_id, cx) else {
-            return Task::ready(Err(exception!("no such worktree")));
+            return Task::ready(Err(exception!("no such worktree").into()));
         };
 
         let fs = &self.fs;
@@ -300,7 +301,7 @@ impl WorktreeStore {
         let abs_new_path = if is_root_entry {
             let abs_path = new_worktree_ref.abs_path();
             let Some(root_parent_path) = abs_path.parent() else {
-                return Task::ready(Err(exception!("no parent for path {abs_path:?}")));
+                return Task::ready(Err(exception!("no parent for path {abs_path:?}").into()));
             };
             root_parent_path.join(new_project_path.path.as_std_path())
         } else {
@@ -309,12 +310,6 @@ impl WorktreeStore {
 
         let fs = Arc::clone(fs);
         let case_sensitive = new_worktree.read(cx).fs_is_case_sensitive();
-
-        let do_rename = async move |fs: &Fs, old_path: &Path, new_path: &Path, overwrite| {
-            fs.rename(old_path, new_path, fs::RenameOptions { overwrite, ..fs::RenameOptions::default() })
-                .await
-                .map_err(|error| exception!(source = error, "renaming {old_path:?} into {new_path:?}"))
-        };
 
         let rename = cx.background_spawn({
             let abs_new_path = abs_new_path.clone();
@@ -326,18 +321,8 @@ impl WorktreeStore {
                     && abs_old_path.to_str().map(str::to_lowercase) == abs_new_path.to_str().map(str::to_lowercase);
 
                 // The directory we're renaming into might not exist yet
-                if let Err(e) = do_rename(fs.as_ref(), &abs_old_path, &abs_new_path, overwrite).await {
-                    if e.code == Some(fs::error_code::NOT_FOUND)
-                        && let Some(parent) = abs_new_path.parent()
-                    {
-                        fs.create_dir(parent)
-                            .await
-                            .map_err(|error| exception!(source = error, "creating parent directory {parent:?}"))?;
-                        return do_rename(fs.as_ref(), &abs_old_path, &abs_new_path, overwrite).await;
-                    }
-                    return Err(e);
-                }
-                Ok(())
+                let options = fs::RenameOptions { overwrite, create_parents: true, ..fs::RenameOptions::default() };
+                fs.rename(&abs_old_path, &abs_new_path, options).await
             }
         });
 

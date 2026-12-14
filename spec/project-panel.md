@@ -44,8 +44,8 @@
   fill.
 - When a drag-and-drop move or an undo/redo rename fails because the
   destination already exists, the error names both paths and says that a file
-  or folder already exists there. Detection uses the error kind
-  (`io::ErrorKind::AlreadyExists`), never the message text.
+  or folder already exists there. Detection matches
+  `fs::IoException::AlreadyExists`, never the message text.
 
 ## Deleting
 

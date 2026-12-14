@@ -2459,6 +2459,7 @@ dependencies = [
  "task",
  "terminal",
  "text",
+ "trash",
  "util",
  "watch",
  "which",
@@ -3880,6 +3881,7 @@ dependencies = [
  "smallvec",
  "sum_tree",
  "text",
+ "trash",
  "util",
  "watch",
 ]

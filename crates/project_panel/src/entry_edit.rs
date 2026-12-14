@@ -13,6 +13,8 @@ use actions::project_panel::NewFile;
 use actions::project_panel::Rename;
 use exception::Exception;
 use fs::TrashId;
+use futures::TryFutureExt as _;
+use futures::future::Either;
 use gpui::Context;
 use gpui::PromptLevel;
 use gpui::Task;
@@ -163,7 +165,7 @@ impl ProjectPanel {
             let new_project_path: ProjectPath = (worktree_id, new_path).into();
             let edit_task =
                 self.project.update(cx, |project, cx| project.create_entry(new_project_path.clone(), is_dir, cx));
-            (edit_task, NEW_ENTRY_ID, vec![Change::Created(new_project_path)])
+            (Either::Left(edit_task), NEW_ENTRY_ID, vec![Change::Created(new_project_path)])
         } else {
             let new_path = match entry.path.parent() {
                 Some(parent) => parent.join(&filename).into(),
@@ -199,7 +201,7 @@ impl ProjectPanel {
                 .map(Change::DirCreated)
                 .chain(iter::once(Change::Renamed((worktree_id, entry.path).into(), new_project_path)))
                 .collect();
-            (edit_task, edited_entry_id, changes)
+            (Either::Right(edit_task.map_err(Exception::from)), edited_entry_id, changes)
         };
 
         if refocus {

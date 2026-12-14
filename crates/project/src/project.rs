@@ -20,6 +20,7 @@ use buffer_store::BufferStoreEvent;
 use exception::Exception;
 use exception::exception;
 use fs::Fs;
+use fs::IoException;
 use futures::StreamExt as _;
 use futures::future::try_join_all;
 use git_store::Repository;
@@ -81,6 +82,7 @@ use text::BufferId;
 use text::ToOffset;
 use text::ToPointUtf16;
 use text::Transaction;
+use trash::RestoreException;
 use worktree::CreatedEntry;
 use worktree::Entry;
 use worktree::File;
@@ -141,15 +143,6 @@ pub(crate) use manifest_tree::ManifestTree;
 pub use project_search::Search;
 pub use project_search::SearchResults;
 pub use worktree_store::repo_identity_path;
-
-mod error_code {
-    use exception::ErrorCode;
-
-    /// A file the search reads is not valid UTF-8.
-    pub(crate) const INVALID_UTF8: ErrorCode = ErrorCode::new("INVALID_UTF8");
-    /// A queued git job was dropped before it ran.
-    pub(crate) const GIT_JOB_CANCELED: ErrorCode = ErrorCode::new("GIT_JOB_CANCELED");
-}
 
 const MAX_PROJECT_SEARCH_HISTORY_SIZE: usize = 500;
 
@@ -1048,14 +1041,15 @@ impl Project {
     }
 
     /// `new_path` is worktree-relative; renaming a root entry uses the new root name instead.
+    /// `AlreadyExists` when something is at `new_path`.
     pub fn rename_entry(
         &mut self,
         entry_id: ProjectEntryId,
         new_path: ProjectPath,
         cx: &mut Context<Self>,
-    ) -> Task<Result<CreatedEntry, Exception>> {
+    ) -> Task<Result<CreatedEntry, IoException>> {
         if self.is_library_entry(entry_id, cx) || self.is_library_worktree(new_path.worktree_id, cx) {
-            return Task::ready(Err(library_read_only_error()));
+            return Task::ready(Err(library_read_only_error().into()));
         }
         let worktree_store = self.worktree_store.clone();
         let Some((worktree, old_path, is_dir)) = worktree_store
@@ -1063,7 +1057,7 @@ impl Project {
             .worktree_and_entry_for_id(entry_id, cx)
             .map(|(worktree, entry)| (worktree, Arc::clone(&entry.path), entry.is_dir()))
         else {
-            return Task::ready(Err(exception!("No worktree for entry {entry_id:?}")));
+            return Task::ready(Err(exception!("No worktree for entry {entry_id:?}").into()));
         };
 
         let worktree_id = worktree.read(cx).id();
@@ -1152,9 +1146,9 @@ impl Project {
         worktree_id: WorktreeId,
         trash_id: TrashId,
         cx: &mut Context<'_, Self>,
-    ) -> Task<Result<ProjectPath, Exception>> {
+    ) -> Task<Result<ProjectPath, RestoreException>> {
         let Some(worktree) = self.worktree_for_id(worktree_id, cx) else {
-            return Task::ready(Err(exception!("No worktree for id {worktree_id:?}")));
+            return Task::ready(Err(exception!("No worktree for id {worktree_id:?}").into()));
         };
 
         cx.spawn(async move |_, cx| {
@@ -1801,7 +1795,9 @@ impl Project {
         <R::LspRequest as Request>::Result: Send,
         <R::LspRequest as Request>::Params: Send,
     {
-        self.lsp_store.update(cx, |lsp_store, cx| lsp_store.request_lsp(buffer_handle, server, request, cx))
+        let request =
+            self.lsp_store.update(cx, |lsp_store, cx| lsp_store.request_lsp(buffer_handle, server, request, cx));
+        cx.background_spawn(async move { Ok(request.await?) })
     }
 
     /// Places `source` on the far side of `destination`: `[11, 22, 33]` moving 22 to 33 gives `[11, 33, 22]`.

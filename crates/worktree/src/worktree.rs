@@ -36,6 +36,7 @@ use file_content::decode_byte_header;
 use file_content::detect_encoding;
 use file_content::read_byte_header;
 use fs::Fs;
+use fs::IoException;
 use fs::MTime;
 use fs::PathEvent;
 use fs::PathEventKind;
@@ -106,7 +107,9 @@ use sum_tree::SumTree;
 use sum_tree::Summary;
 use sum_tree::TreeMap;
 use sum_tree::TreeSet;
+use text::BufferId;
 use text::LineEnding;
+use trash::RestoreException;
 
 mod gitignore;
 mod ignore;
@@ -115,12 +118,6 @@ mod worktree_settings;
 pub(crate) use ignore::IgnoreKind;
 pub(crate) use ignore::IgnoreStack;
 pub use worktree_settings::WorktreeSettings;
-
-pub mod error_code {
-    use exception::ErrorCode;
-
-    pub const FILE_TOO_LARGE: ErrorCode = ErrorCode::new("FILE_TOO_LARGE");
-}
 
 const FS_WATCH_LATENCY: Duration = Duration::from_millis(100);
 
@@ -136,11 +133,9 @@ pub enum CreatedEntry {
     Excluded { abs_path: PathBuf },
 }
 
-#[derive(Debug)]
 pub struct LoadedFile {
     pub file: Arc<File>,
-    pub text: Rope,
-    pub line_ending: LineEnding,
+    pub text: text::Buffer,
     pub is_writable: bool,
 }
 
@@ -948,7 +943,14 @@ impl Worktree {
         })
     }
 
-    pub fn load_file(&self, path: &RelPath, cx: &Context<Worktree>) -> Task<Result<LoadedFile, Exception>> {
+    /// Reads the file and builds its text buffer in one background task. `NotFound` when nothing is at
+    /// `path`, which the caller opens as a new file.
+    pub fn load_file(
+        &self,
+        path: &RelPath,
+        buffer_id: BufferId,
+        cx: &Context<Worktree>,
+    ) -> Task<Result<LoadedFile, IoException>> {
         let path = Arc::from(path);
         let abs_path = self.absolutize(&path);
         let fs = Arc::clone(&self.fs);
@@ -963,20 +965,20 @@ impl Worktree {
             if let Some(metadata) = metadata.as_ref()
                 && metadata.len >= FILE_SIZE_MAX
             {
-                return Err(exception!(code = error_code::FILE_TOO_LARGE, "File is too large to load"));
+                return Err(exception!("File is too large to load").into());
             }
-            let (text, line_ending) = decode_file_text_to_rope(fs.as_ref(), &abs_path).await?;
-            let is_writable = metadata.is_some_and(|metadata| metadata.is_writable);
+            let file = fs.open_sync(&abs_path)?;
+            let (text, line_ending) = decode_file_text_to_rope(file, &abs_path).await?;
+            let text = text::Buffer::new_normalized(buffer_id, line_ending, text);
+            let is_writable = metadata.as_ref().is_some_and(|metadata| metadata.is_writable);
 
             let worktree = this.upgrade().ok_or_else(|| exception!("worktree was dropped"))?;
             let file = if let Some(entry) = entry.await? {
                 File::for_entry(&entry, worktree)
             } else {
-                let metadata = fs
-                    .metadata(&abs_path)
-                    .await
-                    .map_err(|error| exception!(source = error, "Loading metadata for excluded file {abs_path:?}"))?
-                    .ok_or_else(|| exception!("Excluded file {abs_path:?} got removed during loading"))?;
+                // `None` only if the file was created between the stat and the open.
+                let metadata =
+                    metadata.ok_or_else(|| exception!("Excluded file {abs_path:?} changed during loading"))?;
                 Arc::new(File {
                     entry_id: None,
                     worktree,
@@ -985,7 +987,7 @@ impl Worktree {
                 })
             };
 
-            Ok(LoadedFile { file, text, line_ending, is_writable })
+            Ok(LoadedFile { file, text, is_writable })
         })
     }
 
@@ -1133,7 +1135,7 @@ impl Worktree {
         &mut self,
         trash_id: TrashId,
         cx: &mut Context<'_, Worktree>,
-    ) -> Task<Result<Entry, Exception>> {
+    ) -> Task<Result<Entry, RestoreException>> {
         let fs = Arc::clone(&self.fs);
         let worktree_abs_path = self.abs_path();
 
@@ -1144,12 +1146,8 @@ impl Worktree {
                 .map_err(|error| exception!(source = error, "Could not strip prefix"))?;
             let path = Arc::from(RelPath::new(path)?.as_ref());
 
-            let entry = this
-                .update(cx, |this, cx| this.refresh_entry(path, None, cx))?
-                .await?
-                .ok_or_else(|| exception!("Entry not found after restore"))?;
-
-            Ok(entry)
+            let entry = this.update(cx, |this, cx| this.refresh_entry(path, None, cx))?.await?;
+            Ok(entry.ok_or_else(|| exception!("Entry not found after restore"))?)
         })
     }
 
@@ -4747,9 +4745,7 @@ impl Watcher for NullWatcher {
 const STREAM_BLOCK_BYTES: usize = 1024 * 1024;
 
 /// Returns the rope with normalized line endings and the [`LineEnding`] detected before normalizing.
-async fn decode_file_text_to_rope(fs: &Fs, abs_path: &Path) -> Result<(Rope, LineEnding), Exception> {
-    let mut file = fs.open_sync(abs_path).map_err(|error| exception!(source = error, "opening file {abs_path:?}"))?;
-
+async fn decode_file_text_to_rope(mut file: std::fs::File, abs_path: &Path) -> Result<(Rope, LineEnding), Exception> {
     let (prefix, reached_eof) = read_byte_header(&mut file)
         .map_err(|error| exception!(source = error, "reading bytes of the file {abs_path:?}"))?;
     let (bom_encoding, byte_content) = decode_byte_header(&prefix);
@@ -4960,7 +4956,7 @@ mod tests {
         let fs = Fs::new(BackgroundExecutor::new(Arc::new(ThreadDispatcher)));
         let path = std::env::temp_dir().join(format!("worktree_decode_{name}_{}", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
-        let (rope, line_ending) = block_on(decode_file_text_to_rope(&fs, &path)).unwrap();
+        let (rope, line_ending) = block_on(decode_file_text_to_rope(fs.open_sync(&path).unwrap(), &path)).unwrap();
         block_on(fs.save(&path, &rope, line_ending)).unwrap();
         let saved = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
@@ -4994,10 +4990,9 @@ mod tests {
 
     #[test]
     fn decode_file_text_to_rope_rejects_binary() {
-        let fs = Fs::new(BackgroundExecutor::new(Arc::new(ThreadDispatcher)));
         let path = std::env::temp_dir().join(format!("worktree_decode_binary_{}", std::process::id()));
         std::fs::write(&path, b"\x89PNG\r\n\x1a\n\0\0\0\0").unwrap();
-        let result = block_on(decode_file_text_to_rope(&fs, &path));
+        let result = block_on(decode_file_text_to_rope(std::fs::File::open(&path).unwrap(), &path));
         std::fs::remove_file(&path).unwrap();
         result.unwrap_err();
     }

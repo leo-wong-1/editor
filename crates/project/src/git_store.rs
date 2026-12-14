@@ -28,6 +28,7 @@ use exception::Exception;
 use exception::exception;
 use file_content::decode_text;
 use fs::Fs;
+use fs::IoException;
 use fs::RemoveOptions;
 use futures::FutureExt as _;
 use futures::StreamExt as _;
@@ -1875,9 +1876,7 @@ impl Repository {
                     let RepositoryState { backend, environment, .. } = git_repo;
                     backend.checkout_files(commit, paths, Arc::clone(&environment)).await
                 })
-            })?
-            .await
-            .map_err(job_canceled)?
+            })
         })
     }
 
@@ -2084,9 +2083,7 @@ impl Repository {
 
                         result
                     })
-                })?
-                .await
-                .map_err(job_canceled)?
+                })
             },
         )
     }
@@ -2903,6 +2900,7 @@ impl Repository {
         self.send_job(None, |_, _| async {})
     }
 
+    /// `f` queues the job and returns its receiver; a job dropped before it ran is skipped, not failed.
     fn spawn_job_with_tracking<AsyncFn>(
         &mut self,
         paths: Vec<RepoPath>,
@@ -2911,18 +2909,20 @@ impl Repository {
         f: AsyncFn,
     ) -> Task<Result<(), Exception>>
     where
-        AsyncFn: AsyncFnOnce(WeakEntity<Repository>, &mut AsyncApp) -> Result<(), Exception> + 'static,
+        AsyncFn: AsyncFnOnce(
+                WeakEntity<Repository>,
+                &mut AsyncApp,
+            ) -> Result<oneshot::Receiver<Result<(), Exception>>, Exception>
+            + 'static,
     {
         let ids = self.new_pending_ops_for_paths(paths, git_status);
 
         cx.spawn(async move |this, cx| {
-            let (job_status, result) = match f(this.clone(), cx).await {
-                Ok(()) => (pending_op::JobStatus::Finished, Ok(())),
-                Err(err) if err.code == Some(crate::error_code::GIT_JOB_CANCELED) => {
-                    (pending_op::JobStatus::Skipped, Ok(()))
-                }
-                Err(err) => (pending_op::JobStatus::Error, Err(err)),
+            let job = match f(this.clone(), cx).await {
+                Ok(job) => job.await,
+                Err(err) => Ok(Err(err)),
             };
+            let (job_status, result) = job_outcome(job);
 
             this.update(cx, |this, _| {
                 let mut edits = Vec::with_capacity(ids.len());
@@ -3047,14 +3047,19 @@ pub fn linked_worktree_short_name(main_worktree_path: &Path, linked_worktree_pat
     Some(name.into())
 }
 
-fn job_canceled(error: Canceled) -> Exception {
-    exception!(code = crate::error_code::GIT_JOB_CANCELED, source = error, "git job was dropped before it ran")
+fn job_outcome(job: Result<Result<(), Exception>, Canceled>) -> (pending_op::JobStatus, Result<(), Exception>) {
+    match job {
+        Ok(Ok(())) => (pending_op::JobStatus::Finished, Ok(())),
+        Ok(Err(error)) => (pending_op::JobStatus::Error, Err(error)),
+        // dropped before it ran
+        Err(Canceled) => (pending_op::JobStatus::Skipped, Ok(())),
+    }
 }
 
 async fn append_pattern_to_ignore_file(fs: Arc<Fs>, file_path: PathBuf, pattern: String) -> Result<(), Exception> {
     let existing_content = match fs.load(&file_path).await {
         Ok(content) => content,
-        Err(error) if error.code == Some(fs::error_code::NOT_FOUND) => String::new(),
+        Err(IoException::NotFound(_)) => String::new(),
         Err(error) => {
             return Err(error).map_err(|error| exception!(source = error, "loading {}", file_path.display()));
         }
@@ -3321,21 +3326,24 @@ mod tests {
 
     use super::GitStore;
     use super::MAX_SCOPED_STATUS_PATHS;
+    use super::exception;
     use super::initial_head_scan_done;
     use super::initial_stash_scan_done;
     use super::innermost_containing;
     use super::is_strictly_inside;
-    use super::job_canceled;
+    use super::job_outcome;
     use super::paths_overlap;
+    use super::pending_op::JobStatus;
     use super::rebase_in_progress;
     use super::worktrees_directory_for_repo;
 
     #[test]
-    fn job_canceled_is_told_apart_by_code() {
-        let (tx, rx) = oneshot::channel::<()>();
+    fn job_outcome_skips_a_dropped_job() {
+        let (tx, rx) = oneshot::channel();
         drop(tx);
-        let error = job_canceled(block_on(rx).unwrap_err());
-        assert_eq!(error.code, Some(crate::error_code::GIT_JOB_CANCELED));
+        assert!(matches!(job_outcome(block_on(rx)), (JobStatus::Skipped, Ok(()))));
+        assert!(matches!(job_outcome(Ok(Ok(()))), (JobStatus::Finished, Ok(()))));
+        assert!(matches!(job_outcome(Ok(Err(exception!("failed")))), (JobStatus::Error, Err(_))));
     }
 
     #[test]

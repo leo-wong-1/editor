@@ -14,4 +14,3 @@
 
 # framework
 - move to pure server/client arch? easy to test, easy for agent, but with latency
-- for exception should be handled, add wrapper enum?

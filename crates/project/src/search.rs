@@ -48,18 +48,6 @@ pub struct SearchInputs {
     buffers: Option<Vec<Entity<Buffer>>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MatchPositionHint {
-    Line(u32),
-    ByteOffset(usize),
-}
-
-impl Default for MatchPositionHint {
-    fn default() -> Self {
-        Self::Line(0)
-    }
-}
-
 impl SearchInputs {
     fn as_str(&self) -> &str {
         self.query.as_ref()
@@ -266,10 +254,11 @@ impl SearchQuery {
         self
     }
 
-    pub(crate) async fn detect(&self, reader: &mut (dyn Read + Send)) -> Result<Option<MatchPositionHint>, Exception> {
+    /// Whether the text has a match, so that the caller scans it in full.
+    pub(crate) async fn detect(&self, reader: &mut (dyn Read + Send)) -> Result<bool, DetectException> {
         let query_str = self.as_str();
         if query_str.is_empty() {
-            return Ok(None);
+            return Ok(false);
         }
 
         match self {
@@ -277,16 +266,12 @@ impl SearchQuery {
             Self::Text { search, .. } => {
                 let mut text = read_to_string(reader).await?;
                 text::LineEnding::normalize(&mut text);
-                if search.is_match(&text) { Ok(Some(MatchPositionHint::default())) } else { Ok(None) }
+                Ok(search.is_match(&text))
             }
             Self::Regex { regex, .. } => {
                 let mut text = read_to_string(reader).await?;
                 text::LineEnding::normalize(&mut text);
-                if let Some(m) = regex.find(&text)? {
-                    Ok(Some(MatchPositionHint::ByteOffset(m.start())))
-                } else {
-                    Ok(None)
-                }
+                Ok(regex.is_match(&text).map_err(|error| exception!(source = error, "matching the regex"))?)
             }
         }
     }
@@ -510,17 +495,14 @@ impl SearchQuery {
     }
 }
 
-async fn detect_single_line(
-    search: &AhoCorasick,
-    reader: &mut (dyn Read + Send),
-) -> Result<Option<MatchPositionHint>, Exception> {
+async fn detect_single_line(search: &AhoCorasick, reader: &mut (dyn Read + Send)) -> Result<bool, DetectException> {
     const BLOCK_BYTES: usize = 64 * 1024;
     let batch_size = search.max_pattern_len().max(BLOCK_BYTES);
     let carry_len = search.max_pattern_len().saturating_sub(1).max(3);
     let mut block = vec![0; BLOCK_BYTES];
     let mut window = TextSearchWindow::default();
     loop {
-        let batch_end = window.batch_start + if window.first_match.is_some() { BLOCK_BYTES } else { batch_size };
+        let batch_end = window.batch_start + if window.matched { BLOCK_BYTES } else { batch_size };
         let limit = (batch_end - window.bytes.len()).min(BLOCK_BYTES);
         let read_result = match reader.read(&mut block[..limit]) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -536,15 +518,15 @@ async fn detect_single_line(
         let line_end = window.find_matching_line_end(search);
         window.validate_prefix(line_end, read_result.is_err())?;
         if line_end.is_some() {
-            return Ok(window.first_match);
+            return Ok(true);
         }
-        if read_result? == 0 {
+        if read_result.map_err(|error| exception!(source = error, "reading the file"))? == 0 {
             if window.validated_len < window.bytes.len() {
                 return Err(invalid_data());
             }
-            return Ok(window.first_match);
+            return Ok(window.matched);
         }
-        window.retain_suffix(if window.first_match.is_some() { 3 } else { carry_len });
+        window.retain_suffix(if window.matched { 3 } else { carry_len });
         yield_now().await;
     }
 }
@@ -554,8 +536,7 @@ struct TextSearchWindow {
     bytes: Vec<u8>,
     batch_start: usize,
     validated_len: usize,
-    lines_before_window: usize,
-    first_match: Option<MatchPositionHint>,
+    matched: bool,
 }
 
 impl TextSearchWindow {
@@ -570,18 +551,17 @@ impl TextSearchWindow {
     }
 
     fn find_matching_line_end(&mut self, search: &AhoCorasick) -> Option<usize> {
-        let start = if self.first_match.is_some() {
+        let start = if self.matched {
             self.batch_start
         } else {
             let found = search.find(&self.bytes)?;
-            let line = self.lines_before_window + count_newlines(&self.bytes[..found.start()]);
-            self.first_match = Some(MatchPositionHint::Line(u32::try_from(line).unwrap_or(u32::MAX)));
+            self.matched = true;
             found.end()
         };
         self.bytes[start..].iter().position(|&byte| byte == b'\n').map(|offset| start + offset + 1)
     }
 
-    fn validate_prefix(&mut self, line_end: Option<usize>, read_failed: bool) -> Result<(), Exception> {
+    fn validate_prefix(&mut self, line_end: Option<usize>, read_failed: bool) -> Result<(), DetectException> {
         let validation_end = line_end.unwrap_or_else(|| {
             if read_failed {
                 self.bytes
@@ -602,20 +582,23 @@ impl TextSearchWindow {
 
     fn retain_suffix(&mut self, length: usize) {
         let consumed = self.bytes.len().saturating_sub(length);
-        self.lines_before_window += count_newlines(&self.bytes[..consumed]);
         self.bytes.drain(..consumed);
         self.batch_start = self.bytes.len();
         self.validated_len -= consumed;
     }
 }
 
-async fn read_to_string(reader: &mut (dyn Read + Send)) -> Result<String, Exception> {
+async fn read_to_string(reader: &mut (dyn Read + Send)) -> Result<String, DetectException> {
     const BLOCK_BYTES: usize = 64 * 1024;
     let mut bytes = Vec::new();
     loop {
-        let bytes_read = (&mut *reader).take(BLOCK_BYTES as u64).read_to_end(&mut bytes)?;
+        let bytes_read = (&mut *reader)
+            .take(BLOCK_BYTES as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|error| exception!(source = error, "reading the file"))?;
         if bytes_read < BLOCK_BYTES {
-            return String::from_utf8(bytes).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err).into());
+            return String::from_utf8(bytes)
+                .map_err(|error| DetectException::InvalidUtf8(exception!(source = error, "file is not valid UTF-8")));
         }
         yield_now().await;
     }
@@ -679,19 +662,76 @@ fn delimit_capture_references<'a>(regex: &Regex, replacement: &'a str) -> Cow<'a
     }
 }
 
-fn count_newlines(bytes: &[u8]) -> usize {
-    bytes.iter().map(|&byte| usize::from(byte == b'\n')).sum()
+/// Why [`SearchQuery::detect`] has no answer.
+#[derive(Debug)]
+pub(crate) enum DetectException {
+    /// The text is in another encoding, so the caller decodes it and detects again.
+    InvalidUtf8(Exception),
+    Other(Exception),
 }
 
-fn invalid_data() -> Exception {
-    exception!(code = crate::error_code::INVALID_UTF8, "file is not valid UTF-8")
+impl From<DetectException> for Exception {
+    fn from(error: DetectException) -> Self {
+        match error {
+            DetectException::InvalidUtf8(exception) | DetectException::Other(exception) => exception,
+        }
+    }
+}
+
+impl From<Exception> for DetectException {
+    fn from(exception: Exception) -> Self {
+        Self::Other(exception)
+    }
+}
+
+fn invalid_data() -> DetectException {
+    DetectException::InvalidUtf8(exception!("file is not valid UTF-8"))
 }
 
 #[cfg(test)]
 mod tests {
+    use aho_corasick::AhoCorasick;
+    use futures::executor::block_on;
     use path::PathMatcher;
 
+    use super::DetectException;
     use super::SearchQuery;
+    use super::detect_single_line;
+
+    #[test]
+    fn detect_single_line_tells_invalid_utf8_apart() {
+        let search = AhoCorasick::new(["needle"]).unwrap();
+        let detect = |bytes: &[u8]| block_on(detect_single_line(&search, &mut &*bytes));
+        assert!(matches!(detect(b"hay\nneedle\n"), Ok(true)));
+        assert!(matches!(detect(b"hay\n"), Ok(false)));
+        // UTF-16, as the caller then decodes it
+        assert!(matches!(detect(b"\xff\xfen\0e\0"), Err(DetectException::InvalidUtf8(_))));
+    }
+
+    struct FailingReader;
+
+    impl std::io::Read for FailingReader {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("disk gone"))
+        }
+    }
+
+    #[test]
+    fn detect_tells_invalid_utf8_apart_in_every_query_mode() {
+        let text_query = |query: &str| {
+            SearchQuery::text(query, false, true, false, PathMatcher::default(), PathMatcher::default(), false, None)
+                .unwrap()
+        };
+        // Latin-1 past the prefix that the caller checks before choosing the plain UTF-8 path.
+        let mut latin1 = vec![b'a'; 8 * 1024];
+        latin1.extend_from_slice(b"\xe9\nneedle\n");
+        for query in [text_query("needle"), text_query("\nneedle"), regex_query("ne+dle", "")] {
+            assert!(matches!(block_on(query.detect(&mut &*latin1)), Err(DetectException::InvalidUtf8(_))));
+            assert!(matches!(block_on(query.detect(&mut &b"hay\nneedle\n"[..])), Ok(true)));
+            assert!(matches!(block_on(query.detect(&mut &b"hay\n"[..])), Ok(false)));
+            assert!(matches!(block_on(query.detect(&mut FailingReader)), Err(DetectException::Other(_))));
+        }
+    }
 
     fn regex_query(pattern: &str, replacement: &str) -> SearchQuery {
         SearchQuery::regex(

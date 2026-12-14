@@ -68,6 +68,7 @@ use editor::Editor;
 use editor::EditorEvent;
 use exception::Exception;
 use exception::exception;
+use fs::IoException;
 use fuzzy::CharBag;
 use git::status::GitSummary;
 use git_ui_core::file_diff_view::FileDiffView;
@@ -138,7 +139,6 @@ use worktree::Worktree;
 
 use crate::undo::Change;
 use crate::undo::UndoManager;
-use crate::undo::already_exists_error;
 
 mod clipboard;
 mod drag;
@@ -783,11 +783,7 @@ impl ProjectPanel {
                                 window,
                                 cx,
                             )
-                            .detach_and_prompt_err("Failed to open file", window, cx, move |e| {
-                                // Returning Some prevents the error popup from saying "Try Again",
-                                // which is a red herring for a file that is too large.
-                                (e.code == Some(worktree::error_code::FILE_TOO_LARGE)).then(|| e.to_string())
-                            });
+                            .detach_and_prompt_err("Failed to open file", window, cx, |error| Some(error.to_string()));
 
                         if let Some(project_panel) = project_panel.upgrade() {
                             // Always select and mark the entry, regardless of whether it is opened or not.
@@ -2669,12 +2665,12 @@ fn context_menu_placement(entry_bounds: Bounds<Pixels>, viewport_size: gpui::Siz
     }
 }
 
-fn explain_move_error(err: Exception, names: Option<&(String, String)>) -> Exception {
-    match names {
-        Some((from, to)) if already_exists_error(&err) => {
-            exception!(source = err, "Failed to move `{from}` to `{to}`. A file or folder already exists there.")
+fn explain_move_error(error: IoException, names: Option<&(String, String)>) -> Exception {
+    match (error, names) {
+        (IoException::AlreadyExists(error), Some((from, to))) => {
+            exception!(source = error, "Failed to move `{from}` to `{to}`. A file or folder already exists there.")
         }
-        _ => err,
+        (error, _) => error.into(),
     }
 }
 
@@ -2711,12 +2707,15 @@ mod tests {
     use super::GitEntry;
     use super::GitSummary;
     use super::HashSet;
+    use super::IoException;
     use super::MarkdownInlineCode;
     use super::ProjectEntryId;
     use super::ProjectPanel;
     use super::RelPath;
     use super::RemovalPrompt;
     use super::context_menu_placement;
+    use super::exception;
+    use super::explain_move_error;
     use super::last_entry_in_subtree;
     use super::libraries_header_entry;
     use super::point;
@@ -2724,6 +2723,18 @@ mod tests {
     use super::size;
     use super::sort_worktree_entries;
     use super::strongest_diagnostic_severity;
+
+    #[test]
+    fn explain_move_error_names_the_paths_of_a_collision() {
+        let names = ("a".to_owned(), "b".to_owned());
+        let exists = || IoException::AlreadyExists(exception!("exists"));
+        assert_eq!(
+            explain_move_error(exists(), Some(&names)).message,
+            "Failed to move `a` to `b`. A file or folder already exists there."
+        );
+        assert_eq!(explain_move_error(exists(), None).message, "exists");
+        assert_eq!(explain_move_error(IoException::NotFound(exception!("missing")), Some(&names)).message, "missing");
+    }
 
     #[test]
     fn removal_prompt_new_works() {

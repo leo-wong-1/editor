@@ -1117,7 +1117,7 @@ impl LspStore {
 
         cx.spawn(async move |this, cx| {
             let position = buffer.read_with(cx, |buffer, _| position.to_point_utf16(buffer));
-            cx.update(|cx| {
+            let request = cx.update(|cx| {
                 this.update(cx, |this, cx| {
                     this.request_lsp(
                         buffer.clone(),
@@ -1126,8 +1126,8 @@ impl LspStore {
                         cx,
                     )
                 })
-            })?
-            .await
+            })?;
+            Ok(request.await?)
         })
     }
 

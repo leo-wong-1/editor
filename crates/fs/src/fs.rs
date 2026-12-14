@@ -1,5 +1,7 @@
 use std::ffi::CString;
+use std::fmt;
 use std::fmt::Debug;
+use std::fmt::Display;
 use std::fs;
 use std::fs::File;
 use std::io;
@@ -42,15 +44,56 @@ use serde::Deserialize;
 use serde::Serialize;
 use slotmap::SlotMap;
 use text::LineEnding;
+use trash::RestoreException;
 
 mod fs_watcher;
 mod fsevents;
 
-pub mod error_code {
-    use exception::ErrorCode;
+/// Returned where callers handle a missing or an existing path instead of reporting it.
+#[derive(Debug, Clone)]
+pub enum IoException {
+    NotFound(Exception),
+    AlreadyExists(Exception),
+    Other(Exception),
+}
 
-    pub const NOT_FOUND: ErrorCode = ErrorCode::new("NOT_FOUND");
-    pub const ALREADY_EXISTS: ErrorCode = ErrorCode::new("ALREADY_EXISTS");
+impl IoException {
+    fn new(message: &str, error: io::Error) -> Self {
+        let kind = error.kind();
+        let exception = exception!(source = error, "{message}");
+        match kind {
+            io::ErrorKind::NotFound => Self::NotFound(exception),
+            io::ErrorKind::AlreadyExists => Self::AlreadyExists(exception),
+            _ => Self::Other(exception),
+        }
+    }
+}
+
+/// Formats as its exception does.
+impl Display for IoException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound(exception) | Self::AlreadyExists(exception) | Self::Other(exception) => {
+                Display::fmt(exception, f)
+            }
+        }
+    }
+}
+
+impl From<IoException> for Exception {
+    fn from(error: IoException) -> Self {
+        match error {
+            IoException::NotFound(exception)
+            | IoException::AlreadyExists(exception)
+            | IoException::Other(exception) => exception,
+        }
+    }
+}
+
+impl From<Exception> for IoException {
+    fn from(exception: Exception) -> Self {
+        Self::Other(exception)
+    }
 }
 
 pub trait Watcher: Send + Sync {
@@ -184,15 +227,6 @@ fn path_to_c_string(path: &Path) -> io::Result<CString> {
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, format!("{err}: {}", path.display())))
 }
 
-/// Tags the io kinds callers tell apart with an [`error_code`].
-fn io_exception(message: &str, error: io::Error) -> Exception {
-    match error.kind() {
-        io::ErrorKind::NotFound => exception!(code = error_code::NOT_FOUND, source = error, "{message}"),
-        io::ErrorKind::AlreadyExists => exception!(code = error_code::ALREADY_EXISTS, source = error, "{message}"),
-        _ => exception!(source = error, "{message}"),
-    }
-}
-
 // std::fs::ReadDir panics in Drop when closedir(2) fails (EBADF from FSEventStream, ENXIO/ETIMEDOUT on
 // exotic filesystems), so use rustix's ReadDir which doesn't.
 
@@ -247,7 +281,7 @@ impl Fs {
     pub async fn create_dir(&self, path: &Path) -> Result<(), Exception> {
         async_macos::fs::create_dir_all(path)
             .await
-            .map_err(|error| io_exception(&format!("could not create directory {path:?}"), error))
+            .map_err(|error| exception!(source = error, "could not create directory {path:?}"))
     }
 
     pub async fn create_file(&self, path: &Path, options: CreateOptions) -> Result<(), Exception> {
@@ -260,7 +294,7 @@ impl Fs {
         }
         let path = path.to_owned();
         unblock(move || {
-            open_options.open(&path).map_err(|error| io_exception(&format!("Failed to create file at {path:?}"), error))
+            open_options.open(&path).map_err(|error| exception!(source = error, "Failed to create file at {path:?}"))
         })
         .await?;
         Ok(())
@@ -278,14 +312,14 @@ impl Fs {
         Ok(())
     }
 
-    pub async fn rename(&self, source: &Path, target: &Path, options: RenameOptions) -> Result<(), Exception> {
+    pub async fn rename(&self, source: &Path, target: &Path, options: RenameOptions) -> Result<(), IoException> {
         if options.create_parents
             && let Some(parent) = target.parent()
         {
             self.create_dir(parent).await?;
         }
 
-        let rename_failed = |error| io_exception(&format!("could not rename {source:?} to {target:?}"), error);
+        let rename_failed = |error| IoException::new(&format!("could not rename {source:?} to {target:?}"), error);
         if options.overwrite {
             return async_macos::fs::rename(source, target).await.map_err(rename_failed);
         }
@@ -320,7 +354,7 @@ impl Fs {
             if options.ignore_if_exists {
                 return Ok(());
             }
-            return Err(exception!(code = error_code::ALREADY_EXISTS, "{target:?} already exists"));
+            return Err(IoException::AlreadyExists(exception!("{target:?} already exists")));
         }
 
         async_macos::fs::rename(source, target).await.map_err(rename_failed)
@@ -360,16 +394,16 @@ impl Fs {
         Ok(self.trash.lock().insert(item))
     }
 
-    pub fn open_sync(&self, path: &Path) -> Result<File, Exception> {
-        File::open(path).map_err(|error| io_exception(&format!("could not open {}", path.display()), error))
+    pub fn open_sync(&self, path: &Path) -> Result<File, IoException> {
+        File::open(path).map_err(|error| IoException::new(&format!("could not open {}", path.display()), error))
     }
 
-    pub async fn load(&self, path: &Path) -> Result<String, Exception> {
+    pub async fn load(&self, path: &Path) -> Result<String, IoException> {
         let path = path.to_path_buf();
         self.executor
             .spawn(async move {
                 fs::read_to_string(&path)
-                    .map_err(|error| io_exception(&format!("Failed to read file {}", path.display()), error))
+                    .map_err(|error| IoException::new(&format!("Failed to read file {}", path.display()), error))
             })
             .await
     }
@@ -574,7 +608,7 @@ impl Fs {
         self.trash.lock().get(trash_id).map(trash::TrashItem::original_path)
     }
 
-    pub async fn restore(&self, trash_id: TrashId) -> Result<PathBuf, Exception> {
+    pub async fn restore(&self, trash_id: TrashId) -> Result<PathBuf, RestoreException> {
         // Unreachable in theory (undo consumes Change::Trashed); an error so duplicate messages don't crash.
         let item =
             self.trash.lock().get(trash_id).cloned().ok_or_else(|| exception!("the item was already restored"))?;
@@ -665,19 +699,87 @@ fn read_regular_file(path: &Path) -> Result<String, Exception> {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
+    use gpui::PlatformDispatcher;
+    use gpui::Priority;
+    use gpui::RunnableVariant;
+    use gpui::block_on;
     use tempfile::TempDir;
 
     use super::*;
 
     #[test]
-    fn io_exception_codes_the_kinds_callers_check() {
-        let code = |kind| io_exception("op", io::Error::from(kind)).code;
-        assert_eq!(code(io::ErrorKind::NotFound), Some(error_code::NOT_FOUND));
-        assert_eq!(code(io::ErrorKind::AlreadyExists), Some(error_code::ALREADY_EXISTS));
-        assert_eq!(code(io::ErrorKind::PermissionDenied), None);
-        let error = io_exception("op", io::Error::from(io::ErrorKind::NotFound));
-        assert_eq!(error.message, "op");
-        assert!(error.source.is_some());
+    fn io_exception_new_keeps_the_kinds_callers_handle() {
+        let new = |kind| IoException::new("op", io::Error::from(kind));
+        assert!(matches!(new(io::ErrorKind::NotFound), IoException::NotFound(_)));
+        assert!(matches!(new(io::ErrorKind::AlreadyExists), IoException::AlreadyExists(_)));
+        assert!(matches!(new(io::ErrorKind::PermissionDenied), IoException::Other(_)));
+    }
+
+    #[test]
+    fn io_exception_converts_to_and_from_exception() {
+        let exception = Exception::from(IoException::new("op", io::Error::from(io::ErrorKind::NotFound)));
+        assert_eq!(exception.message, "op");
+        assert!(exception.source.is_some());
+        assert!(matches!(IoException::from(exception), IoException::Other(_)));
+    }
+
+    struct ThreadDispatcher;
+
+    impl PlatformDispatcher for ThreadDispatcher {
+        fn is_main_thread(&self) -> bool {
+            false
+        }
+
+        fn dispatch(&self, runnable: RunnableVariant, _: Priority) {
+            thread::spawn(move || runnable.run());
+        }
+
+        fn dispatch_on_main_thread(&self, runnable: RunnableVariant) {
+            thread::spawn(move || runnable.run());
+        }
+
+        fn dispatch_after(&self, duration: Duration, runnable: RunnableVariant) {
+            thread::spawn(move || {
+                thread::sleep(duration);
+                runnable.run();
+            });
+        }
+    }
+
+    #[test]
+    fn rename_and_load_report_missing_and_existing_paths() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("file");
+        let other = dir.path().join("other");
+        let missing = dir.path().join("missing");
+        fs::write(&file, "x").unwrap();
+        fs::write(&other, "y").unwrap();
+        let fs = Fs::new(BackgroundExecutor::new(Arc::new(ThreadDispatcher)));
+        assert!(matches!(fs.open_sync(&missing), Err(IoException::NotFound(_))));
+        assert!(matches!(block_on(fs.load(&missing)), Err(IoException::NotFound(_))));
+        let rename = fs.rename(&file, &other, RenameOptions::default());
+        assert!(matches!(block_on(rename), Err(IoException::AlreadyExists(_))));
+        let rename = fs.rename(&missing, &file, RenameOptions { overwrite: true, ..RenameOptions::default() });
+        assert!(matches!(block_on(rename), Err(IoException::NotFound(_))));
+    }
+
+    #[test]
+    fn rename_creates_missing_parents_and_still_refuses_to_overwrite() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("file");
+        let other = dir.path().join("other");
+        let nested = dir.path().join("a/b/file");
+        fs::write(&file, "x").unwrap();
+        fs::write(&other, "y").unwrap();
+        let fs = Fs::new(BackgroundExecutor::new(Arc::new(ThreadDispatcher)));
+        let options = RenameOptions { create_parents: true, ..RenameOptions::default() };
+        block_on(fs.rename(&file, &nested, options)).unwrap();
+        assert_eq!(fs::read_to_string(&nested).unwrap(), "x");
+        assert!(matches!(block_on(fs.rename(&other, &nested, options)), Err(IoException::AlreadyExists(_))));
+        let elsewhere = dir.path().join("c/file");
+        assert!(matches!(block_on(fs.rename(&file, &elsewhere, options)), Err(IoException::NotFound(_))));
     }
 
     #[test]

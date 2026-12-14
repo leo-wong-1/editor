@@ -371,7 +371,7 @@ struct NotificationOrRequest {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "i64", into = "i64")]
-pub enum ResponseErrorCode {
+enum ResponseErrorCode {
     ParseError,
     MethodNotFound,
     RequestFailed,
@@ -407,7 +407,7 @@ impl From<ResponseErrorCode> for i64 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ResponseError {
+pub(crate) struct ResponseError {
     code: ResponseErrorCode,
     message: String,
     #[serde(default)]
@@ -415,21 +415,21 @@ pub struct ResponseError {
 }
 
 impl ResponseError {
-    pub fn new(code: ResponseErrorCode, message: impl Into<String>) -> Self {
+    fn new(code: ResponseErrorCode, message: impl Into<String>) -> Self {
         Self { code, message: message.into(), data: None }
     }
 
-    pub fn into_exception(self) -> Exception {
-        let code = if self.is_protocol_error() {
-            error_code::PROTOCOL_ERROR
+    fn into_exception(self) -> RequestException {
+        let exception = exception!("{}", self.message);
+        if self.is_protocol_error() {
+            RequestException::Other(exception)
         } else if self.should_retrigger() {
-            error_code::CANCELLED_RETRIGGER
+            RequestException::Retrigger(exception)
         } else if self.is_request_denied() {
-            error_code::REQUEST_DENIED
+            RequestException::Denied(exception)
         } else {
-            error_code::RESPONSE_ERROR
-        };
-        exception!(code = code, "{}", self.message)
+            RequestException::Failed(exception)
+        }
     }
 
     fn method_not_found(method: &str) -> Self {
@@ -462,17 +462,58 @@ impl ResponseError {
     }
 }
 
-pub mod error_code {
-    use exception::ErrorCode;
-
-    /// The server rejected the request itself: parse error, invalid request or params, unknown method.
-    pub(crate) const PROTOCOL_ERROR: ErrorCode = ErrorCode::new("LSP_PROTOCOL_ERROR");
+/// Why a request has no result.
+#[derive(Debug, Clone)]
+pub enum RequestException {
     /// The server cancelled the request and asks for it again.
-    pub const CANCELLED_RETRIGGER: ErrorCode = ErrorCode::new("LSP_CANCELLED_RETRIGGER");
+    Retrigger(Exception),
     /// The server cancelled the request, or its content was modified meanwhile.
-    pub const REQUEST_DENIED: ErrorCode = ErrorCode::new("LSP_REQUEST_DENIED");
-    /// The server answered with any other error.
-    pub const RESPONSE_ERROR: ErrorCode = ErrorCode::new("LSP_RESPONSE_ERROR");
+    Denied(Exception),
+    /// The server answered with any other error of its own, so it is working.
+    Failed(Exception),
+    /// No usable answer: timeout, dead connection, malformed response, or the server rejected the
+    /// request itself (parse error, invalid request or params, unknown method).
+    Other(Exception),
+}
+
+impl RequestException {
+    /// Replaces the exception, usually to stack context on it, keeping the variant.
+    pub fn map(self, f: impl FnOnce(Exception) -> Exception) -> Self {
+        match self {
+            Self::Retrigger(exception) => Self::Retrigger(f(exception)),
+            Self::Denied(exception) => Self::Denied(f(exception)),
+            Self::Failed(exception) => Self::Failed(f(exception)),
+            Self::Other(exception) => Self::Other(f(exception)),
+        }
+    }
+}
+
+/// Formats as its exception does.
+impl Display for RequestException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Retrigger(exception) | Self::Denied(exception) | Self::Failed(exception) | Self::Other(exception) => {
+                Display::fmt(exception, f)
+            }
+        }
+    }
+}
+
+impl From<RequestException> for Exception {
+    fn from(error: RequestException) -> Self {
+        match error {
+            RequestException::Retrigger(exception)
+            | RequestException::Denied(exception)
+            | RequestException::Failed(exception)
+            | RequestException::Other(exception) => exception,
+        }
+    }
+}
+
+impl From<Exception> for RequestException {
+    fn from(exception: Exception) -> Self {
+        Self::Other(exception)
+    }
 }
 
 impl Display for ResponseError {
@@ -487,22 +528,16 @@ impl error::Error for ResponseError {}
 pub enum ConnectionResult<O> {
     Timeout,
     ConnectionReset,
-    Result(Result<O, Exception>),
+    Result(Result<O, RequestException>),
 }
 
 impl<O> ConnectionResult<O> {
-    pub fn into_response(self) -> Result<O, Exception> {
+    pub fn into_response(self) -> Result<O, RequestException> {
         match self {
-            ConnectionResult::Timeout => Err(exception!("Request timed out")),
-            ConnectionResult::ConnectionReset => Err(exception!("Server reset the connection")),
+            ConnectionResult::Timeout => Err(exception!("Request timed out").into()),
+            ConnectionResult::ConnectionReset => Err(exception!("Server reset the connection").into()),
             ConnectionResult::Result(r) => r,
         }
-    }
-}
-
-impl<O> From<Result<O, Exception>> for ConnectionResult<O> {
-    fn from(result: Result<O, Exception>) -> Self {
-        ConnectionResult::Result(result)
     }
 }
 
@@ -1515,7 +1550,7 @@ impl LanguageServer {
                                         Ok(deserialized) => Ok(deserialized),
                                         Err(error) => {
                                             log::error!("failed to deserialize response from language server: {error:#}. response from language server: {response:?}");
-                                            Err(exception!(source = error, "failed to deserialize response"))
+                                            Err(exception!(source = error, "failed to deserialize response").into())
                                         }
                                     }
                                     Err(error) => Err(error.into_exception()),
@@ -1535,10 +1570,10 @@ impl LanguageServer {
         let started = Instant::now();
         LspRequest::new(id, async move {
             if let Err(e) = handle_response {
-                return ConnectionResult::Result(Err(e));
+                return ConnectionResult::Result(Err(e.into()));
             }
             if let Err(e) = send {
-                return ConnectionResult::Result(Err(e));
+                return ConnectionResult::Result(Err(e.into()));
             }
 
             let cancel_on_drop = gpui::defer(move || {
@@ -1573,7 +1608,7 @@ impl LanguageServer {
                                 handlers.remove(&RequestId::Int(id));
                                 ConnectionResult::Timeout
                             }
-                            Err(e) => ConnectionResult::Result(Err(e)),
+                            Err(e) => ConnectionResult::Result(Err(e.into())),
                         }
                 }
             }
@@ -1795,19 +1830,39 @@ mod tests {
     #[test]
     fn connection_result_into_response() {
         assert_eq!(ConnectionResult::Result(Ok(1)).into_response().unwrap(), 1);
-        assert_eq!(ConnectionResult::from(Ok::<_, Exception>(2)).into_response().unwrap(), 2);
-        assert!(ConnectionResult::<()>::Timeout.into_response().unwrap_err().to_string().contains("timed out"));
-        assert!(ConnectionResult::<()>::ConnectionReset.into_response().unwrap_err().to_string().contains("reset"));
+        let message = |result: ConnectionResult<()>| match result.into_response() {
+            Err(RequestException::Other(exception)) => exception.message,
+            result => panic!("{result:?}"),
+        };
+        assert!(message(ConnectionResult::Timeout).contains("timed out"));
+        assert!(message(ConnectionResult::ConnectionReset).contains("reset"));
     }
 
     #[test]
-    fn response_error_into_exception_codes_its_kind() {
-        let code = |code: i64| ResponseError::new(code.into(), "message").into_exception().code;
-        assert_eq!(code(-32601), Some(error_code::PROTOCOL_ERROR));
-        assert_eq!(code(SERVER_CANCELLED), Some(error_code::CANCELLED_RETRIGGER));
-        assert_eq!(code(CONTENT_MODIFIED), Some(error_code::REQUEST_DENIED));
-        assert_eq!(code(-32098), Some(error_code::RESPONSE_ERROR));
-        assert_eq!(ResponseError::new(REQUEST_FAILED.into(), "failed").into_exception().message, "failed");
+    fn response_error_into_exception_keeps_its_kind() {
+        let error = |code: i64| ResponseError::new(code.into(), "message").into_exception();
+        // method not found, invalid params
+        assert!(matches!(error(-32601), RequestException::Other(_)));
+        assert!(matches!(error(-32602), RequestException::Other(_)));
+        assert!(matches!(error(SERVER_CANCELLED), RequestException::Retrigger(_)));
+        assert!(matches!(error(CONTENT_MODIFIED), RequestException::Denied(_)));
+        // terraform-ls "no reference origin found", internal error
+        assert!(matches!(error(-32098), RequestException::Failed(_)));
+        assert!(matches!(error(-32603), RequestException::Failed(_)));
+        assert_eq!(Exception::from(error(REQUEST_FAILED)).message, "message");
+    }
+
+    #[test]
+    fn request_exception_map_keeps_the_variant() {
+        let wrap = |error: RequestException| error.map(|error| exception!(source = error, "context"));
+        assert!(matches!(wrap(RequestException::Retrigger(exception!("a"))), RequestException::Retrigger(_)));
+        assert!(matches!(wrap(RequestException::Denied(exception!("a"))), RequestException::Denied(_)));
+        assert!(matches!(wrap(RequestException::Failed(exception!("a"))), RequestException::Failed(_)));
+        let other = wrap(RequestException::from(exception!("a")));
+        assert!(matches!(other, RequestException::Other(_)));
+        let exception = Exception::from(other);
+        assert_eq!(exception.message, "context");
+        assert_eq!(exception.source.unwrap().message, "a");
     }
 
     #[test]

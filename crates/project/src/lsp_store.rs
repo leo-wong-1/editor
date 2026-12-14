@@ -75,6 +75,7 @@ use lsp::LanguageServerId;
 use lsp::LanguageServerName;
 use lsp::LanguageServerSelector;
 use lsp::LspRequestFuture as _;
+use lsp::RequestException;
 use lsp_command::GetDeclarations;
 use lsp_command::GetDefinitions;
 use lsp_command::GetHover;
@@ -1023,23 +1024,6 @@ impl SymbolLocation {
     }
 }
 
-/// A server answering with its own error is working (terraform-ls reports "no definition" that way);
-/// log only unanswered requests (timeout, dead connection, malformed) and protocol errors.
-fn should_log_lsp_request_error(error: &Exception) -> bool {
-    use lsp::error_code::CANCELLED_RETRIGGER;
-    use lsp::error_code::REQUEST_DENIED;
-    use lsp::error_code::RESPONSE_ERROR;
-    ![RESPONSE_ERROR, REQUEST_DENIED, CANCELLED_RETRIGGER].into_iter().any(|code| error.code == Some(code))
-}
-
-fn should_log_lsp_response_error(error: &Exception) -> bool {
-    error.code != Some(lsp::error_code::REQUEST_DENIED) && error.code != Some(lsp::error_code::CANCELLED_RETRIGGER)
-}
-
-fn lsp_pull_cancelled_with_retrigger(error: &Exception) -> bool {
-    error.code == Some(lsp::error_code::CANCELLED_RETRIGGER)
-}
-
 impl LspStore {
     fn update_last_formatting_failure<T>(&mut self, formatting_result: &Result<T, Exception>) {
         match &formatting_result {
@@ -1436,7 +1420,7 @@ impl LspStore {
         server: LanguageServerToQuery,
         request: R,
         cx: &mut Context<Self>,
-    ) -> Task<Result<R::Response, Exception>>
+    ) -> Task<Result<R::Response, RequestException>>
     where
         R: LspCommand,
         <R::LspRequest as Request>::Result: Send,
@@ -1493,7 +1477,7 @@ impl LspStore {
             Err(err) => {
                 let err = exception!(source = err, "{} via {} failed", request.display_name(), language_server.name());
                 log::warn!("{err:#}");
-                return Task::ready(Err(err));
+                return Task::ready(Err(err.into()));
             }
         };
 
@@ -1544,15 +1528,19 @@ impl LspStore {
 
             let result = lsp_request.await.into_response();
 
-            let response = result.map_err(|err| {
-                let err = exception!(source = err, "{} via {} failed", request.display_name(), language_server.name());
-                if should_log_lsp_request_error(&err) {
-                    log::warn!("{err:#}");
+            let response = result.map_err(|error| {
+                let error = error.map(|error| {
+                    exception!(source = error, "{} via {} failed", request.display_name(), language_server.name())
+                });
+                // A server answering with its own error is working (terraform-ls reports "no definition"
+                // that way), so only the rest is logged.
+                if let RequestException::Other(error) = &error {
+                    log::warn!("{error:#}");
                 }
-                err
+                error
             })?;
 
-            request
+            let response = request
                 .response_from_lsp(
                     response,
                     this.upgrade().ok_or_else(|| exception!("no app context"))?,
@@ -1560,7 +1548,8 @@ impl LspStore {
                     language_server.server_id(),
                     cx.clone(),
                 )
-                .await
+                .await?;
+            Ok(response)
         })
     }
 
@@ -1634,7 +1623,8 @@ impl LspStore {
             return Task::ready(Ok(Vec::new()));
         };
 
-        self.request_lsp(buffer.clone(), server_id, LinkedEditingRange { position }, cx)
+        let request = self.request_lsp(buffer.clone(), server_id, LinkedEditingRange { position }, cx);
+        cx.background_spawn(async move { Ok(request.await?) })
     }
 
     pub(crate) fn definitions(
@@ -2882,24 +2872,5 @@ mod tests {
         assert!(!prompt(PromptLevel::Warning, "theme not found", "json", &["Retry"]).repeats(&visible));
         let visible_with_action = prompt(PromptLevel::Warning, "theme not found", "json", &["Retry"]);
         assert!(!prompt(PromptLevel::Warning, "theme not found", "json", &[]).repeats(&visible_with_action));
-    }
-
-    #[test]
-    fn only_unanswered_or_rejected_lsp_requests_are_logged() {
-        let response = |code: i64| {
-            exception!(
-                source = lsp::ResponseError::new(code.into(), "message").into_exception(),
-                "Get definition failed"
-            )
-        };
-        // terraform-ls "no reference origin found", internal error, content modified
-        for code in [-32098, -32603, -32801] {
-            assert!(!should_log_lsp_request_error(&response(code)), "{code}");
-        }
-        // method not found, invalid params
-        for code in [-32601, -32602] {
-            assert!(should_log_lsp_request_error(&response(code)), "{code}");
-        }
-        assert!(should_log_lsp_request_error(&exception!("request timed out")));
     }
 }

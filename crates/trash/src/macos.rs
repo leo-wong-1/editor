@@ -7,6 +7,7 @@ use objc2_foundation::NSFileManager;
 use objc2_foundation::NSString;
 use objc2_foundation::NSURL;
 
+use crate::RestoreException;
 use crate::TrashItem;
 use crate::restore_from;
 
@@ -33,6 +34,6 @@ pub(crate) fn delete(path: &Path) -> Result<TrashItem, Exception> {
 
 /// Moves the item back by renaming. The trash's `.DS_Store` isn't updated,
 /// which Finder tolerates.
-pub(crate) fn restore(item: &TrashItem) -> Result<(), Exception> {
+pub(crate) fn restore(item: &TrashItem) -> Result<(), RestoreException> {
     restore_from(Path::new(&item.id), item)
 }

@@ -38,6 +38,7 @@ use lsp::ConnectionResult;
 use lsp::LSP_REQUEST_TIMEOUT;
 use lsp::LanguageServer;
 use lsp::LanguageServerId;
+use lsp::RequestException;
 use lsp_types::DiagnosticServerCapabilities;
 use lsp_types::DiagnosticSeverity;
 use lsp_types::DiagnosticTag;
@@ -67,8 +68,6 @@ use super::LspStoreEvent;
 use super::WORKSPACE_DIAGNOSTICS_REPULL_DELAY;
 use super::WORKSPACE_DIAGNOSTICS_TOKEN_START;
 use super::capabilities::dynamic_text_document_registration_allows_buffer;
-use super::lsp_pull_cancelled_with_retrigger;
-use super::should_log_lsp_response_error;
 use crate::LspPullDiagnostics;
 use crate::ProjectPath;
 use crate::PulledDiagnostics;
@@ -232,14 +231,14 @@ pub(super) fn lsp_workspace_diagnostics_refresh(
                         log::error!("Server closed a workspace diagnostics pull request");
                         continue 'request;
                     }
-                    ConnectionResult::Result(Err(e)) if lsp_pull_cancelled_with_retrigger(&e) => {
+                    ConnectionResult::Result(Err(RequestException::Retrigger(_))) => {
                         attempts = 0;
                     }
                     ConnectionResult::Result(Err(e)) => {
-                        if should_log_lsp_response_error(&e) {
-                            log::error!("Error during workspace diagnostics pull: {e:#}");
-                        } else {
+                        if matches!(e, RequestException::Denied(_)) {
                             log::debug!("Workspace diagnostics pull denied: {e:#}");
+                        } else {
+                            log::error!("Error during workspace diagnostics pull: {e:#}");
                         }
                         for tx in completion_txs.drain(..) {
                             tx.send(false).ok();
@@ -531,7 +530,7 @@ impl LspStore {
         &self,
         buffer: Entity<Buffer>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Option<Vec<LspPullDiagnostics>>, Exception>> {
+    ) -> Task<Result<Vec<LspPullDiagnostics>, RequestException>> {
         let buffer_id = buffer.read(cx).buffer_id();
 
         let servers = buffer.update(cx, |buffer, cx| {
@@ -590,7 +589,7 @@ impl LspStore {
             for diagnostics in join_all(pull_diagnostics).await {
                 responses.extend(diagnostics?);
             }
-            Ok(Some(responses))
+            Ok(responses)
         })
     }
 
@@ -623,17 +622,17 @@ impl LspStore {
             let mut retriggers_left = DOCUMENT_DIAGNOSTICS_RETRIGGER_LIMIT;
             let diagnostics = loop {
                 match diagnostics_task.await {
-                    Ok(Some(diagnostics)) => break diagnostics,
-                    Err(error) if retriggers_left > 0 && lsp_pull_cancelled_with_retrigger(&error) => {
+                    Ok(diagnostics) => break diagnostics,
+                    Err(RequestException::Retrigger(_)) if retriggers_left > 0 => {
                         retriggers_left -= 1;
                         cx.background_executor().timer(DOCUMENT_DIAGNOSTICS_RETRIGGER_DELAY).await;
                         diagnostics_task =
                             lsp_store.update(cx, |lsp_store, cx| lsp_store.pull_diagnostics(buffer.clone(), cx))?;
                     }
-                    Err(error) if should_log_lsp_response_error(&error) => {
-                        return Err(error).map_err(|error| exception!(source = error, "pulling diagnostics"));
+                    Err(RequestException::Failed(error) | RequestException::Other(error)) => {
+                        return Err(exception!(source = error, "pulling diagnostics"));
                     }
-                    Ok(None) | Err(_) => return Ok(()),
+                    Err(RequestException::Retrigger(_) | RequestException::Denied(_)) => return Ok(()),
                 }
             };
             lsp_store.update(cx, |lsp_store, cx| {
