@@ -15,3 +15,4 @@ disallowed-macros = [
   { path = "std::debug_assert_matches", reason = "Unit-test expected behavior. Handle recoverable errors. Use assert_matches! only for invariants that must be enforced in release builds." },
 ]
 type-complexity-threshold = 500
+enum-variant-size-threshold = 512

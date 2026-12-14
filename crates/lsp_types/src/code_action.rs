@@ -100,7 +100,6 @@ pub struct CodeActionParams {
 /// response for CodeActionRequest.
 pub type CodeActionResponse = Vec<CodeActionOrCommand>;
 
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum CodeActionOrCommand {

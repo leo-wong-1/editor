@@ -777,7 +777,6 @@ impl SearchData {
     }
 }
 
-#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum OutlineEntry {
     Excerpt(ExcerptRange<Anchor>),

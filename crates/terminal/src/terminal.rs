@@ -669,7 +669,6 @@ const MAX_SCROLL_HISTORY_LINES: usize = 100_000;
 /// sender and receiver remain paired.
 pub struct TerminalMode(TerminalModeKind);
 
-#[allow(clippy::large_enum_variant)]
 enum TerminalModeKind {
     Interactive,
     Task { state: TaskState, completion_tx: Sender<Option<ExitStatus>> },
