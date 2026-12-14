@@ -37,7 +37,7 @@
   - The `edctl syntax-tree` and `highlights` commands are removed.
 - Language settings: each language's complete `LanguageSettings` is a
   function in its own module in `crates/languages/src` (e.g. `rust::settings()`;
-  Diff, Env, Git Commit and Plain Text have small modules of their own),
+  Diff, Env, Git Commit, Log and Plain Text have small modules of their own),
   registered with the language. There is no global default to override and no
   merging, so a language's settings are read in one place. Languages that share
   settings call the same function (JSON/JSONC, TypeScript/TSX/JavaScript,
@@ -122,6 +122,13 @@
   keep-trailing-whitespace settings, the Git Commit editor). Git Commit, Go
   Mod and Go Work have no lexer grammar, so they are not highlighted and get
   no scopes, brackets or auto-indent from one.
+- Log is a registered language (`.log`, the `log` grammar of `lexer.md`), so
+  it can be picked in the language selector; saving keeps trailing whitespace
+  and the final line as they are. The ed log (`ed::OpenLog`) and the LSP log
+  open with it selected; the LSP log's RPC trace is JSON and its server info
+  has no language.
+- The ed log and the LSP log open as a tab in the active pane, never in a
+  split. There is one LSP log tab per workspace: opening it again activates it.
 - TOML's language server is `tombi` (`tombi lsp`). It provides formatting
   (the TOML formatter under `"auto"`), lint diagnostics, completions and schema
   validation; configuration comes from the project's `tombi.toml` /

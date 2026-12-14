@@ -5,7 +5,6 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use actions::editor::MoveToEnd;
-use actions::pane::SplitDirection;
 use editor::Editor;
 use editor::EditorEvent;
 use editor::scroll::Autoscroll;
@@ -26,6 +25,7 @@ use gpui::Subscription;
 use gpui::WeakEntity;
 use gpui::Window;
 use gpui::div;
+use language::LanguageRegistry;
 use lsp::LanguageServer;
 use lsp::LanguageServerId;
 use lsp::LanguageServerName;
@@ -73,8 +73,6 @@ use workspace::searchable::SearchableItem;
 use workspace::searchable::SearchableItemHandle;
 use workspace::searchable::SeedQuery;
 
-use crate::get_or_create_tool;
-
 pub(crate) fn open(
     log_store: &Entity<LogStore>,
     workspace: WeakEntity<Workspace>,
@@ -91,11 +89,14 @@ pub(crate) fn open(
                 .update_in(cx, |workspace, window, cx| {
                     let project = workspace.project().clone();
                     let weak_project = project.downgrade();
-                    let tool_log_store = log_store.clone();
-                    let log_view =
-                        get_or_create_tool(workspace, SplitDirection::Right, window, cx, move |window, cx| {
-                            LspLogView::new(project, tool_log_store, window, cx)
-                        });
+                    let log_view = if let Some(log_view) = workspace.item_of_type::<LspLogView>(cx) {
+                        workspace.activate_item(&log_view, true, true, window, cx);
+                        log_view
+                    } else {
+                        let log_view = cx.new(|cx| LspLogView::new(project, log_store.clone(), window, cx));
+                        workspace.add_item_to_active_pane(Box::new(log_view.clone()), None, true, window, cx);
+                        log_view
+                    };
                     log_view.update(cx, |log_view, cx| {
                         let server_key = match server {
                             LanguageServerSelector::Id(id) => log_store
@@ -292,6 +293,7 @@ impl LspLogView {
         cx: &mut Context<Self>,
     ) -> (Entity<Editor>, Vec<Subscription>) {
         let editor = initialize_new_editor(log_contents, true, window, cx);
+        set_language(&editor, "Log", cx);
         let editor_subscription =
             cx.subscribe(&editor, |_, _, event: &EditorEvent, cx: &mut Context<LspLogView>| cx.emit(event.clone()));
         let search_subscription =
@@ -528,14 +530,7 @@ impl LspLogView {
             self.current_server_key = Some(key);
             self.active_entry_kind = LogKind::Rpc;
             let (editor, editor_subscriptions) = Self::editor_for_logs(rpc_log, window, cx);
-            let language = self.project.read(cx).languages().language_for_name("JSON");
-            editor
-                .read(cx)
-                .buffer()
-                .read(cx)
-                .as_singleton()
-                .expect("log buffer should be a singleton")
-                .update(cx, |buffer, cx| buffer.set_language(language, cx));
+            set_language(&editor, "JSON", cx);
 
             self.editor = editor;
             self.editor_subscriptions = editor_subscriptions;
@@ -1091,6 +1086,12 @@ fn initialize_new_editor(content: String, move_to_end: bool, window: &mut Window
         }
         editor
     })
+}
+
+fn set_language(editor: &Entity<Editor>, name: &str, cx: &mut App) {
+    let language = LanguageRegistry::global(cx).language_for_name(name);
+    let buffer = editor.read(cx).buffer().read(cx).as_singleton().expect("log buffer should be a singleton");
+    buffer.update(cx, |buffer, cx| buffer.set_language(language, cx));
 }
 
 const RPC_MESSAGES: &str = "RPC Messages";

@@ -201,7 +201,7 @@ impl Workspace {
         }
     }
 
-    pub fn find_pane_in_direction(&mut self, direction: SplitDirection, cx: &App) -> Option<Entity<Pane>> {
+    fn find_pane_in_direction(&mut self, direction: SplitDirection, cx: &App) -> Option<Entity<Pane>> {
         self.center.find_pane_in_direction(&self.active_pane, direction, cx).cloned()
     }
 

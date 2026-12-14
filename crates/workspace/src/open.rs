@@ -476,17 +476,6 @@ impl Workspace {
         pane.update(cx, |pane, cx| pane.add_item(item, activate_pane, focus_item, destination_index, window, cx));
     }
 
-    pub fn split_item(
-        &mut self,
-        split_direction: SplitDirection,
-        item: Box<dyn ItemHandle>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let new_pane = self.split_pane(self.active_pane.clone(), split_direction, window, cx);
-        self.add_item(new_pane, item, None, true, true, window, cx);
-    }
-
     pub fn open_abs_path(
         &mut self,
         abs_path: PathBuf,

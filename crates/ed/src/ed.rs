@@ -468,7 +468,7 @@ fn quit(_: &Quit, cx: &mut App) {
 
 fn open_log_file(window: &Window, cx: &Context<Workspace>) {
     const MAX_LINES: usize = 1000;
-    let log_language = language::LanguageRegistry::global(cx).language_for_name("log");
+    let log_language = language::LanguageRegistry::global(cx).language_for_name("Log");
     let fs = fs::Fs::global(cx);
     cx.spawn_in(window, async move |workspace, cx| {
         let log = {

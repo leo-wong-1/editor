@@ -26,6 +26,7 @@ mod git_commit;
 pub mod go;
 mod html;
 pub mod json;
+mod log;
 pub mod markdown;
 mod npx;
 pub mod package_json;
@@ -52,6 +53,7 @@ pub fn init(languages: &LanguageRegistry, fs: Arc<Fs>, cx: &mut App) {
         go::languages(),
         html::languages(),
         json::languages(Arc::clone(&biome), Arc::clone(&fs)),
+        log::languages(),
         markdown::languages(),
         python::languages(),
         rust::languages(),
@@ -190,8 +192,10 @@ mod tests {
         }
         assert!(!yaml::settings().auto_indent_on_paste);
 
-        let diff = diff::settings();
-        assert!(!diff.remove_trailing_whitespace_on_save && !diff.ensure_final_newline_on_save);
+        for settings in [diff::settings(), log::settings()] {
+            assert!(!settings.remove_trailing_whitespace_on_save && !settings.ensure_final_newline_on_save);
+        }
+        assert_eq!(log::settings().word_completions, WordsCompletionMode::Disabled);
 
         let markdown = markdown::settings();
         assert!(markdown.soft_wrap);
