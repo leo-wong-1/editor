@@ -57,7 +57,6 @@ use crate::display_map::inlay_map::InlayChunk;
 #[derive(Clone)]
 pub(crate) struct FoldPlaceholder {
     /// Creates an element to represent this fold's placeholder.
-    #[allow(clippy::type_complexity)]
     pub(crate) render: Arc<dyn Send + Sync + Fn(FoldId, Range<Anchor>, &mut App) -> AnyElement>,
     /// If true, the element is constrained to the shaped width of an ellipsis.
     pub(crate) constrain_width: bool,

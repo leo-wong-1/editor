@@ -52,7 +52,6 @@ pub trait SemanticsProvider {
 
     fn invalidate_inlay_hints(&self, for_buffers: &FxHashSet<BufferId>, cx: &mut App);
 
-    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     fn inlay_hints(
         &self,
         invalidate: InvalidationStrategy,
@@ -62,7 +61,6 @@ pub trait SemanticsProvider {
         cx: &mut App,
     ) -> Option<FxHashMap<Range<BufferRow>, Task<Result<CacheInlayHints, Exception>>>>;
 
-    #[allow(clippy::type_complexity)]
     fn semantic_tokens(
         &self,
         buffer: Entity<Buffer>,

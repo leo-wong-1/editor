@@ -52,7 +52,6 @@ pub(crate) struct SpellCheckState {
     project_words: FxHashMap<WorktreeId, ProjectWords>,
     /// Shared with [`SpellCheckActions`], which runs while the editor is
     /// being updated and so cannot read it.
-    #[allow(clippy::type_complexity)]
     misspellings: Rc<RefCell<Vec<(BufferId, Range<text::Anchor>)>>>,
 }
 
@@ -345,7 +344,6 @@ fn merge(ranges: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
 /// misspelled word under the cursor.
 pub(crate) struct SpellCheckActions {
     editor: WeakEntity<Editor>,
-    #[allow(clippy::type_complexity)]
     misspellings: Rc<RefCell<Vec<(BufferId, Range<text::Anchor>)>>>,
     has_project: bool,
 }

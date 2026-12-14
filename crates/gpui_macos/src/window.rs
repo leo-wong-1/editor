@@ -592,7 +592,6 @@ struct MacWindowState {
     // `None` until a callback is registered, so notifications during
     // construction are not queued for delivery to a callback registered later.
     last_visibility: Option<WindowVisibility>,
-    #[allow(clippy::type_complexity)]
     resize_callback: Option<Box<dyn FnMut(Size<Pixels>, f32)>>,
     moved_callback: Option<Box<dyn FnMut()>>,
     display_changed_callback: Option<Box<dyn FnMut()>>,

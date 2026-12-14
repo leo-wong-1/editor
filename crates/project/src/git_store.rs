@@ -148,7 +148,6 @@ pub struct GitStore {
     /// The folder the user is working in. `None` derives it from the active
     /// repository (see `active_worktree`).
     active_worktree_id: Option<WorktreeId>,
-    #[allow(clippy::type_complexity)]
     loading_diffs: FxHashMap<(BufferId, DiffKind), Shared<Task<Result<Entity<BufferDiff>, Exception>>>>,
     diffs: FxHashMap<BufferId, Entity<BufferGitState>>,
     object_read_limiter: Arc<Semaphore>,
@@ -455,7 +454,6 @@ impl EventEmitter<JobsUpdated> for Repository {}
 impl EventEmitter<GitStoreEvent> for GitStore {}
 
 struct GitJob {
-    #[allow(clippy::type_complexity)]
     job: Box<dyn FnOnce(RepositoryState, &mut AsyncApp) -> Task<()>>,
     key: Option<GitJobKey>,
 }

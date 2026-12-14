@@ -81,10 +81,8 @@ impl<M> Default for PopoverMenuHandle<M> {
 }
 
 struct PopoverMenuHandleState<M> {
-    #[allow(clippy::type_complexity)]
-    menu_builder: Rc<dyn Fn(&mut Window, &mut App) -> Option<Entity<M>>>,
+    menu_builder: MenuBuilder<M>,
     menu: Rc<RefCell<Option<Entity<M>>>>,
-    #[allow(clippy::type_complexity)]
     on_open: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
 }
 
@@ -123,13 +121,7 @@ impl<M: ManagedView> PopoverMenuHandle<M> {
         })
     }
 
-    #[allow(clippy::type_complexity)]
-    pub fn refresh_menu(
-        &self,
-        window: &mut Window,
-        cx: &mut App,
-        new_menu_builder: Rc<dyn Fn(&mut Window, &mut App) -> Option<Entity<M>>>,
-    ) {
+    pub fn refresh_menu(&self, window: &mut Window, cx: &mut App, new_menu_builder: MenuBuilder<M>) {
         let show_menu = if let Some(state) = self.0.borrow_mut().as_mut() {
             state.menu_builder = new_menu_builder;
             state.menu.borrow().is_some()
@@ -143,25 +135,18 @@ impl<M: ManagedView> PopoverMenuHandle<M> {
     }
 }
 
+type MenuBuilder<M> = Rc<dyn Fn(&mut Window, &mut App) -> Option<Entity<M>>>;
+
+type ChildBuilder<M> = Box<dyn FnOnce(Rc<RefCell<Option<Entity<M>>>>, Option<MenuBuilder<M>>) -> AnyElement>;
+
 pub struct PopoverMenu<M: ManagedView> {
     id: ElementId,
-    #[allow(clippy::type_complexity)]
-    child_builder: Option<
-        Box<
-            dyn FnOnce(
-                    Rc<RefCell<Option<Entity<M>>>>,
-                    Option<Rc<dyn Fn(&mut Window, &mut App) -> Option<Entity<M>> + 'static>>,
-                ) -> AnyElement
-                + 'static,
-        >,
-    >,
-    #[allow(clippy::type_complexity)]
-    menu_builder: Option<Rc<dyn Fn(&mut Window, &mut App) -> Option<Entity<M>> + 'static>>,
+    child_builder: Option<ChildBuilder<M>>,
+    menu_builder: Option<MenuBuilder<M>>,
     anchor: Anchor,
     attach: Option<Anchor>,
     offset: Option<Point<Pixels>>,
     trigger_handle: Option<PopoverMenuHandle<M>>,
-    #[allow(clippy::type_complexity)]
     on_open: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
     full_width: bool,
 }
@@ -244,7 +229,6 @@ impl<M: ManagedView> PopoverMenu<M> {
     }
 
     /// Attaches something upon opening the menu.
-    #[allow(clippy::type_complexity)]
     pub fn on_open(mut self, on_open: Rc<dyn Fn(&mut Window, &mut App)>) -> Self {
         self.on_open = Some(on_open);
         self
@@ -278,9 +262,8 @@ impl<M: ManagedView> PopoverMenu<M> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn show_menu<M: ManagedView>(
-    builder: &Rc<dyn Fn(&mut Window, &mut App) -> Option<Entity<M>>>,
+    builder: &MenuBuilder<M>,
     menu: &Rc<RefCell<Option<Entity<M>>>>,
     on_open: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
     window: &mut Window,

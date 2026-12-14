@@ -213,9 +213,7 @@ struct MacPlatformState {
     on_system_wake: Option<Box<dyn FnMut()>>,
     system_power_observers_registered: bool,
     quit: Option<Box<dyn FnMut() -> bool>>,
-    #[allow(clippy::type_complexity)]
     menu_command: Option<Box<dyn FnMut(&dyn Action)>>,
-    #[allow(clippy::type_complexity)]
     validate_menu_command: Option<Box<dyn FnMut(&dyn Action) -> bool>>,
     menu_actions: Vec<Box<dyn Action>>,
     open_urls: Option<Box<dyn FnMut(Vec<String>)>>,

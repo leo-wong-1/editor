@@ -127,7 +127,6 @@ impl MultiBufferSnapshot {
     }
 
     /// `None` if no brackets contain the range or it spans multiple excerpts.
-    #[allow(clippy::type_complexity)]
     pub fn innermost_enclosing_bracket_ranges<T: ToOffset>(
         &self,
         range: Range<T>,

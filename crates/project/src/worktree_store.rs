@@ -67,7 +67,6 @@ pub struct WorktreeStore {
     /// while something (e.g. an inlay hint location) references them.
     shown_libraries: FxHashSet<WorktreeId>,
     scanning_enabled: bool,
-    #[allow(clippy::type_complexity)]
     loading_worktrees: FxHashMap<Arc<SanitizedPath>, Shared<Task<Result<Entity<Worktree>, Exception>>>>,
     initial_scan_complete: (watch::Sender<bool>, watch::Receiver<bool>),
     fs: Arc<Fs>,
@@ -203,7 +202,6 @@ impl WorktreeStore {
         Some(worktree.read(cx).absolutize(&project_path.path))
     }
 
-    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     pub(crate) fn find_or_create_worktree(
         &mut self,
         abs_path: impl AsRef<Path>,

@@ -268,7 +268,6 @@ impl Workspace {
     }
 
     /// Focus or unfocus the given panel type, depending on the given callback.
-    #[allow(clippy::type_complexity)]
     fn focus_or_unfocus_panel<T: Panel>(
         &mut self,
         window: &mut Window,

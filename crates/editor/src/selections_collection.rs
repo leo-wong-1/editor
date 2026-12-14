@@ -911,7 +911,6 @@ impl MutableSelectionsCollection<'_, '_> {
         });
     }
 
-    #[allow(clippy::type_complexity)]
     pub(crate) fn maybe_move_cursors_with(
         &mut self,
         update_cursor_position: &mut dyn FnMut(

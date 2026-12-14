@@ -124,7 +124,6 @@ pub fn register_project_item<I: ProjectItem>(cx: &mut App) {
 
 #[derive(Copy, Clone)]
 struct SerializableItemDescriptor {
-    #[allow(clippy::type_complexity)]
     deserialize: fn(
         Entity<Project>,
         WeakEntity<Workspace>,

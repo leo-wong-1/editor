@@ -359,7 +359,6 @@ pub struct Completion {
     /// Whether to adjust indentation (the default) or not.
     pub insert_text_mode: Option<InsertTextMode>,
     /// Returns whether to retrigger completions after confirming; otherwise the completion is committed.
-    #[allow(clippy::type_complexity)]
     pub confirm: Option<Arc<dyn Send + Sync + Fn(CompletionIntent, &mut Window, &mut App) -> bool>>,
     /// See [`CompletionGroup`].
     pub group: Option<CompletionGroup>,
@@ -1196,7 +1195,6 @@ impl Project {
         self.buffer_store.update(cx, |buffer_store, cx| buffer_store.create_buffer(language, project_searchable, cx))
     }
 
-    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     pub fn open_path(
         &mut self,
         path: ProjectPath,
@@ -1810,7 +1808,6 @@ impl Project {
         self.worktree_store.update(cx, |worktree_store, cx| worktree_store.move_worktree(source, destination, cx))
     }
 
-    #[expect(clippy::type_complexity, reason = "results spell out Exception")]
     pub fn find_or_create_worktree(
         &mut self,
         abs_path: impl AsRef<Path>,

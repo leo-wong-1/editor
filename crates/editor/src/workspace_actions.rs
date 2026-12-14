@@ -468,7 +468,6 @@ impl Editor {
         self.open_selections_by_buffer(new_selections_by_buffer, split, window, cx);
     }
 
-    #[allow(clippy::type_complexity)]
     fn open_selections_by_buffer(
         &self,
         mut new_selections_by_buffer: FxHashMap<Entity<language::Buffer>, (Vec<Range<BufferOffset>>, Option<u32>)>,
@@ -516,7 +515,6 @@ impl Editor {
 
     /// Opens each buffer's tab, see `open_buffer_in_workspace`, which gets
     /// the opening editor's `semantics_provider`.
-    #[allow(clippy::type_complexity)]
     pub(crate) fn open_buffers_in_workspace(
         workspace: WeakEntity<Workspace>,
         new_selections_by_buffer: FxHashMap<Entity<language::Buffer>, (Vec<Range<BufferOffset>>, Option<u32>)>,

@@ -246,7 +246,6 @@ impl EditorElement {
         );
     }
 
-    #[allow(clippy::type_complexity)]
     fn layout_popovers_above_or_below_line(
         &self,
         target_position: gpui::Point<Pixels>,

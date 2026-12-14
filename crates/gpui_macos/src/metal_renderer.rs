@@ -186,7 +186,6 @@ pub(crate) struct MetalRenderer {
     monochrome_sprites_pipeline_state: Retained<RenderPipelineState>,
     polychrome_sprites_pipeline_state: Retained<RenderPipelineState>,
     unit_vertices: Retained<Buffer>,
-    #[allow(clippy::arc_with_non_send_sync)]
     instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     sprite_atlas: Arc<MetalAtlas>,
     path_intermediate_texture: Option<Retained<Texture>>,

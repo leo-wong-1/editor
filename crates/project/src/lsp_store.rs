@@ -260,7 +260,6 @@ pub(crate) struct LocalLspStore {
     language_server_dynamic_registrations: FxHashMap<LanguageServerId, DynamicRegistrations>,
     initial_server_capabilities: FxHashMap<LanguageServerId, lsp_types::ServerCapabilities>,
     next_diagnostic_group_id: usize,
-    #[allow(clippy::type_complexity)]
     diagnostics: FxHashMap<
         WorktreeId,
         FxHashMap<Arc<RelPath>, Vec<(LanguageServerId, Vec<DiagnosticEntry<Unclipped<PointUtf16>>>)>>,
@@ -271,10 +270,8 @@ pub(crate) struct LocalLspStore {
     lsp_tree: LanguageServerTree,
     registered_buffers: FxHashMap<BufferId, usize>,
     buffers_opened_in_servers: FxHashMap<BufferId, FxHashSet<LanguageServerId>>,
-    #[allow(clippy::type_complexity)]
     buffer_pull_diagnostics_result_ids:
         FxHashMap<LanguageServerId, FxHashMap<Option<SharedString>, FxHashMap<PathBuf, Option<SharedString>>>>,
-    #[allow(clippy::type_complexity)]
     workspace_pull_diagnostics_result_ids:
         FxHashMap<LanguageServerId, FxHashMap<Option<SharedString>, FxHashMap<PathBuf, Option<SharedString>>>>,
     auto_start_language_servers: bool,

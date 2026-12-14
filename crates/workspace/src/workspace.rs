@@ -285,13 +285,14 @@ pub enum CloseIntent {
     ReplaceWindow,
 }
 
+type ToastOnClick = Arc<dyn Fn(&mut Window, &mut App)>;
+
 #[derive(Clone)]
 pub struct Toast {
     id: NotificationId,
     message: Cow<'static, str>,
     autohide: bool,
-    #[allow(clippy::type_complexity)]
-    on_click: Option<(Cow<'static, str>, Arc<dyn Fn(&mut Window, &mut App)>)>,
+    on_click: Option<(Cow<'static, str>, ToastOnClick)>,
 }
 
 impl Toast {
@@ -799,7 +800,6 @@ impl Workspace {
         }
     }
 
-    #[allow(clippy::type_complexity)]
     pub fn new_local(
         abs_paths: Vec<PathBuf>,
         requesting_window: Option<WindowHandle<Workspace>>,

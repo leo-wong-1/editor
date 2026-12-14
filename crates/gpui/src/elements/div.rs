@@ -1638,6 +1638,10 @@ pub(crate) struct DragListener {
     render: Box<dyn Fn(&dyn Any, Point<Pixels>, &mut Window, &mut App) -> AnyView + 'static>,
 }
 
+type ChildrenPrepaintListener = Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>;
+
+type DragOverStyle = Box<dyn Fn(&dyn Any, &mut Window, &mut App) -> StyleRefinement>;
+
 type DropListener = Box<dyn Fn(&dyn Any, &mut Window, &mut App) + 'static>;
 
 type CanDropPredicate = Box<dyn Fn(&dyn Any, &mut Window, &mut App) -> bool + 'static>;
@@ -1710,7 +1714,7 @@ pub struct Div {
     // and `Interactivity` is over a kilobyte.
     interactivity: InteractivityBox,
     children: SmallVec<[AnyElement; 2]>,
-    prepaint_listener: Option<Box<dyn Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static>>,
+    prepaint_listener: Option<ChildrenPrepaintListener>,
     prepaint_order_fn: Option<Box<dyn Fn(&mut Window, &mut App) -> SmallVec<[usize; 8]>>>,
 }
 
@@ -1921,7 +1925,7 @@ pub struct Interactivity {
     pub(crate) group_hover_style: Option<GroupStyle>,
     pub(crate) active_style: Option<Box<StyleRefinement>>,
     pub(crate) group_active_style: Option<GroupStyle>,
-    pub(crate) drag_over_styles: Vec<(TypeId, Box<dyn Fn(&dyn Any, &mut Window, &mut App) -> StyleRefinement>)>,
+    pub(crate) drag_over_styles: Vec<(TypeId, DragOverStyle)>,
     pub(crate) group_drag_over_styles: Vec<(TypeId, GroupStyle)>,
     pub(crate) mouse_down_listeners: Vec<MouseDownListener>,
     pub(crate) mouse_up_listeners: Vec<MouseUpListener>,

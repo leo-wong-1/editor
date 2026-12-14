@@ -205,7 +205,6 @@ impl Workspace {
         Some(workspace)
     }
 
-    #[allow(clippy::type_complexity)]
     pub fn open_paths(
         &mut self,
         mut abs_paths: Vec<PathBuf>,
@@ -995,7 +994,6 @@ fn position_of_project(open: &[Option<ProjectLocation>], paths: &[PathBuf]) -> O
     open.iter().position(|location| location.as_ref() == Some(&target))
 }
 
-#[allow(clippy::type_complexity)]
 fn find_existing_workspace(
     abs_paths: &[PathBuf],
     open_options: &OpenOptions,
@@ -1065,7 +1063,6 @@ pub struct OpenResult {
     pub opened_items: Vec<Option<Result<Box<dyn ItemHandle>, Exception>>>,
 }
 
-#[allow(clippy::type_complexity)]
 pub fn open_paths(
     abs_paths: &[PathBuf],
     open_options: OpenOptions,

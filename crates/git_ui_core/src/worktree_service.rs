@@ -323,9 +323,10 @@ async fn fetch_remote_for_worktree_base(
     Ok(())
 }
 
+type WorktreeCreation = (Entity<Repository>, PathBuf, Receiver<Result<(), Exception>>);
+
 /// Linked worktrees of the same repository resolve to the same target path, so it is
 /// created once and every contributing work dir remaps onto it; else `git worktree add` fails.
-#[allow(clippy::type_complexity)]
 fn start_worktree_creations(
     git_repos: &[Entity<Repository>],
     worktree_name: Option<String>,
@@ -333,7 +334,7 @@ fn start_worktree_creations(
     existing_worktree_paths: &FxHashSet<PathBuf>,
     base_ref: Option<&str>,
     cx: &mut gpui::App,
-) -> Result<(Vec<(Entity<Repository>, PathBuf, Receiver<Result<(), Exception>>)>, Vec<(PathBuf, PathBuf)>), Exception> {
+) -> Result<(Vec<WorktreeCreation>, Vec<(PathBuf, PathBuf)>), Exception> {
     let mut creation_infos = Vec::new();
     let mut path_remapping = Vec::new();
     let mut scheduled_paths: FxHashSet<PathBuf> = FxHashSet::default();
@@ -371,9 +372,8 @@ fn start_worktree_creations(
 
 /// On any failure the created worktrees are removed so the project isn't left
 /// half-migrated.
-#[expect(clippy::type_complexity, reason = "results spell out Exception")]
 async fn await_and_rollback_on_failure(
-    creation_infos: Vec<(Entity<Repository>, PathBuf, Receiver<Result<(), Exception>>)>,
+    creation_infos: Vec<WorktreeCreation>,
     fs: Arc<Fs>,
     cx: &mut AsyncWindowContext,
 ) -> Result<Vec<PathBuf>, Exception> {
@@ -770,7 +770,6 @@ async fn open_worktree_workspace(
         return Ok(source_workspace);
     }
 
-    #[allow(clippy::type_complexity)]
     let init = transfer_state.then(
         || -> Box<dyn FnOnce(&mut Workspace, &mut Window, &mut gpui::Context<Workspace>) + Send> {
             let dock_structure = previous_state.dock_structure;

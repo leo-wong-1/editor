@@ -270,10 +270,14 @@ impl fmt::Debug for Event {
     }
 }
 
+pub type CanSplitPredicate = Arc<dyn Fn(&mut Pane, &dyn Any, &mut Window, &mut Context<Pane>) -> bool>;
+
+type RenderTabBarButtons =
+    Rc<dyn Fn(&mut Pane, &mut Window, &mut Context<Pane>) -> (Option<AnyElement>, Option<AnyElement>)>;
+
 /// Holds any [`ItemHandle`]s uniformly, managing tabs, focus, zoom and drag and drop; splits
 /// live in `PaneGroup`.
 pub struct Pane {
-    #[allow(clippy::type_complexity)]
     alternate_file_items: (Option<Box<dyn WeakItemHandle>>, Option<Box<dyn WeakItemHandle>>),
     focus_handle: FocusHandle,
     items: Vec<Box<dyn ItemHandle>>,
@@ -289,16 +293,11 @@ pub struct Pane {
     pub(crate) workspace: WeakEntity<Workspace>,
     project: WeakEntity<Project>,
     drag_split_direction: Option<SplitDirection>,
-    #[allow(clippy::type_complexity)]
     can_drop_predicate: Option<Arc<dyn Fn(&dyn Any, &mut Window, &mut App) -> bool>>,
-    #[allow(clippy::type_complexity)]
-    can_split_predicate: Option<Arc<dyn Fn(&mut Self, &dyn Any, &mut Window, &mut Context<Self>) -> bool>>,
+    can_split_predicate: Option<CanSplitPredicate>,
     can_toggle_zoom: bool,
     tab_style: TabStyle,
-    #[allow(clippy::type_complexity)]
-    render_tab_bar_buttons:
-        Rc<dyn Fn(&mut Pane, &mut Window, &mut Context<Pane>) -> (Option<AnyElement>, Option<AnyElement>)>,
-    #[allow(clippy::type_complexity)]
+    render_tab_bar_buttons: RenderTabBarButtons,
     render_tab_bar: Rc<dyn Fn(&mut Pane, &mut Window, &mut Context<Pane>) -> AnyElement>,
     /// Window chrome (traffic light room, project name, back/forward) for the pane whose tab bar
     /// starts the window's top row.
@@ -411,7 +410,6 @@ enum PinOperation {
 }
 
 impl Pane {
-    #[allow(clippy::type_complexity)]
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]
     pub fn new(
         workspace: WeakEntity<Workspace>,
@@ -611,13 +609,7 @@ impl Pane {
         self.tab_style = tab_style;
     }
 
-    #[allow(clippy::type_complexity)]
-    pub fn set_can_split(
-        &mut self,
-        can_split_predicate: Option<
-            Arc<dyn Fn(&mut Self, &dyn Any, &mut Window, &mut Context<Self>) -> bool + 'static>,
-        >,
-    ) {
+    pub fn set_can_split(&mut self, can_split_predicate: Option<CanSplitPredicate>) {
         self.can_split_predicate = can_split_predicate;
     }
 
@@ -3312,7 +3304,6 @@ impl NavHistory {
         }
     }
 
-    #[allow(clippy::type_complexity)]
     pub(crate) fn for_each_entry(&self, cx: &App, f: &mut dyn FnMut(&NavigationEntry, (ProjectPath, Option<PathBuf>))) {
         let borrowed_history = self.0.lock();
         borrowed_history

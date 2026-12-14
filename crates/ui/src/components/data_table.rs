@@ -49,7 +49,6 @@ use crate::table_row::TableRow;
 pub(super) type UncheckedTableRow<T> = Vec<T>;
 
 struct UniformListData {
-    #[allow(clippy::type_complexity)]
     render_list_of_rows_fn: Box<dyn Fn(Range<usize>, &mut Window, &mut App) -> Vec<UncheckedTableRow<AnyElement>>>,
     element_id: ElementId,
     row_count: usize,
@@ -159,6 +158,8 @@ impl ColumnWidthConfig {
     }
 }
 
+type MapRow = Rc<dyn Fn((usize, Stateful<Div>), &mut Window, &mut App) -> AnyElement>;
+
 /// A table component.
 #[derive(IntoElement)]
 pub struct Table {
@@ -169,10 +170,8 @@ pub struct Table {
     rows: TableContents,
     interaction_state: Option<WeakEntity<TableInteractionState>>,
     column_width_config: ColumnWidthConfig,
-    #[allow(clippy::type_complexity)]
-    map_row: Option<Rc<dyn Fn((usize, Stateful<Div>), &mut Window, &mut App) -> AnyElement>>,
+    map_row: Option<MapRow>,
     use_ui_font: bool,
-    #[allow(clippy::type_complexity)]
     empty_table_callback: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>>,
     /// The number of columns in the table. Used to assert column numbers in `TableRow` collections.
     cols: usize,
@@ -401,8 +400,7 @@ pub struct TableRenderContext {
     show_row_hover: bool,
     total_row_count: usize,
     column_widths: Option<TableRow<Length>>,
-    #[allow(clippy::type_complexity)]
-    map_row: Option<Rc<dyn Fn((usize, Stateful<Div>), &mut Window, &mut App) -> AnyElement>>,
+    map_row: Option<MapRow>,
     use_ui_font: bool,
 }
 

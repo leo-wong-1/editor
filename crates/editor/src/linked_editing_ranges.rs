@@ -21,7 +21,6 @@ use crate::Editor;
 #[derive(Clone, Default)]
 pub(super) struct LinkedEditingRanges(
     /// Ranges are non-overlapping and sorted by .0 (thus, [x + 1].start > [x].end must hold).
-    #[allow(clippy::type_complexity)]
     FxHashMap<BufferId, Vec<(Range<Anchor>, Vec<Range<Anchor>>)>>,
 );
 
@@ -159,7 +158,6 @@ pub(super) fn refresh_linked_ranges(editor: &mut Editor, window: &Window, cx: &C
 }
 
 /// Stored as anchor ranges so they track buffer changes until applied.
-#[allow(clippy::type_complexity)]
 pub(crate) struct LinkedEdits(FxHashMap<Entity<Buffer>, Vec<(Range<Anchor>, Arc<str>)>>);
 
 impl LinkedEdits {

@@ -1,5 +1,3 @@
-#![allow(clippy::type_complexity)] // Not useful, GPUI makes heavy use of callbacks
-
 use std::any::Any;
 use std::borrow;
 

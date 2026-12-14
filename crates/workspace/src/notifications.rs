@@ -624,7 +624,6 @@ pub mod simple_message_notification {
 
     pub struct MessageNotification {
         focus_handle: FocusHandle,
-        #[allow(clippy::type_complexity)]
         build_content: Box<dyn Fn(&mut Window, &mut Context<Self>) -> AnyElement>,
         button_style: Option<ButtonStyle>,
         content_icon: Option<SvgIcon>,
@@ -632,9 +631,7 @@ pub mod simple_message_notification {
         secondary_content: Option<SharedString>,
         copy_text: Option<SharedString>,
         primary_message: Option<SharedString>,
-        #[allow(clippy::type_complexity)]
         primary_on_click: Option<Arc<dyn Fn(&mut Window, &mut Context<Self>)>>,
-        #[allow(clippy::type_complexity)]
         more_info_message: Option<SharedString>,
         more_info_url: Option<Arc<str>>,
         show_close_button: bool,
@@ -955,10 +952,11 @@ pub mod simple_message_notification {
 static GLOBAL_APP_NOTIFICATIONS: LazyLock<Mutex<AppNotifications>> =
     LazyLock::new(|| Mutex::new(AppNotifications { app_notifications: Vec::new() }));
 
+type BuildAppNotification = Arc<dyn Fn(&mut Context<Workspace>) -> AnyView + Send + Sync>;
+
 /// Stores app notifications so that they can be shown in new workspaces.
 struct AppNotifications {
-    #[allow(clippy::type_complexity)]
-    app_notifications: Vec<(NotificationId, Arc<dyn Fn(&mut Context<Workspace>) -> AnyView + Send + Sync>)>,
+    app_notifications: Vec<(NotificationId, BuildAppNotification)>,
 }
 
 impl AppNotifications {

@@ -46,7 +46,6 @@ struct OpenPathDelegate {
     should_dismiss: bool,
     prompt_root: String,
     replace_prompt: Task<()>,
-    #[allow(clippy::type_complexity)]
     render_footer: Arc<dyn Fn(&mut Window, &mut Context<Picker<Self>>) -> Option<AnyElement> + 'static>,
     hidden_entries: bool,
 }

@@ -23,7 +23,6 @@ use worktree::Worktree;
 use crate::worktree_store::WorktreeStore;
 
 pub struct ProjectEnvironment {
-    #[allow(clippy::type_complexity)]
     local_environments: FxHashMap<(Shell, Arc<Path>), Shared<Task<Option<FxHashMap<String, String>>>>>,
     environment_error_messages: VecDeque<String>,
     environment_error_messages_tx: mpsc::UnboundedSender<String>,

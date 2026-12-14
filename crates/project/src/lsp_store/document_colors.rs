@@ -167,7 +167,6 @@ impl LspStore {
         Some(new_task)
     }
 
-    #[allow(clippy::type_complexity)]
     fn fetch_document_colors_for_buffer(
         &self,
         buffer: &Entity<Buffer>,

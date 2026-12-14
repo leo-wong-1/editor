@@ -692,7 +692,6 @@ struct SearchData {
 
 struct SearchPrecomputed {
     multi_buffer_snapshot: MultiBufferSnapshot,
-    #[allow(clippy::type_complexity)]
     matches_by_buffer: FxHashMap<BufferId, Vec<(Range<multi_buffer::Anchor>, Arc<OnceLock<SearchData>>)>>,
     folded_buffers: FxHashSet<BufferId>,
 }

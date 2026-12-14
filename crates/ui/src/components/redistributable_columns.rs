@@ -357,7 +357,6 @@ pub fn render_redistributable_columns_resize_handles(
         let columns_state = columns_state.clone();
         let divider = div().id(col_idx).relative().top_0();
         let entity_id = columns_state.entity_id();
-        #[allow(clippy::type_complexity)]
         let on_reset: Rc<dyn Fn(&mut Window, &mut App)> = {
             let columns_state = columns_state.clone();
             Rc::new(move |window, cx| {
@@ -367,7 +366,6 @@ pub fn render_redistributable_columns_resize_handles(
                 });
             })
         };
-        #[allow(clippy::type_complexity)]
         let on_drag_end: Option<Rc<dyn Fn(&mut App)>> = {
             Some(Rc::new(move |cx| {
                 columns_state.update(cx, |state, _| state.commit_preview());
@@ -390,7 +388,6 @@ pub fn render_redistributable_columns_resize_handles(
 
 /// `on_reset` fires on double-click to restore the initial width; `on_drag_end` commits preview
 /// widths.
-#[allow(clippy::type_complexity)]
 fn render_column_resize_divider(
     divider: Stateful<Div>,
     col_idx: usize,

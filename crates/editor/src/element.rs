@@ -2446,7 +2446,6 @@ pub struct EditorLayout {
     tab_invisible: ShapedLine,
     space_invisible: ShapedLine,
     sticky_buffer_header: Option<AnyElement>,
-    #[allow(clippy::type_complexity)]
     text_align: TextAlign,
     content_width: Pixels,
 }

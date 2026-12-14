@@ -212,7 +212,6 @@ impl LspStore {
         })
     }
 
-    #[allow(clippy::type_complexity)]
     fn fetch_document_symbols_for_buffer(
         &self,
         buffer: &Entity<Buffer>,

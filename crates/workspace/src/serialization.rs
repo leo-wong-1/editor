@@ -101,7 +101,6 @@ impl Workspace {
         }
     }
 
-    #[allow(clippy::type_complexity)]
     fn load_workspace(
         serialized_workspace: SerializedWorkspace,
         paths_to_open: Vec<Option<ProjectPath>>,
@@ -212,7 +211,6 @@ impl Workspace {
     }
 }
 
-#[allow(clippy::type_complexity)]
 pub(super) fn open_items(
     serialized_workspace: Option<SerializedWorkspace>,
     mut project_paths_to_open: Vec<(PathBuf, Option<ProjectPath>)>,

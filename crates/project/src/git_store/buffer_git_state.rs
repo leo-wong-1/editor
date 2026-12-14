@@ -415,7 +415,6 @@ impl BufferGitState {
         let prev_hunk_staging_operation_count = self.hunk_staging_operation_count_as_of_write;
         let index_matches_head = self.index_matches_head();
 
-        #[allow(clippy::type_complexity)]
         let oid_diffs: Vec<(Option<git::Oid>, Entity<BufferDiff>, Entity<Buffer>, Option<Arc<str>>)> = self
             .oid_diffs
             .iter()

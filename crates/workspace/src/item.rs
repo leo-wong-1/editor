@@ -99,7 +99,6 @@ impl TabContentParams {
 
 pub enum TabTooltipContent {
     Text(SharedString),
-    #[allow(clippy::type_complexity)]
     Custom(Box<dyn Fn(&mut Window, &mut App) -> AnyView>),
 }
 

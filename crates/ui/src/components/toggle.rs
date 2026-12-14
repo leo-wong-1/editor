@@ -54,9 +54,7 @@ pub struct Checkbox {
     label: Option<SharedString>,
     label_size: LabelSize,
     label_color: Color,
-    #[allow(clippy::type_complexity)]
     tooltip: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyView>>,
-    #[allow(clippy::type_complexity)]
     on_click: Option<Box<dyn Fn(&ToggleState, &ClickEvent, &mut Window, &mut App) + 'static>>,
 }
 

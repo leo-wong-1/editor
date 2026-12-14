@@ -36,7 +36,6 @@ use crate::worktree_store::WorktreeStoreEvent;
 /// A set of open buffers.
 pub struct BufferStore {
     local: LocalBufferStore,
-    #[allow(clippy::type_complexity)]
     loading_buffers: FxHashMap<ProjectPath, Shared<Task<Result<Entity<Buffer>, Exception>>>>,
     worktree_store: Entity<WorktreeStore>,
     opened_buffers: FxHashMap<BufferId, WeakEntity<Buffer>>,

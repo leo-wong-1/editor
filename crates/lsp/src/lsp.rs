@@ -213,7 +213,6 @@ pub struct LanguageServer {
     pending_respond_tasks: PendingRespondTasks,
     io_handlers: Arc<Mutex<FxHashMap<i32, IoHandler>>>,
     executor: BackgroundExecutor,
-    #[allow(clippy::type_complexity)]
     io_tasks: Mutex<Option<(Task<Option<()>>, Task<Option<()>>)>>,
     output_done_rx: Mutex<Option<oneshot::Receiver<()>>>,
     server: Arc<Mutex<Option<Child>>>,

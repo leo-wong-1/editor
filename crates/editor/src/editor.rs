@@ -767,6 +767,9 @@ struct SettledScrollRange {
     editor_bounds_size: Size<Pixels>,
 }
 
+type CustomContextMenu =
+    Box<dyn Fn(&mut Editor, DisplayPoint, &mut Window, &mut Context<Editor>) -> Option<Entity<ContextMenu>>>;
+
 pub struct Editor {
     focus_handle: FocusHandle,
     last_focused_descendant: Option<WeakFocusHandle>,
@@ -887,10 +890,7 @@ pub struct Editor {
     show_git_blame_gutter: bool,
     blame: Option<Entity<GitBlame>>,
     blame_subscription: Option<Subscription>,
-    #[allow(clippy::type_complexity)]
-    custom_context_menu: Option<
-        Box<dyn 'static + Fn(&mut Self, DisplayPoint, &mut Window, &mut Context<Self>) -> Option<Entity<ContextMenu>>>,
-    >,
+    custom_context_menu: Option<CustomContextMenu>,
     last_bounds: Option<Bounds<Pixels>>,
     /// As last laid out; zero without a minimap.
     minimap_width: Pixels,
@@ -936,7 +936,6 @@ pub struct Editor {
     select_next_options: Option<SelectSearchOptions>,
     lookup_key: Option<Box<dyn Any + Send + Sync>>,
     reference_results: Option<references::ReferenceResults>,
-    #[allow(clippy::type_complexity)]
     on_local_selections_changed: Option<Box<dyn Fn(Point, &mut Window, &mut Context<Self>) + 'static>>,
     suppress_selection_callback: bool,
     applicable_language_settings: FxHashMap<Option<LanguageName>, Arc<LanguageSettings>>,
@@ -2561,7 +2560,6 @@ impl Editor {
             MouseContextMenu::pinned_to_editor(self, source, clicked_point, context_menu, window, cx);
     }
 
-    #[allow(clippy::type_complexity)]
     fn restore_selections(
         &mut self,
         selections: Option<(Arc<[Selection<Anchor>]>, Option<AddSelectionsState>)>,

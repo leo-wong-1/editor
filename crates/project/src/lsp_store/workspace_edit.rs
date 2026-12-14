@@ -80,7 +80,6 @@ impl LocalLspStore {
         Ok(transaction)
     }
 
-    #[allow(clippy::type_complexity)]
     pub(crate) fn edits_from_lsp(
         &mut self,
         buffer: &Entity<Buffer>,

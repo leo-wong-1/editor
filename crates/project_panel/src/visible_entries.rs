@@ -513,7 +513,6 @@ impl ProjectPanel {
         None
     }
 
-    #[allow(clippy::type_complexity)]
     pub(super) fn iter_visible_entries(
         &self,
         range: Range<usize>,
@@ -544,7 +543,6 @@ impl ProjectPanel {
         }
     }
 
-    #[allow(clippy::type_complexity)]
     pub(super) fn for_each_visible_entry(
         &self,
         range: Range<usize>,

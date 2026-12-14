@@ -599,7 +599,6 @@ impl BufferDiffSnapshot {
 
     // Compute the edits to apply to the index, and the resulting pending hunks,
     // for a stage or unstage operation on the uncommitted diff.
-    #[allow(clippy::type_complexity)]
     pub fn compute_uncommitted_index_edits(
         &self,
         unstaged_diff: &Self,

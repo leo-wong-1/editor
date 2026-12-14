@@ -28,9 +28,7 @@ pub trait StickyCandidate {
 }
 
 pub struct StickyItems<T> {
-    #[allow(clippy::type_complexity)]
     compute_fn: Rc<dyn Fn(Range<usize>, &mut Window, &mut App) -> SmallVec<[T; 8]>>,
-    #[allow(clippy::type_complexity)]
     render_fn: Rc<dyn Fn(T, &mut Window, &mut App) -> SmallVec<[AnyElement; 8]>>,
     decorations: Vec<Box<dyn StickyItemsDecoration>>,
 }

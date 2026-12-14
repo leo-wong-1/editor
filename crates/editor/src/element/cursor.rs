@@ -120,7 +120,6 @@ impl SelectionLayout {
 }
 
 impl EditorElement {
-    #[allow(clippy::type_complexity)]
     pub(super) fn layout_selections(
         &self,
         local_selections: &[Selection<Point>],

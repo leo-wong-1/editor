@@ -21,11 +21,13 @@ pub fn canvas<T>(
     Canvas { prepaint: Some(Box::new(prepaint)), paint: Some(Box::new(paint)), style: StyleRefinement::default() }
 }
 
+type PaintCallback<T> = Box<dyn FnOnce(Bounds<Pixels>, T, &mut Window, &mut App)>;
+
 /// A canvas element, meant for accessing the low level paint API without defining a whole
 /// custom element.
 pub struct Canvas<T> {
     prepaint: Option<Box<dyn FnOnce(Bounds<Pixels>, &mut Window, &mut App) -> T>>,
-    paint: Option<Box<dyn FnOnce(Bounds<Pixels>, T, &mut Window, &mut App)>>,
+    paint: Option<PaintCallback<T>>,
     style: StyleRefinement,
 }
 

@@ -235,7 +235,6 @@ pub trait SearchableItem: Item + EventEmitter<SearchEvent> {
 pub trait SearchableItemHandle: ItemHandle {
     fn downgrade(&self) -> Box<dyn WeakSearchableItemHandle>;
     fn supported_options(&self, cx: &App) -> SearchOptions;
-    #[allow(clippy::type_complexity)]
     fn subscribe_to_search_events(
         &self,
         window: &mut Window,
@@ -312,7 +311,6 @@ impl<T: SearchableItem> SearchableItemHandle for Entity<T> {
         item.supported_options().for_capability(item.capability(cx))
     }
 
-    #[allow(clippy::type_complexity)]
     fn subscribe_to_search_events(
         &self,
         window: &mut Window,

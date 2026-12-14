@@ -2818,7 +2818,6 @@ impl BackgroundScanner {
         events.retain(|event| {
             let abs_path = SanitizedPath::new(&event.path);
 
-            #[allow(clippy::type_complexity)]
             let mut best_match: Option<(&Arc<Path>, &SmallVec<[Arc<RelPath>; 1]>)> = None;
             let mut best_depth = 0;
             for (target_root, symlink_paths) in &state.symlink_paths_by_target {

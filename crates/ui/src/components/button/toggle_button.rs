@@ -56,10 +56,8 @@ impl ToggleButtonPosition {
 
 pub struct ButtonConfiguration {
     label: SharedString,
-    #[allow(clippy::type_complexity)]
     on_click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
     selected: bool,
-    #[allow(clippy::type_complexity)]
     tooltip: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyView>>,
 }
 
@@ -73,10 +71,8 @@ pub trait ButtonBuilder: 'static + private::ToggleButtonStyle {
 
 pub struct ToggleButtonSimple {
     label: SharedString,
-    #[allow(clippy::type_complexity)]
     on_click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
     selected: bool,
-    #[allow(clippy::type_complexity)]
     tooltip: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyView>>,
 }
 
