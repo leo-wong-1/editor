@@ -375,7 +375,7 @@ impl Drop for ElementArenaScope {
 
 /// Returned when the element arena has been used and so must be cleared before the next draw.
 #[must_use]
-pub struct ArenaClearNeeded {
+pub(crate) struct ArenaClearNeeded {
     /// Identity of the arena that was drawn into. Only ever compared against
     /// another pointer in `clear`; never dereferenced.
     arena: *const RefCell<Arena>,
@@ -390,7 +390,7 @@ impl ArenaClearNeeded {
 
     /// Defers to the enclosing draw's token if this draw was nested, so its live allocations aren't freed.
     /// Panics on a different App, whose draws may still reference its arena.
-    pub fn clear(self, cx: &App) {
+    pub(crate) fn clear(self, cx: &App) {
         assert!(
             ptr::eq(self.arena, &raw const *cx.element_arena),
             "ArenaClearNeeded::clear called with a different App than the draw ran against"
@@ -1563,7 +1563,7 @@ impl Window {
 
     /// Produces a new frame and assigns it to `rendered_frame`. To actually show
     /// the contents of the new [`Scene`], the window must present it.
-    pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
+    pub(crate) fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
         // Set up the per-App arena for element allocation during this draw.
         // This ensures that multiple test Apps have isolated arenas.
         let arena_scope = ElementArenaScope::enter(&cx.element_arena);

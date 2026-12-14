@@ -189,7 +189,7 @@ impl PaneGroup {
             .child(pane_motion::record_bounds(
                 Rc::clone(&self.motion),
                 pane.entity_id(),
-                pane.read(cx).tab_strip_height(cx),
+                pane.read(cx).tab_strip_height(),
             ))
             .child(pane_motion::render_overlay(Rc::clone(&self.motion), self.backdrop_color(), true))
     }
@@ -340,7 +340,7 @@ impl Member {
                     .child(pane_motion::record_bounds(
                         Rc::clone(motion),
                         pane.entity_id(),
-                        pane.read(cx).tab_strip_height(cx),
+                        pane.read(cx).tab_strip_height(),
                     ));
 
                 PaneRenderResult {
@@ -896,7 +896,7 @@ mod element {
                 // Read after prepaint, so the pane has rendered this frame.
                 let card_bounds = self.leaf_panes.get(ix).and_then(Option::as_ref).map(|pane| {
                     let mut card_bounds = child_bounds;
-                    let tab_strip_height = pane.read(cx).tab_strip_height(cx);
+                    let tab_strip_height = pane.read(cx).tab_strip_height();
                     card_bounds.origin.y += tab_strip_height;
                     card_bounds.size.height = (card_bounds.size.height - tab_strip_height).max(px(0.));
                     card_bounds

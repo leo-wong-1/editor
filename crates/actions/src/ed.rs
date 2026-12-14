@@ -11,14 +11,6 @@ gpui::actions!(
         pub IncreaseBufferFontSize,
         /// Resets the buffer font size to the default value.
         pub ResetBufferFontSize,
-        /// Decreases the font size of the user interface.
-        pub DecreaseUiFontSize,
-        /// Increases the font size of the user interface.
-        pub IncreaseUiFontSize,
-        /// Resets the UI font size to the default value.
-        pub ResetUiFontSize,
-        /// Resets all zoom levels (UI and buffer font sizes) to their default values.
-        pub ResetAllZoom,
         /// Scales the focused image down to fit its pane.
         pub FitToView,
         /// Hides the application window.

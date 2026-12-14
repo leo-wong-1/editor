@@ -10,7 +10,6 @@ use actions::terminal_panel::Toggle;
 use actions::terminal_panel::ToggleFocus;
 use actions::terminal_panel::ToggleShell;
 use actions::workspace::ActivateNextPane;
-use actions::workspace::ActivatePane;
 use actions::workspace::ActivatePaneDown;
 use actions::workspace::ActivatePaneLeft;
 use actions::workspace::ActivatePaneRight;
@@ -824,24 +823,6 @@ static TERMINAL_PANEL_ACTIONS: std::sync::LazyLock<gpui::ActionTable<TerminalPan
         if let Some(ix) = panes.iter().position(|pane| **pane == terminal_panel.active_pane) {
             let prev_ix = cmp::min(ix.wrapping_sub(1), panes.len() - 1);
             window.focus(&panes[prev_ix].focus_handle(cx), cx);
-        }
-    });
-    t.add(|terminal_panel, action: &ActivatePane, window, cx| {
-        let panes = terminal_panel.center.panes();
-        if let Some(&pane) = panes.get(action.0) {
-            window.focus(&pane.read(cx).focus_handle(cx), cx);
-        } else {
-            let future = terminal_panel.new_pane_with_active_terminal(window, cx);
-            cx.spawn_in(window, async move |terminal_panel, cx| {
-                if let Some(new_pane) = future.await {
-                    _ = terminal_panel.update_in(cx, |terminal_panel, window, cx| {
-                        terminal_panel.center.split(&terminal_panel.active_pane, &new_pane, SplitDirection::Right);
-                        let new_pane = new_pane.read(cx);
-                        window.focus(&new_pane.focus_handle(cx), cx);
-                    });
-                }
-            })
-            .detach();
         }
     });
     t.add(|terminal_panel, _: &MovePaneLeft, _, cx| {

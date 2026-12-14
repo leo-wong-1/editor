@@ -82,7 +82,7 @@ impl Workspace {
         self.assign_tab_bar_chrome(mode, window, cx);
         // The header over the sidebar is drawn last, over the panes beside it.
         // lint: expect(module_cycle)
-        let header_overlay = (!self.window_header_in_tab_bar(cx)).then(|| self.render_sidebar_header_overlay(cx));
+        let header_overlay = (!self.window_header_in_tab_bar(cx)).then(|| self.render_sidebar_header_overlay());
         match mode {
             WorkspaceMode::Editor => self.render_editor_mode(window, cx),
             WorkspaceMode::GitHistory => self.mode_container(cx).child(self.render_git_history(window, cx)),

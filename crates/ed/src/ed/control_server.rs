@@ -671,7 +671,7 @@ mod tests {
         let keymap = [
             binding(Box::new(actions::menu::Confirm), None),
             binding(Box::new(actions::menu::Cancel), Some("Editor && mode == full")),
-            binding(Box::new(actions::menu::Restart), Some("Terminal")),
+            binding(Box::new(actions::menu::SelectNext), Some("Terminal")),
         ];
         let mut editor = KeyContext::new_with_defaults();
         editor.add("Editor");
@@ -685,7 +685,7 @@ mod tests {
             result.bindings.iter().map(|b| (b.action.as_str(), b.context.is_some(), b.matches)).collect();
         assert_eq!(
             summary,
-            [("menu::Confirm", false, true), ("menu::Cancel", true, true), ("menu::Restart", true, false)]
+            [("menu::Confirm", false, true), ("menu::Cancel", true, true), ("menu::SelectNext", true, false)]
         );
     }
 

@@ -53,7 +53,6 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("ctrl-escape", actions::menu::Cancel);
     k.bind("ctrl-c", actions::menu::Cancel);
     k.bind("escape", actions::menu::Cancel);
-    k.bind("alt-shift-enter", actions::menu::Restart);
     k.bind("cmd-shift-w", actions::workspace::CloseWindow);
     k.bind("shift-escape", actions::workspace::ToggleZoom);
     k.bind("cmd-o", actions::workspace::Open::default());
@@ -479,9 +478,6 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("delete", actions::git::RestoreFile { skip_prompt: false });
     k.bind("cmd-backspace", actions::git::RestoreFile { skip_prompt: true });
     k.bind("cmd-delete", actions::git::RestoreFile { skip_prompt: true });
-
-    k.group(Some("GitPanel && CommitEditor"));
-    k.bind("escape", actions::git::Cancel);
 
     k.group(Some("GitDiff > Editor"));
     k.bind("cmd-enter", actions::git::Commit);

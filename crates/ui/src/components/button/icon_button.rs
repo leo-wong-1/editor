@@ -226,7 +226,7 @@ fn selected_icon_color(selected_style: Option<ButtonStyle>, selected_icon_color:
 
 impl RenderOnce for IconButton {
     #[expect(refining_impl_trait)]
-    fn render(self, window: &mut Window, cx: &mut App) -> ButtonLike {
+    fn render(self, window: &mut Window, _: &mut App) -> ButtonLike {
         let is_disabled = self.base.disabled;
         let is_selected = self.base.selected;
 
@@ -251,7 +251,7 @@ impl RenderOnce for IconButton {
         self.base
             .map(|this| match self.shape {
                 IconButtonShape::Square => {
-                    let size = self.icon_size.square(window, cx);
+                    let size = self.icon_size.square(window);
                     this.width(size).height(size.into())
                 }
                 IconButtonShape::Wide => this,

@@ -514,7 +514,7 @@ impl GitPanel {
 
         Some(
             h_flex()
-                .min_h(Tab::container_height(cx))
+                .min_h(Tab::container_height())
                 .w_full()
                 .pl_1()
                 .pr_2()

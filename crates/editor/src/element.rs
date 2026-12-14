@@ -275,7 +275,7 @@ impl EditorElement {
         let start_y = content_origin.y
             + (((new_display_row.as_f64() - scroll_position.y) as f32) * line_height)
             + (line_height / 2.0)
-            - (icon_size.square(window, cx) / 2.);
+            - (icon_size.square(window) / 2.);
         let start_x = (ScrollPixelOffset::from(content_origin.x) - scroll_pixel_position.x
             + ScrollPixelOffset::from(window.rem_size() * 0.1))
         .into();

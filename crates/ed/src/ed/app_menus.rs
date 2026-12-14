@@ -10,7 +10,6 @@ pub(super) fn app_menus(_cx: &mut App) -> Vec<Menu> {
         MenuItem::action("Zoom In", actions::ed::IncreaseBufferFontSize),
         MenuItem::action("Zoom Out", actions::ed::DecreaseBufferFontSize),
         MenuItem::action("Reset Zoom", actions::ed::ResetBufferFontSize),
-        MenuItem::action("Reset All Zoom", actions::ed::ResetAllZoom),
         MenuItem::separator(),
         MenuItem::action("Cycle Left Dock", actions::workspace::CycleLeftDock),
         MenuItem::action("Cycle Right Dock", actions::workspace::CycleRightDock),

@@ -450,7 +450,7 @@ pub(crate) fn render_buffer_header(
                                 })
                                 // Next to the name, where it gets read; at the far edge it went unnoticed.
                                 .when_some(diff_stat, |this, (added, removed)| {
-                                    let ui_font_size = font::ui_font_size(cx);
+                                    let ui_font_size = font::UI_FONT_SIZE;
                                     this.child(div().flex_none().ml_1p5().child(WithRemSize::new(ui_font_size).child(
                                         DiffStat::new(
                                             ("buffer-header-diff-stat", buffer_id.as_u64()),

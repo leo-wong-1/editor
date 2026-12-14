@@ -3973,7 +3973,7 @@ impl OutlinePanel {
 
         h_flex()
             .p_2()
-            .h(Tab::container_height(cx))
+            .h(Tab::container_height())
             .justify_between()
             .border_b_1()
             .border_color(theme::theme().colors().border)
@@ -4346,7 +4346,7 @@ impl Render for OutlinePanel {
                     h_flex()
                         .py_1p5()
                         .px_2()
-                        .h(Tab::container_height(cx))
+                        .h(Tab::container_height())
                         .gap_0p5()
                         .border_b_1()
                         .border_color(theme::theme().colors().border_variant)

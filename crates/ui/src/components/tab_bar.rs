@@ -86,20 +86,20 @@ fn end_inset(style: TabStyle, has_end_children: bool) -> Pixels {
 }
 
 impl RenderOnce for TabBar {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div()
             .id(self.id)
             .group("tab_bar")
             .flex()
             .flex_none()
             .w_full()
-            .h(Tab::container_height(cx))
+            .h(Tab::container_height())
             .map(|this| match self.style {
                 // Clears the card's rounded top-left corner, so the first tab meets the card's
                 // straight top edge.
                 TabStyle::Folder => this.pl(FOLDER_TAB_RADIUS),
                 // Pills sit inside the card, already inset from its edge.
-                TabStyle::Pill => this.pl(DynamicSpacing::Base04.px(cx)),
+                TabStyle::Pill => this.pl(DynamicSpacing::Base04.px()),
             })
             .pr(end_inset(self.style, !self.end_children.is_empty()))
             .when(!self.start_children.is_empty(), |this| {

@@ -195,7 +195,7 @@ impl Render for CommitTooltip {
 
         let tag_names = self.commit.tag_names.clone();
 
-        let ui_font_size = font::ui_font_size(cx);
+        let ui_font_size = font::UI_FONT_SIZE;
         let message_max_height = window.line_height() * 12 + (ui_font_size / 0.4);
         let repo = self.repository.clone();
         let workspace = self.workspace.clone();

@@ -128,7 +128,7 @@ impl Workspace {
                         .bottom(if self.status_bar_visible(cx) { px(0.) } else { CARD_GAP })
                         .bg(background)
                         // lint: expect(module_cycle)
-                        .when(self.zoomed_position.is_some(), |this| this.child(self.render_zoomed_dock_header(cx)))
+                        .when(self.zoomed_position.is_some(), |this| this.child(self.render_zoomed_dock_header()))
                         .child(div().flex().flex_1().min_h_0().map(|this| match self.zoomed_center_pane(cx) {
                             Some(pane) => this.child(self.center.render_zoomed(&pane, cx)),
                             None => this.child(zoomed_view),
@@ -165,7 +165,7 @@ impl Workspace {
             .overflow_hidden()
             .flex_none()
             // lint: expect(module_cycle)
-            .when(has_header, |this| this.flex_col().child(self.render_sidebar_header(cx)))
+            .when(has_header, |this| this.flex_col().child(self.render_sidebar_header()))
             // The right dock keeps the card gap from the window's top edge, like top-row tab bars,
             // so a panel's header row lines up with the tabs.
             .when(position == DockPosition::Right && dock.read(cx).visible_panel().is_some(), |this| {

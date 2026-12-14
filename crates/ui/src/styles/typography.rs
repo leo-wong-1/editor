@@ -62,8 +62,6 @@ pub enum TextSize {
     /// `0.625rem` (10px at default scale), scaled by the user's `ui_scale`.
     XSmall,
 
-    /// The UI font size, including zoom.
-    Ui,
     /// The buffer font size, including zoom.
     Editor,
 }
@@ -76,7 +74,6 @@ impl TextSize {
             Self::Default => rems_from_px(14_f32),
             Self::Small => rems_from_px(12_f32),
             Self::XSmall => rems_from_px(10_f32),
-            Self::Ui => rems_from_px(font::ui_font_size(cx)),
             Self::Editor => rems_from_px(font::buffer_font_size(cx)),
         }
     }

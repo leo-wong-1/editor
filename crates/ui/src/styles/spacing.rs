@@ -1,15 +1,11 @@
-use gpui::App;
 use gpui::Pixels;
 use gpui::Rems;
 use gpui::px;
 use gpui::rems;
 
-use crate::font;
-
 const BASE_REM_SIZE_IN_PX: f32 = 16.0;
 
-/// UI spacing scale. The number following "Base" is the pixel size at the
-/// default rem size (16px); values scale with the user's UI font size.
+/// UI spacing scale. The number following "Base" is the pixel size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DynamicSpacing {
     Base00,
@@ -29,7 +25,6 @@ pub enum DynamicSpacing {
 }
 
 impl DynamicSpacing {
-    /// Returns the spacing value in pixels at the default rem size.
     pub(crate) const fn base_px(self) -> f32 {
         match self {
             DynamicSpacing::Base00 => 0.0,
@@ -54,10 +49,9 @@ impl DynamicSpacing {
         rems(self.base_px() / BASE_REM_SIZE_IN_PX)
     }
 
-    /// Returns the spacing value in pixels, scaled by the UI font size.
-    pub fn px(self, cx: &App) -> Pixels {
-        let ui_font_size: f32 = font::ui_font_size(cx).into();
-        px(ui_font_size * self.base_px() / BASE_REM_SIZE_IN_PX)
+    /// Returns the spacing value in pixels.
+    pub const fn px(self) -> Pixels {
+        px(self.base_px())
     }
 }
 
@@ -65,7 +59,15 @@ impl DynamicSpacing {
 mod tests {
 
     use super::DynamicSpacing;
+    use super::px;
     use super::rems;
+
+    #[test]
+    fn px_works() {
+        assert_eq!(DynamicSpacing::Base00.px(), px(0.0));
+        assert_eq!(DynamicSpacing::Base06.px(), px(6.0));
+        assert_eq!(DynamicSpacing::Base48.px(), px(48.0));
+    }
 
     #[test]
     fn base_px_matches_variant_name() {

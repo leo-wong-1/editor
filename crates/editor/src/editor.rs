@@ -426,9 +426,6 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
     workspace::register_serializable_item::<Editor>(cx);
 
     workspace_actions.register_action(Editor::new_file);
-    workspace_actions.register_action(Editor::new_file_split);
-    workspace_actions.register_action(Editor::new_file_vertical);
-    workspace_actions.register_action(Editor::new_file_horizontal);
     workspace_actions.register_action(Editor::cancel_language_server_work);
     workspace_actions.register_action(Editor::toggle_focus);
 

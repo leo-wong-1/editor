@@ -310,18 +310,18 @@ impl Workspace {
 
     /// Moves the window and is as high as a top-row tab bar with its gap, so sidebar content
     /// lines up with the cards.
-    pub(crate) fn render_sidebar_header(&self, cx: &App) -> impl IntoElement {
-        window_drag_area(div().id("sidebar-header")).flex_none().w_full().h(CARD_GAP + Tab::container_height(cx))
+    pub(crate) fn render_sidebar_header(&self) -> impl IntoElement {
+        window_drag_area(div().id("sidebar-header")).flex_none().w_full().h(CARD_GAP + Tab::container_height())
     }
 
     /// Drawn over the mode's content rather than inside the sidebar, so a narrow sidebar doesn't
     /// clip it and the adjacent tab bar doesn't cover it.
-    pub(crate) fn render_sidebar_header_overlay(&self, cx: &App) -> gpui::Div {
+    pub(crate) fn render_sidebar_header_overlay(&self) -> gpui::Div {
         div()
             .absolute()
             .top_0()
             .left(CARD_GAP)
-            .h(CARD_GAP + Tab::container_height(cx))
+            .h(CARD_GAP + Tab::container_height())
             .pt(CARD_GAP)
             .flex()
             .items_center()
@@ -409,7 +409,7 @@ impl Workspace {
         let header_width = self.window_header.read(cx).sidebar_width;
         let overhang = self
             .header_sidebar_width(mode, window, cx)
-            .map(|sidebar_width| sidebar_header_overhang(header_width, sidebar_width, DynamicSpacing::Base06.px(cx)))
+            .map(|sidebar_width| sidebar_header_overhang(header_width, sidebar_width, DynamicSpacing::Base06.px()))
             .filter(|overhang| *overhang > px(0.))
             .and_then(|overhang| Some((self.tab_bar_header_pane(mode, cx)?, overhang)));
         let top_row: Vec<Entity<Pane>> =
@@ -429,11 +429,11 @@ impl Workspace {
 
     /// The header row above a zoomed dock, which covers the pane that would
     /// hold the [`WindowHeader`]. Starts where a tab bar's start content would.
-    pub(crate) fn render_zoomed_dock_header(&self, cx: &App) -> impl IntoElement {
+    pub(crate) fn render_zoomed_dock_header(&self) -> impl IntoElement {
         h_flex()
             .flex_none()
             .w_full()
-            .h(CARD_GAP + Tab::container_height(cx))
+            .h(CARD_GAP + Tab::container_height())
             .pt(CARD_GAP)
             .pl(TAB_BAR_START_OFFSET - CARD_GAP)
             .child(self.window_header.clone())

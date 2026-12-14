@@ -1,6 +1,4 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::mem;
 use std::path::PathBuf;
 use std::process::ExitStatus;
@@ -71,7 +69,6 @@ use actions::workspace::Save;
 use actions::workspace::SaveAll;
 use actions::workspace::SaveAs;
 use actions::workspace::SaveWithoutFormat;
-use actions::workspace::SendKeystrokes;
 use actions::workspace::SuppressNotification;
 use actions::workspace::ToggleBottomDock;
 use actions::workspace::ToggleLeftDock;
@@ -81,9 +78,7 @@ use dock::DockPosition;
 use dock::PanelButtons;
 use exception::Exception;
 use exception::exception;
-use futures::FutureExt as _;
 use futures::channel::oneshot;
-use futures::future::Shared;
 use gpui::Action;
 use gpui::ActionTable;
 use gpui::AnyView;
@@ -104,7 +99,6 @@ use gpui::Focusable;
 use gpui::InteractiveElement as _;
 use gpui::IntoElement;
 use gpui::KeyContext;
-use gpui::Keystroke;
 use gpui::ManagedView;
 use gpui::ParentElement as _;
 use gpui::PathPromptOptions;
@@ -459,13 +453,6 @@ type PromptForOpenPath = Box<
     ) -> oneshot::Receiver<Option<Vec<PathBuf>>>,
 >;
 
-#[derive(Default)]
-struct DispatchingKeystrokes {
-    dispatched: FxHashSet<Vec<Keystroke>>,
-    queue: VecDeque<Keystroke>,
-    task: Option<Shared<Task<()>>>,
-}
-
 /// Handlers for actions that work wherever focus is; built once at startup through each crate's
 /// `init` and installed before the first window. Per-window state is reached via the workspace.
 #[derive(Default)]
@@ -554,8 +541,6 @@ pub struct Workspace {
     window_edited: bool,
     last_window_title: Option<String>,
     dirty_items: FxHashMap<EntityId, Subscription>,
-
-    dispatching_keystrokes: Rc<RefCell<DispatchingKeystrokes>>,
 
     scheduled_serialize: Option<Task<()>>,
     serialize_task: Option<Task<()>>,
@@ -787,7 +772,6 @@ impl Workspace {
             panels_task: None,
             project: project.clone(),
 
-            dispatching_keystrokes: Rc::default(),
             window_edited: false,
             last_window_title: None,
             dirty_items: FxHashMap::default(),
@@ -1133,79 +1117,6 @@ impl Workspace {
             }
         })
         .detach();
-    }
-
-    fn send_keystrokes(&mut self, action: &SendKeystrokes, window: &mut Window, cx: &mut Context<Self>) {
-        let keystrokes: Vec<Keystroke> = action
-            .0
-            .split(' ')
-            .filter_map(|k| match Keystroke::parse(k) {
-                Ok(keystroke) => Some(keystroke),
-                Err(error) => {
-                    log::error!("{error:#}");
-                    None
-                }
-            })
-            .collect();
-        drop(self.send_keystrokes_impl(keystrokes, window, cx));
-    }
-
-    fn send_keystrokes_impl(
-        &self,
-        keystrokes: Vec<Keystroke>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Shared<Task<()>> {
-        let mut state = self.dispatching_keystrokes.borrow_mut();
-        if !state.dispatched.insert(keystrokes.clone()) {
-            cx.propagate();
-            return state.task.clone().expect("dispatch task is set while dispatching");
-        }
-
-        state.queue.extend(keystrokes);
-
-        let keystrokes = Rc::clone(&self.dispatching_keystrokes);
-        if state.task.is_none() {
-            state.task = Some(
-                window
-                    .spawn(cx, async move |cx| {
-                        // limit to 100 keystrokes to avoid infinite recursion.
-                        for _ in 0..100 {
-                            let keystroke = {
-                                let mut state = keystrokes.borrow_mut();
-                                let Some(keystroke) = state.queue.pop_front() else {
-                                    state.dispatched.clear();
-                                    state.task.take();
-                                    return;
-                                };
-                                keystroke
-                            };
-                            let focus_changed = cx
-                                .update(|window, cx| {
-                                    let focused = window.focused(cx);
-                                    window.dispatch_keystroke(keystroke.clone(), cx);
-                                    if window.focused(cx) != focused {
-                                        // Draw so focus changes from dispatch_keystroke apply before the
-                                        // next keystroke (vim needs it; tests do it implicitly).
-                                        window.draw(cx).clear(cx);
-                                        return true;
-                                    }
-                                    false
-                                })
-                                .unwrap_or(false);
-
-                            if focus_changed {
-                                async_macos::yield_now().await;
-                            }
-                        }
-
-                        *keystrokes.borrow_mut() = DispatchingKeystrokes::default();
-                        log::error!("over 100 keystrokes passed to send_keystrokes");
-                    })
-                    .shared(),
-            );
-        }
-        state.task.clone().expect("dispatch task was just set")
     }
 
     /// Saves every dirty item that already has a file, without prompting for
@@ -1725,7 +1636,6 @@ impl Workspace {
         t.add(Self::close_all_items_and_panes);
         t.add(Self::close_item_in_all_panes);
         t.add(Self::save_all);
-        t.add(Self::send_keystrokes);
         t.add(Self::add_folder_to_project);
         t.add(|workspace, _: &ReloadProjectFiles, window, cx| {
             workspace.project.read(cx).worktree_store().read(cx).rescan_worktrees(cx).detach_and_prompt_err(
@@ -1735,7 +1645,6 @@ impl Workspace {
                 |_| None,
             );
         });
-        t.add(Self::activate_pane_at_index);
         t.add(Self::reopen_last_picker);
         t.add_if(Self::active_item_is_editable, |workspace, action: &Save, window, cx| {
             workspace.save_active_item(action.intent.unwrap_or(SaveIntent::Save), window, cx).detach_and_prompt_err(
@@ -1884,16 +1793,16 @@ impl Workspace {
             workspace.reset_pane_sizes(cx);
         });
         t.add(|workspace: &mut Workspace, act: &IncreaseActiveDockSize, window, cx| {
-            adjust_active_dock_size_by_px(px_with_ui_font_fallback(act.px, cx), workspace, window, cx);
+            adjust_active_dock_size_by_px(px_with_ui_font_fallback(act.px), workspace, window, cx);
         });
         t.add(|workspace: &mut Workspace, act: &DecreaseActiveDockSize, window, cx| {
-            adjust_active_dock_size_by_px(px_with_ui_font_fallback(act.px, cx) * -1., workspace, window, cx);
+            adjust_active_dock_size_by_px(px_with_ui_font_fallback(act.px) * -1., workspace, window, cx);
         });
         t.add(|workspace: &mut Workspace, act: &IncreaseOpenDocksSize, window, cx| {
-            adjust_open_docks_size_by_px(px_with_ui_font_fallback(act.px, cx), workspace, window, cx);
+            adjust_open_docks_size_by_px(px_with_ui_font_fallback(act.px), workspace, window, cx);
         });
         t.add(|workspace: &mut Workspace, act: &DecreaseOpenDocksSize, window, cx| {
-            adjust_open_docks_size_by_px(px_with_ui_font_fallback(act.px, cx) * -1., workspace, window, cx);
+            adjust_open_docks_size_by_px(px_with_ui_font_fallback(act.px) * -1., workspace, window, cx);
         });
         t.add(|workspace: &mut Workspace, _: &ActivateNextItem, window, cx| {
             if let Some(active_dock) = workspace.active_dock(window, cx)
@@ -2263,7 +2172,7 @@ impl Render for Workspace {
             log::info!("Rendered first frame");
         }
 
-        let ui_font = font::setup_ui_font(window, cx);
+        let ui_font = font::setup_ui_font(window);
 
         let theme = theme::theme();
         let colors = theme.colors();

@@ -440,8 +440,8 @@ impl Workspace {
     }
 }
 
-pub(super) fn px_with_ui_font_fallback(val: u32, cx: &Context<Workspace>) -> Pixels {
-    if val == 0 { font::ui_font_size(cx) } else { px(val as f32) }
+pub(super) const fn px_with_ui_font_fallback(val: u32) -> Pixels {
+    if val == 0 { font::UI_FONT_SIZE } else { px(val as f32) }
 }
 
 pub(super) fn adjust_active_dock_size_by_px(
@@ -493,7 +493,17 @@ pub(super) fn adjust_open_docks_size_by_px(
 
 #[cfg(test)]
 mod tests {
+    use gpui::px;
+    use ui::font::UI_FONT_SIZE;
+
     use super::next_dock_cycle_panel;
+    use super::px_with_ui_font_fallback;
+
+    #[test]
+    fn px_with_ui_font_fallback_works() {
+        assert_eq!(px_with_ui_font_fallback(0), UI_FONT_SIZE);
+        assert_eq!(px_with_ui_font_fallback(24), px(24.));
+    }
 
     #[test]
     fn next_dock_cycle_panel_works() {

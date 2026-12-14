@@ -1353,7 +1353,7 @@ static CONTEXT_MENU_ACTIONS: std::sync::LazyLock<gpui::ActionTable<ContextMenu>>
 
 impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ui_font_size = font::ui_font_size(cx);
+        let ui_font_size = font::UI_FONT_SIZE;
         let ui_font_family = font::ui_font().family.clone();
         // Menus can be deferred from inside elements that override the text style (e.g. the editor's
         // `buffer_line_height`), so always apply the default line height.

@@ -81,8 +81,6 @@ gpui::actions!(
         pub Amend,
         /// Enable the --signoff option.
         pub Signoff,
-        /// Cancels the current git operation.
-        pub Cancel,
         /// Toggles whether the commit message editor fills all the available
         /// vertical space within the git panel.
         pub ToggleFillCommitEditor,

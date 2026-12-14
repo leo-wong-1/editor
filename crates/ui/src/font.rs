@@ -1,5 +1,5 @@
-//! The hardcoded UI and buffer fonts. Families never change; sizes only change
-//! through in-memory zoom, which resets on restart.
+//! The hardcoded UI and buffer fonts. Only the buffer size changes, through
+//! in-memory zoom, which resets on restart.
 
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -46,35 +46,13 @@ pub fn buffer_font() -> &'static Font {
     &BUFFER_FONT
 }
 
-struct UiFontSize(Pixels);
-
-impl Global for UiFontSize {}
-
 struct BufferFontSize(Pixels);
 
 impl Global for BufferFontSize {}
 
-/// The UI font size, including zoom.
-pub fn ui_font_size(cx: &App) -> Pixels {
-    cx.try_global::<UiFontSize>().map_or(UI_FONT_SIZE, |size| size.0)
-}
-
 /// The buffer font size, including zoom.
 pub fn buffer_font_size(cx: &App) -> Pixels {
     cx.try_global::<BufferFontSize>().map_or(BUFFER_FONT_SIZE, |size| size.0)
-}
-
-pub fn adjust_ui_font_size(cx: &mut App, f: impl FnOnce(Pixels) -> Pixels) {
-    let size = clamp_font_size(f(ui_font_size(cx)));
-    cx.set_global(UiFontSize(size));
-    cx.refresh_windows();
-}
-
-pub fn reset_ui_font_size(cx: &mut App) {
-    if cx.has_global::<UiFontSize>() {
-        cx.remove_global::<UiFontSize>();
-        cx.refresh_windows();
-    }
 }
 
 pub fn adjust_buffer_font_size(cx: &mut App, f: impl FnOnce(Pixels) -> Pixels) {
@@ -98,8 +76,8 @@ pub fn observe_buffer_font_size_adjustment<V: 'static>(
 }
 
 /// Sets the window's rem size from the UI font size and returns the UI font.
-pub fn setup_ui_font(window: &mut Window, cx: &App) -> Font {
-    window.set_rem_size(ui_font_size(cx));
+pub fn setup_ui_font(window: &mut Window) -> Font {
+    window.set_rem_size(UI_FONT_SIZE);
     ui_font().clone()
 }
 

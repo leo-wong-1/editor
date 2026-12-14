@@ -10,7 +10,6 @@ use actions::editor::CopyFileLocation;
 use actions::editor::CopyFileName;
 use actions::editor::OpenSelectionsInMultibuffer;
 use actions::editor::ReloadFile;
-use actions::pane::SplitDirection;
 use actions::workspace::CopyPath;
 use actions::workspace::CopyRelativePath;
 use actions::workspace::OpenInTerminal;
@@ -97,57 +96,6 @@ impl Editor {
                 editor
             })
         })
-    }
-
-    pub(super) fn new_file_vertical(
-        workspace: &mut Workspace,
-        _: &actions::workspace::NewFileSplitVertical,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        Self::new_file_in_direction(workspace, SplitDirection::Right, window, cx);
-    }
-
-    pub(super) fn new_file_horizontal(
-        workspace: &mut Workspace,
-        _: &actions::workspace::NewFileSplitHorizontal,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        Self::new_file_in_direction(workspace, SplitDirection::Down, window, cx);
-    }
-
-    pub(super) fn new_file_split(
-        workspace: &mut Workspace,
-        action: &actions::workspace::NewFileSplit,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        Self::new_file_in_direction(workspace, action.0, window, cx);
-    }
-
-    fn new_file_in_direction(
-        workspace: &Workspace,
-        direction: SplitDirection,
-        window: &Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        let project = workspace.project().clone();
-        let create = project.update(cx, |project, cx| project.create_buffer(None, true, cx));
-
-        cx.spawn_in(window, async move |workspace, cx| {
-            let buffer = create.await?;
-            workspace.update_in(cx, move |workspace, window, cx| {
-                workspace.split_item(
-                    direction,
-                    Box::new(cx.new(|cx| Editor::single_file(buffer, Some(project.clone()), window, cx))),
-                    window,
-                    cx,
-                );
-            })?;
-            Ok::<_, Exception>(())
-        })
-        .detach_and_prompt_err("Failed to create buffer", window, cx, |_| None);
     }
 
     #[expect(clippy::needless_pass_by_value, reason = "gpui handles are passed by value")]

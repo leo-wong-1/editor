@@ -181,8 +181,15 @@ Actions that work wherever focus is in a window.
 - An action never names a type of a feature crate. A row is a `u32`, and a
   view is passed as `gpui::AnyEntity` and downcast by the handler
   (`editor::DiffClipboardWithSelectionData`).
-- `actions` depends only on gpui. Everything in it is `pub`, fields included;
-  an action nothing outside the crate names is dead and is removed.
+- `actions` depends only on gpui. Everything in it is `pub`, fields included.
+- Every action is used, checked by `test/action_test` (`test.md`): it has a
+  handler, and a `no_build` / `no_register` action is also constructed
+  somewhere (a key binding or a dispatch), since nothing else can trigger it.
+  An action that fails this is removed with its handlers and bindings. The
+  compiler cannot check it: the types are `pub` and used from other crates.
+- So the check can follow a name, an action type is written as
+  `actions::ns::Name`, or imported with `use actions::ns::Name;` or
+  `use actions::ns;`: no brace list, glob or alias.
 - gpui keeps the few actions it handles itself (`NoAction`, `Unbind`), and
   tests declare their own next to the test.
 - Trade-off: adding or changing an action recompiles every crate that depends

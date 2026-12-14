@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use actions::pane::SplitDirection;
 use actions::pane::SplitMode;
-use actions::workspace::ActivatePane;
 use actions::workspace::NewFile;
 use gpui::Action as _;
 use gpui::App;
@@ -66,20 +65,6 @@ impl Workspace {
             true
         } else {
             false
-        }
-    }
-
-    pub(super) fn activate_pane_at_index(
-        &mut self,
-        action: &ActivatePane,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let panes = self.center.panes();
-        if let Some(pane) = panes.get(action.0).map(|p| (*p).clone()) {
-            window.focus(&pane.focus_handle(cx), cx);
-        } else {
-            self.split_and_move(self.active_pane.clone(), SplitDirection::Right, window, cx);
         }
     }
 

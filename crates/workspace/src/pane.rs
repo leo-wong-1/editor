@@ -580,8 +580,8 @@ impl Pane {
 
     /// The tab bar, re-rendered only when the pane or the tab bar itself notifies
     /// rather than with every frame of the active item.
-    fn cached_tab_bar(&self, cx: &App) -> impl IntoElement + use<> {
-        self.tab_bar.clone().cached(StyleRefinement::default().flex_none().w_full().h(Tab::container_height(cx)))
+    fn cached_tab_bar(&self) -> impl IntoElement + use<> {
+        self.tab_bar.clone().cached(StyleRefinement::default().flex_none().w_full().h(Tab::container_height()))
     }
 
     /// Puts the header room before `tab_bar`. The room moves the window like
@@ -602,8 +602,8 @@ impl Pane {
 
     /// Height of everything above the card: the tab bar, plus the gap above it
     /// that a tab bar in the window's top row keeps from the window edge.
-    pub(crate) fn tab_strip_height(&self, cx: &App) -> Pixels {
-        tab_strip_height(self.tab_style != TabStyle::Pill, self.tab_bar_is_titlebar, Tab::container_height(cx))
+    pub(crate) fn tab_strip_height(&self) -> Pixels {
+        tab_strip_height(self.tab_style != TabStyle::Pill, self.tab_bar_is_titlebar, Tab::container_height())
     }
 
     /// Pill tabs sit inside the card instead of on the chrome above it.
@@ -2393,7 +2393,7 @@ impl Pane {
     /// would land there is over it. With `target_ix`, a dragged tab only shows the side it lands on.
     fn render_tab_drop_marker(&self, side: TabDropSide, target_ix: Option<usize>, cx: &Context<Pane>) -> Div {
         let pane_id = cx.entity_id();
-        let offset = -(Tab::spacing(self.tab_style, cx) + TAB_DROP_MARKER_WIDTH) / 2.;
+        let offset = -(Tab::spacing(self.tab_style) + TAB_DROP_MARKER_WIDTH) / 2.;
         div()
             .absolute()
             .inset_0()
@@ -2525,7 +2525,7 @@ impl Pane {
         div()
             .id("tab_bar_drop_target")
             .min_w_6()
-            .h(Tab::container_height(cx))
+            .h(Tab::container_height())
             .flex_grow_1()
             // HACK: This empty child is currently necessary to force the drop target to appear
             // despite us setting a min width above.
@@ -3100,7 +3100,7 @@ impl Render for Pane {
             })
             .when(!pill_tabs, |pane| {
                 if self.active_item().is_some() {
-                    pane.child(self.cached_tab_bar(cx))
+                    pane.child(self.cached_tab_bar())
                 } else if self.tab_bar_header.is_some() || self.tab_bar_is_titlebar {
                     // Still window chrome: keep the header and the space that moves the window.
                     let tab_bar = TabBar::new("tab_bar")
@@ -3111,7 +3111,7 @@ impl Render for Pane {
                     pane.child(self.with_tab_bar_header_room(tab_bar))
                 } else {
                     // Keep the card's top edge where it sits when tabs are open.
-                    pane.child(div().flex_none().h(Tab::container_height(cx)))
+                    pane.child(div().flex_none().h(Tab::container_height()))
                 }
             })
             .child({
@@ -3198,7 +3198,7 @@ impl Render for Pane {
                         .flex_1()
                         .min_h_0()
                         .map(Self::card_style())
-                        .when(self.active_item().is_some(), |card| card.child(self.cached_tab_bar(cx)))
+                        .when(self.active_item().is_some(), |card| card.child(self.cached_tab_bar()))
                         .child(content)
                         .child(div().map(Self::card_corner_mask_style(theme::theme().colors())))
                         .into_any_element()

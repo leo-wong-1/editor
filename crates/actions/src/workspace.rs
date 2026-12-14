@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use crate::pane::SaveIntent;
-use crate::pane::SplitDirection;
 
 gpui::actions!(
     workspace,
@@ -50,10 +49,6 @@ gpui::actions!(
         pub GoForward,
         /// Creates a new file.
         pub NewFile,
-        /// Creates a new file in a vertical split.
-        pub NewFileSplitVertical,
-        /// Creates a new file in a horizontal split.
-        pub NewFileSplitHorizontal,
         /// Opens a new search.
         pub NewSearch,
         /// Opens a new window.
@@ -138,9 +133,6 @@ gpui::actions!(
         DecreaseOpenDocksSize,
     ]
     no_build [
-        ActivatePane,
-        NewFileSplit,
-        SendKeystrokes,
         OpenTerminal,
     ]
 );
@@ -163,14 +155,6 @@ impl Default for Open {
     }
 }
 
-/// Activates a specific pane by its index.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ActivatePane(pub usize);
-
-/// Creates a new file in a split of the desired direction.
-#[derive(Clone, PartialEq, Eq)]
-pub struct NewFileSplit(pub SplitDirection);
-
 /// Saves all open files in the workspace.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct SaveAll {
@@ -182,10 +166,6 @@ pub struct SaveAll {
 pub struct Save {
     pub intent: Option<SaveIntent>,
 }
-
-/// Sends a sequence of keystrokes to the active element.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SendKeystrokes(pub String);
 
 /// Increases size of a currently focused dock by a given amount of pixels.
 #[derive(Clone, PartialEq, Eq, Default)]
@@ -224,16 +204,10 @@ pub struct OpenTerminal {
 #[cfg(test)]
 mod tests {
     use super::Open;
-    use super::SendKeystrokes;
 
     #[test]
     fn open_default_matches_const() {
         assert!(Open::default() == Open::DEFAULT);
         assert_eq!(Open::DEFAULT.create_new_window, None);
-    }
-
-    #[test]
-    fn send_keystrokes_exposes_its_text() {
-        assert_eq!(SendKeystrokes("cmd-s".to_owned()).0, "cmd-s");
     }
 }

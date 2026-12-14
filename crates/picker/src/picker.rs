@@ -180,7 +180,7 @@ pub trait PickerDelegate: Sized + 'static {
     fn update_matches(&mut self, query: String, window: &mut Window, cx: &mut Context<Picker<Self>>) -> Task<()>;
 
     // Delegates may block on background work for up to `duration`, avoiding a flash of an
-    // empty palette and letting `workspace::SendKeystrokes` mostly work when dismissing it.
+    // empty palette.
     fn finalize_update_matches(
         &mut self,
         _query: String,

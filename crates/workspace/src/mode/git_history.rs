@@ -76,7 +76,7 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         // lint: expect(module_cycle)
-                        .child(self.render_sidebar_header(cx))
+                        .child(self.render_sidebar_header())
                         .child(
                             div()
                                 .track_focus(&self.git_history_sidebar_focus)

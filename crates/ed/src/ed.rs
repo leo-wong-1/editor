@@ -259,15 +259,6 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
             cx,
         );
     });
-    workspace_actions.register_action(|_, _: &actions::ed::IncreaseUiFontSize, _window, cx| {
-        font::adjust_ui_font_size(cx, |size| size + px(1.0));
-    });
-    workspace_actions.register_action(|_, _: &actions::ed::DecreaseUiFontSize, _window, cx| {
-        font::adjust_ui_font_size(cx, |size| size - px(1.0));
-    });
-    workspace_actions.register_action(|_, _: &actions::ed::ResetUiFontSize, _window, cx| {
-        font::reset_ui_font_size(cx);
-    });
     workspace_actions.register_action(|_, _: &actions::ed::IncreaseBufferFontSize, _window, cx| {
         font::adjust_buffer_font_size(cx, |size| size + px(1.0));
     });
@@ -275,10 +266,6 @@ fn register_actions(workspace_actions: &mut WorkspaceActions) {
         font::adjust_buffer_font_size(cx, |size| size - px(1.0));
     });
     workspace_actions.register_action(|_, _: &actions::ed::ResetBufferFontSize, _window, cx| {
-        font::reset_buffer_font_size(cx);
-    });
-    workspace_actions.register_action(|_, _: &actions::ed::ResetAllZoom, _window, cx| {
-        font::reset_ui_font_size(cx);
         font::reset_buffer_font_size(cx);
     });
     workspace_actions.register_action({

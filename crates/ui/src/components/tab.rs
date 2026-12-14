@@ -113,15 +113,15 @@ impl Tab {
     }
 
     /// The gap between neighbouring tabs of `style`.
-    pub fn spacing(style: TabStyle, cx: &App) -> Pixels {
+    pub const fn spacing(style: TabStyle) -> Pixels {
         match style {
             TabStyle::Folder => px(2.),
-            TabStyle::Pill => DynamicSpacing::Base04.px(cx),
+            TabStyle::Pill => DynamicSpacing::Base04.px(),
         }
     }
 
-    pub fn container_height(cx: &App) -> Pixels {
-        DynamicSpacing::Base32.px(cx) + DynamicSpacing::Base04.px(cx)
+    pub fn container_height() -> Pixels {
+        DynamicSpacing::Base32.px() + DynamicSpacing::Base04.px()
     }
 
     /// A pill tab's height: the top-row buttons' (`workspace::TOP_ROW_BUTTON_SIZE`).
@@ -153,7 +153,7 @@ impl ParentElement for Tab {
 
 impl RenderOnce for Tab {
     #[expect(refining_impl_trait)]
-    fn render(self, _: &mut Window, cx: &mut App) -> Stateful<Div> {
+    fn render(self, _: &mut Window, _: &mut App) -> Stateful<Div> {
         let (text_color, tab_bg, _tab_hover_bg, _tab_active_bg) = if self.selected {
             (
                 theme::theme().colors().text,
@@ -181,10 +181,10 @@ impl RenderOnce for Tab {
             let hover_bg = theme::theme().colors().ghost_element_hover;
             return self
                 .div
-                .h(Tab::container_height(cx))
+                .h(Tab::container_height())
                 .flex()
                 .items_center()
-                .pr(Tab::spacing(TabStyle::Pill, cx))
+                .pr(Tab::spacing(TabStyle::Pill))
                 .cursor_pointer()
                 .child(
                     h_flex()
@@ -193,7 +193,7 @@ impl RenderOnce for Tab {
                         .h(Tab::pill_height())
                         .rounded_sm()
                         .hover(|s| s.bg(hover_bg))
-                        .px(DynamicSpacing::Base08.px(cx))
+                        .px(DynamicSpacing::Base08.px())
                         .gap(DynamicSpacing::Base04.rems())
                         .text_color(text_color)
                         .children(self.overlays)
@@ -208,11 +208,11 @@ impl RenderOnce for Tab {
         let flares = self.selected && !self.floating;
         let chrome_bg = theme::theme().colors().tab_bar_background;
         self.div
-            .h(Tab::container_height(cx))
+            .h(Tab::container_height())
             .flex()
             .items_center()
             .pl(folder_lead(self.position, self.floating))
-            .pr(Tab::spacing(TabStyle::Folder, cx))
+            .pr(Tab::spacing(TabStyle::Folder))
             .cursor_pointer()
             .child(
                 h_flex()
@@ -221,7 +221,7 @@ impl RenderOnce for Tab {
                     .h_full()
                     .rounded_t(FOLDER_TAB_RADIUS)
                     .when(self.selected || self.floating, |this| this.bg(tab_bg))
-                    .px(DynamicSpacing::Base12.px(cx))
+                    .px(DynamicSpacing::Base12.px())
                     .gap(DynamicSpacing::Base04.rems())
                     .text_color(text_color)
                     .when(flares, |this| {
@@ -265,6 +265,13 @@ mod tests {
     use super::base_flare;
     use super::folder_lead;
     use super::px;
+
+    #[test]
+    fn spacing_and_container_height() {
+        assert_eq!(Tab::spacing(super::TabStyle::Folder), px(2.));
+        assert_eq!(Tab::spacing(super::TabStyle::Pill), px(4.));
+        assert_eq!(Tab::container_height(), px(36.));
+    }
 
     #[test]
     fn base_flare_works() {

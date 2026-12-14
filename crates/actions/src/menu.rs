@@ -19,7 +19,5 @@ gpui::actions!(
         pub SelectChild,
         /// Exits a submenu (navigates to parent menu).
         pub SelectParent,
-        /// Restarts the menu from the beginning.
-        pub Restart,
     ]
 );

@@ -11,9 +11,10 @@ changes to GPUI's clipping. Theme: see `theme.md`.
 - Constants in `ui::font`, not settings: UI font `.SystemUIFont` 16px,
   ligatures off; buffer font `JetBrainsMono Nerd Font` 15px; both weight 400.
   Mermaid uses the buffer family. `theme` has no font settings.
-- Only sizes change, through in-memory zoom that resets on restart and clamps
-  to 6–100px: `ed::{Increase,Decrease,Reset}{Ui,Buffer}FontSize` and
-  `ed::ResetAllZoom`, no arguments, never written to settings.
+- The UI size is fixed. Only the buffer size changes, through in-memory zoom
+  that resets on restart and clamps to 6–100px:
+  `ed::{Increase,Decrease,Reset}BufferFontSize`, no arguments, never written
+  to settings.
 - The markdown preview (default: UI size) and the git commit editor (12px)
   zoom on their own when focused.
 

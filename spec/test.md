@@ -41,6 +41,12 @@ Clippy flags debug assertions. Reserve runtime assertions for invariants that mu
   to add or change one, edit the source, run
   `LEXER_TEST_UPDATE=1 cargo test -p lexer_test` and review the dump's diff.
   Every bundled grammar must have a test file and at least one case.
+- `test/action_test` reads the source instead of running anything: it lists
+  the actions declared in `crates/actions` and scans the other crates for
+  each one. An action taken as `_: &Action` (or named as `::<Action>`) counts
+  as handled; any other mention outside a `use` counts as constructed. Rules
+  in `action.md`. It does not tell whether the handler is registered (the
+  compiler reports an unused handler) or whether you still want the action.
 - `test/gpui_test` covers the parts of `gpui` that need the platform under
   them: `LineLayoutCache` shaping through CoreText (`AppleTextSystem`) with a
   font macOS ships. A unit test in `gpui` never fakes the platform.
