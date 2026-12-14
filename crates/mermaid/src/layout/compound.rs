@@ -319,7 +319,6 @@ impl Lines {
 
 /// Crossings of edges fanning out from or into a shared node are not counted: near the node, or
 /// where both are on the straight run joining them to it.
-#[allow(clippy::float_cmp, reason = "Pele compares route axes exactly")]
 #[expect(clippy::many_single_char_names, reason = "names mirror Pele's compound.ts for side-by-side review")]
 fn route_crossings(nodes: &[CNode], edges: &[CEdge], style: Style) -> usize {
     let mut size = 0;

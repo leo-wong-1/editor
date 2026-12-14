@@ -4,7 +4,7 @@ members = ["crates/*", "test/*", "xtask"]
 default-members = ["crates/ed"]
 
 [workspace.package]
-version = "2.30.0"
+version = "2.31.0"
 edition = "2024"
 
 [workspace.dependencies]
