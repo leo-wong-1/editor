@@ -2413,7 +2413,11 @@ impl Window {
     pub fn handle_input(&mut self, focus_handle: &FocusHandle, input_handler: impl InputHandler, cx: &App) {
         if focus_handle.is_focused(self) {
             let cx = self.to_async(cx);
-            self.next_frame.input_handlers.push(Some(PlatformInputHandler::new(cx, Box::new(input_handler))));
+            self.next_frame.input_handlers.push(Some(PlatformInputHandler::new(
+                cx,
+                Box::new(input_handler),
+                focus_handle.id,
+            )));
         }
     }
 

@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::fmt::Debug;
 use std::mem;
+use std::slice;
 use std::time::Duration;
 
 use smallvec::SmallVec;
@@ -544,6 +545,12 @@ impl Window {
             .iter()
             .filter_map(move |&node_id| dispatch_tree.node(node_id).context.clone())
             .collect()
+    }
+
+    /// Whether `keystroke` alone completes a binding in the focused element's context.
+    pub(crate) fn has_binding_for_keystroke(&self, keystroke: &Keystroke, cx: &App) -> bool {
+        let (bindings, _) = cx.keymap.borrow().bindings_for_input(slice::from_ref(keystroke), &self.context_stack());
+        !bindings.is_empty()
     }
 
     /// Returns all available actions for the focused element.

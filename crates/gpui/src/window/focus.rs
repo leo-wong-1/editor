@@ -37,7 +37,7 @@ pub(crate) struct FocusRef {
 
 impl FocusId {
     /// Obtains whether the element associated with this handle is currently focused.
-    fn is_focused(self, window: &Window) -> bool {
+    pub(crate) fn is_focused(self, window: &Window) -> bool {
         window.focus == Some(self)
     }
 

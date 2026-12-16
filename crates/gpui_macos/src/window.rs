@@ -1783,6 +1783,26 @@ unsafe fn is_ime_input_source_active() -> bool {
     }
 }
 
+/// `prefers_ime` gets the keystroke only for Option keys: a binding may go before the IME there,
+/// never for plain letters. Non-printing keys go to the IME for its candidate menu.
+fn should_send_key_to_ime_first(
+    keystroke: &Keystroke,
+    is_composing: bool,
+    prefers_ime: impl FnOnce(Option<&Keystroke>) -> bool,
+) -> bool {
+    if is_composing {
+        return true;
+    }
+    let modifiers = keystroke.modifiers;
+    if modifiers.control || modifiers.function || modifiers.platform {
+        return false;
+    }
+    match keystroke.key_char.as_deref() {
+        None => true,
+        Some(text) => text.chars().all(|c| !c.is_control()) && prefers_ime(modifiers.alt.then_some(keystroke)),
+    }
+}
+
 fn handle_key_event(this: &AnyObject, native_event: id, key_equivalent: bool) -> bool {
     let window_state = unsafe { get_window_state(this) };
     let mut lock = window_state.as_ref().lock();
@@ -1815,28 +1835,15 @@ fn handle_key_event(this: &AnyObject, native_event: id, key_equivalent: bool) ->
 
             let is_composing = with_input_handler(this, PlatformInputHandler::marked_text_range).flatten().is_some();
 
-            // The IME goes first when composing, for non-printing keys without ctrl/fn/cmd, and for
-            // printable keys under a composition IME; unhandled keys return via `doCommandBySelector:`.
-            let is_ime_printable_key = !is_composing
-                && key_down_event
-                    .keystroke
-                    .key_char
-                    .as_ref()
-                    .is_some_and(|key_char| key_char.chars().all(|c| !c.is_control()))
-                && !key_down_event.keystroke.modifiers.control
-                && !key_down_event.keystroke.modifiers.function
-                && !key_down_event.keystroke.modifiers.platform
-                && unsafe { is_ime_input_source_active() }
-                && with_input_handler(this, PlatformInputHandler::query_prefers_ime_for_printable_keys)
-                    .unwrap_or(false);
-
-            if is_composing
-                || is_ime_printable_key
-                || (key_down_event.keystroke.key_char.is_none()
-                    && !key_down_event.keystroke.modifiers.control
-                    && !key_down_event.keystroke.modifiers.function
-                    && !key_down_event.keystroke.modifiers.platform)
-            {
+            if should_send_key_to_ime_first(&key_down_event.keystroke, is_composing, |shortcut| {
+                let ime_active = unsafe { is_ime_input_source_active() };
+                ime_active
+                    && with_input_handler(this, |handler| match shortcut {
+                        Some(keystroke) => handler.query_prefers_ime_for_keystroke(keystroke),
+                        None => handler.query_prefers_ime_for_printable_keys(),
+                    })
+                    .unwrap_or(false)
+            }) {
                 {
                     let mut lock = window_state.as_ref().lock();
                     lock.keystroke_for_do_command = Some(key_down_event.keystroke.clone());
@@ -2686,5 +2693,35 @@ fn add_titlebar_accessory_view_controller(this: &AnyObject, view_controller: id)
         let mut frame: NSRect = msg_send![accessory_view, frame];
         frame.size.height = 0.0;
         let _: () = msg_send![accessory_view, setFrame: frame];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::Keystroke;
+
+    use super::should_send_key_to_ime_first;
+
+    #[test]
+    fn only_option_keys_let_a_binding_go_before_the_ime() {
+        for (key, key_char, is_composing, preference, ime_first) in [
+            ("alt-z", Some("Ω"), false, Some(false), false),
+            ("alt-shift-l", Some("Ò"), false, Some(false), false),
+            ("alt-shift-l", Some("Ò"), false, Some(true), true),
+            ("alt-shift-l", Some("Ò"), true, None, true),
+            ("l", Some("l"), false, Some(true), true),
+            ("l", Some("l"), false, Some(false), false),
+            ("left", None, false, None, true),
+            ("cmd-l", Some("l"), false, None, false),
+            ("ctrl-a", Some("\u{1}"), false, None, false),
+        ] {
+            let mut keystroke = Keystroke::parse(key).unwrap();
+            keystroke.key_char = key_char.map(str::to_owned);
+            let result = should_send_key_to_ime_first(&keystroke, is_composing, |shortcut| {
+                assert_eq!(shortcut, key.starts_with("alt-").then_some(&keystroke));
+                preference.expect("no lookup expected for this key")
+            });
+            assert_eq!(result, ime_first, "{key} composing={is_composing} preference={preference:?}");
+        }
     }
 }
