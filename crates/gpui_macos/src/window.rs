@@ -661,6 +661,7 @@ impl MacWindowState {
 
                 titlebar_container.updateTrackingAreas();
                 buttons.close.updateTrackingAreas();
+                Self::update_button_group_tracking(&titlebar_container);
             }
         }
     }
@@ -718,6 +719,23 @@ impl MacWindowState {
             buttons.close.updateTrackingAreas();
             buttons.minimize.updateTrackingAreas();
             buttons.zoom.updateTrackingAreas();
+            Self::update_button_group_tracking(&titlebar_container);
+        }
+    }
+
+    /// The frame view shows the buttons' hover glyphs from a tracking area of its own, which stays
+    /// at the old button rect after a move; AppKit rebuilds it in this private method.
+    fn update_button_group_tracking(titlebar_container: &Objc2NSView) {
+        // SAFETY: the superview of a live window's titlebar container is its frame view; the
+        // selector takes no arguments, returns nothing and is sent only when implemented.
+        unsafe {
+            let Some(frame_view) = titlebar_container.superview() else {
+                return;
+            };
+            let responds: bool = msg_send![&*frame_view, respondsToSelector: sel!(_updateMouseTracking)];
+            if responds {
+                let _: () = msg_send![&*frame_view, _updateMouseTracking];
+            }
         }
     }
 
