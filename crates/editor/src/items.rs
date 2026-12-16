@@ -1048,6 +1048,7 @@ pub async fn open_resolved_target(
     cx: &mut AsyncWindowContext,
 ) -> Result<bool, Exception> {
     let path_to_open = open_target.path();
+    let active_before_open = workspace.read_with(cx, Workspace::active_item_id)?;
     let mut opened_items = workspace
         .update_in(cx, |workspace, window, cx| {
             workspace.open_paths(
@@ -1082,7 +1083,7 @@ pub async fn open_resolved_target(
                         .read(cx)
                         .snapshot()
                         .point_from_external_input(row.saturating_sub(1), column.saturating_sub(1));
-                    editor.go_to_singleton_buffer_point(point, window, cx);
+                    editor.go_to_opened_buffer_point(point, active_before_open.as_slice(), window, cx);
                 }
             });
             if let Err(error) = result {

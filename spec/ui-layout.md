@@ -327,6 +327,10 @@ changes to GPUI's clipping. Theme: see `theme.md`.
   back or forward reveals the entry's tab wherever it is, switching mode if
   needed; a closed file reopens in the last active center pane. Moving focus
   between panes records the position left.
+- Opening a file at a position (preview, terminal and editor path links, the
+  finders' `path:row`, CLI `path:row`) adds one entry, the place left. The
+  target editor's previous cursor is recorded only when that editor was
+  already the active item, where it is the place left.
 - `workspace::GoBack` / `GoForward` are bound only to `cmd-[` / `cmd-]` and
   work anywhere in the window; their buttons are only in the window header.
   The terminal panel keeps its own panes and history.

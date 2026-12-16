@@ -7,6 +7,7 @@ use gpui::App;
 use gpui::AsyncWindowContext;
 use gpui::Context;
 use gpui::Entity;
+use gpui::EntityId;
 use gpui::HighlightStyle;
 use gpui::Modifiers;
 use gpui::Pixels;
@@ -663,7 +664,12 @@ pub(crate) struct ResolvedFileTarget {
 
 impl ResolvedFileTarget {
     /// After opening a file, navigate the editor to the row/column position if present.
-    pub(crate) fn navigate_item_to_position(&self, item: &dyn crate::ItemHandle, cx: &mut AsyncWindowContext) {
+    pub(crate) fn navigate_item_to_position(
+        &self,
+        item: &dyn crate::ItemHandle,
+        active_before_open: &[EntityId],
+        cx: &mut AsyncWindowContext,
+    ) {
         if let Some(row) = self.row {
             let col = self.column.unwrap_or(0);
             if let Some(active_editor) = item.downcast::<Editor>() {
@@ -675,7 +681,7 @@ impl ResolvedFileTarget {
                     };
                     let point = buffer.read(cx).snapshot().point_from_external_input(row, col);
                     // lint: expect(module_cycle)
-                    editor.go_to_singleton_buffer_point_silently(point, window, cx);
+                    editor.go_to_opened_buffer_point(point, active_before_open, window, cx);
                 });
                 if let Err(error) = result {
                     log::error!("{error:#}");

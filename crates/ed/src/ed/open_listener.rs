@@ -10,6 +10,7 @@ use futures::channel::mpsc::UnboundedSender;
 use git_ui::multi_diff_view::MultiDiffView;
 use git_ui_core::file_diff_view::FileDiffView;
 use gpui::AsyncApp;
+use gpui::EntityId;
 use gpui::Global;
 use gpui::WindowHandle;
 use path::PathWithPosition;
@@ -84,6 +85,13 @@ pub(crate) async fn open_paths_with_positions(
     let paths = path_positions.iter().map(|path_with_position| path_with_position.path.clone()).collect::<Vec<_>>();
 
     let fs = cx.update(|cx| Fs::global(cx));
+    let active_before_open = cx.update(|cx| {
+        cx.windows()
+            .into_iter()
+            .filter_map(|window| window.downcast::<Workspace>()?.entity(cx).ok())
+            .filter_map(|workspace| workspace.read(cx).active_item_id(cx))
+            .collect::<Vec<_>>()
+    });
     let OpenResult { window, opened_items: mut items, .. } =
         cx.update(|cx| workspace::open_paths(&paths, open_options, cx)).await?;
 
@@ -146,7 +154,7 @@ pub(crate) async fn open_paths_with_positions(
 
     let items_for_navigation =
         items.iter().map(|item| item.as_ref().and_then(|r| r.as_ref().ok()).cloned()).collect::<Vec<_>>();
-    navigate_to_positions(&window, items_for_navigation, path_positions, cx);
+    navigate_to_positions(&window, items_for_navigation, path_positions, active_before_open.as_slice(), cx);
 
     Ok((window, items))
 }
@@ -155,6 +163,7 @@ fn navigate_to_positions(
     window: &WindowHandle<Workspace>,
     items: impl IntoIterator<Item = Option<Box<dyn ItemHandle>>>,
     positions: &[PathWithPosition],
+    active_before_open: &[EntityId],
     cx: &mut AsyncApp,
 ) {
     for (item, path) in items.into_iter().zip(positions) {
@@ -175,7 +184,7 @@ fn navigate_to_positions(
                         };
                         let buffer_snapshot = buffer.read(cx).snapshot();
                         let point = buffer_snapshot.point_from_external_input(row, col);
-                        editor.go_to_singleton_buffer_point(point, window, cx);
+                        editor.go_to_opened_buffer_point(point, active_before_open, window, cx);
                     });
                 })
                 .ok();

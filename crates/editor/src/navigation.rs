@@ -85,6 +85,7 @@ use super::Editor;
 use super::EditorEvent;
 use super::EditorMode;
 use super::Entity;
+use super::EntityId;
 use super::ExpandExcerptDirection;
 use super::FromAnchor as _;
 use super::GotoDefinitionKind;
@@ -779,22 +780,27 @@ impl Editor {
         self.expand_excerpts_for_direction(ExpandExcerptDirection::Up, cx);
     }
 
-    pub fn go_to_singleton_buffer_point(&mut self, point: Point, window: &mut Window, cx: &mut Context<Self>) {
-        self.go_to_singleton_buffer_range(point..point, window, cx);
-    }
-
-    pub fn go_to_singleton_buffer_range(&mut self, range: Range<Point>, window: &mut Window, cx: &mut Context<Self>) {
-        self.go_to_singleton_buffer_range_impl(range, true, window, cx);
-    }
-
-    /// Pushes no navigation history entry, for callers that already recorded one.
-    pub(crate) fn go_to_singleton_buffer_point_silently(
+    pub fn go_to_opened_buffer_point(
         &mut self,
         point: Point,
+        active_before_open: &[EntityId],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.go_to_singleton_buffer_range_impl(point..point, false, window, cx);
+        self.go_to_opened_buffer_range(point..point, active_before_open, window, cx);
+    }
+
+    /// Jumps right after this editor was opened. Its old cursor is recorded only if it was
+    /// the active item before the open; otherwise leaving that item recorded the origin.
+    pub fn go_to_opened_buffer_range(
+        &mut self,
+        range: Range<Point>,
+        active_before_open: &[EntityId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let record_nav_history = was_active_before_open(cx.entity_id(), active_before_open);
+        self.go_to_singleton_buffer_range_impl(range, record_nav_history, window, cx);
     }
 
     pub(crate) fn go_to_next_document_highlight(
@@ -930,13 +936,14 @@ impl Editor {
             let result = find_file(&buffer, project, buffer_position, cx).await;
 
             if let Some((_, file_target)) = result {
+                let active_before_open = workspace.read_with(cx, Workspace::active_item_id);
                 let item = workspace
                     .update_in(cx, |workspace, window, cx| {
                         workspace.open_resolved_path(file_target.resolved_path.clone(), window, cx)
                     })?
                     .await?;
 
-                file_target.navigate_item_to_position(&*item, cx);
+                file_target.navigate_item_to_position(&*item, active_before_open.as_slice(), cx);
             }
             Ok::<_, Exception>(())
         })
@@ -1348,13 +1355,14 @@ impl Editor {
                         let Some(workspace) = workspace else {
                             return Ok(Navigated::No);
                         };
+                        let active_before_open = workspace.read_with(cx, Workspace::active_item_id);
                         let item = workspace
                             .update_in(cx, |workspace, window, cx| {
                                 workspace.open_resolved_path(file_target.resolved_path.clone(), window, cx)
                             })?
                             .await?;
 
-                        file_target.navigate_item_to_position(&*item, cx);
+                        file_target.navigate_item_to_position(&*item, active_before_open.as_slice(), cx);
 
                         Ok(Navigated::Yes)
                     }
@@ -1946,8 +1954,13 @@ fn merge_location_ranges(ranges: &mut Vec<Range<Point>>) -> usize {
     if fits_in_one_excerpt { 1 } else { ranges.len() }
 }
 
+fn was_active_before_open(editor: EntityId, active_before_open: &[EntityId]) -> bool {
+    active_before_open.contains(&editor)
+}
+
 #[cfg(test)]
 mod tests {
+    use gpui::EntityId;
     use multi_buffer::MultiBufferOffset;
     use text::Selection;
     use text::SelectionGoal;
@@ -1955,6 +1968,7 @@ mod tests {
     use super::Point;
     use super::merge_location_ranges;
     use super::selection_query_offset;
+    use super::was_active_before_open;
 
     fn selection(start: usize, end: usize, reversed: bool) -> Selection<MultiBufferOffset> {
         Selection {
@@ -1964,6 +1978,14 @@ mod tests {
             reversed,
             goal: SelectionGoal::None,
         }
+    }
+
+    #[test]
+    fn was_active_before_open_only_for_the_active_editor() {
+        let active = [EntityId::from(1), EntityId::from(2)];
+        assert!(was_active_before_open(EntityId::from(2), &active));
+        assert!(!was_active_before_open(EntityId::from(3), &active));
+        assert!(!was_active_before_open(EntityId::from(1), &[]));
     }
 
     #[test]

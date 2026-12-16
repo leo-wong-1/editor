@@ -1214,6 +1214,10 @@ impl Workspace {
         self.active_pane().read(cx).active_item()
     }
 
+    pub fn active_item_id(&self, cx: &App) -> Option<EntityId> {
+        self.active_item(cx).map(|item| item.item_id())
+    }
+
     pub fn active_item_as<I: 'static>(&self, cx: &App) -> Option<Entity<I>> {
         let item = self.active_item(cx)?;
         // Exact downcast first to preserve entity identity; `act_as` resolves wrapper items (e.g.

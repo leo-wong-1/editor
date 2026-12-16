@@ -479,6 +479,7 @@ impl Delegate {
         let Some(workspace) = self.project_search_view.read(cx).workspace.upgrade() else {
             return;
         };
+        let active_before_open = workspace.read(cx).active_item_id(cx);
         let open_task = workspace
             .update(cx, |workspace, cx| workspace.open_path_preview(path, pane, focus, false, true, window, cx));
         cx.spawn_in(window, async move |_, cx| {
@@ -491,7 +492,12 @@ impl Delegate {
             };
             if let Some(active_editor) = item.downcast::<Editor>()
                 && let Err(error) = active_editor.downgrade().update_in(cx, |editor, window, cx| {
-                    editor.go_to_singleton_buffer_point(rope::Point::new(row, column), window, cx);
+                    editor.go_to_opened_buffer_point(
+                        rope::Point::new(row, column),
+                        active_before_open.as_slice(),
+                        window,
+                        cx,
+                    );
                 })
             {
                 log::error!("{error:#}");
@@ -534,6 +540,7 @@ impl Delegate {
         let Some(workspace) = self.project_search_view.read(cx).workspace.upgrade() else {
             return;
         };
+        let active_before_open = workspace.read(cx).active_item_id(cx);
         let open_task = workspace
             .update(cx, |workspace, cx| workspace.split_path_preview(path, false, Some(direction), window, cx));
         let row = line_number.saturating_sub(1);
@@ -547,7 +554,12 @@ impl Delegate {
             };
             if let Some(active_editor) = item.downcast::<Editor>()
                 && let Err(error) = active_editor.downgrade().update_in(cx, |editor, window, cx| {
-                    editor.go_to_singleton_buffer_point(rope::Point::new(row, column), window, cx);
+                    editor.go_to_opened_buffer_point(
+                        rope::Point::new(row, column),
+                        active_before_open.as_slice(),
+                        window,
+                        cx,
+                    );
                 })
             {
                 log::error!("{error:#}");

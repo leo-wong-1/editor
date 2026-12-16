@@ -101,7 +101,7 @@ impl FileDiffView {
                         .snapshot()
                         .point_from_external_input(target_position.row, target_position.column);
                     rhs_editor.update(cx, |editor, cx| {
-                        editor.go_to_singleton_buffer_point(point, window, cx);
+                        editor.go_to_opened_buffer_point(point, &[], window, cx);
                     });
                 }
 

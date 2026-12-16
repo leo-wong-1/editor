@@ -1392,6 +1392,7 @@ impl FileFinderDelegate {
             return;
         };
 
+        let active_before_open = workspace.read(cx).active_item_id(cx);
         let open_task = workspace.update(cx, |workspace, cx| {
             let split_or_open =
                 |workspace: &mut Workspace, project_path, window: &mut Window, cx: &mut Context<Workspace>| {
@@ -1463,7 +1464,7 @@ impl FileFinderDelegate {
                     let Some(selection_range) = selection_query.selection_range(&buffer_snapshot) else {
                         return;
                     };
-                    editor.go_to_singleton_buffer_range(selection_range, window, cx);
+                    editor.go_to_opened_buffer_range(selection_range, active_before_open.as_slice(), window, cx);
                 })
             {
                 log::error!("{error:#}");
