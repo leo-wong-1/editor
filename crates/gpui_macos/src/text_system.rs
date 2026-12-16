@@ -30,6 +30,7 @@ use gpui::SharedString;
 use gpui::Size;
 use gpui::point;
 use gpui::px;
+use gpui::size;
 use gpui::swap_rgba_pa_to_bgra;
 use objc2_core_foundation::CFArray;
 use objc2_core_foundation::CFDictionary;
@@ -50,9 +51,11 @@ use objc2_core_graphics::CGGlyph;
 use objc2_core_graphics::CGImageAlphaInfo;
 use objc2_core_graphics::CGTextDrawingMode;
 use objc2_core_text::CTFont;
+use objc2_core_text::CTFontOrientation;
 use objc2_core_text::CTLine;
 use objc2_core_text::CTRun;
 use objc2_core_text::kCTFontAttributeName;
+use parking_lot::Mutex;
 use parking_lot::RwLock;
 use parking_lot::RwLockUpgradableReadGuard;
 use rustc_hash::FxHashMap;
@@ -80,15 +83,34 @@ struct AppleTextSystemState {
     font_ids_by_font_key: FxHashMap<FontKey, SmallVec<[FontId; 4]>>,
     /// Indexed by font id: whether the font has color glyph tables.
     has_color_glyphs: Vec<bool>,
-    /// Core Text rebuilds its glyph advance cache for every new `CTFont`, so `layout_line`
-    /// keeps the sized fonts it sets instead of making one per run of every line.
-    sized_fonts: FxHashMap<(FontId, u32), SyncFont>,
+    /// Core Text rebuilds its glyph advance cache for every new `CTFont`, so layout, glyph
+    /// measurement and drawing share sized fonts instead of making one per run or glyph.
+    sized_fonts: Mutex<FxHashMap<(FontId, u32), SyncFont>>,
 }
 
 /// Whether glyphs take the color raster path: the font has `COLR`, `CBDT` or `sbix` tables.
 /// Detection is per font, so a font mixing color and monochrome glyphs draws both in color.
 fn has_color_glyphs(font: &CTFont) -> bool {
     [*b"COLR", *b"CBDT", *b"sbix"].into_iter().any(|tag| unsafe { font.has_table(u32::from_be_bytes(tag)) })
+}
+
+/// Pixel bounds of a glyph drawn with `font` at `scale_factor`, origin at the top left. `font` is
+/// the sized font that draws it: optical sizing changes outlines, so scaled base bounds can clip.
+fn raster_bounds(font: &CTFont, glyph_id: u32, scale_factor: f32) -> Bounds<DevicePixels> {
+    let mut glyph = glyph_id as CGGlyph;
+    let rect = unsafe {
+        font.bounding_rects_for_glyphs(CTFontOrientation::Default, NonNull::from(&mut glyph), ptr::null_mut(), 1)
+    };
+    // Core Text's y axis points up.
+    let scale = f64::from(scale_factor);
+    let left = (rect.origin.x * scale).floor() as i32;
+    let top = (-(rect.origin.y + rect.size.height) * scale).floor() as i32;
+    let right = ((rect.origin.x + rect.size.width) * scale).ceil() as i32;
+    let bottom = (-rect.origin.y * scale).ceil() as i32;
+    Bounds {
+        origin: point(DevicePixels(left), DevicePixels(top)),
+        size: size(DevicePixels(right - left), DevicePixels(bottom - top)),
+    }
 }
 
 /// Font sizes can animate, so the sized font cache is cleared rather than left to grow.
@@ -104,7 +126,7 @@ impl AppleTextSystem {
             font_ids_by_postscript_name: FxHashMap::default(),
             font_ids_by_font_key: FxHashMap::default(),
             has_color_glyphs: Vec::new(),
-            sized_fonts: FxHashMap::default(),
+            sized_fonts: Mutex::default(),
         }))
     }
 }
@@ -277,12 +299,8 @@ impl AppleTextSystemState {
     }
 
     fn raster_bounds(&self, params: &RenderGlyphParams) -> Bounds<DevicePixels> {
-        let bounds = font::raster_bounds(
-            &self.fonts[params.font_id.0],
-            params.glyph_id.0,
-            params.font_size.into(),
-            params.scale_factor,
-        );
+        let font = self.sized_font(params.font_id, params.font_size);
+        let bounds = raster_bounds(&font, params.glyph_id.0, params.scale_factor);
 
         // Expand the bounds by 1 pixel on each side to give CG room for anti-aliasing.
         bounds.dilate(DevicePixels(1))
@@ -330,7 +348,7 @@ impl AppleTextSystemState {
         .ok_or_else(|| exception!("failed to create a glyph bitmap context"))?;
 
         // Move the origin to bottom left and account for scaling, this
-        // makes drawing text consistent with `font::raster_bounds`.
+        // makes drawing text consistent with `raster_bounds`.
         CGContext::translate_ctm(
             Some(&cx),
             -glyph_bounds.origin.x.0 as CGFloat,
@@ -359,12 +377,8 @@ impl AppleTextSystemState {
             (subpixel_shift.x / params.scale_factor) as CGFloat,
             (subpixel_shift.y / params.scale_factor) as CGFloat,
         );
+        let font = self.sized_font(params.font_id, params.font_size);
         unsafe {
-            let font = self.fonts[params.font_id.0].copy_with_attributes(
-                f32::from(params.font_size) as CGFloat,
-                ptr::null(),
-                None,
-            );
             font.draw_glyphs(NonNull::from(&mut glyph), NonNull::from(&mut position), 1, &cx);
         }
 
@@ -378,17 +392,18 @@ impl AppleTextSystemState {
         Ok((bitmap_size, bytes))
     }
 
-    fn sized_font(&mut self, font_id: FontId, size: Pixels) -> SyncFont {
+    fn sized_font(&self, font_id: FontId, size: Pixels) -> SyncFont {
         let key = (font_id, f32::from(size).to_bits());
-        if let Some(font) = self.sized_fonts.get(&key) {
+        let mut sized_fonts = self.sized_fonts.lock();
+        if let Some(font) = sized_fonts.get(&key) {
             return font.clone();
         }
-        if self.sized_fonts.len() >= MAX_SIZED_FONTS {
-            self.sized_fonts.clear();
+        if sized_fonts.len() >= MAX_SIZED_FONTS {
+            sized_fonts.clear();
         }
         let font =
             SyncFont(unsafe { self.fonts[font_id.0].copy_with_attributes(f32::from(size).into(), ptr::null(), None) });
-        self.sized_fonts.insert(key, font.clone());
+        sized_fonts.insert(key, font.clone());
         font
     }
 
@@ -552,6 +567,8 @@ unsafe fn run_values<T: Copy + Default>(
 mod tests {
     use gpui::FontRun;
     use gpui::PlatformTextSystem as _;
+    use gpui::Point;
+    use gpui::RenderGlyphParams;
     use gpui::font;
     use gpui::px;
     use objc2_core_foundation::CFRetained;
@@ -568,6 +585,33 @@ mod tests {
     }
 
     #[test]
+    fn raster_bounds_enclose_the_ink_of_an_optically_sized_font() {
+        let fonts = AppleTextSystem::new();
+        let font_id = fonts.font_id(&font(".SystemUIFont")).unwrap();
+        for (ch, font_size) in [('o', 30.), ('o', 128.), ('0', 256.), ('j', 64.)] {
+            let params = RenderGlyphParams {
+                font_id,
+                glyph_id: fonts.glyph_for_char(font_id, ch).unwrap(),
+                font_size: px(font_size),
+                subpixel_variant: Point::default(),
+                scale_factor: 2.,
+                is_emoji: false,
+                dilation: 0,
+            };
+            let bounds = fonts.glyph_raster_bounds(&params).unwrap();
+            let (size, pixels) = fonts.rasterize_glyph(&params, bounds).unwrap();
+            assert_eq!(size, bounds.size);
+            let (width, height) = (size.width.0 as usize, size.height.0 as usize);
+            // The bounds leave a pixel for antialiasing, so ink on an edge means it was cut off.
+            let on_edge = |ix: usize| {
+                ix.is_multiple_of(width) || ix % width == width - 1 || ix / width == 0 || ix / width == height - 1
+            };
+            let cut = pixels.iter().enumerate().filter(|&(ix, &alpha)| alpha >= 128 && on_edge(ix)).count();
+            assert_eq!(cut, 0, "{ch:?} at {font_size}px: {cut} inked edge pixels in {bounds:?}");
+        }
+    }
+
+    #[test]
     fn layout_line_reuses_sized_fonts() {
         let fonts = AppleTextSystem::new();
         let font_id = fonts.font_id(&font("Menlo")).unwrap();
@@ -575,7 +619,7 @@ mod tests {
         let sized_fonts = || {
             let state = fonts.0.read();
             let mut sized: Vec<_> =
-                state.sized_fonts.iter().map(|(key, font)| (*key, CFRetained::as_ptr(&font.0))).collect();
+                state.sized_fonts.lock().iter().map(|(key, font)| (*key, CFRetained::as_ptr(&font.0))).collect();
             sized.sort_by_key(|((font_id, size), _)| (font_id.0, *size));
             sized
         };
@@ -595,6 +639,6 @@ mod tests {
         for step in 0..MAX_SIZED_FONTS + 10 {
             fonts.layout_line("a", px(10. + step as f32 / 64.), &[FontRun { font_id, len: 1 }]);
         }
-        assert!(fonts.0.read().sized_fonts.len() <= MAX_SIZED_FONTS);
+        assert!(fonts.0.read().sized_fonts.lock().len() <= MAX_SIZED_FONTS);
     }
 }

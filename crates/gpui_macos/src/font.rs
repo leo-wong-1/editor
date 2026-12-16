@@ -8,7 +8,6 @@ use std::ptr::NonNull;
 use exception::Exception;
 use exception::exception;
 use gpui::Bounds;
-use gpui::DevicePixels;
 use gpui::FontMetrics;
 use gpui::FontStyle;
 use gpui::FontWeight;
@@ -171,23 +170,6 @@ pub(crate) fn glyph_for_char(font: &CTFont, ch: char) -> Option<u32> {
         );
     }
     (glyphs[0] != 0).then_some(u32::from(glyphs[0]))
-}
-
-/// Pixel bounds of a glyph rasterized at `point_size * scale_factor`, with the origin at the top left.
-pub(crate) fn raster_bounds(font: &CTFont, glyph_id: u32, point_size: f32, scale_factor: f32) -> Bounds<DevicePixels> {
-    let units_to_points = point_size / unsafe { font.units_per_em() } as f32;
-    let [min_x, min_y, max_x, max_y] = glyph_rect_in_units(font, glyph_id).map(|value| value * units_to_points);
-    let (width, height) = (max_x - min_x, max_y - min_y);
-    let top = -min_y - height;
-    let (right, bottom) = (min_x + width, top + height);
-    let left = (min_x * scale_factor).floor() as i32;
-    let top = (top * scale_factor).floor() as i32;
-    let right = (right * scale_factor).ceil() as i32;
-    let bottom = (bottom * scale_factor).ceil() as i32;
-    Bounds {
-        origin: point(DevicePixels(left), DevicePixels(top)),
-        size: size(DevicePixels(right - left), DevicePixels(bottom - top)),
-    }
 }
 
 /// `None` when the font lacks a weight, width, or slant trait, which some fonts do.
