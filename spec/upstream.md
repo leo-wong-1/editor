@@ -112,10 +112,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed Zed commit: `42fb30949a` (2026-12-13). The next pass
-  starts at `git log --reverse 42fb30949a..upstream/main`.
-- Last reviewed gpui commit: `084c9de8a8` (2026-12-13). The next pass
-  starts at `git log --reverse 084c9de8a8..gpui/main`.
+- Last reviewed Zed commit: `329ef4875` (2026-12-15). The next pass
+  starts at `git log --reverse 329ef4875..upstream/main`.
+- Last reviewed gpui commit: `203c02633` (2026-12-16). The next pass
+  starts at `git log --reverse 203c02633..gpui/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -216,7 +216,7 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   ported. From #68123 only the commit search part (`--grep=<query>` as one
   argument); the rest of it, #68119 and #68130 guard collab guests and
   `zed://git/commit/` links, which the fork doesn't have.
-- From the gpui `084c9de8a8` pass: gpui#356, gpui#384, gpui#370, gpui#473,
+- From the gpui `084c9de8a` pass: gpui#356, gpui#384, gpui#370, gpui#473,
   gpui#436 and gpui#291 are ported. gpui#403 is ported without tail-following
   (the fork's list has no follow state) and with one change: a reveal past
   unmeasured rows below the scroll top lands the row at the bottom of the
@@ -244,5 +244,36 @@ Directions the fork deliberately doesn't follow, even in kept crates:
     fonts that mix colour and monochrome glyphs.
   - Watch its unmerged branch `gpui-text-merge-runs-at-spaces` (fewer shaping
     passes for decorated runs; large, and needs a font-table parser).
+- From the `329ef4875` pass: nothing to take. Not applicable: #68189 (fonts
+  without `m`: the fork doesn't load such fonts, and its em metrics can't
+  fail), #68065 (no worktree trust). #68193 is the Zed side of gpui#482.
+- From the gpui `203c02633` pass: gpui#511, gpui#646 and gpui#574 are ported.
+  - Not reviewed: gpui#519 (visual rows shared by text layout, painting and
+    hit testing). A large rewrite that carries wrapping and truncation fixes;
+    it needs its own look.
+  - Open candidates, all small: gpui#620 (an SVG thinner than 1 px after the
+    texture-size cap fails to render), gpui#526 (`ScaledPixels::cmp` orders
+    `-0.0` below `0.0`), gpui#538 (`active_window` is `None` while the About
+    panel is focused), gpui#639 (cull glyphs by their raster bounds, not the
+    font's box; do it with gpui#309).
+  - In the fork but unreachable today, cheap to harden: gpui#559 (a cached
+    view prepainted but not painted under a hidden ancestor replays a stale
+    paint range), gpui#556 (a subscription callback dropped while its
+    registry is borrowed), gpui#518 (`.active()` without `.hover()` gets no
+    hitbox), gpui#536 (Enter and Tab as menu shortcuts), gpui#587 and
+    gpui#497 (menu items without an action, or disabled).
+  - Not taken: gpui#588 (`f64` scroll offsets; `f32` only loses deltas past
+    about 16.7M px), gpui#571 (SVG resources for app-registered fonts),
+    gpui#591 (MIME image formats), gpui#551 (`Window::set_bounds`), gpui#434
+    (`items_baseline`), gpui#541 (standalone modifier taps: the fork binds
+    none).
+  - Not applicable: gpui#300 (file URLs are already written), gpui#477 (no
+    `add_fonts`), gpui#606 (every window has a transparent titlebar),
+    gpui#594 and gpui#464 (no `InteractiveText`), gpui#592 (no
+    `ScrollAnchor`), gpui#560 (no follow state), gpui#563 (no profiler),
+    gpui#534 (no window control hit test on macOS), gpui#527 (integer scale
+    factors), gpui#513 (upstream's paged `BoundsTree`), gpui#451 and gpui#521
+    (already on those versions), gpui#411 (no nested deferred draw sits below
+    an overlapping top-level one), gpui#535 (no `img` sets an aspect ratio).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
