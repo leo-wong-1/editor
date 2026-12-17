@@ -35,13 +35,13 @@ impl ContextProvider for BashContextProvider {
 }
 
 /// The script as a whole, at its first line with text.
-pub fn bash_runnables(source: &str) -> Vec<FoundRunnable> {
+fn bash_runnables(source: &str) -> Vec<FoundRunnable> {
     let start = source.find(|char: char| !char.is_whitespace());
     start.map(|offset| FoundRunnable::new(offset, "bash-script")).into_iter().collect()
 }
 
 /// `bash-script`: runs the script file itself, so its shebang picks the interpreter.
-pub fn bash_tasks(cx: &RunContext) -> Vec<SpawnInTerminal> {
+fn bash_tasks(cx: &RunContext) -> Vec<SpawnInTerminal> {
     if cx.tag.as_ref() != "bash-script" {
         return Vec::new();
     }
@@ -104,6 +104,8 @@ mod tests {
     use language::RunContext;
 
     use crate::bash::bash_tasks;
+    use crate::tests::runnable_contexts;
+    use crate::tests::task_line;
 
     #[test]
     fn bash_script_runs_the_file_from_the_worktree_root() {
@@ -128,5 +130,19 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].offset, found[0].tags[0].0.as_ref()), (2, "bash-script"));
         assert!(super::bash_runnables(" \n").is_empty());
+    }
+
+    const BUILD_SH: &str = "#!/bin/bash
+echo build
+";
+
+    #[test]
+    fn bash_scripts_run_from_the_worktree_root() {
+        let contexts = runnable_contexts(super::bash_runnables, "bash/build.sh", BUILD_SH);
+        let tasks = contexts
+            .iter()
+            .flat_map(|(row, cx)| bash_tasks(cx).into_iter().map(|task| task_line(*row, &task)))
+            .collect::<Vec<_>>();
+        assert_eq!(tasks, ["0: /w/bash/build.sh (.)"]);
     }
 }

@@ -885,7 +885,7 @@ mod tests {
 
     #[test]
     fn background_is_kept_only_for_the_revision_it_was_decided_for() {
-        let renderer = SvgRenderer::new();
+        let renderer = SvgRenderer::default();
         let (old, new) = (svg(&renderer, 4, 2), svg(&renderer, 2, 4));
         let decoded = Decoded {
             loaded: Arc::clone(&old),
@@ -900,7 +900,7 @@ mod tests {
 
     #[test]
     fn decode_rasterizes_an_svg_at_the_scale_and_decides_its_background() {
-        let renderer = SvgRenderer::new();
+        let renderer = SvgRenderer::default();
         let image = svg(&renderer, 4, 2);
         let (pixels, background) = decode(&image, 2., None, &renderer).unwrap();
         let smooth = gpui::SMOOTH_SVG_SCALE_FACTOR as i32;
@@ -926,7 +926,7 @@ mod tests {
                 format: ImageFormat::Raster(format),
             },
         };
-        let renderer = SvgRenderer::new();
+        let renderer = SvgRenderer::default();
         let (pixels, _) = decode(&loaded(image::ImageFormat::Png), 3., None, &renderer).unwrap();
         assert_eq!(pixels.size(0), size(5.into(), 7.into()));
         decode(&loaded(image::ImageFormat::Gif), 1., None, &renderer).unwrap_err();

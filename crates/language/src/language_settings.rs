@@ -117,7 +117,7 @@ impl IndentGuideSettings {
 
 impl LanguageSettings {
     /// Settings for buffers without a language or with an unregistered one.
-    pub fn fallback() -> Self {
+    pub(crate) fn fallback() -> Self {
         Self {
             tab_size: NonZeroU32::new(4).expect("non-zero"),
             hard_tabs: false,

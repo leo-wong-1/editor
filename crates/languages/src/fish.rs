@@ -34,8 +34,11 @@ pub(crate) fn languages() -> Vec<LanguageDef> {
 mod tests {
     #[test]
     fn fish_indents_after_block_openers() {
-        let config = super::languages()[0].parse_config();
-        let increase = config.increase_indent_pattern.unwrap();
+        let pattern = include_str!("../config/fish.toml")
+            .lines()
+            .find_map(|line| line.strip_prefix("increase_indent_pattern = '")?.strip_suffix('\''))
+            .unwrap();
+        let increase = regex::Regex::new(pattern).unwrap();
         for line in
             ["function f --argument a", "    if test -n $x", "else if true", "switch $x", "case '*.rs'", "begin"]
         {

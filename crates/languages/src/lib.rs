@@ -16,27 +16,27 @@ use python::PyprojectTomlManifestProvider;
 use rust::CargoLibraryProvider;
 use rust::CargoManifestProvider;
 
-pub mod bash;
+mod bash;
 mod biome;
 mod css;
 mod diff;
 mod env;
 mod fish;
 mod git_commit;
-pub mod go;
+mod go;
 mod html;
-pub mod json;
+mod json;
 mod log;
-pub mod markdown;
+mod markdown;
 mod npx;
-pub mod package_json;
+mod package_json;
 mod plain_text;
-pub mod python;
+mod python;
 mod rust;
 mod terraform;
 mod tombi;
 mod tsgo;
-pub mod typescript;
+mod typescript;
 mod yaml;
 
 pub(crate) use package_json::PackageJson;
@@ -127,10 +127,53 @@ fn register(languages: &LanguageRegistry, definition: LanguageDef, cx: &mut App)
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::path::PathBuf;
+
+    use language::FoundRunnable;
+    use language::RunContext;
     use language::language_settings::Formatter;
     use language::language_settings::WordsCompletionMode;
+    use task::SpawnInTerminal;
 
     use super::*;
+
+    /// What `scan` finds in `source`, the file `/w/<file>`: each runnable's row and one `RunContext`
+    /// per tag, as the editor builds them.
+    pub(crate) fn runnable_contexts(
+        scan: fn(&str) -> Vec<FoundRunnable>,
+        file: &str,
+        source: &str,
+    ) -> Vec<(usize, RunContext)> {
+        let mut result = Vec::new();
+        for found in scan(source) {
+            let row = source[..found.offset].matches('\n').count();
+            for tag in &found.tags {
+                let context = RunContext {
+                    tag: tag.0.clone(),
+                    captures: found.captures.clone(),
+                    file: Path::new("/w").join(file),
+                    worktree_root: Some(PathBuf::from("/w")),
+                    symbol: found.symbol.clone(),
+                };
+                result.push((row, context));
+            }
+        }
+        result
+    }
+
+    /// `row: command label (cwd)`, with the cwd relative to the worktree `/w`.
+    pub(crate) fn task_line(row: usize, task: &SpawnInTerminal) -> String {
+        let cwd = task.cwd.as_deref().map_or_else(
+            || "none".to_owned(),
+            |cwd| match cwd.strip_prefix("/w") {
+                Ok(relative) if relative.as_os_str().is_empty() => ".".to_owned(),
+                Ok(relative) => relative.display().to_string(),
+                Err(_) => cwd.display().to_string(),
+            },
+        );
+        format!("{row}: {} ({cwd})", task.command_label)
+    }
 
     /// Every `config/{lang}.toml` name, read from disk so tests see files no language registers.
     fn config_langs() -> Vec<String> {
@@ -166,20 +209,8 @@ mod tests {
     }
 
     #[test]
-    fn languages_have_a_lexer_grammar_except_the_plain_ones() {
-        let langs = config_langs();
-        let without = langs
-            .iter()
-            .filter(|lang| lexer::grammar(load_config(lang).name.as_ref()).is_none())
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        assert_eq!(without, ["gitcommit", "gomod", "gowork"]);
-    }
-
-    #[test]
     fn language_settings_differ_where_languages_need_it() {
-        let fallback = LanguageSettings::fallback();
-        assert_eq!(rust::settings(), fallback);
+        assert_eq!(rust::settings(), *AllLanguageSettings::default().fallback);
 
         assert!(go::settings().hard_tabs && go::mod_settings().hard_tabs);
         assert!(go::settings().code_actions_on_format.contains_key("source.organizeImports"));

@@ -41,7 +41,7 @@ impl ContextProvider for MarkdownContextProvider {
 }
 
 /// The fenced code blocks tagged with a runnable language, at the tag, with their code as `code`.
-pub fn code_blocks(source: &str) -> Vec<FoundRunnable> {
+fn code_blocks(source: &str) -> Vec<FoundRunnable> {
     let mut found = Vec::new();
     // The fence of the open block, where its code starts, and its runnable if it has one.
     let mut open: Option<(&str, usize, Option<FoundRunnable>)> = None;
@@ -80,7 +80,7 @@ pub fn code_blocks(source: &str) -> Vec<FoundRunnable> {
 
 /// Runs the block's code (the `code` capture) with `<program> -c`, from the markdown file's folder.
 /// Python runs through `uv run python`, which finds the project from that folder.
-pub fn code_block_task(cx: &RunContext) -> Option<SpawnInTerminal> {
+fn code_block_task(cx: &RunContext) -> Option<SpawnInTerminal> {
     let (_, language, program, args) = CODE_BLOCKS.iter().find(|(tag, ..)| *tag == cx.tag.as_ref())?;
     let code = cx.capture("code")?;
     let args = args.iter().map(|arg| (*arg).to_owned()).chain(["-c".to_owned(), format!("\"${CODE_BLOCK_ENV}\"")]);
@@ -123,6 +123,8 @@ mod tests {
     use language::RunContext;
 
     use crate::markdown::code_block_task;
+    use crate::tests::runnable_contexts;
+    use crate::tests::task_line;
 
     #[test]
     fn code_block_task_runs_code_from_env() {
@@ -163,5 +165,62 @@ mod tests {
         assert_eq!(found[0].captures["code"], "ls\npwd\n");
         assert_eq!(found[1].tags[0].0.as_ref(), "markdown-python");
         assert_eq!(found[1].captures["code"], "print(1)\n");
+    }
+
+    const README_MD: &str = r#"# Demo
+
+```sh
+echo "hi from sh"
+```
+
+```bash
+ls
+```
+
+```zsh
+pwd
+```
+
+```shell
+id
+```
+
+```fish
+set -l x 1
+echo $x
+```
+
+```python
+print("hi from python")
+```
+
+```
+echo untagged
+```
+
+    echo indented
+"#;
+
+    #[test]
+    fn code_blocks_run_their_code_from_the_file_folder() {
+        let tasks = runnable_contexts(super::code_blocks, "markdown/README.md", README_MD)
+            .iter()
+            .filter_map(|(row, cx)| {
+                let task = code_block_task(cx)?;
+                Some((task_line(*row, &task), task.env["CODE_BLOCK"].clone()))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            tasks,
+            [
+                ("2: sh -c \"$CODE_BLOCK\" (markdown)", "echo \"hi from sh\"\n"),
+                ("6: bash -c \"$CODE_BLOCK\" (markdown)", "ls\n"),
+                ("10: zsh -c \"$CODE_BLOCK\" (markdown)", "pwd\n"),
+                ("14: sh -c \"$CODE_BLOCK\" (markdown)", "id\n"),
+                ("18: fish -c \"$CODE_BLOCK\" (markdown)", "set -l x 1\necho $x\n"),
+                ("23: uv run python -c \"$CODE_BLOCK\" (markdown)", "print(\"hi from python\")\n"),
+            ]
+            .map(|(line, code)| (line.to_owned(), code.to_owned()))
+        );
     }
 }

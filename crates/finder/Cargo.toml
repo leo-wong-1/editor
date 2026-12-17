@@ -14,7 +14,6 @@ editor.workspace = true
 file_icons.workspace = true
 futures.workspace = true
 fuzzy.workspace = true
-git.workspace = true
 gpui.workspace = true
 icons.workspace = true
 language.workspace = true

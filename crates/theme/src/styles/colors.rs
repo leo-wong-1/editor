@@ -231,6 +231,7 @@ pub struct ThemeColors {
     /// Represents a modified entry in version control systems.
     pub version_control_modified: Hsla,
     /// Represents a renamed entry in version control systems.
+    // lint: expect(unused_pub) shown by the test/theme_test preview tool
     pub version_control_renamed: Hsla,
     /// Represents a conflicting entry in version control systems.
     pub version_control_conflict: Hsla,

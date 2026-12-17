@@ -27,12 +27,6 @@ pub(crate) struct HitTest {
 pub enum WindowControlArea {
     /// An area that allows dragging of the platform window.
     Drag,
-    /// An area that allows closing of the platform window.
-    Close,
-    /// An area that allows maximizing of the platform window.
-    Max,
-    /// An area that allows minimizing of the platform window.
-    Min,
 }
 
 /// An identifier for a [Hitbox] which also includes [HitboxBehavior].

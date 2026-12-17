@@ -10,7 +10,6 @@ path = "src/gpui.rs"
 
 [dependencies]
 async-task.workspace = true
-bitflags.workspace = true
 etagere.workspace = true
 exception.workspace = true
 futures.workspace = true

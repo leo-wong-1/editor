@@ -67,6 +67,7 @@ use crate::font::SyncFont;
 use crate::open_type::apply_features;
 
 /// Apple text system using CoreText for font shaping.
+// lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
 pub struct AppleTextSystem(RwLock<AppleTextSystemState>);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -118,6 +119,7 @@ const MAX_SIZED_FONTS: usize = 256;
 
 impl AppleTextSystem {
     /// Create a new AppleTextSystem.
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn new() -> Self {
         Self(RwLock::new(AppleTextSystemState {
             memory_fonts: Vec::new(),

@@ -42,20 +42,20 @@ pub fn init(workspace_actions: &mut WorkspaceActions, cx: &mut App) {
 bitflags! {
     #[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
     pub struct SearchOptions: u8 {
-        // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+        // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
         const NONE = 0;
-        // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+        // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
         const WHOLE_WORD = 1 << SearchOption::WholeWord as u8;
-        // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+        // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
         const CASE_SENSITIVE = 1 << SearchOption::CaseSensitive as u8;
-        // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+        // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
         const INCLUDE_IGNORED = 1 << SearchOption::IncludeIgnored as u8;
-        // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+        // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
         const REGEX = 1 << SearchOption::Regex as u8;
-        // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+        // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
         const ONE_MATCH_PER_LINE = 1 << SearchOption::OneMatchPerLine as u8;
         /// If set, reverse direction when finding the active match
-        // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+        // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
         const BACKWARDS = 1 << SearchOption::Backwards as u8;
     }
 }

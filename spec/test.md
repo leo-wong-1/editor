@@ -24,9 +24,10 @@ Clippy flags debug assertions. Reserve runtime assertions for invariants that mu
   package can call it, and keep the caller as a thin adapter.
 - No doctests: every library target sets `doctest = false` (add it to any new
   `[lib]`), so `cargo test` skips the empty doctest pass.
-- `cargo lint` treats the tests under `test/` as real callers (`api_tests` in
-  `xtask`): a `pub` item only they use counts as used. An item used only by
-  unit tests is reported as unused and is removed with its tests.
+- Tests are not callers for `cargo lint`, the e2e packages under `test/`
+  included: a `pub` item only tests use is reported, and is narrowed or removed
+  with its tests. An e2e test goes through the API the app itself uses; a test
+  of a crate's internals is a unit test there.
 
 ## Packages
 
@@ -40,7 +41,9 @@ Clippy flags debug assertions. Reserve runtime assertions for invariants that mu
   the embedded parts). A case is a small source file named for what it shows;
   to add or change one, edit the source, run
   `LEXER_TEST_UPDATE=1 cargo test -p lexer_test` and review the dump's diff.
-  Every bundled grammar must have a test file and at least one case.
+  Every bundled grammar must have a test file and at least one case, and every
+  language in `crates/languages/config` but the plain ones a bundled grammar
+  (`tests/coverage.rs` checks both).
 - `test/action_test` reads the source instead of running anything: it lists
   the actions declared in `crates/actions` and scans the other crates for
   each one. An action taken as `_: &Action` (or named as `::<Action>`) counts
@@ -50,14 +53,6 @@ Clippy flags debug assertions. Reserve runtime assertions for invariants that mu
 - `test/gpui_test` covers the parts of `gpui` that need the platform under
   them: `LineLayoutCache` shaping through CoreText (`AppleTextSystem`) with a
   font macOS ships. A unit test in `gpui` never fakes the platform.
-- `test/task_test` runs each language's runnable scanner (what
-  `ContextProvider::find_runnables` calls, e.g. `languages::go::go_runnables`)
-  over real fixture files in `assets/` (the folder stands in for the worktree
-  root) and feeds what it finds to the task builders behind
-  `ContextProvider::runnables` (public in each language module, e.g.
-  `languages::go::go_tasks`). It runs no app or project, so the async
-  `package.json` lookups are supplied by the test; the click-to-terminal path is checked with `edctl`. Rust runnables
-  come from rust-analyzer and are not covered.
 - `test/theme_test` is a GUI tool, not a test target: everything is in `src/`
   (`main.rs` plus modules with unit tests), and `cargo run -p theme_test`
   shows it (`theme.md`). GUI code can't run under `#[test]`: AppKit needs the

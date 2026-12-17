@@ -11,13 +11,13 @@ pub struct SelectionRangeClientCapabilities {
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
-pub struct SelectionRangeOptions {
+pub(crate) struct SelectionRangeOptions {
     #[serde(flatten)]
     work_done_progress_options: WorkDoneProgressOptions,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
-pub struct SelectionRangeRegistrationOptions {
+pub(crate) struct SelectionRangeRegistrationOptions {
     #[serde(flatten)]
     selection_range_options: SelectionRangeOptions,
 
@@ -27,7 +27,7 @@ pub struct SelectionRangeRegistrationOptions {
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
-pub enum SelectionRangeProviderCapability {
+pub(crate) enum SelectionRangeProviderCapability {
     Simple(bool),
     Options(SelectionRangeOptions),
     RegistrationOptions(SelectionRangeRegistrationOptions),

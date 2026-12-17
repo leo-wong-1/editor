@@ -16,7 +16,6 @@ futures.workspace = true
 gpui.workspace = true
 log.workspace = true
 path.workspace = true
-regex.workspace = true
 rope.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true

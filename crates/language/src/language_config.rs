@@ -19,50 +19,48 @@ use crate::language_settings::SemanticTokenRule;
 pub struct LanguageConfig {
     /// Human-readable name of the language.
     pub name: LanguageName,
-    /// The name of this language for a Markdown code fence block.
-    pub code_fence_block_name: Option<Arc<str>>,
     /// The criteria for matching this language to a given file.
     #[serde(flatten)]
     pub matcher: Arc<LanguageMatcher>,
     /// List of bracket types in a language.
     #[serde(default)]
-    pub brackets: BracketPairConfig,
+    pub(crate) brackets: BracketPairConfig,
     /// If set to true, auto indentation uses last non empty line to determine
     /// the indentation level for a new line.
-    pub auto_indent_using_last_non_empty_line: bool,
+    pub(crate) auto_indent_using_last_non_empty_line: bool,
     /// A regex that is used to determine whether the indentation level should be
     /// increased in the following line.
     #[serde(default, deserialize_with = "deserialize_regex")]
-    pub increase_indent_pattern: Option<Regex>,
+    pub(crate) increase_indent_pattern: Option<Regex>,
     /// A line matching any of these patterns goes one indentation level out.
     #[serde(default)]
-    pub decrease_indent_patterns: Vec<DecreaseIndentConfig>,
+    pub(crate) decrease_indent_patterns: Vec<DecreaseIndentConfig>,
     /// Characters before which typing an opening bracket auto-inserts the closing one.
     #[serde(default)]
-    pub autoclose_before: String,
+    pub(crate) autoclose_before: String,
     /// All are continued on the next line; only the first is used by `ToggleComments`.
     #[serde(default)]
-    pub line_comments: Vec<Arc<str>>,
+    pub(crate) line_comments: Vec<Arc<str>>,
     /// Delimiters and configuration for recognizing and formatting block comments.
     #[serde(default)]
-    pub block_comment: Option<BlockCommentConfig>,
+    pub(crate) block_comment: Option<BlockCommentConfig>,
     /// Delimiters and configuration for recognizing and formatting documentation comments.
     #[serde(default)]
-    pub documentation_comment: Option<BlockCommentConfig>,
+    pub(crate) documentation_comment: Option<BlockCommentConfig>,
     /// List markers that are inserted unchanged on newline (e.g., `- `, `* `, `+ `).
     #[serde(default)]
-    pub unordered_list: Vec<Arc<str>>,
+    pub(crate) unordered_list: Vec<Arc<str>>,
     /// Configuration for ordered lists with auto-incrementing numbers on newline (e.g., `1. ` becomes `2. `).
     #[serde(default)]
-    pub ordered_list: Vec<OrderedListConfig>,
+    pub(crate) ordered_list: Vec<OrderedListConfig>,
     /// Several markers map to one continuation prefix (e.g. `- [x] ` continues as `- [ ] `).
     #[serde(default)]
-    pub task_list: Option<TaskListConfig>,
+    pub(crate) task_list: Option<TaskListConfig>,
     #[serde(default)]
-    pub overrides: FxHashMap<String, LanguageConfigOverride>,
+    pub(crate) overrides: FxHashMap<String, LanguageConfigOverride>,
     /// Extra word characters for word motions and whole-word search.
     #[serde(default)]
-    pub word_characters: FxHashSet<char>,
+    pub(crate) word_characters: FxHashSet<char>,
     /// When set, selections can be wrapped using prefix/suffix pairs on both sides.
     #[serde(default)]
     pub wrap_characters: Option<WrapCharactersConfig>,
@@ -71,10 +69,10 @@ pub struct LanguageConfig {
     pub jsx_tag_auto_close: bool,
     /// A list of characters that ed should treat as word characters for completion queries.
     #[serde(default)]
-    pub completion_query_characters: FxHashSet<char>,
+    pub(crate) completion_query_characters: FxHashSet<char>,
     /// A list of characters that ed should treat as word characters for linked edit operations.
     #[serde(default)]
-    pub linked_edit_characters: FxHashSet<char>,
+    pub(crate) linked_edit_characters: FxHashSet<char>,
     /// How this language's LSP semantic tokens are styled; an earlier rule wins. Tokens are
     /// only requested for languages that have rules.
     #[serde(default)]
@@ -92,7 +90,6 @@ impl Default for LanguageConfig {
     fn default() -> Self {
         Self {
             name: LanguageName::new_static(""),
-            code_fence_block_name: None,
             matcher: Arc::default(),
             brackets: BracketPairConfig::default(),
             auto_indent_using_last_non_empty_line: true,
@@ -117,7 +114,7 @@ impl Default for LanguageConfig {
 }
 
 #[derive(Clone, Debug, Deserialize, Default)]
-pub struct DecreaseIndentConfig {
+pub(crate) struct DecreaseIndentConfig {
     #[serde(default, deserialize_with = "deserialize_regex")]
     pub(crate) pattern: Option<Regex>,
 }
@@ -191,7 +188,7 @@ pub struct BlockCommentConfig {
 }
 
 #[derive(Clone, Deserialize, Default, Debug)]
-pub struct LanguageConfigOverride {
+pub(crate) struct LanguageConfigOverride {
     #[serde(default)]
     pub(crate) line_comments: Override<Vec<Arc<str>>>,
     #[serde(default)]
@@ -233,7 +230,7 @@ impl<T> Override<T> {
 
 /// Bracket pairs and the scopes where each is ignored for matching.
 #[derive(Clone, Debug, Default)]
-pub struct BracketPairConfig {
+pub(crate) struct BracketPairConfig {
     /// A list of character pairs that should be treated as brackets in the context of a given language.
     pub(crate) pairs: Vec<BracketPair>,
     /// Scopes (`string`, `comment`) in which the bracket at the same index in `pairs` is inactive.

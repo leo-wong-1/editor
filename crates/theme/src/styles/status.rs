@@ -8,10 +8,12 @@ pub struct StatusColors {
 
     /// Indicates something new, like a new file added to a Git repository.
     pub created: Hsla,
+    // lint: expect(unused_pub) shown by the test/theme_test preview tool
     pub created_background: Hsla,
 
     /// Indicates that something no longer exists, like a deleted file.
     pub deleted: Hsla,
+    // lint: expect(unused_pub) shown by the test/theme_test preview tool
     pub deleted_background: Hsla,
 
     /// Indicates a system error, a failed operation or a diagnostic error.

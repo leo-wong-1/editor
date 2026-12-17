@@ -344,7 +344,7 @@ pub(crate) use display_map::ChunkRendererContext;
 pub use display_map::DisplayPoint;
 pub(crate) use display_map::FoldPlaceholder;
 pub use display_map::HighlightKey;
-pub use display_map::NavigationOverlayKey;
+pub(crate) use display_map::NavigationOverlayKey;
 pub(crate) use display_map::PointForPosition;
 pub use display_map::SemanticTokenHighlight;
 pub use element::CursorLayout;

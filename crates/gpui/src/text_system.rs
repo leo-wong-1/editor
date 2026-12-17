@@ -726,6 +726,7 @@ impl Default for Font {
 }
 
 /// Get a [`Font`] for a given name.
+// lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
 pub fn font(family: impl Into<SharedString>) -> Font {
     Font {
         family: family.into(),

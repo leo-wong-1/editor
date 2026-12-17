@@ -247,7 +247,7 @@ pub struct TrackedSummary {
 }
 
 impl TrackedSummary {
-    pub const UNCHANGED: Self = Self { added: 0, modified: 0, deleted: 0 };
+    const UNCHANGED: Self = Self { added: 0, modified: 0, deleted: 0 };
 }
 
 impl AddAssign for TrackedSummary {
@@ -292,9 +292,9 @@ pub struct GitSummary {
 }
 
 impl GitSummary {
-    pub const CONFLICT: Self = Self { conflict: 1, count: 1, ..Self::UNCHANGED };
+    const CONFLICT: Self = Self { conflict: 1, count: 1, ..Self::UNCHANGED };
 
-    pub const UNTRACKED: Self = Self { untracked: 1, count: 1, ..Self::UNCHANGED };
+    const UNTRACKED: Self = Self { untracked: 1, count: 1, ..Self::UNCHANGED };
 
     pub const UNCHANGED: Self = Self {
         index: TrackedSummary::UNCHANGED,

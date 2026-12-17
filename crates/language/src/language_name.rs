@@ -29,7 +29,7 @@ impl LanguageName {
         Self(SharedString::new_static(s))
     }
 
-    pub fn lsp_id(&self) -> String {
+    pub(crate) fn lsp_id(&self) -> String {
         match self.0.as_ref() {
             "Plain Text" => "plaintext".to_owned(),
             language_name => language_name.to_lowercase(),
@@ -95,5 +95,17 @@ impl From<LanguageName> for String {
     fn from(value: LanguageName) -> Self {
         let value: &str = &value.0;
         Self::from(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LanguageName;
+
+    #[test]
+    fn lsp_id_is_the_lowercased_name_except_plain_text() {
+        assert_eq!(LanguageName::new_static("Terraform").lsp_id(), "terraform");
+        assert_eq!(LanguageName::new_static("Plain Text").lsp_id(), "plaintext");
+        assert_eq!(LanguageName::new_static("A/B").snippet_scope_id(), "ab");
     }
 }

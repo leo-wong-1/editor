@@ -13,7 +13,6 @@ pub enum GitStatus {
     Staged,
     Unstaged,
     Reverted,
-    Unchanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

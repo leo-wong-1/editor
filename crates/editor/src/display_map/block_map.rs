@@ -66,6 +66,7 @@ use super::wrap_map::WrapSnapshot;
 use crate::GutterDimensions;
 use crate::display_map::Companion;
 use crate::display_map::dimensions::RowDelta;
+use crate::display_map::dimensions::impl_for_row_types;
 use crate::display_map::wrap_map::WrapRow;
 
 const NEWLINES: &[u8; rope::Chunk::MASK_BITS] = &[b'\n'; _];

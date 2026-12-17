@@ -236,7 +236,7 @@ impl ContextProvider for PythonContextProvider {
 
 /// Pytest functions and classes at the top level, the test methods right in
 /// those classes, and the `if __name__ == "__main__"` block.
-pub fn python_runnables(source: &str) -> Vec<FoundRunnable> {
+fn python_runnables(source: &str) -> Vec<FoundRunnable> {
     let mut found = Vec::new();
     // The test class being read, and the indent of its body once known.
     let mut class: Option<(&str, Option<usize>)> = None;
@@ -285,7 +285,7 @@ pub fn python_runnables(source: &str) -> Vec<FoundRunnable> {
 
 /// Every Python task runs through `uv run python` from the worktree root, so uv picks
 /// (and syncs) the project's `.venv`.
-pub fn python_tasks(cx: &RunContext) -> Option<SpawnInTerminal> {
+fn python_tasks(cx: &RunContext) -> Option<SpawnInTerminal> {
     let worktree_root = cx.worktree_root.as_ref()?;
     let relative_file = cx.file.strip_prefix(worktree_root).ok()?.to_str()?;
     let (label, args) = match cx.tag.as_ref() {
@@ -354,6 +354,8 @@ mod tests {
 
     use super::pytest_target;
     use crate::python::python_tasks;
+    use crate::tests::runnable_contexts;
+    use crate::tests::task_line;
 
     #[test]
     fn pytest_target_joins_file_class_and_method() {
@@ -409,6 +411,36 @@ mod tests {
         assert_eq!(
             found,
             expected.map(|(name, tag, class)| (name.to_owned(), tag.to_owned(), class.map(str::to_owned)))
+        );
+    }
+
+    const TEST_CALC_PY: &str = r#"def test_add():
+    assert 1 + 1 == 2
+
+
+class TestCalc:
+    def test_sub(self):
+        assert 2 - 1 == 1
+
+
+if __name__ == "__main__":
+    test_add()
+"#;
+
+    #[test]
+    fn python_offers_pytest_targets_and_module_main_from_the_worktree_root() {
+        let contexts = runnable_contexts(super::python_runnables, "python/test_calc.py", TEST_CALC_PY);
+        let mut tasks =
+            contexts.iter().filter_map(|(row, cx)| Some(task_line(*row, &python_tasks(cx)?))).collect::<Vec<_>>();
+        tasks.sort();
+        assert_eq!(
+            tasks,
+            [
+                "0: uv run python -m pytest \"python/test_calc.py::test_add\" (.)",
+                "4: uv run python -m pytest \"python/test_calc.py::TestCalc\" (.)",
+                "5: uv run python -m pytest \"python/test_calc.py::TestCalc::test_sub\" (.)",
+                "9: uv run python -m python.test_calc (.)",
+            ]
         );
     }
 }

@@ -99,6 +99,8 @@ mod tests {
 
     #[expect(dead_code, reason = "bound and compared, never registered by name")]
     mod test_actions {
+        use crate::actions;
+
         actions!(binding_test, [pub(super) First]);
     }
 

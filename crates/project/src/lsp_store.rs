@@ -2815,7 +2815,7 @@ async fn populate_labels_for_symbols(
             }
         }
 
-        for ((symbol, language::Symbol { name, container_name, .. }), label) in
+        for ((symbol, language::Symbol { name, .. }), label) in
             symbols.into_iter().zip(label_params.drain(..)).zip(labels.into_iter().chain(iter::repeat(None)))
         {
             output.push(Symbol {
@@ -2825,9 +2825,7 @@ async fn populate_labels_for_symbols(
                 path: symbol.path,
                 label: label.unwrap_or_else(|| CodeLabel::plain(name.clone(), None)),
                 name,
-                kind: symbol.kind,
                 range: symbol.range,
-                container_name,
             });
         }
     }
@@ -2846,9 +2844,8 @@ mod tests {
         let prompt = |level, message: &str, lsp_name: &str, actions: &[&str]| {
             let actions = actions
                 .iter()
-                .map(|title| MessageActionItem {
-                    title: (*title).to_owned(),
-                    properties: std::collections::HashMap::default(),
+                .map(|title| {
+                    serde_json::from_value::<MessageActionItem>(serde_json::json!({ "title": title })).unwrap()
                 })
                 .collect();
             LanguageServerPromptRequest::new(

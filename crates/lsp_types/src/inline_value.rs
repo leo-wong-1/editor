@@ -10,19 +10,19 @@ pub type InlineValueClientCapabilities = DynamicRegistrationClientCapabilities;
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
-pub enum InlineValueServerCapabilities {
+pub(crate) enum InlineValueServerCapabilities {
     Options(InlineValueOptions),
     RegistrationOptions(InlineValueRegistrationOptions),
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
-pub struct InlineValueOptions {
+pub(crate) struct InlineValueOptions {
     #[serde(flatten)]
     work_done_progress_options: WorkDoneProgressOptions,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
-pub struct InlineValueRegistrationOptions {
+pub(crate) struct InlineValueRegistrationOptions {
     #[serde(flatten)]
     inline_value_options: InlineValueOptions,
 

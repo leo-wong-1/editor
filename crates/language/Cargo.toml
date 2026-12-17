@@ -19,7 +19,6 @@ globset.workspace = true
 gpui.workspace = true
 imara-diff.workspace = true
 lexer.workspace = true
-log.workspace = true
 lsp.workspace = true
 lsp_types.workspace = true
 parking_lot.workspace = true

@@ -167,20 +167,19 @@ mod tests {
     #[test]
     fn branch_status_icon_works() {
         assert_eq!(branch_status_icon(GitSummary::UNCHANGED), (icons::GIT_BRANCH, Color::Muted));
-        assert_eq!(branch_status_icon(GitSummary::UNTRACKED), (icons::SQUARE_PLUS, Color::VersionControlAdded));
+        let untracked = GitSummary { untracked: 1, count: 1, ..GitSummary::UNCHANGED };
+        assert_eq!(branch_status_icon(untracked), (icons::SQUARE_PLUS, Color::VersionControlAdded));
         let modified = GitSummary {
-            worktree: TrackedSummary { modified: 1, ..TrackedSummary::UNCHANGED },
+            worktree: TrackedSummary { modified: 1, ..TrackedSummary::default() },
             ..GitSummary::UNCHANGED
         };
         assert_eq!(branch_status_icon(modified), (icons::SQUARE_DOT, Color::VersionControlModified));
         let deleted =
-            GitSummary { index: TrackedSummary { deleted: 1, ..TrackedSummary::UNCHANGED }, ..GitSummary::UNCHANGED };
+            GitSummary { index: TrackedSummary { deleted: 1, ..TrackedSummary::default() }, ..GitSummary::UNCHANGED };
         assert_eq!(branch_status_icon(deleted), (icons::SQUARE_MINUS, Color::VersionControlDeleted));
         // A conflict outranks every other change.
-        assert_eq!(
-            branch_status_icon(GitSummary::CONFLICT + modified),
-            (icons::WARNING, Color::VersionControlConflict)
-        );
+        let conflict = GitSummary { conflict: 1, count: 1, ..GitSummary::UNCHANGED };
+        assert_eq!(branch_status_icon(conflict + modified), (icons::WARNING, Color::VersionControlConflict));
     }
 
     #[test]

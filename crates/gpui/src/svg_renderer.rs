@@ -162,7 +162,7 @@ impl Default for SvgRenderer {
 
 impl SvgRenderer {
     /// Creates a new SVG renderer.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { usvg_options: Arc::new(usvg::Options::default()), font_resolver: Arc::new(SystemFontResolver::new()) }
     }
 

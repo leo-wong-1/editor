@@ -176,18 +176,7 @@ impl MarkdownListState {
             this.layout_key = Some(layout_key);
         }
         if !Arc::ptr_eq(&this.blocks, blocks) {
-            let old = &this.blocks;
-            let unchanged = |(old, new): &(&RenderBlock, &RenderBlock)| old.hash == new.hash;
-            let prefix = old.iter().zip(blocks.iter()).take_while(unchanged).count();
-            let suffix = old
-                .iter()
-                .rev()
-                .zip(blocks.iter().rev())
-                .take(old.len().min(blocks.len()) - prefix)
-                .take_while(unchanged)
-                .count();
-            let old_range = prefix..old.len() - suffix;
-            let new_count = blocks.len() - prefix - suffix;
+            let (old_range, new_count) = changed_blocks(&this.blocks, blocks);
             if old_range.len() == new_count {
                 // Keeps the scroll position within an edited block.
                 if new_count > 0 {
@@ -200,6 +189,16 @@ impl MarkdownListState {
         }
         this.list.clone()
     }
+}
+
+/// The range of `old` that `new` replaces and how many blocks replace it, between the
+/// unchanged prefix and suffix.
+fn changed_blocks(old: &[RenderBlock], new: &[RenderBlock]) -> (Range<usize>, usize) {
+    let unchanged = |(old, new): &(&RenderBlock, &RenderBlock)| old.hash == new.hash;
+    let prefix = old.iter().zip(new).take_while(unchanged).count();
+    let suffix =
+        old.iter().rev().zip(new.iter().rev()).take(old.len().min(new.len()) - prefix).take_while(unchanged).count();
+    (prefix..old.len() - suffix, new.len() - prefix - suffix)
 }
 
 impl Default for MarkdownListState {
@@ -1760,12 +1759,9 @@ impl InputHandler for MarkdownInputHandler {
 
 #[cfg(test)]
 mod tests {
-    use gpui::px;
-
     use super::Arc;
-    use super::MarkdownListState;
     use super::RenderBlock;
-    use super::SharedString;
+    use super::changed_blocks;
 
     fn blocks(hashes: &[u64]) -> Arc<[RenderBlock]> {
         hashes
@@ -1775,14 +1771,13 @@ mod tests {
     }
 
     #[test]
-    fn list_follows_block_changes() {
-        let state = MarkdownListState::new();
-        let key = (px(16.), px(16.), SharedString::default());
-        let count = |hashes| state.sync(&blocks(hashes), key.clone()).item_count();
-        assert_eq!(count(&[1, 2, 3]), 3);
-        assert_eq!(count(&[1, 4, 5, 3]), 4);
-        assert_eq!(count(&[1, 1]), 2);
-        assert_eq!(count(&[1]), 1);
-        assert_eq!(count(&[]), 0);
+    fn changed_blocks_lie_between_the_unchanged_prefix_and_suffix() {
+        let changed = |old: &[u64], new: &[u64]| changed_blocks(&blocks(old), &blocks(new));
+        assert_eq!(changed(&[], &[1, 2, 3]), (0..0, 3));
+        assert_eq!(changed(&[1, 2, 3], &[1, 4, 5, 3]), (1..2, 2));
+        assert_eq!(changed(&[1, 4, 5, 3], &[1, 1]), (1..4, 1));
+        assert_eq!(changed(&[1, 1], &[1]), (1..2, 0));
+        assert_eq!(changed(&[1], &[]), (0..1, 0));
+        assert_eq!(changed(&[1, 2], &[1, 2]), (2..2, 0));
     }
 }

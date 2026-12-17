@@ -109,7 +109,6 @@ fn definition_symbol(
 #[cfg(test)]
 mod tests {
     use language::CodeLabel;
-    use language::SymbolKind;
     use language::WorktreeId;
     use lsp::LanguageServerId;
     use path::rel_path::RelPath;
@@ -129,9 +128,7 @@ mod tests {
             path: SymbolLocation::InProject(path(file)),
             label: CodeLabel::plain(name.to_owned(), None),
             name: name.to_owned(),
-            kind: SymbolKind::Class,
             range: Unclipped(PointUtf16::new(0, 0))..Unclipped(PointUtf16::new(0, 1)),
-            container_name: None,
         }
     }
 

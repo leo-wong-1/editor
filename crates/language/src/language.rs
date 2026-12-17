@@ -93,10 +93,9 @@ pub use file::LocalFile;
 pub use highlight_map::HighlightId;
 pub use language_config::BlockCommentConfig;
 pub use language_config::BracketPair;
-pub use language_config::BracketPairConfig;
-pub use language_config::DecreaseIndentConfig;
+pub(crate) use language_config::BracketPairConfig;
 pub use language_config::LanguageConfig;
-pub use language_config::LanguageConfigOverride;
+pub(crate) use language_config::LanguageConfigOverride;
 pub use language_config::LanguageMatcher;
 pub use language_config::OrderedListConfig;
 pub use language_config::TaskListConfig;
@@ -496,7 +495,7 @@ pub struct Language {
 
 impl Language {
     /// Each bracket's `not_in` scopes become the list of brackets its scope's override disables.
-    pub fn new(mut config: LanguageConfig) -> Self {
+    fn new(mut config: LanguageConfig) -> Self {
         let disabled_scopes = mem::take(&mut config.brackets.disabled_scopes_by_bracket_ix);
         for (ix, scopes) in disabled_scopes.into_iter().enumerate() {
             for scope in scopes {
@@ -506,7 +505,7 @@ impl Language {
         Self { id: LanguageId::new(), config, context_provider: None, manifest_name: None }
     }
 
-    pub fn with_context_provider(mut self, provider: Option<Arc<dyn ContextProvider>>) -> Self {
+    fn with_context_provider(mut self, provider: Option<Arc<dyn ContextProvider>>) -> Self {
         self.context_provider = provider;
         self
     }

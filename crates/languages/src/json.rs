@@ -77,7 +77,7 @@ fn is_manifest(file_name: &str) -> bool {
 }
 
 /// The keys of the top-level `scripts` object, as `script`.
-pub fn manifest_scripts(source: &str) -> Vec<FoundRunnable> {
+fn manifest_scripts(source: &str) -> Vec<FoundRunnable> {
     let bytes = source.as_bytes();
     let mut found = Vec::new();
     let mut depth = 0;
@@ -117,11 +117,11 @@ pub fn manifest_scripts(source: &str) -> Vec<FoundRunnable> {
     found
 }
 
-pub fn package_script_task(cx: &RunContext, package_manager: &str, script: String) -> SpawnInTerminal {
+fn package_script_task(cx: &RunContext, package_manager: &str, script: String) -> SpawnInTerminal {
     SpawnInTerminal::new(format!("package script {script}"), package_manager, vec!["run".into(), script], cx.dir())
 }
 
-pub fn composer_script_task(cx: &RunContext, script: String) -> SpawnInTerminal {
+fn composer_script_task(cx: &RunContext, script: String) -> SpawnInTerminal {
     let dir = cx.dir().unwrap_or_default().to_string_lossy().into_owned();
     SpawnInTerminal::new(
         format!("composer script {script}"),
@@ -293,6 +293,8 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::tests::runnable_contexts;
+    use crate::tests::task_line;
 
     #[test]
     fn script_tasks_run_from_the_manifest_folder() {
@@ -350,5 +352,39 @@ mod tests {
         assert!(source[found[0].offset..].starts_with("build\""));
         let tags = found[0].tags.iter().map(|tag| tag.0.as_ref()).collect::<Vec<_>>();
         assert_eq!(tags, ["package-script", "composer-script"]);
+    }
+
+    const PACKAGE_JSON: &str = r#"{
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "build": "tsc"
+  }
+}
+"#;
+
+    #[test]
+    fn package_json_scripts_run_with_its_package_manager() {
+        let contexts = runnable_contexts(manifest_scripts, "json/package.json", PACKAGE_JSON);
+        let tags = contexts.iter().map(|(row, cx)| (*row, cx.tag.as_ref())).collect::<Vec<_>>();
+        assert_eq!(tags, [(3, "package-script"), (3, "composer-script")]);
+        let (row, cx) = &contexts[0];
+        let data = PackageJsonData::new(&cx.file, &serde_json::from_str(PACKAGE_JSON).unwrap());
+        let task = package_script_task(cx, data.package_manager.unwrap(), cx.capture("script").unwrap().to_owned());
+        assert_eq!(task_line(*row, &task), "3: pnpm run build (json)");
+    }
+
+    const COMPOSER_JSON: &str = r#"{
+  "scripts": {
+    "lint": "phpcs"
+  }
+}
+"#;
+
+    #[test]
+    fn composer_scripts_run_against_the_manifest_folder() {
+        let contexts = runnable_contexts(manifest_scripts, "json/php/composer.json", COMPOSER_JSON);
+        let (row, cx) = contexts.iter().find(|(_, cx)| cx.tag.as_ref() == "composer-script").unwrap();
+        let task = composer_script_task(cx, cx.capture("script").unwrap().to_owned());
+        assert_eq!(task_line(*row, &task), "2: composer -d /w/json/php lint (.)");
     }
 }

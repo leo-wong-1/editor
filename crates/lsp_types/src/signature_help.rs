@@ -46,7 +46,7 @@ pub struct SignatureHelpClientCapabilities {
 /// Signature help options.
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SignatureHelpOptions {
+pub(crate) struct SignatureHelpOptions {
     /// The characters that trigger signature help automatically.
     #[serde(skip_serializing_if = "Option::is_none")]
     trigger_characters: Option<Vec<String>>,

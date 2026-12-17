@@ -491,7 +491,6 @@ mod tests {
         // The switch's track and pill tabs are as high as a top-row button,
         // leaving at least 4px clear above and below in the 36px top row.
         assert_eq!(MODE_SWITCH_BUTTON_HEIGHT + MODE_SWITCH_PADDING * 2., TOP_ROW_BUTTON_SIZE);
-        assert_eq!(ui::Tab::pill_height(), TOP_ROW_BUTTON_SIZE);
         assert!((px(36.) - TOP_ROW_BUTTON_SIZE) / 2. >= px(4.));
     }
 

@@ -17,6 +17,7 @@ use gpui::Window;
 use gpui::px;
 
 pub const UI_FONT_SIZE: Pixels = px(16.0);
+// lint: expect(unused_pub) shown by the test/theme_test preview tool
 pub const BUFFER_FONT_SIZE: Pixels = px(15.0);
 
 const MIN_FONT_SIZE: Pixels = px(6.0);

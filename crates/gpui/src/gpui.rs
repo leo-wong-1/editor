@@ -7,7 +7,6 @@ use key_dispatch::DispatchTree;
 use key_dispatch::Replay;
 use taffy::TaffyLayoutEngine;
 
-#[macro_use]
 mod action;
 mod action_table;
 mod app;

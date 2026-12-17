@@ -338,11 +338,6 @@ pub fn captures() -> Vec<&'static str> {
     compile::captures()
 }
 
-/// The bundled grammars.
-pub fn grammars() -> &'static [Grammar] {
-    &GRAMMARS
-}
-
 /// The bundled grammar with this name or alias, ignoring ASCII case.
 pub fn grammar(name: &str) -> Option<&'static Grammar> {
     GRAMMARS.iter().find(|grammar| grammar.is_named(name))
@@ -580,8 +575,8 @@ mod tests {
 
     #[test]
     fn bundled_grammars_load() {
-        assert!(!grammars().is_empty());
-        assert!(grammars().is_sorted_by_key(Grammar::name));
+        assert!(!GRAMMARS.is_empty());
+        assert!(GRAMMARS.is_sorted_by_key(Grammar::name));
         assert_eq!(grammar("Rust").unwrap().name(), "rust");
         assert_eq!(grammar("rs").unwrap().name(), "rust");
         assert_eq!(grammar("TypeScript").unwrap().name(), "typescript");

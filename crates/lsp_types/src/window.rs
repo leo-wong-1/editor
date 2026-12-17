@@ -64,12 +64,12 @@ pub struct MessageActionItem {
 
     /// Preserved and sent back by the client if it supports `additionalPropertiesSupport`.
     #[serde(flatten)]
-    pub properties: HashMap<String, MessageActionItemProperty>,
+    properties: HashMap<String, MessageActionItemProperty>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
-pub enum MessageActionItemProperty {
+enum MessageActionItemProperty {
     String(String),
     Boolean(bool),
     Integer(i32),

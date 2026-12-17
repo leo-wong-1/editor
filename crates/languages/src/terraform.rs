@@ -89,8 +89,7 @@ mod tests {
         let adapter = TerraformLspAdapter;
         assert_eq!(adapter.name().0.as_ref(), "terraform-ls");
         assert_eq!(adapter.language_ids()[&LanguageName::new_static("Terraform Vars")], "terraform-vars");
-        // `.tf` falls back to the lowercased language name.
-        assert_eq!(LanguageName::new_static("Terraform").lsp_id(), "terraform");
+        assert!(!adapter.language_ids().contains_key(&LanguageName::new_static("Terraform")));
     }
 
     #[test]

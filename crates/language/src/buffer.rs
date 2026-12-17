@@ -2595,7 +2595,7 @@ mod tests {
     fn patterns_indent_and_outdent() {
         let config = LanguageConfig {
             increase_indent_pattern: Some(regex::Regex::new(r":\s*$").unwrap()),
-            decrease_indent_patterns: vec![crate::DecreaseIndentConfig {
+            decrease_indent_patterns: vec![crate::language_config::DecreaseIndentConfig {
                 pattern: Some(regex::Regex::new(r"^\s*else\b").unwrap()),
             }],
             ..LanguageConfig::default()

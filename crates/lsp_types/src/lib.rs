@@ -153,14 +153,14 @@ pub use inlay_hint::InlayHintServerCapabilities;
 pub use inlay_hint::InlayHintTooltip;
 pub use inlay_hint::InlayHintWorkspaceClientCapabilities;
 pub use inline_value::InlineValueClientCapabilities;
-pub use inline_value::InlineValueServerCapabilities;
+pub(crate) use inline_value::InlineValueServerCapabilities;
 pub use inline_value::InlineValueWorkspaceClientCapabilities;
 pub use linked_editing::LinkedEditingRangeClientCapabilities;
 pub use linked_editing::LinkedEditingRangeParams;
 pub use linked_editing::LinkedEditingRangeServerCapabilities;
 pub use linked_editing::LinkedEditingRanges;
 pub use moniker::MonikerClientCapabilities;
-pub use moniker::MonikerServerCapabilities;
+pub(crate) use moniker::MonikerServerCapabilities;
 pub use notification::ProgressParams;
 pub use notification::ProgressParamsValue;
 pub use progress::ProgressToken;
@@ -177,7 +177,7 @@ pub use rename::RenameClientCapabilities;
 pub use rename::RenameOptions;
 pub use rename::RenameParams;
 pub use selection_range::SelectionRangeClientCapabilities;
-pub use selection_range::SelectionRangeProviderCapability;
+pub(crate) use selection_range::SelectionRangeProviderCapability;
 pub use semantic_tokens::SemanticTokenModifier;
 pub use semantic_tokens::SemanticTokenType;
 pub use semantic_tokens::SemanticTokensClientCapabilities;
@@ -196,7 +196,7 @@ pub use semantic_tokens::SemanticTokensServerCapabilities;
 pub use semantic_tokens::SemanticTokensWorkspaceClientCapabilities;
 pub use semantic_tokens::TokenFormat;
 pub use signature_help::SignatureHelpClientCapabilities;
-pub use signature_help::SignatureHelpOptions;
+pub(crate) use signature_help::SignatureHelpOptions;
 pub use trace::LogTraceParams;
 pub use trace::SetTraceParams;
 pub use trace::TraceValue;
@@ -986,7 +986,7 @@ pub struct DocumentFilter {
 
     /// A glob pattern, like `*.{ts,js}`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
+    pattern: Option<String>,
 }
 
 /// A document selector is the combination of one or many document filters.
@@ -1604,7 +1604,7 @@ pub struct ServerCapabilities {
     /// Picked from the client's `general.positionEncodings`; defaults to, and without offers must be,
     /// 'utf-16'.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub position_encoding: Option<PositionEncodingKind>,
+    position_encoding: Option<PositionEncodingKind>,
 
     /// Defines how text documents are synced.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1612,7 +1612,7 @@ pub struct ServerCapabilities {
 
     /// Capabilities specific to `textDocument/selectionRange` requests.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub selection_range_provider: Option<SelectionRangeProviderCapability>,
+    selection_range_provider: Option<SelectionRangeProviderCapability>,
 
     /// The server provides hover support.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1624,7 +1624,7 @@ pub struct ServerCapabilities {
 
     /// The server provides signature help support.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub signature_help_provider: Option<SignatureHelpOptions>,
+    signature_help_provider: Option<SignatureHelpOptions>,
 
     /// The server provides goto definition support.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1708,13 +1708,13 @@ pub struct ServerCapabilities {
 
     /// Whether server provides moniker support.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub moniker_provider: Option<OneOf<bool, MonikerServerCapabilities>>,
+    moniker_provider: Option<OneOf<bool, MonikerServerCapabilities>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub linked_editing_range_provider: Option<LinkedEditingRangeServerCapabilities>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub inline_value_provider: Option<OneOf<bool, InlineValueServerCapabilities>>,
+    inline_value_provider: Option<OneOf<bool, InlineValueServerCapabilities>>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inlay_hint_provider: Option<OneOf<bool, InlayHintServerCapabilities>>,
@@ -1724,7 +1724,7 @@ pub struct ServerCapabilities {
 
     /// Experimental server capabilities.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub experimental: Option<Value>,
+    experimental: Option<Value>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default, Deserialize, Serialize)]
@@ -2055,13 +2055,13 @@ bitflags::bitflags! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WatchKind: u8 {
     /// Interested in create events.
-    // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+    // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
     const Create = 1;
     /// Interested in change events
-    // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+    // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
     const Change = 2;
     /// Interested in delete events
-    // lint: expect(excess_visibility) visibility is written by the `bitflags!` macro
+    // lint: expect(unused_pub) visibility is written by the `bitflags!` macro
     const Delete = 4;
 }
 }

@@ -331,7 +331,7 @@ impl ListState {
     }
 
     /// The number of items in this list.
-    pub fn item_count(&self) -> usize {
+    fn item_count(&self) -> usize {
         self.0.borrow().items.summary().count
     }
 

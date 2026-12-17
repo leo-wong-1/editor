@@ -138,13 +138,22 @@ fn map_origin_to_revision(origin: Range<Point>, live_row: u32, revision_row: u32
 }
 
 /// The symbols named exactly `name`, keeping only those in `live_path` when
-/// the revision's own file defines it.
-fn exact_symbol_matches(symbols: Vec<Symbol>, name: &str, live_path: Option<&ProjectPath>) -> Vec<Symbol> {
-    let named: Vec<Symbol> = symbols.into_iter().filter(|symbol| symbol.name == name).collect();
-    let in_live_file = |symbol: &Symbol| {
-        live_path.is_some_and(|live_path| matches!(&symbol.path, SymbolLocation::InProject(path) if path == live_path))
+/// the revision's own file defines it. `key` gives a symbol's name and location.
+fn exact_symbol_matches<T>(
+    symbols: Vec<T>,
+    key: fn(&T) -> (&str, &SymbolLocation),
+    name: &str,
+    live_path: Option<&ProjectPath>,
+) -> Vec<T> {
+    let named: Vec<T> = symbols.into_iter().filter(|symbol| key(symbol).0 == name).collect();
+    let in_live_file = |symbol: &T| {
+        live_path.is_some_and(|live_path| matches!(key(symbol).1, SymbolLocation::InProject(path) if path == live_path))
     };
     if named.iter().any(in_live_file) { named.into_iter().filter(in_live_file).collect() } else { named }
+}
+
+fn symbol_key(symbol: &Symbol) -> (&str, &SymbolLocation) {
+    (&symbol.name, &symbol.path)
 }
 
 /// The spot in the current file at `point` of the revision, with its row,
@@ -265,11 +274,11 @@ async fn definitions_by_name(
     let name: String = revision.text_for_range(word_range.clone()).collect();
     let project = project.upgrade().ok_or_else(|| exception!("project dropped"))?;
     let symbols = project.update(cx, |project, cx| project.symbols(&name, cx)).await?;
-    let mut matches = exact_symbol_matches(symbols, &name, live_path.as_ref());
+    let mut matches = exact_symbol_matches(symbols, symbol_key, &name, live_path.as_ref());
     if matches.is_empty() {
         // rust-analyzer only searches types unless the query ends with `#`.
         let symbols = project.update(cx, |project, cx| project.symbols(&format!("{name}#"), cx)).await?;
-        matches = exact_symbol_matches(symbols, &name, live_path.as_ref());
+        matches = exact_symbol_matches(symbols, symbol_key, &name, live_path.as_ref());
     }
     let origin = Location {
         buffer: revision_buffer,
@@ -454,18 +463,11 @@ impl SemanticsProvider for RevisionSemanticsProvider {
 
 #[cfg(test)]
 mod tests {
-    use language::CodeLabel;
-    use language::SymbolKind;
     use language::WorktreeId;
-    use lsp::LanguageServerId;
-    use lsp::LanguageServerName;
     use path::rel_path::RelPath;
     use project::ProjectPath;
-    use project::Symbol;
     use project::lsp_store::SymbolLocation;
     use rope::Point;
-    use rope::PointUtf16;
-    use rope::Unclipped;
 
     use super::exact_symbol_matches;
     use super::map_origin_to_revision;
@@ -504,27 +506,20 @@ mod tests {
         assert_eq!(map_origin_to_revision(Point::new(9, 4)..Point::new(9, 6), 10, 3), None);
     }
 
-    fn symbol(name: &str, path: &str) -> Symbol {
-        Symbol {
-            language_server_name: LanguageServerName::new_static("test"),
-            source_worktree_id: WorktreeId::from_usize(1),
-            source_language_server_id: LanguageServerId(0),
-            path: SymbolLocation::InProject(ProjectPath {
-                worktree_id: WorktreeId::from_usize(1),
-                path: RelPath::new(path.as_ref()).unwrap().into_arc(),
-            }),
-            label: CodeLabel::plain(name.to_owned(), None),
-            name: name.to_owned(),
-            kind: SymbolKind::Function,
-            range: Unclipped(PointUtf16::new(0, 0))..Unclipped(PointUtf16::new(0, 1)),
-            container_name: None,
-        }
+    type Named = (String, SymbolLocation);
+
+    fn symbol(name: &str, path: &str) -> Named {
+        let path = ProjectPath {
+            worktree_id: WorktreeId::from_usize(1),
+            path: RelPath::new(path.as_ref()).unwrap().into_arc(),
+        };
+        (name.to_owned(), SymbolLocation::InProject(path))
     }
 
-    fn paths(symbols: &[Symbol]) -> Vec<String> {
-        symbols
+    fn matches(symbols: Vec<Named>, name: &str, live_path: Option<&ProjectPath>) -> Vec<String> {
+        exact_symbol_matches(symbols, |(name, path)| (name, path), name, live_path)
             .iter()
-            .map(|symbol| match &symbol.path {
+            .map(|(_, path)| match path {
                 SymbolLocation::InProject(path) => path.path.as_unix_str().to_owned(),
                 SymbolLocation::OutsideProject { .. } => String::new(),
             })
@@ -539,14 +534,14 @@ mod tests {
             path: RelPath::new("c.rs".as_ref()).unwrap().into_arc(),
         };
         // Fuzzy matches are dropped.
-        assert_eq!(paths(&exact_symbol_matches(symbols(), "open", None)), ["a.rs", "c.rs"]);
+        assert_eq!(matches(symbols(), "open", None), ["a.rs", "c.rs"]);
         // The revision's own file wins when it defines the name.
-        assert_eq!(paths(&exact_symbol_matches(symbols(), "open", Some(&live_path))), ["c.rs"]);
+        assert_eq!(matches(symbols(), "open", Some(&live_path)), ["c.rs"]);
         let other_path = ProjectPath {
             worktree_id: WorktreeId::from_usize(1),
             path: RelPath::new("d.rs".as_ref()).unwrap().into_arc(),
         };
-        assert_eq!(paths(&exact_symbol_matches(symbols(), "open", Some(&other_path))), ["a.rs", "c.rs"]);
-        assert!(exact_symbol_matches(symbols(), "close", None).is_empty());
+        assert_eq!(matches(symbols(), "open", Some(&other_path)), ["a.rs", "c.rs"]);
+        assert!(matches(symbols(), "close", None).is_empty());
     }
 }

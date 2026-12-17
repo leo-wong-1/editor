@@ -233,6 +233,8 @@ mod tests {
 
     #[expect(dead_code, reason = "bound and compared, never registered by name")]
     mod test_actions {
+        use crate::actions;
+
         actions!(keymap_test, [pub(super) First, pub(super) Second]);
     }
 

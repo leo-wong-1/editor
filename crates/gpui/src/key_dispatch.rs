@@ -490,6 +490,7 @@ mod tests {
     use super::*;
     use crate::ActionTable;
     use crate::Context;
+    use crate::actions;
     use crate::app::EntityMap;
     actions!(dispatch_test, [Tabled, Conditional, Unhandled]);
 

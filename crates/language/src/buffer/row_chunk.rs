@@ -31,8 +31,7 @@ impl Debug for RowChunks {
         f.debug_struct("RowChunks")
             .field("len", &self.len())
             .field("max_rows_per_chunk", &self.max_rows_per_chunk)
-            .field("computed_chunks", &self.computed_chunks.lock().len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

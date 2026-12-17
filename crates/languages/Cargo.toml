@@ -8,16 +8,13 @@ doctest = false
 
 [dependencies]
 exception.workspace = true
-text.workspace = true
 path.workspace = true
-rope.workspace = true
 fs.workspace = true
 async_macos.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 gpui.workspace = true
 language.workspace = true
-lexer.workspace = true
 log.workspace = true
 lsp.workspace = true
 lsp_types.workspace = true
@@ -25,7 +22,6 @@ parking_lot.workspace = true
 project.workspace = true
 regex.workspace = true
 rustc-hash.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
 snippet.workspace = true

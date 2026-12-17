@@ -125,7 +125,7 @@ impl Tab {
     }
 
     /// A pill tab's height: the top-row buttons' (`workspace::TOP_ROW_BUTTON_SIZE`).
-    pub const fn pill_height() -> Pixels {
+    const fn pill_height() -> Pixels {
         px(26.)
     }
 }

@@ -9,20 +9,20 @@ pub type MonikerClientCapabilities = DynamicRegistrationClientCapabilities;
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
-pub enum MonikerServerCapabilities {
+pub(crate) enum MonikerServerCapabilities {
     Options(MonikerOptions),
     RegistrationOptions(MonikerRegistrationOptions),
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
-pub struct MonikerOptions {
+pub(crate) struct MonikerOptions {
     #[serde(flatten)]
     work_done_progress_options: WorkDoneProgressOptions,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MonikerRegistrationOptions {
+pub(crate) struct MonikerRegistrationOptions {
     #[serde(flatten)]
     text_document_registration_options: TextDocumentRegistrationOptions,
 

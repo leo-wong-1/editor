@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn about_icon_is_rasterized_for_a_64_px_slot() {
-        let icon = about_icon(&gpui::SvgRenderer::new());
+        let icon = about_icon(&gpui::SvgRenderer::default());
         let size = icon.size(0);
         let side = (64. * gpui::SMOOTH_SVG_SCALE_FACTOR) as i32;
         assert_eq!((i32::from(size.width), i32::from(size.height)), (side, side));

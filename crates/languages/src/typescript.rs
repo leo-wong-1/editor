@@ -53,7 +53,7 @@ impl PackageJsonContents {
 }
 
 /// `js-test`: one task per test runner the nearest `package.json` files depend on.
-pub fn js_test_tasks(cx: &RunContext, data: &PackageJsonData, runner: &str) -> Vec<SpawnInTerminal> {
+fn js_test_tasks(cx: &RunContext, data: &PackageJsonData, runner: &str) -> Vec<SpawnInTerminal> {
     let file = cx.file.to_string_lossy().into_owned();
     let cwd = |path: &Option<Arc<Path>>| path.as_ref().and_then(|path| path.parent()).map(Path::to_path_buf);
     let exec = |args: &[&str], extra: Vec<String>| {
@@ -180,7 +180,7 @@ async fn detect_package_manager(
 
 /// `it`/`test`/`describe`/`context`/`suite`/`Deno.test` calls with modifiers, whose first
 /// argument, a string or name, is the runnable's symbol.
-pub fn js_test_runnables(source: &str) -> Vec<FoundRunnable> {
+fn js_test_runnables(source: &str) -> Vec<FoundRunnable> {
     static TEST: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(concat!(
             r#"(?:^|[^\w.$])(?:(?:it|test|describe|context|suite)(?:\.\w+)*(?:\([^()]*\))?|Deno\.test)"#,
@@ -285,6 +285,8 @@ mod tests {
     use super::PackageJsonContents;
     use super::replace_test_name_parameters;
     use crate::package_json::PackageJsonData;
+    use crate::tests::runnable_contexts;
+    use crate::tests::task_line;
     use crate::typescript::js_test_tasks;
 
     #[test]
@@ -376,5 +378,32 @@ mod tests {
         let names = found.iter().map(|found| found.symbol.as_deref().unwrap()).collect::<Vec<_>>();
         assert_eq!(names, ["calc", "adds", "n %d", "named", "byName"]);
         assert!(found.iter().all(|found| source[found.offset..].starts_with(found.symbol.as_deref().unwrap())));
+    }
+
+    const CALC_TEST_TS: &str = r#"import { test } from "vitest";
+
+test("adds", () => {});
+"#;
+
+    const PACKAGE_JSON: &str = r#"{
+  "devDependencies": {
+    "vitest": "^3.0.0"
+  }
+}
+"#;
+
+    #[test]
+    fn js_tests_run_with_the_runner_in_package_json() {
+        let contexts = runnable_contexts(super::js_test_runnables, "ts/calc.test.ts", CALC_TEST_TS);
+        let package_json = serde_json::from_str(PACKAGE_JSON).unwrap();
+        let data = PackageJsonData::new(Path::new("/w/ts/package.json"), &package_json);
+        let tasks = contexts
+            .iter()
+            .flat_map(|(row, cx)| js_test_tasks(cx, &data, "npm").into_iter().map(move |task| task_line(*row, &task)))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            tasks,
+            ["2: npm exec -- vitest run --no-file-parallelism --testNamePattern \"adds\" /w/ts/calc.test.ts (ts)"]
+        );
     }
 }

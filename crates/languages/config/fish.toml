@@ -1,5 +1,4 @@
 name = "Fish"
-code_fence_block_name = "fish"
 path_suffixes = ["fish"]
 line_comments = ["# "]
 first_line_pattern = '^#!.*\bfish\b'

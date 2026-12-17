@@ -191,21 +191,21 @@ pub struct BlameEntry {
 
     pub range: Range<u32>,
 
-    pub original_line_number: u32,
+    original_line_number: u32,
 
     pub author: Option<String>,
     pub author_mail: Option<String>,
-    pub author_time: Option<i64>,
-    pub author_tz: Option<String>,
+    author_time: Option<i64>,
+    author_tz: Option<String>,
 
-    pub committer_name: Option<String>,
-    pub committer_email: Option<String>,
+    committer_name: Option<String>,
+    committer_email: Option<String>,
     pub committer_time: Option<i64>,
-    pub committer_tz: Option<String>,
+    committer_tz: Option<String>,
 
-    pub summary: Option<String>,
+    summary: Option<String>,
 
-    pub previous: Option<String>,
+    previous: Option<String>,
     pub filename: String,
 
     #[serde(default)]

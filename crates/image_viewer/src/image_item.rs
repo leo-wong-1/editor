@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn read_image_parses_svg_and_takes_metadata_from_its_own_size() {
-        let renderer = SvgRenderer::new();
+        let renderer = SvgRenderer::default();
         let image = read_image(SVG.to_vec(), &renderer).unwrap();
         let ImageSource::Svg(svg) = &image.source else { panic!("expected an SVG") };
         assert_eq!(svg.size(), size(px(24.), px(16.)));
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn read_image_takes_raster_metadata_from_the_header() {
-        let renderer = SvgRenderer::new();
+        let renderer = SvgRenderer::default();
         let mut png = Vec::new();
         DynamicImage::new_rgb8(5, 7).write_to(&mut Cursor::new(&mut png), RasterImageFormat::Png).unwrap();
         let image = read_image(png.clone(), &renderer).unwrap();
@@ -356,7 +356,7 @@ mod tests {
 
     #[test]
     fn read_image_refuses_formats_without_a_decoder() {
-        let Err(error) = read_image(b"BM\0\0\0\0\0\0\0\0\0\0\0\0".to_vec(), &SvgRenderer::new()) else {
+        let Err(error) = read_image(b"BM\0\0\0\0\0\0\0\0\0\0\0\0".to_vec(), &SvgRenderer::default()) else {
             panic!("a BMP was read")
         };
         assert!(error.message.contains("not supported"), "{}", error.message);

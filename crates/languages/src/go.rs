@@ -265,7 +265,7 @@ impl ContextProvider for GoContextProvider {
 
 /// The package clause, `go:generate` comments, top-level test/example/benchmark/fuzz/`main`
 /// functions, testify suite methods and literal-named `t.Run` calls, each with its function.
-pub fn go_runnables(source: &str) -> Vec<FoundRunnable> {
+fn go_runnables(source: &str) -> Vec<FoundRunnable> {
     static SUBTEST: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"\.(Run)\(\s*("(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*func\(\w+ \*testing\.T\)"#).expect("valid regex")
     });
@@ -310,7 +310,7 @@ pub fn go_runnables(source: &str) -> Vec<FoundRunnable> {
 }
 
 /// Runs from the file's folder, so `go` acts on that package.
-pub fn go_tasks(cx: &RunContext) -> Option<SpawnInTerminal> {
+fn go_tasks(cx: &RunContext) -> Option<SpawnInTerminal> {
     let dir = cx.dir()?;
     let package = go_package_label(&dir, cx.worktree_root.as_deref());
     let symbol = || cx.symbol.as_deref();
@@ -443,6 +443,8 @@ mod tests {
 
     use super::go_package_label;
     use crate::go::go_tasks;
+    use crate::tests::runnable_contexts;
+    use crate::tests::task_line;
 
     #[test]
     fn go_package_label_is_relative_to_the_worktree() {
@@ -510,5 +512,33 @@ mod tests {
         let subtest = &super::go_runnables(source)[3];
         assert_eq!(subtest.captures["_subtest_name"], "\"small numbers\"");
         assert!(source[subtest.offset..].starts_with("Run("));
+    }
+
+    const CALC_TEST_GO: &str = r#"package calc
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	t.Run("small numbers", func(t *testing.T) {})
+}
+
+func BenchmarkAdd(b *testing.B) {}
+"#;
+
+    #[test]
+    fn go_offers_package_test_subtest_and_benchmark_runs() {
+        let contexts = runnable_contexts(super::go_runnables, "go/calc/calc_test.go", CALC_TEST_GO);
+        let mut tasks =
+            contexts.iter().filter_map(|(row, cx)| Some(task_line(*row, &go_tasks(cx)?))).collect::<Vec<_>>();
+        tasks.sort();
+        assert_eq!(
+            tasks,
+            [
+                "0: go test (go/calc)",
+                "4: go test -run \\^TestAdd\\$ (go/calc)",
+                "5: go test -v -run \\^TestAdd\\$/\\^small_numbers\\$ (go/calc)",
+                "8: go test -benchmem -run='^$' -bench \\^BenchmarkAdd\\$ (go/calc)",
+            ]
+        );
     }
 }

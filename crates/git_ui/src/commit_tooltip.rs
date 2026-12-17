@@ -376,23 +376,13 @@ mod tests {
     use super::blamed_repo_path;
 
     fn blame_entry(filename: &str) -> BlameEntry {
-        BlameEntry {
-            sha: "0000000000000000000000000000000000000000".parse().unwrap(),
-            range: 0..1,
-            original_line_number: 1,
-            author: None,
-            author_mail: None,
-            author_time: None,
-            author_tz: None,
-            committer_name: None,
-            committer_email: None,
-            committer_time: None,
-            committer_tz: None,
-            summary: None,
-            previous: None,
-            filename: filename.to_owned(),
-            boundary: false,
-        }
+        serde_json::from_value(serde_json::json!({
+            "sha": "0000000000000000000000000000000000000000",
+            "range": { "start": 0, "end": 1 },
+            "original_line_number": 1,
+            "filename": filename,
+        }))
+        .unwrap()
     }
 
     #[test]

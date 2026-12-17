@@ -92,3 +92,5 @@ macro_rules! impl_for_row_types {
         }
     };
 }
+
+pub(super) use impl_for_row_types;

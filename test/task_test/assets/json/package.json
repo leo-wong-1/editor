@@ -1,6 +1,0 @@
-{
-  "packageManager": "pnpm@9.0.0",
-  "scripts": {
-    "build": "tsc"
-  }
-}

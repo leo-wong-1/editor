@@ -12,18 +12,18 @@ pub(crate) struct PackageJson {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PackageJsonData {
+pub(crate) struct PackageJsonData {
     pub(crate) jest_package_path: Option<Arc<Path>>,
     pub(crate) mocha_package_path: Option<Arc<Path>>,
     pub(crate) vitest_package_path: Option<Arc<Path>>,
     pub(crate) jasmine_package_path: Option<Arc<Path>>,
     pub(crate) bun_package_path: Option<Arc<Path>>,
     pub(crate) node_package_path: Option<Arc<Path>>,
-    pub package_manager: Option<&'static str>,
+    pub(crate) package_manager: Option<&'static str>,
 }
 
 impl PackageJsonData {
-    pub fn new(path: &Path, package_json: &FxHashMap<String, Value>) -> Self {
+    pub(crate) fn new(path: &Path, package_json: &FxHashMap<String, Value>) -> Self {
         let path: Arc<Path> = Arc::from(path);
         let mut jest_package_path = None;
         let mut mocha_package_path = None;

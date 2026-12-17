@@ -372,7 +372,7 @@ pub struct Point {
 }
 
 impl Point {
-    pub const fn new(line: i32, column: usize) -> Self {
+    const fn new(line: i32, column: usize) -> Self {
         Self { line, column }
     }
 }
@@ -384,6 +384,7 @@ pub struct Range {
 }
 
 impl Range {
+    // lint: expect(unused_pub) terminal_view's search spotlight test builds matches
     pub const fn new(start: Point, end: Point) -> Self {
         Self { start, end }
     }

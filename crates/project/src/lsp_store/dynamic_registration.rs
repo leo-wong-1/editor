@@ -1048,17 +1048,17 @@ mod tests {
     fn definition_registration(
         document_selector: Option<lsp_types::DocumentSelector>,
     ) -> DynamicTextDocumentRegistration {
-        DynamicTextDocumentRegistration {
-            document_selector,
-            server_capabilities: lsp_types::ServerCapabilities {
-                definition_provider: Some(OneOf::Left(true)),
-                ..lsp_types::ServerCapabilities::default()
-            },
-        }
+        DynamicTextDocumentRegistration { document_selector, server_capabilities: capabilities(true) }
+    }
+
+    fn capabilities(definition: bool) -> lsp_types::ServerCapabilities {
+        let mut capabilities = lsp_types::ServerCapabilities::default();
+        capabilities.definition_provider = Some(OneOf::Left(definition));
+        capabilities
     }
 
     fn rust_selector() -> lsp_types::DocumentSelector {
-        vec![lsp_types::DocumentFilter { language: Some("rust".to_owned()), scheme: None, pattern: None }]
+        vec![serde_json::from_value(serde_json::json!({ "language": "rust" })).unwrap()]
     }
 
     fn capability_registrations(entries: &[(Option<&str>, i32)]) -> CapabilityRegistrations<i32> {
@@ -1156,10 +1156,7 @@ mod tests {
         ) -> &mut Option<OneOf<bool, lsp_types::DefinitionOptions>> {
             &mut capabilities.definition_provider
         }
-        let initial = lsp_types::ServerCapabilities {
-            definition_provider: Some(OneOf::Left(false)),
-            ..lsp_types::ServerCapabilities::default()
-        };
+        let initial = capabilities(false);
         let mut registrations = IndexMap::default();
         assert_eq!(active_text_document_capability(&registrations, None, definition_of), None);
         assert_eq!(

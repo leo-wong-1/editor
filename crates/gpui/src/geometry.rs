@@ -1967,7 +1967,7 @@ impl From<GridPlacement> for taffy::GridPlacement {
     }
 }
 
-// lint: expect(excess_visibility) bound of pub impl blocks; rustc private_bounds rejects narrowing
+// lint: expect(unused_pub) bound of pub impl blocks; rustc private_bounds rejects narrowing
 pub trait Half {
     fn half(&self) -> Self;
 }

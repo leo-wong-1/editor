@@ -676,7 +676,7 @@ mod tests {
         let mut editor = KeyContext::new_with_defaults();
         editor.add("Editor");
         editor.set("mode", "full");
-        let contexts = [KeyContext::parse("Workspace").unwrap(), editor];
+        let contexts = [KeyContext::try_from("Workspace").unwrap(), editor];
 
         let result = bindings(&keymap, &contexts);
         assert_eq!(result.contexts.len(), 2);

@@ -335,6 +335,7 @@ impl WrappedLineLayout {
     }
 }
 
+// lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
 pub struct LineLayoutCache {
     state: RefCell<LineLayoutCacheState>,
     // lint: expect(module_cycle)
@@ -349,6 +350,7 @@ pub struct LineLayoutCache {
 
 /// Unwrapped lines kept after leaving both frames, so scrolling back doesn't reshape them.
 /// A count, not a byte budget: ~32 bytes per glyph, a few MB for typical code.
+// lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
 pub const RECENT_LINES_CAPACITY: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
 
 struct LineLayoutCacheState {
@@ -378,6 +380,7 @@ struct FrameCache {
 }
 
 #[derive(Clone, Copy, Default)]
+// lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
 pub struct LineLayoutIndex {
     pub font_generation: usize,
     pub lines_index: usize,
@@ -386,6 +389,7 @@ pub struct LineLayoutIndex {
 
 impl LineLayoutCache {
     // lint: expect(module_cycle)
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn new(platform_text_system: Arc<dyn PlatformTextSystem>, font_generation: Arc<AtomicUsize>) -> Self {
         let cached_font_generation = font_generation.load(Ordering::Acquire);
         Self {
@@ -397,6 +401,7 @@ impl LineLayoutCache {
         }
     }
 
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn layout_index(&self) -> LineLayoutIndex {
         let font_generation = self.clear_if_font_generation_changed();
         let state = self.state.borrow();
@@ -407,6 +412,7 @@ impl LineLayoutCache {
         }
     }
 
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn reuse_layouts(&self, range: Range<LineLayoutIndex>) {
         let font_generation = self.clear_if_font_generation_changed();
         if range.start.font_generation != font_generation || range.end.font_generation != font_generation {
@@ -429,6 +435,7 @@ impl LineLayoutCache {
         }
     }
 
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn truncate_layouts(&self, index: LineLayoutIndex) {
         let font_generation = self.clear_if_font_generation_changed();
         if index.font_generation != font_generation {
@@ -440,10 +447,12 @@ impl LineLayoutCache {
     }
 
     /// Lines shaped by the platform text system so far, i.e. layout cache misses.
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub const fn shaped_line_count(&self) -> usize {
         self.shaped_lines.get()
     }
 
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn finish_frame(&self) {
         let _font_generation = self.clear_if_font_generation_changed();
         let LineLayoutCacheState { previous_frame, current_frame, recent_lines } = &mut *self.state.borrow_mut();
@@ -484,6 +493,7 @@ impl LineLayoutCache {
         current_frame.used_wrapped_lines.clear();
     }
 
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn layout_wrapped_line<Text>(
         &self,
         text: Text,
@@ -536,6 +546,7 @@ impl LineLayoutCache {
         layout
     }
 
+    // lint: expect(unused_pub) used by test/gpui_test, which checks the cache over CoreText
     pub fn layout_line<Text>(
         &self,
         text: Text,

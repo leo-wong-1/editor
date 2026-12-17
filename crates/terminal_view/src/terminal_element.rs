@@ -1716,7 +1716,7 @@ mod tests {
     fn run_texts(lines: &[&str]) -> Vec<String> {
         let cells = lines.iter().enumerate().flat_map(|(line, text)| {
             text.chars().enumerate().map(move |(column, c)| IndexedCell {
-                point: Point::new((line as u32).cast_signed(), column),
+                point: Point { line: (line as u32).cast_signed(), column },
                 cell: Cell::from(c),
             })
         });
@@ -1728,13 +1728,14 @@ mod tests {
     fn search_spotlight_dims_outside_matches_and_recolors_the_active_one() {
         let white = hsla(0., 0., 1., 1.);
         let gray = hsla(0., 0., 0.6, 1.);
-        let range = |start: usize, end: usize| Range::new(Point::new(0, start), Point::new(0, end));
+        let range =
+            |start: usize, end: usize| Range::new(Point { line: 0, column: start }, Point { line: 0, column: end });
         let matches = [range(2, 3), range(6, 7)];
         let spotlight =
             SearchSpotlight { matches: &matches, active_match: Some(1), match_text: white, active_fill: white };
         let mut match_ix = 0;
         let colors: Vec<_> =
-            (0..9).map(|column| spotlight.text_color(&mut match_ix, Point::new(0, column), gray)).collect();
+            (0..9).map(|column| spotlight.text_color(&mut match_ix, Point { line: 0, column }, gray)).collect();
         let dim = gray.opacity(SPOTLIGHT_DIM);
         assert_eq!(colors[..6], [dim, dim, white, white, dim, dim]);
         // White on the white active fill is unreadable, so it is recoloured.

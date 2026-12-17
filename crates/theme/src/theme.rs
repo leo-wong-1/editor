@@ -41,6 +41,7 @@ pub struct Theme {
     /// The unique identifier for the theme.
     id: String,
     /// The name of the theme.
+    // lint: expect(unused_pub) shown by the test/theme_test preview tool
     pub name: SharedString,
     /// The appearance of the theme (light or dark).
     pub appearance: Appearance,

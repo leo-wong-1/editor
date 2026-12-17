@@ -33,6 +33,7 @@ use super::ChunkRendererId;
 use super::Highlights;
 use super::consolidate_edits;
 use super::dimensions::RowDelta;
+use super::dimensions::impl_for_row_types;
 use super::fold_map::Chunk;
 use super::fold_map::FoldRows;
 use super::invisibles::is_invisible;

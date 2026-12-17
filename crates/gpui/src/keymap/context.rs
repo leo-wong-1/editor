@@ -37,7 +37,7 @@ impl KeyContext {
     }
 
     /// Whitespace-separated identifiers and `key = value` pairs, e.g. `StatusBar mode = visible`.
-    pub fn parse(source: &str) -> Result<Self, Exception> {
+    pub(crate) fn parse(source: &str) -> Result<Self, Exception> {
         let mut context = Self::default();
         let source = skip_whitespace(source);
         Self::parse_expr(source, &mut context)?;

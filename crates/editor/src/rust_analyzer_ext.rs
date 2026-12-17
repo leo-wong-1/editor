@@ -470,11 +470,16 @@ pub(crate) fn open_docs(editor: &mut Editor, _: &OpenDocs, window: &mut Window, 
 #[cfg(test)]
 mod tests {
     use language::LanguageConfig;
+    use language::LanguageRegistry;
 
     use super::*;
 
     fn language(name: &'static str) -> Arc<Language> {
-        Arc::new(Language::new(LanguageConfig { name: name.into(), ..Default::default() }))
+        let registry = LanguageRegistry::new();
+        let mut config = LanguageConfig::default();
+        config.name = name.into();
+        registry.register_language(config, None, None);
+        registry.language_for_name(name).unwrap()
     }
 
     #[test]

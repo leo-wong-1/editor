@@ -83,12 +83,11 @@ use crate::EditorStyle;
 use crate::RowExt as _;
 use crate::TextLayoutDetails;
 
-#[macro_use]
-mod dimensions;
 mod block_map;
 mod companion;
 mod crease_map;
 mod custom_highlights;
+mod dimensions;
 mod fold_map;
 mod inlay_map;
 mod invisibles;
@@ -133,7 +132,7 @@ pub(crate) use crate::display_map::inlay_map::InlayMap;
 pub(crate) use crate::display_map::tab_map::TabMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NavigationOverlayKey(TypeId);
+pub(crate) struct NavigationOverlayKey(TypeId);
 
 /// Order determines highlight priority; lower means higher priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -144,15 +143,11 @@ pub enum HighlightKey {
     DocumentHighlightRead,
     DocumentHighlightWrite,
     Editor,
-    HighlightOnYank,
     HoverState,
     HoveredLinkState,
-    InlineAssist,
     InputComposition,
     MatchingBracket,
-    NavigationOverlay(NavigationOverlayKey),
     PendingInput,
-    PickerPreview,
     ProjectSearchView,
     Rename,
     SelectedTextHighlight,
@@ -868,6 +863,7 @@ impl DisplayMap {
         Some((highlights.0, &highlights.1))
     }
 
+    // lint: expect(unused_pub) read by the test/language_test preview tool
     pub fn all_semantic_token_highlights(
         &self,
     ) -> impl Iterator<Item = (&BufferId, &(Arc<[SemanticTokenHighlight]>, Arc<HighlightStyleInterner>))> {
