@@ -314,12 +314,18 @@ impl MarkdownElement {
             move |markdown, event: &MouseDownEvent, phase, window, _cx| {
                 if phase.capture() && event.button == MouseButton::Right && hitbox.is_hovered(window) {
                     let rendered_text = rendered_text.borrow().clone();
-                    let link = rendered_text
-                        .source_index_for_position(event.position)
+                    let source_index = rendered_text.source_index_for_position(event.position);
+                    let link = source_index
                         .ok()
                         .and_then(|ix| rendered_text.link_for_source_index(ix))
                         .map(|link| link.destination_url.clone());
-                    markdown.capture_for_context_menu(link, text_covers_document.then_some(&rendered_text));
+                    // Off the text, the nearest position still names the clicked block.
+                    let (Ok(source_index) | Err(source_index)) = source_index;
+                    markdown.capture_for_context_menu(
+                        link,
+                        source_index,
+                        text_covers_document.then_some(&rendered_text),
+                    );
                 }
             }
         });

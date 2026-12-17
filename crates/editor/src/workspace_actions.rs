@@ -637,7 +637,7 @@ const GUTTER_COPIED_STATE_DURATION: Duration = Duration::from_secs(2);
 
 /// Formats `(path, start_line, end_line)` entries as `path:1,3,5-7`, one line per
 /// run of entries sharing a path. Overlapping or adjacent line ranges are merged.
-fn format_file_locations(lines: &[(&str, u32, u32)]) -> String {
+pub fn format_file_locations(lines: &[(&str, u32, u32)]) -> String {
     let mut text = String::new();
     let mut ix = 0;
     while ix < lines.len() {

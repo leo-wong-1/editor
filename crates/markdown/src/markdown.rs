@@ -142,6 +142,7 @@ pub struct Markdown {
     context_menu_link: Option<SharedString>,
     context_menu_selected_text: Option<SharedString>,
     context_menu_selected_source: Option<SharedString>,
+    context_menu_source_range: Option<Range<usize>>,
     search_highlights: Rc<[Range<usize>]>,
     active_search_highlight: Option<usize>,
     /// The text as last painted, for copying; none while the element is virtualized.
@@ -295,6 +296,7 @@ impl Markdown {
             context_menu_link: None,
             context_menu_selected_text: None,
             context_menu_selected_source: None,
+            context_menu_source_range: None,
             search_highlights: Rc::default(),
             active_search_highlight: None,
             painted_text: None,
@@ -437,10 +439,14 @@ impl Markdown {
     }
 
     pub fn selected_source(&self) -> Option<&str> {
+        self.source.get(self.selected_source_range()?)
+    }
+
+    pub const fn selected_source_range(&self) -> Option<Range<usize>> {
         if self.selection.end <= self.selection.start {
             return None;
         }
-        self.source.get(self.selection.start..self.selection.end)
+        Some(self.selection.start..self.selection.end)
     }
 
     pub fn set_search_highlights(
@@ -511,8 +517,14 @@ impl Markdown {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
 
-    fn capture_for_context_menu(&mut self, link: Option<SharedString>, rendered_text: Option<&RenderedText>) {
+    fn capture_for_context_menu(
+        &mut self,
+        link: Option<SharedString>,
+        clicked_source_index: usize,
+        rendered_text: Option<&RenderedText>,
+    ) {
         let range = self.selection.start..self.selection.end;
+        self.context_menu_source_range = Some(context_menu_source_range(&range, clicked_source_index));
         if range.end > range.start {
             self.context_menu_selected_source =
                 Some(SharedString::new(self.parsed.rebalanced_markdown_for_selection(range.clone())));
@@ -538,6 +550,12 @@ impl Markdown {
     /// The markdown selected at the most recent context menu invocation, rebalanced.
     pub const fn context_menu_selected_markdown(&self) -> Option<&SharedString> {
         self.context_menu_selected_source.as_ref()
+    }
+
+    /// The source the most recent context menu invocation is about: the
+    /// selection, or else the clicked position as an empty range.
+    pub const fn context_menu_source_range(&self) -> Option<&Range<usize>> {
+        self.context_menu_source_range.as_ref()
     }
 
     fn parse(&mut self, cx: &mut Context<Self>) {
@@ -672,6 +690,10 @@ enum SelectMode {
     Word(Range<usize>),
     Line(Range<usize>),
     All,
+}
+
+fn context_menu_source_range(selection: &Range<usize>, clicked_source_index: usize) -> Range<usize> {
+    if selection.end > selection.start { selection.clone() } else { clicked_source_index..clicked_source_index }
 }
 
 #[derive(Clone, Default)]
@@ -1095,6 +1117,14 @@ mod tests {
             blocks: blocks.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn context_menu_source_range_prefers_the_selection() {
+        use super::context_menu_source_range;
+        assert_eq!(context_menu_source_range(&(4..9), 20), 4..9);
+        assert_eq!(context_menu_source_range(&(4..4), 20), 20..20);
+        assert_eq!(context_menu_source_range(&(0..0), 0), 0..0);
     }
 
     #[test]

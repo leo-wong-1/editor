@@ -373,6 +373,7 @@ pub use split::DiffStyleControls;
 pub use split::DiffStyleToolbar;
 pub use split::DiffViewStyle;
 pub use split::SplittableEditor;
+pub use workspace_actions::format_file_locations;
 
 const FILE_HEADER_HEIGHT: u32 = 2;
 const BUFFER_HEADER_PADDING: Rems = rems(0.25);

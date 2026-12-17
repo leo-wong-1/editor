@@ -10,6 +10,7 @@ use std::time::Duration;
 use actions::ed::DecreaseBufferFontSize;
 use actions::ed::IncreaseBufferFontSize;
 use actions::ed::ResetBufferFontSize;
+use actions::editor::CopyFileLocation;
 use actions::markdown::CloseAndReturnToEditor;
 use actions::markdown::ScrollDown;
 use actions::markdown::ScrollDownByItem;
@@ -24,6 +25,7 @@ use editor::Editor;
 use editor::EditorEvent;
 use editor::MAX_TAB_TITLE_LEN;
 use editor::SelectionEffects;
+use editor::format_file_locations;
 use editor::items::open_resolved_target;
 use editor::scroll::Autoscroll;
 use exception::Exception;
@@ -528,6 +530,28 @@ impl MarkdownPreviewView {
     }
 
     /// The absolute path of the file that is currently being previewed.
+    /// The worktree-relative `path:line` (or `path:start-end`) of a source range.
+    fn file_location(&self, source_range: &Range<usize>, cx: &App) -> Option<String> {
+        let buffer = self.active_editor.as_ref()?.editor.read(cx).buffer().read(cx).as_singleton()?;
+        let path = buffer.read(cx).file()?.path().display();
+        let (start_line, end_line) = source_line_range(self.markdown.read(cx).source(), source_range);
+        Some(format_file_locations(&[(path, start_line, end_line)]))
+    }
+
+    /// Copies the location of the selection, or else of the editor's cursor.
+    fn copy_file_location(&mut self, _: &CopyFileLocation, _: &mut Window, cx: &mut Context<Self>) {
+        let source_range = self
+            .markdown
+            .read(cx)
+            .selected_source_range()
+            .or_else(|| self.active_source_index.map(|index| index..index));
+        if let Some(file_location) = source_range.and_then(|range| self.file_location(&range, cx)) {
+            cx.write_to_clipboard(ClipboardItem::new_string(file_location));
+        } else {
+            cx.propagate();
+        }
+    }
+
     fn get_folder_for_active_editor(editor: &Editor, cx: &App) -> Option<PathBuf> {
         let file = editor.file_at(MultiBufferOffset(0), cx)?;
         let project_path = ProjectPath::from_file(file.as_ref(), cx);
@@ -1160,6 +1184,7 @@ static MARKDOWN_PREVIEW_VIEW_ACTIONS: std::sync::LazyLock<gpui::ActionTable<Mark
         t.add(MarkdownPreviewView::increase_font_size);
         t.add(MarkdownPreviewView::decrease_font_size);
         t.add(MarkdownPreviewView::reset_font_size);
+        t.add(MarkdownPreviewView::copy_file_location);
         t
     });
 
@@ -1188,6 +1213,7 @@ impl Render for MarkdownPreviewView {
                 let markdown_element =
                     self.render_markdown_element(window, cx).w_full().p_4().max_w(MAX_CONTENT_WIDTH).mx_auto();
                 let markdown = self.markdown.clone();
+                let view = cx.entity().downgrade();
                 right_click_menu("markdown-preview-context-menu")
                     .size_full()
                     .trigger(move |_, _, _| markdown_element)
@@ -1197,7 +1223,14 @@ impl Render for MarkdownPreviewView {
                         let context_menu_link = markdown.context_menu_link().cloned();
                         let selected_text = markdown.context_menu_selected_text().cloned();
                         let selected_markdown = markdown.context_menu_selected_markdown().cloned();
-                        if context_menu_link.is_none() && selected_text.is_none() && selected_markdown.is_none() {
+                        let file_location = markdown
+                            .context_menu_source_range()
+                            .and_then(|range| view.upgrade()?.read(cx).file_location(range, cx));
+                        if context_menu_link.is_none()
+                            && selected_text.is_none()
+                            && selected_markdown.is_none()
+                            && file_location.is_none()
+                        {
                             return None;
                         }
                         Some(ContextMenu::build(window, cx, move |menu, _, _cx| {
@@ -1219,6 +1252,11 @@ impl Render for MarkdownPreviewView {
                                 .when_some(context_menu_link, |menu, url| {
                                     menu.entry("Copy Link", None, move |_, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(url.to_string()));
+                                    })
+                                })
+                                .when_some(file_location, |menu, file_location| {
+                                    menu.entry("Copy File Location", Some(Box::new(CopyFileLocation)), move |_, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(file_location.clone()));
                                     })
                                 })
                         }))
@@ -1369,6 +1407,21 @@ impl SearchableItem for MarkdownPreviewView {
     }
 }
 
+/// The 1-based first and last line of `range` in `source`. A range that ends at
+/// a line start stops on the line before, as a selection of whole lines does.
+fn source_line_range(source: &str, range: &Range<usize>) -> (u32, u32) {
+    let source = source.as_bytes();
+    let end = range.end.min(source.len());
+    let start = range.start.min(end);
+    let newlines = |bytes: &[u8]| bytes.iter().fold(0_u32, |count, byte| count + u32::from(*byte == b'\n'));
+    let start_line = newlines(&source[..start]) + 1;
+    let mut end_line = start_line + newlines(&source[start..end]);
+    if end_line > start_line && source[end - 1] == b'\n' {
+        end_line -= 1;
+    }
+    (start_line, end_line)
+}
+
 /// `non_rendered_ranges` must be sorted by start and disjoint, as returned by
 /// [`Markdown::non_rendered_source_ranges`]. Matches may arrive in any order.
 fn filter_non_rendered_matches(matches: Vec<Range<usize>>, non_rendered_ranges: &[Range<usize>]) -> Vec<Range<usize>> {
@@ -1447,6 +1500,33 @@ mod tests {
     use language::LanguageConfig;
 
     use super::*;
+
+    #[test]
+    fn source_line_range_is_one_based() {
+        let source = "# Title\n\nfirst\nsecond\n\nlast";
+        let first = source.find("first").unwrap();
+        let second = source.find("second").unwrap();
+        assert_eq!(source_line_range(source, &(0..0)), (1, 1));
+        assert_eq!(source_line_range(source, &(first + 2..first + 2)), (3, 3));
+        assert_eq!(source_line_range(source, &(first..second + 3)), (3, 4));
+        assert_eq!(source_line_range(source, &(source.len()..source.len())), (6, 6));
+    }
+
+    #[test]
+    fn source_line_range_stops_before_a_trailing_line_start() {
+        let source = "one\ntwo\nthree\n";
+        assert_eq!(source_line_range(source, &(0..4)), (1, 1));
+        assert_eq!(source_line_range(source, &(0..8)), (1, 2));
+        assert_eq!(source_line_range(source, &(4..4)), (2, 2));
+        assert_eq!(source_line_range(source, &(3..4)), (1, 1));
+    }
+
+    #[test]
+    fn source_line_range_clamps_to_the_source() {
+        assert_eq!(source_line_range("", &(0..0)), (1, 1));
+        assert_eq!(source_line_range("one\ntwo", &(2..100)), (1, 2));
+        assert_eq!(source_line_range("one\ntwo", &(100..200)), (2, 2));
+    }
 
     #[test]
     fn is_markdown_path_goes_by_the_registered_language() {

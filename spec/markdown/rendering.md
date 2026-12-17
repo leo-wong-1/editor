@@ -28,6 +28,13 @@
   Copy and select-all cover the whole document, with Copy's text derived
   from the parse instead of the layout. Other callers (popovers, docs) lay
   out the whole document in one element as before.
+- The preview's right-click menu has "Copy File Location": the
+  worktree-relative `path:line` of the source line under the pointer (off the
+  text, the nearest line), or `path:start-end` of the selection when there is
+  one, in the editor's format (`editor.md`). `editor::CopyFileLocation` in a
+  focused preview copies the selection's location, or else that of the
+  editor's cursor (a click in the preview moves it). Lines are counted in the
+  source the preview last parsed.
 - A block a caller renders itself (e.g. a mermaid diagram) maps its source
   through an invisible anchor line, used only for hit testing: it is not part
   of copied text, IME text or selection bounds.
