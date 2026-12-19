@@ -229,6 +229,11 @@ fn rasterize_tree(tree: &usvg::Tree, scale: f32) -> Result<Pixmap, usvg::Error> 
     let scale = (MAX_SIZE / width).min(MAX_SIZE / height).min(1.0);
     width *= scale;
     height *= scale;
+    // Whole pixels, at least one, so the transform below maps the far edge inside the pixmap.
+    if width > 0.0 && height > 0.0 {
+        width = width.floor().max(1.0);
+        height = height.floor().max(1.0);
+    }
 
     // Render the SVG to a pixmap with the specified width and height.
     let mut pixmap = Pixmap::new(width as u32, height as u32).ok_or(usvg::Error::InvalidSize)?;
@@ -251,6 +256,40 @@ mod tests {
     use super::SYSTEM_FONTS;
     use super::SystemFontResolver;
     use super::font_has_char;
+    use super::rasterize_tree;
+
+    fn tree(svg: &str) -> usvg::Tree {
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).unwrap()
+    }
+
+    #[test]
+    fn rasterize_tree_keeps_the_far_edge_in_whole_pixels() {
+        // Capped to 8192 tall the width is 1.6384; the right 0.7 must land in the single column.
+        let capped = tree(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="10000"><rect x="1.3" width="0.7" height="10000"/></svg>"#,
+        );
+        let pixmap = rasterize_tree(&capped, 1.0).unwrap();
+        assert_eq!((pixmap.width(), pixmap.height()), (1, 8192));
+        assert!(pixmap.pixels()[0].alpha() > 0);
+
+        let fractional = tree(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect x="9.5" width="0.5" height="10"/></svg>"#,
+        );
+        let pixmap = rasterize_tree(&fractional, 1.65).unwrap();
+        assert_eq!((pixmap.width(), pixmap.height()), (16, 16));
+        assert!(pixmap.pixels()[15].alpha() > 0);
+    }
+
+    #[test]
+    fn rasterize_tree_renders_an_svg_thinner_than_a_pixel() {
+        let thin = tree(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="20000"><rect width="1" height="20000"/></svg>"#,
+        );
+        let pixmap = rasterize_tree(&thin, 1.0).unwrap();
+        assert_eq!((pixmap.width(), pixmap.height()), (1, 8192));
+        assert!(pixmap.pixels()[0].alpha() > 0);
+        rasterize_tree(&thin, 0.0).unwrap_err();
+    }
 
     fn text_font(family: &str) -> usvg::Font {
         let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg"><text font-family="{family}">a</text></svg>"#);
