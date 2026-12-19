@@ -112,10 +112,10 @@ Directions the fork deliberately doesn't follow, even in kept crates:
 
 ## Status
 
-- Last reviewed Zed commit: `329ef4875` (2026-12-15). The next pass
-  starts at `git log --reverse 329ef4875..upstream/main`.
-- Last reviewed gpui commit: `203c02633` (2026-12-16). The next pass
-  starts at `git log --reverse 203c02633..gpui/main`.
+- Last reviewed Zed commit: `ea378e1a6` (2026-12-19). The next pass
+  starts at `git log --reverse ea378e1a6..upstream/main`.
+- Last reviewed gpui commit: `0ca31732c` (2026-12-19). The next pass
+  starts at `git log --reverse 0ca31732c..gpui/main`.
 - Renderer series, partly taken: #66806 and #66807 are ported. Still open:
   #66809 (path rendering without MSAA or an intermediate texture) with
   #66811 (depth buffer to cut overdraw), the main Metal win; they trade
@@ -251,8 +251,7 @@ Directions the fork deliberately doesn't follow, even in kept crates:
   - Not reviewed: gpui#519 (visual rows shared by text layout, painting and
     hit testing). A large rewrite that carries wrapping and truncation fixes;
     it needs its own look.
-  - Open candidates, all small: gpui#620 (an SVG thinner than 1 px after the
-    texture-size cap fails to render), gpui#526 (`ScaledPixels::cmp` orders
+  - Open candidates, all small: gpui#526 (`ScaledPixels::cmp` orders
     `-0.0` below `0.0`), gpui#538 (`active_window` is `None` while the About
     panel is focused), gpui#639 (cull glyphs by their raster bounds, not the
     font's box; do it with gpui#309).
@@ -275,5 +274,45 @@ Directions the fork deliberately doesn't follow, even in kept crates:
     factors), gpui#513 (upstream's paged `BoundsTree`), gpui#451 and gpui#521
     (already on those versions), gpui#411 (no nested deferred draw sits below
     an overlapping top-level one), gpui#535 (no `img` sets an aspect ratio).
+- From the `ea378e1a6` pass: nothing to take. Not applicable: #68294 (a
+  tree-sitter crash; the fork has no tree-sitter), #68221 (no
+  `open_handle`), #68111 (no relative line numbers), #68309 (commands spawn
+  through `std::process::Command`, not a `posix_spawnp` wrapper). Not taken:
+  #61196 (a setting to keep focus in the project search query; the fork has
+  its own Enter behaviour there).
+- From the gpui `0ca31732c` pass: gpui#755, gpui#763, gpui#803 and gpui#689
+  (with gpui#620) are ported. gpui#755 leaves `ScrollDelta::coalesce` for the
+  editor, whose scroll listener still combines a frame's events that way: it
+  ignores a zero result, but a reversal within one frame drops the movement
+  before it.
+  - Open candidates: gpui#792 (menu shortcuts resolved in the focused view;
+    matters only if a menu action is bound differently in another focus
+    context). From gpui#778, the inline base style and arena-backed
+    refinements; measure first, the listener half needs gpui#648.
+  - In the fork but unreachable today, cheap to harden: gpui#737 (a
+    zero-duration animation divides by zero), gpui#808 (`Display` truncates
+    fractional percentages), gpui#688 (a fully clipped image is still
+    uploaded), gpui#717 (`ResizeLeftRight` and `ResizeUpDown` cursors; no
+    caller uses them), gpui#761 (menu actions kept across rebuilds; menus
+    are set once).
+  - Not taken: gpui#648 (cached views as frame records; a rewrite that
+    closes gpui#559 by construction, but the fork has six coarse cached
+    views and nests them its own way; revisit with many small cached
+    views). gpui#812 with #68387 (CSS gradient geometry and stop order; the
+    only gradient, the project panel's sticky header shadow, is
+    axis-aligned and renders the same; revisit for a diagonal gradient on a
+    non-square box). gpui#705 (SVG display size stored in the atlas; a
+    sub-pixel difference on non-square icons). gpui#741 (atlas owned by the
+    renderer thread), gpui#766 and gpui#767 (bounded text caches; look
+    again with wheel zoom, #66296), gpui#798 and gpui#810 (1–3% for large
+    rewrites), gpui#590, gpui#770.
+  - Not applicable: gpui#687, gpui#690, gpui#692, gpui#704 and gpui#329 (no
+    per-window image tile cache, crops or SVG in `img`), gpui#728 and
+    gpui#731 (the fork renders into its own surfaces), gpui#733 (no
+    `is_maximized`), gpui#756 (no uniform height hint), gpui#739 (tasks are
+    not double boxed), gpui#768 (`async_macos::unblock`), gpui#769 (already
+    on it), gpui#771 and gpui#804 (`gpui_scheduler`), gpui#638 and gpui#751
+    (no accessibility tree), gpui#783 and gpui#784 (no window hover or GPU
+    specs), gpui#811 (no percentage padding on a scroll container).
 - Watch: #66487 (parallel LSP loads), reverted upstream as #66517. Revisit
   if it lands again.
