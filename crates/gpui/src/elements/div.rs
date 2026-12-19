@@ -698,24 +698,19 @@ impl Interactivity {
             });
         }
 
+        // Only a hover style has hover state to update; a cursor or drag-over style needs no listener.
         if self.hover_style.is_some()
-            || self.base_style.mouse_cursor.is_some()
-            || cx.active_drag.is_some() && !self.drag_over_styles.is_empty()
+            && let Some(hover_state) = element_state.as_ref().and_then(|state| state.hover_state.clone())
         {
             let hitbox = hitbox.clone();
-            let hover_state = self
-                .hover_style
-                .as_ref()
-                .and_then(|_| element_state.as_ref().and_then(|state| state.hover_state.as_ref()).cloned());
             let current_view = window.current_view();
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
                 let hovered = hitbox.is_hovered(window);
-                let was_hovered = hover_state.as_ref().is_some_and(|state| state.borrow().element);
-                if phase == DispatchPhase::Capture
-                    && hovered != was_hovered
-                    && let Some(hover_state) = &hover_state
-                {
+                if hovered != hover_state.borrow().element {
                     hover_state.borrow_mut().element = hovered;
                     cx.notify(current_view);
                 }
@@ -740,8 +735,6 @@ impl Interactivity {
                 }
             });
         }
-
-        let drag_cursor_style = self.base_style.as_ref().mouse_cursor;
 
         let mut drag_listener = mem::take(&mut self.drag_listener);
         let drop_listeners = mem::take(&mut self.drop_listeners);
@@ -787,8 +780,6 @@ impl Interactivity {
                 let pending_keyboard_down =
                     Rc::clone(element_state.pending_keyboard_down.get_or_insert_with(Default::default));
 
-                let clicked_state = Rc::clone(element_state.clicked_state.get_or_insert_with(Default::default));
-
                 window.on_mouse_event({
                     let pending_mouse_down = Rc::clone(&pending_mouse_down);
                     let hitbox = hitbox.clone();
@@ -804,10 +795,12 @@ impl Interactivity {
                     }
                 });
 
-                window.on_mouse_event({
+                if drag_listener.is_some() {
+                    let clicked_state = Rc::clone(element_state.clicked_state.get_or_insert_with(Default::default));
+                    let drag_cursor_style = self.base_style.as_ref().mouse_cursor;
                     let pending_mouse_down = Rc::clone(&pending_mouse_down);
-                    let hitbox = hitbox.clone();
-                    move |event: &MouseMoveEvent, phase, window, cx| {
+                    let origin = hitbox.origin;
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase == DispatchPhase::Capture {
                             return;
                         }
@@ -820,7 +813,7 @@ impl Interactivity {
                             && mouse_down.button == MouseButton::Left
                         {
                             *clicked_state.borrow_mut() = ElementClickedState::default();
-                            let cursor_offset = event.position - hitbox.origin;
+                            let cursor_offset = event.position - origin;
                             let drag = (listener.render)(listener.value.as_ref(), cursor_offset, window, cx);
                             cx.active_drag = Some(AnyDrag {
                                 view: drag,
@@ -832,8 +825,8 @@ impl Interactivity {
                             window.refresh();
                             cx.stop_propagation();
                         }
-                    }
-                });
+                    });
+                }
 
                 if is_focused {
                     // A matching key up clicks only if no other key event intervened and the focus generation is
