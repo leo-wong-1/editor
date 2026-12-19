@@ -33,7 +33,7 @@ impl TerminalModifiers {
 }
 
 #[expect(clippy::match_same_arms, reason = "key to escape sequence lookup table")]
-pub(crate) fn to_esc_str(keystroke: &Keystroke, mode: Modes, option_as_meta: bool) -> Option<Cow<'static, str>> {
+pub(crate) fn to_esc_str(keystroke: &Keystroke, mode: Modes) -> Option<Cow<'static, str>> {
     let modifiers = TerminalModifiers::new(keystroke);
 
     // Manual Bindings including modifiers
@@ -196,7 +196,7 @@ pub(crate) fn to_esc_str(keystroke: &Keystroke, mode: Modes, option_as_meta: boo
     }
 
     // Handling alt keys. These work for single ASCII characters.
-    if option_as_meta && keystroke.modifiers.alt && keystroke.key.is_ascii() && keystroke.key.len() == 1 {
+    if keystroke.modifiers.alt && keystroke.key.is_ascii() && keystroke.key.len() == 1 {
         let key = keystroke.key.chars().next().expect("key has exactly one char");
 
         if modifiers == TerminalModifiers::Alt {
@@ -225,4 +225,21 @@ const fn modifier_code(keystroke: &Keystroke) -> u32 {
         modifier_code |= 1 << 2;
     }
     modifier_code + 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn esc(keystroke: &str) -> Option<Cow<'static, str>> {
+        to_esc_str(&Keystroke::parse(keystroke).unwrap(), Modes::empty())
+    }
+
+    #[test]
+    fn option_always_acts_as_meta() {
+        assert_eq!(esc("alt-b").as_deref(), Some("\x1bb"));
+        assert_eq!(esc("alt-shift-b").as_deref(), Some("\x1bB"));
+        assert_eq!(esc("ctrl-alt-a").as_deref(), Some("\x1b\x01"));
+        assert_eq!(esc("b"), None);
+    }
 }

@@ -78,11 +78,11 @@ migrator, or Vim/Helix mode.
 - There is one settings layer and no merging anywhere, so settings types have
   no merge trait or derive macros (`settings_macros` is removed). Lists and maps
   are plain values; there is no `"..."` splicing or extend-only list type.
-  There is no `settings` crate, store, or registry: each remaining settings type
-  (`WorktreeSettings`, `TerminalSettings`) exposes `Type::get()`, a lazily
-  built `&'static` value. Settings never change at runtime, so nothing
-  observes settings changes (no `SettingsStore` global, no `settings_changed`
-  handlers).
+  There is no `settings` crate, store, or registry: the remaining settings type
+  (`WorktreeSettings`) exposes `Type::get()`, a lazily built `&'static` value.
+  The terminal has no settings type; its values are constants at their use
+  sites. Settings never change at runtime, so nothing observes settings
+  changes (no `SettingsStore` global, no `settings_changed` handlers).
 - User, global, server, and `.ed/settings.json` files are not loaded, watched,
   created, or rewritten. There are no settings profiles or project overrides.
   Changing persistent preferences requires editing the built-in settings and
@@ -103,8 +103,18 @@ migrator, or Vim/Helix mode.
     terminal font settings); line height is 1.3; the cursor always blinks
     (programs cannot turn blinking off); alternate scroll is always on; new
     shells start in the active project directory, then the first project,
-    then home (no `working_directory`, `blinking`, `alternate_scroll` or
-    `line_height` setting);
+    then home; shells are the system shell with no extra environment; the
+    cursor is a bar (a hollow block without focus); option is meta;
+    selecting with the mouse copies, and copying keeps the selection;
+    there is no built-in vi mode for the scrollback; cmd-click opens links
+    even when a program reports the mouse (no `working_directory`,
+    `blinking`, `alternate_scroll`, `line_height`, `shell`, `env`, `cursor_shape`, `option_as_meta`,
+    `copy_on_select`, `keep_selection_on_copy` or
+    `open_links_in_mouse_mode` setting); the dock button is always shown
+    and the dock opens 320px tall; shells keep 10,000 lines of scrollback
+    and tasks 100,000; wheel scrolling is unscaled; text is recoloured to
+    `theme::contrast::MINIMUM_CONTRAST`; path links use two built-in
+    regexes (Python tracebacks, plain paths) with a 1ms search budget;
   - worktree: symlinked directories are scanned only once expanded (no
     `scan_symlinks` setting);
   - git panel: no file icons, no count badge, does not open on startup;

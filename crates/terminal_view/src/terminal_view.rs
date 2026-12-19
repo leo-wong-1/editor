@@ -23,7 +23,6 @@ use actions::terminal::ScrollToTop;
 use actions::terminal::SendKeystroke;
 use actions::terminal::SendText;
 use actions::terminal::ShowCharacterPalette;
-use actions::terminal::ToggleViMode;
 use actions::workspace::NewTerminal;
 use editor::Editor;
 use editor::blink_manager::BlinkManager;
@@ -75,8 +74,6 @@ use terminal::TaskState;
 use terminal::TaskStatus;
 use terminal::Terminal;
 use terminal::TerminalBounds;
-use terminal::terminal_settings::CursorShape;
-use terminal::terminal_settings::TerminalSettings;
 use terminal_element::TerminalElement;
 use terminal_panel::TerminalPanel;
 use terminal_path_like_target::hover_path_like_target;
@@ -146,7 +143,6 @@ pub(crate) struct TerminalView {
     //Currently using iTerm bell, show bell emoji in tab until input is received
     has_bell: bool,
     context_menu: Option<(Entity<ContextMenu>, GpuiPoint<Pixels>, Subscription)>,
-    cursor_shape: CursorShape,
     blink_manager: Entity<BlinkManager>,
     custom_title: Option<String>,
     hover: Option<HoverTarget>,
@@ -196,8 +192,6 @@ impl TerminalView {
             terminal_view.focus_out(window, cx);
         })
         .detach();
-        let cursor_shape = TerminalSettings::get().cursor_shape;
-
         let scroll_handle = TerminalScrollHandle::new(terminal.read(cx));
 
         let blink_manager = cx.new(|_| BlinkManager::new(CURSOR_BLINK_INTERVAL, true));
@@ -211,7 +205,6 @@ impl TerminalView {
             has_bell: false,
             focus_handle,
             context_menu: None,
-            cursor_shape,
             blink_manager,
             hover: None,
             hover_tooltip_update: Task::ready(()),
@@ -383,10 +376,7 @@ impl TerminalView {
     fn show_character_palette(&mut self, _: &ShowCharacterPalette, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal.read(cx).last_content.mode.contains(Modes::ALT_SCREEN) {
             self.terminal.update(cx, |term, _| {
-                term.try_keystroke(
-                    &Keystroke::parse("ctrl-cmd-space").expect("static keystroke parses"),
-                    TerminalSettings::get().option_as_meta,
-                )
+                term.try_keystroke(&Keystroke::parse("ctrl-cmd-space").expect("static keystroke parses"))
             });
         } else {
             window.show_character_palette();
@@ -410,8 +400,7 @@ impl TerminalView {
     }
 
     fn scroll_wheel(&self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
-        self.terminal
-            .update(cx, |term, _| term.scroll_wheel(event, TerminalSettings::get().scroll_multiplier.max(0.01)));
+        self.terminal.update(cx, |term, _| term.scroll_wheel(event));
     }
 
     fn is_alt_screen(&self, cx: &App) -> bool {
@@ -478,11 +467,6 @@ impl TerminalView {
         cx.notify();
     }
 
-    fn toggle_vi_mode(&mut self, _: &ToggleViMode, _: &mut Window, cx: &mut Context<Self>) {
-        self.terminal.update(cx, |term, _| term.toggle_vi_mode());
-        cx.notify();
-    }
-
     fn should_show_cursor(&self, focused: bool, cx: &Context<Self>) -> bool {
         // Always show cursor when not focused or in special modes
         if !focused || self.terminal.read(cx).last_content.mode.contains(Modes::ALT_SCREEN) {
@@ -502,7 +486,7 @@ impl TerminalView {
 
     ///Attempt to paste the clipboard into the terminal.
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        self.terminal.update(cx, |term, _| term.copy(None));
+        self.terminal.update(cx, |term, _| term.copy());
         cx.notify();
     }
 
@@ -581,7 +565,7 @@ impl TerminalView {
             Ok(keystroke) => {
                 self.clear_bell(cx);
                 self.blink_manager.update(cx, BlinkManager::pause_blinking);
-                self.process_keystroke(&keystroke, cx);
+                self.terminal.update(cx, |term, _| term.try_keystroke(&keystroke));
             }
             Err(error) => log::error!("{error:#}"),
         }
@@ -590,10 +574,6 @@ impl TerminalView {
     fn dispatch_context(&self, cx: &App) -> KeyContext {
         let mut dispatch_context = KeyContext::new_with_defaults();
         dispatch_context.add("Terminal");
-
-        if self.terminal.read(cx).vi_mode_enabled() {
-            dispatch_context.add("vi_mode");
-        }
 
         let mode = self.terminal.read(cx).last_content.mode;
         dispatch_context.set("screen", if mode.contains(Modes::ALT_SCREEN) { "alt" } else { "normal" });
@@ -683,39 +663,21 @@ impl TerminalView {
             })
     }
 
-    /// Vi navigation moves the cursor locally with no shell output to trigger a
-    /// re-render, so vi mode requests one explicitly.
-    fn process_keystroke(&self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let (handled, vi_mode_enabled) = self.terminal.update(cx, |term, _| {
-            (term.try_keystroke(keystroke, TerminalSettings::get().option_as_meta), term.vi_mode_enabled())
-        });
-
-        if handled && vi_mode_enabled {
-            cx.notify();
-        }
-
-        handled
-    }
-
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_bell(cx);
         self.pause_cursor_blinking(window, cx);
 
-        if event.prefer_character_input
-            && event.keystroke.key_char.is_some()
-            && !self.terminal.read(cx).vi_mode_enabled()
-        {
+        if event.prefer_character_input && event.keystroke.key_char.is_some() {
             return;
         }
 
-        if self.process_keystroke(&event.keystroke, cx) {
+        if self.terminal.update(cx, |term, _| term.try_keystroke(&event.keystroke)) {
             cx.stop_propagation();
         }
     }
 
     fn focus_in(&self, window: &Window, cx: &mut Context<Self>) {
         self.terminal.update(cx, |terminal, _| {
-            terminal.set_cursor_shape(self.cursor_shape);
             terminal.focus_in();
         });
 
@@ -729,7 +691,6 @@ impl TerminalView {
         self.blink_manager.update(cx, BlinkManager::disable);
         self.terminal.update(cx, |terminal, _| {
             terminal.focus_out();
-            terminal.set_cursor_shape(CursorShape::Hollow);
         });
         cx.notify();
     }
@@ -860,7 +821,6 @@ static TERMINAL_VIEW_ACTIONS: std::sync::LazyLock<gpui::ActionTable<TerminalView
     t.add(TerminalView::scroll_page_down);
     t.add(TerminalView::scroll_to_top);
     t.add(TerminalView::scroll_to_bottom);
-    t.add(TerminalView::toggle_vi_mode);
     t.add(TerminalView::show_character_palette);
     t.add(TerminalView::select_all);
     t.add(TerminalView::rerun_task);

@@ -17,3 +17,6 @@
 
 # agent support
 - add annotation pane, to collect multiple code feedback?
+
+# terminal
+- support OSC 7501 (the Program Status Protocol)

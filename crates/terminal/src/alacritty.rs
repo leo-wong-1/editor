@@ -39,8 +39,6 @@ use alacritty_terminal::term::search::Match;
 use alacritty_terminal::term::search::RegexIter;
 use alacritty_terminal::term::search::RegexSearch;
 use alacritty_terminal::tty;
-use alacritty_terminal::vi_mode::ViModeCursor;
-use alacritty_terminal::vi_mode::ViMotion as AlacViMotion;
 use alacritty_terminal::vte::ansi::ClearMode;
 use alacritty_terminal::vte::ansi::CursorShape as AlacCursorShape;
 use alacritty_terminal::vte::ansi::CursorStyle as AlacCursorStyle;
@@ -70,9 +68,7 @@ use crate::SelectionSide;
 use crate::SelectionType;
 use crate::TerminalBackendEvent;
 use crate::TerminalBounds;
-use crate::ViMotion;
 use crate::pty_info::ProcessIdGetter;
-use crate::terminal_settings::CursorShape as SettingsCursorShape;
 
 mod hyperlinks;
 
@@ -134,17 +130,17 @@ fn window_size_from_terminal_bounds(bounds: TerminalBounds) -> WindowSize {
     }
 }
 
-pub(super) fn pty_term_config(scrolling_history: usize, cursor_shape: SettingsCursorShape) -> AlacrittyTermConfig {
+pub(super) fn pty_term_config(scrolling_history: usize) -> AlacrittyTermConfig {
     Config {
         scrolling_history,
-        default_cursor_style: alacritty_cursor_style(cursor_shape),
+        default_cursor_style: default_cursor_style(true),
         semantic_escape_chars: format!("{SEMANTIC_ESCAPE_CHARS}─"),
         ..Config::default()
     }
 }
 
-pub(super) const fn set_default_cursor_style(config: &mut AlacrittyTermConfig, cursor_shape: SettingsCursorShape) {
-    config.default_cursor_style = alacritty_cursor_style(cursor_shape);
+pub(super) const fn set_default_cursor_style(config: &mut AlacrittyTermConfig, focused: bool) {
+    config.default_cursor_style = default_cursor_style(focused);
 }
 
 pub(super) fn apply_config(term: &AlacrittyTermLock, config: &AlacrittyTermConfig) {
@@ -271,29 +267,10 @@ pub(super) fn scroll_to_point(term: &mut AlacrittyTerm, point: Point) {
     term.scroll_to_point(point.to_alacritty());
 }
 
-pub(super) fn vi_goto_point(term: &mut AlacrittyTerm, point: Point) {
-    term.vi_goto_point(point.to_alacritty());
-}
-
-pub(super) fn toggle_vi_mode(term: &mut AlacrittyTerm) {
-    term.toggle_vi_mode();
-}
-
-pub(super) fn vi_motion(term: &mut AlacrittyTerm, motion: ViMotion) {
-    term.vi_motion(motion.to_alacritty());
-}
-
-const fn alacritty_cursor_style(cursor_shape: SettingsCursorShape) -> AlacCursorStyle {
-    AlacCursorStyle { shape: alacritty_cursor_shape(cursor_shape), blinking: false }
-}
-
-const fn alacritty_cursor_shape(cursor_shape: SettingsCursorShape) -> AlacCursorShape {
-    match cursor_shape {
-        SettingsCursorShape::Block => AlacCursorShape::Block,
-        SettingsCursorShape::Underline => AlacCursorShape::Underline,
-        SettingsCursorShape::Bar => AlacCursorShape::Beam,
-        SettingsCursorShape::Hollow => AlacCursorShape::HollowBlock,
-    }
+/// A bar while the terminal has focus, a hollow block otherwise.
+const fn default_cursor_style(focused: bool) -> AlacCursorStyle {
+    let shape = if focused { AlacCursorShape::Beam } else { AlacCursorShape::HollowBlock };
+    AlacCursorStyle { shape, blinking: false }
 }
 
 impl Dimensions for TerminalBounds {
@@ -348,29 +325,6 @@ impl Scroll {
             Self::PageDown => AlacScroll::PageDown,
             Self::Top => AlacScroll::Top,
             Self::Bottom => AlacScroll::Bottom,
-        }
-    }
-}
-
-impl ViMotion {
-    const fn to_alacritty(self) -> AlacViMotion {
-        match self {
-            Self::Up => AlacViMotion::Up,
-            Self::Down => AlacViMotion::Down,
-            Self::Left => AlacViMotion::Left,
-            Self::Right => AlacViMotion::Right,
-            Self::First => AlacViMotion::First,
-            Self::Last => AlacViMotion::Last,
-            Self::FirstOccupied => AlacViMotion::FirstOccupied,
-            Self::High => AlacViMotion::High,
-            Self::Middle => AlacViMotion::Middle,
-            Self::Low => AlacViMotion::Low,
-            Self::WordLeft => AlacViMotion::WordLeft,
-            Self::WordRight => AlacViMotion::WordRight,
-            Self::WordRightEnd => AlacViMotion::WordRightEnd,
-            Self::Bracket => AlacViMotion::Bracket,
-            Self::ParagraphUp => AlacViMotion::ParagraphUp,
-            Self::ParagraphDown => AlacViMotion::ParagraphDown,
         }
     }
 }
@@ -532,7 +486,6 @@ const fn terminal_modes_from_alacritty(mode: TermMode) -> Modes {
     add_terminal_mode(&mut terminal_modes, mode, TermMode::MOUSE_REPORT_CLICK, Modes::MOUSE_REPORT_CLICK);
     add_terminal_mode(&mut terminal_modes, mode, TermMode::MOUSE_DRAG, Modes::MOUSE_DRAG);
     add_terminal_mode(&mut terminal_modes, mode, TermMode::MOUSE_MOTION, Modes::MOUSE_MOTION);
-    add_terminal_mode(&mut terminal_modes, mode, TermMode::VI, Modes::VI);
     terminal_modes
 }
 
@@ -719,38 +672,6 @@ pub(super) fn full_content_range(term: &Term<ZedListener>) -> Range {
     Range::from_alacritty(start..=end)
 }
 
-pub(super) fn update_vi_cursor_for_scroll(term: &mut Term<ZedListener>, scroll: Scroll) {
-    match scroll {
-        Scroll::Delta(delta) => {
-            term.vi_mode_cursor = term.vi_mode_cursor.scroll(term, delta);
-        }
-        Scroll::PageUp => {
-            let lines = (term.screen_lines() as u32).cast_signed();
-            term.vi_mode_cursor = term.vi_mode_cursor.scroll(term, lines);
-        }
-        Scroll::PageDown => {
-            let lines = -((term.screen_lines() as u32).cast_signed());
-            term.vi_mode_cursor = term.vi_mode_cursor.scroll(term, lines);
-        }
-        Scroll::Top => {
-            let point = AlacPoint::new(term.topmost_line(), Column(0));
-            term.vi_mode_cursor = ViModeCursor::new(point);
-        }
-        Scroll::Bottom => {
-            let point = AlacPoint::new(term.bottommost_line(), Column(0));
-            term.vi_mode_cursor = ViModeCursor::new(point);
-        }
-    }
-}
-
-pub(super) fn update_selection_to_vi_cursor(term: &mut Term<ZedListener>) -> Option<Point> {
-    let mut selection = term.selection.take()?;
-    let point = term.vi_mode_cursor.point;
-    selection.update(point, AlacDirection::Right);
-    term.selection = Some(selection);
-    Some(terminal_point_from_alacritty(point))
-}
-
 pub(super) fn find_from_terminal_point(
     term: &AlacrittyTerm,
     point: Point,
@@ -810,5 +731,16 @@ mod tests {
         assert!(content.selection.is_some());
         assert!(content.selection_text.get().is_none());
         assert_eq!(selection_text(&term).as_deref(), Some("one"));
+    }
+
+    #[test]
+    fn default_cursor_is_a_bar_when_focused_and_hollow_otherwise() {
+        let mut config = pty_term_config(100);
+        assert_eq!(config.scrolling_history, 100);
+        assert_eq!(config.default_cursor_style, AlacCursorStyle { shape: AlacCursorShape::Beam, blinking: false });
+        set_default_cursor_style(&mut config, false);
+        assert_eq!(config.default_cursor_style.shape, AlacCursorShape::HollowBlock);
+        set_default_cursor_style(&mut config, true);
+        assert_eq!(config.default_cursor_style, default_cursor_style(true));
     }
 }

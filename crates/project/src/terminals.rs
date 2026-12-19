@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use exception::Exception;
 use futures::FutureExt as _;
@@ -21,7 +20,6 @@ use task::SpawnInTerminal;
 use terminal::Terminal;
 use terminal::TerminalBuilder;
 use terminal::TerminalMode;
-use terminal::terminal_settings::TerminalSettings;
 
 use crate::Project;
 
@@ -38,12 +36,8 @@ impl Project {
             .find_map(|tree| tree.read(cx).root_dir())
     }
 
-    /// The `.venv` directory at the root of the worktree containing `path`, when
-    /// `terminal.detect_venv` is on.
-    fn project_venv(&self, path: Option<&Path>, settings: &TerminalSettings, cx: &App) -> Option<PathBuf> {
-        if !settings.detect_venv {
-            return None;
-        }
+    /// The `.venv` directory at the root of the worktree containing `path`.
+    fn project_venv(&self, path: Option<&Path>, cx: &App) -> Option<PathBuf> {
         let (worktree, _) = self.find_worktree(path?, cx)?;
         let worktree = worktree.read(cx);
         let venv = RelPath::from_unix_str(".venv").ok()?;
@@ -63,8 +57,7 @@ impl Project {
             self.active_project_directory(cx)
         };
 
-        let settings = TerminalSettings::get().clone();
-        let venv = self.project_venv(path.as_deref(), &settings, cx);
+        let venv = self.project_venv(path.as_deref(), cx);
 
         // The terminal keeps the task as requested so a rerun wraps it in the shell afresh.
         let spawn_task = wrap_task_in_shell(&task, &Shell::System);
@@ -75,7 +68,6 @@ impl Project {
 
         cx.spawn(async move |project, cx| {
             let mut env = env_task.await.unwrap_or_default();
-            env.extend(settings.env);
 
             if let Some(venv) = &venv {
                 add_venv_to_env(&mut env, venv);
@@ -94,10 +86,6 @@ impl Project {
                         terminal_mode,
                         shell,
                         env,
-                        settings.cursor_shape,
-                        settings.max_scroll_history_lines,
-                        settings.path_hyperlink_regexes,
-                        Duration::from_millis(settings.path_hyperlink_timeout_ms),
                         cx.entity_id().as_u64(),
                         cx,
                     ))
@@ -131,13 +119,11 @@ impl Project {
     ) -> Task<Result<Entity<Terminal>, Exception>> {
         let path: Option<Arc<Path>> = cwd.map(|p| Arc::from(&*p));
 
-        let settings = TerminalSettings::get().clone();
-        let venv = self.project_venv(path.as_deref(), &settings, cx);
+        let venv = self.project_venv(path.as_deref(), cx);
         let env_task = self.resolve_directory_environment(&get_system_shell(), path.clone(), cx);
 
         cx.spawn(async move |project, cx| {
             let mut env = env_task.await.unwrap_or_default();
-            env.extend(settings.env);
 
             if let Some(venv) = &venv {
                 add_venv_to_env(&mut env, venv);
@@ -145,16 +131,11 @@ impl Project {
 
             let builder = project
                 .update(cx, move |_, cx| {
-                    let (shell, env) = (settings.shell, env);
                     Ok::<_, Exception>(TerminalBuilder::new(
                         path.map(|path| path.to_path_buf()),
                         TerminalMode::interactive(),
-                        shell,
+                        Shell::System,
                         env,
-                        settings.cursor_shape,
-                        settings.max_scroll_history_lines,
-                        settings.path_hyperlink_regexes,
-                        Duration::from_millis(settings.path_hyperlink_timeout_ms),
                         cx.entity_id().as_u64(),
                         cx,
                     ))

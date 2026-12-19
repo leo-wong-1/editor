@@ -70,8 +70,6 @@ use serde::Deserialize;
 use serde::Serialize;
 use shell::Shell;
 use task::SpawnInTerminal;
-use terminal_settings::CursorShape as SettingsCursorShape;
-use terminal_settings::TerminalSettings;
 use theme::Theme;
 use util::truncate_and_trailoff;
 use vte::ansi::Handler;
@@ -108,13 +106,8 @@ use crate::alacritty::selection_text;
 use crate::alacritty::set_default_cursor_style;
 use crate::alacritty::set_selection as set_term_selection;
 use crate::alacritty::spawn_event_loop;
-use crate::alacritty::toggle_vi_mode as toggle_term_vi_mode;
 use crate::alacritty::total_lines;
 use crate::alacritty::update_selection as update_term_selection;
-use crate::alacritty::update_selection_to_vi_cursor;
-use crate::alacritty::update_vi_cursor_for_scroll;
-use crate::alacritty::vi_goto_point;
-use crate::alacritty::vi_motion;
 use crate::mappings::colors::to_vte_rgb;
 use crate::mappings::keys::to_esc_str;
 use crate::process::Child;
@@ -123,7 +116,6 @@ mod alacritty;
 mod mappings;
 mod process;
 mod pty_info;
-pub mod terminal_settings;
 
 pub use vte::ansi::Color;
 pub use vte::ansi::NamedColor;
@@ -149,26 +141,6 @@ enum Scroll {
     PageDown,
     Top,
     Bottom,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum ViMotion {
-    Up,
-    Down,
-    Left,
-    Right,
-    First,
-    Last,
-    FirstOccupied,
-    High,
-    Middle,
-    Low,
-    WordLeft,
-    WordRight,
-    WordRightEnd,
-    Bracket,
-    ParagraphUp,
-    ParagraphDown,
 }
 
 #[derive(Clone, Debug)]
@@ -305,7 +277,6 @@ impl Modes {
     pub const MOUSE_REPORT_CLICK: Self = Self(1 << 13);
     pub const MOUSE_DRAG: Self = Self(1 << 14);
     pub const MOUSE_MOTION: Self = Self(1 << 15);
-    const VI: Self = Self(1 << 16);
     pub const MOUSE_MODE: Self = Self(Self::MOUSE_REPORT_CLICK.0 | Self::MOUSE_DRAG.0 | Self::MOUSE_MOTION.0);
 
     const fn empty() -> Self {
@@ -352,17 +323,6 @@ pub enum CursorShape {
     Bar,
     HollowBlock,
     Hidden,
-}
-
-impl From<SettingsCursorShape> for CursorShape {
-    fn from(shape: SettingsCursorShape) -> Self {
-        match shape {
-            SettingsCursorShape::Block => Self::Block,
-            SettingsCursorShape::Underline => Self::Underline,
-            SettingsCursorShape::Bar => Self::Bar,
-            SettingsCursorShape::Hollow => Self::HollowBlock,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -533,12 +493,7 @@ enum InternalEvent {
     UpdateSelection(GpuiPoint<Pixels>),
     FindHyperlink(GpuiPoint<Pixels>, bool),
     ProcessHyperlink(HyperlinkMatch, bool),
-    // Whether keep selection when copy
-    Copy(Option<bool>),
-    // Vi mode events
-    ToggleViMode,
-    ViMotion(ViMotion),
-    MoveViCursorToPoint(Point),
+    Copy,
 }
 
 type ClipboardFormatter = Arc<dyn Fn(&str) -> String + Sync + Send + 'static>;
@@ -661,10 +616,8 @@ fn spawn_failure(directory: Option<&Path>, shell_params: Option<&ShellParams>) -
     format!("could not spawn terminal, working directory: {directory}, shell command: `{shell}`")
 }
 
-// Alacritty's defaults:
-// https://github.com/alacritty/alacritty/blob/cb3a79dbf6472740daca8440d5166c1d4af5029e/extra/man/alacritty.5.scd
-const DEFAULT_SCROLL_HISTORY_LINES: usize = 10_000;
-const MAX_SCROLL_HISTORY_LINES: usize = 100_000;
+const SCROLL_HISTORY_LINES: usize = 10_000;
+const TASK_SCROLL_HISTORY_LINES: usize = 100_000;
 
 /// Task modes must be created with [`TerminalMode::task`] so their completion
 /// sender and receiver remain paired.
@@ -716,10 +669,6 @@ impl TerminalBuilder {
         mode: TerminalMode,
         shell: Shell,
         mut env: FxHashMap<String, String>,
-        cursor_shape: SettingsCursorShape,
-        max_scroll_history_lines: Option<usize>,
-        path_hyperlink_regexes: Vec<String>,
-        path_hyperlink_timeout: Duration,
         window_id: u64,
         cx: &App,
     ) -> Task<Result<TerminalBuilder, Exception>> {
@@ -762,11 +711,11 @@ impl TerminalBuilder {
             let scrolling_history = if task.is_some() {
                 // Tasks may produce a lot of output; finished task terminals take no more output,
                 // so this doesn't grow memory over time.
-                MAX_SCROLL_HISTORY_LINES
+                TASK_SCROLL_HISTORY_LINES
             } else {
-                max_scroll_history_lines.unwrap_or(DEFAULT_SCROLL_HISTORY_LINES).min(MAX_SCROLL_HISTORY_LINES)
+                SCROLL_HISTORY_LINES
             };
-            let config = pty_term_config(scrolling_history, cursor_shape);
+            let config = pty_term_config(scrolling_history);
 
             //Spawn a task so the Alacritty EventLoop (or the subprocess reader) can communicate with us
             //TODO: Remove with a bounded sender which can be dispatched on &self
@@ -844,20 +793,11 @@ impl TerminalBuilder {
                 scroll_px: px(0.),
                 next_link_id: 0,
                 selection_phase: SelectionPhase::Ended,
-                hyperlink_regex_searches: RegexSearches::new(&path_hyperlink_regexes, path_hyperlink_timeout),
-                vi_mode_enabled: false,
+                hyperlink_regex_searches: RegexSearches::new(),
                 last_mouse_move_time: Instant::now(),
                 last_hyperlink_search_position: None,
                 mouse_down_hyperlink: None,
-                template: CopyTemplate {
-                    shell,
-                    env,
-                    cursor_shape,
-                    max_scroll_history_lines,
-                    path_hyperlink_regexes,
-                    path_hyperlink_timeout,
-                    window_id,
-                },
+                template: CopyTemplate { shell, env, window_id },
                 child_exited: None,
                 keyboard_input_sent: false,
                 event_loop_task: Task::ready(Ok(())),
@@ -975,7 +915,6 @@ pub struct Terminal {
     selection_phase: SelectionPhase,
     hyperlink_regex_searches: RegexSearches,
     task: Option<TaskState>,
-    vi_mode_enabled: bool,
     last_mouse_move_time: Instant,
     last_hyperlink_search_position: Option<GpuiPoint<Pixels>>,
     mouse_down_hyperlink: Option<HyperlinkMatch>,
@@ -999,10 +938,6 @@ struct CwdHistoryEntry {
 struct CopyTemplate {
     shell: Shell,
     env: FxHashMap<String, String>,
-    cursor_shape: SettingsCursorShape,
-    max_scroll_history_lines: Option<usize>,
-    path_hyperlink_regexes: Vec<String>,
-    path_hyperlink_timeout: Duration,
     window_id: u64,
 }
 
@@ -1146,14 +1081,6 @@ impl Terminal {
                 trace!("Scrolling: scroll={scroll:?}");
                 scroll_display(term, *scroll);
                 self.refresh_hovered_word(window, cx);
-
-                if self.vi_mode_enabled {
-                    update_vi_cursor_for_scroll(term, *scroll);
-                    if let Some(selection_head) = update_selection_to_vi_cursor(term) {
-                        self.selection_head = Some(selection_head);
-                        cx.emit(Event::SelectionsChanged);
-                    }
-                }
             }
             InternalEvent::SetSelection(selection) => {
                 trace!("Setting selection: selection={selection:?}");
@@ -1175,36 +1102,16 @@ impl Terminal {
                 }
             }
 
-            InternalEvent::Copy(keep_selection) => {
-                trace!("Copying selection: keep_selection={keep_selection:?}");
+            InternalEvent::Copy => {
+                trace!("Copying selection");
                 if let Some(txt) = selection_text(term) {
                     cx.write_to_clipboard(ClipboardItem::new_string(txt));
-                    if !keep_selection.unwrap_or_else(|| {
-                        let settings = TerminalSettings::get();
-                        settings.keep_selection_on_copy
-                    }) {
-                        self.events.push_back(InternalEvent::SetSelection(None));
-                    }
                 }
             }
             InternalEvent::ScrollToPoint(point) => {
                 trace!("Scrolling to point: point={point:?}");
                 scroll_to_point(term, *point);
                 self.refresh_hovered_word(window, cx);
-            }
-            InternalEvent::MoveViCursorToPoint(point) => {
-                trace!("Move vi cursor to point: point={point:?}");
-                vi_goto_point(term, *point);
-                self.refresh_hovered_word(window, cx);
-            }
-            InternalEvent::ToggleViMode => {
-                trace!("Toggling vi mode");
-                self.vi_mode_enabled = !self.vi_mode_enabled;
-                toggle_term_vi_mode(term);
-            }
-            InternalEvent::ViMotion(motion) => {
-                trace!("Performing vi motion: motion={motion:?}");
-                vi_motion(term, *motion);
             }
             InternalEvent::FindHyperlink(position, open) => {
                 trace!("Finding hyperlink at position: position={position:?}, open={open:?}");
@@ -1311,8 +1218,8 @@ impl Terminal {
         self.last_content.selection_text.get_or_init(|| selection_text(&self.term.lock_unfair())).as_deref()
     }
 
-    pub fn set_cursor_shape(&mut self, cursor_shape: SettingsCursorShape) {
-        set_default_cursor_style(&mut self.term_config, cursor_shape);
+    fn set_cursor_focused(&mut self, focused: bool) {
+        set_default_cursor_style(&mut self.term_config, focused);
         apply_config(&self.term, &self.term_config);
     }
 
@@ -1327,11 +1234,7 @@ impl Terminal {
     pub fn activate_match(&mut self, index: usize) {
         if let Some(search_match) = self.matches.get(index).copied() {
             self.set_selection(Some(Selection::simple_range(search_match)));
-            if self.vi_mode_enabled {
-                self.events.push_back(InternalEvent::MoveViCursorToPoint(search_match.end()));
-            } else {
-                self.events.push_back(InternalEvent::ScrollToPoint(search_match.start()));
-            }
+            self.events.push_back(InternalEvent::ScrollToPoint(search_match.start()));
         }
     }
 
@@ -1354,8 +1257,9 @@ impl Terminal {
         self.events.push_back(InternalEvent::SetSelection(selection));
     }
 
-    pub fn copy(&mut self, keep_selection: Option<bool>) {
-        self.events.push_back(InternalEvent::Copy(keep_selection));
+    /// Copies the selection, which stays selected.
+    pub fn copy(&mut self) {
+        self.events.push_back(InternalEvent::Copy);
     }
 
     pub fn clear(&mut self) {
@@ -1453,114 +1357,8 @@ impl Terminal {
         self.write_to_pty(input);
     }
 
-    pub fn toggle_vi_mode(&mut self) {
-        self.events.push_back(InternalEvent::ToggleViMode);
-    }
-
-    fn vi_motion(&mut self, keystroke: &Keystroke) {
-        if !self.vi_mode_enabled {
-            return;
-        }
-
-        let key: Cow<'_, str> = if keystroke.modifiers.shift {
-            Cow::Owned(keystroke.key.to_uppercase())
-        } else {
-            Cow::Borrowed(keystroke.key.as_str())
-        };
-
-        let motion: Option<ViMotion> = match key.as_ref() {
-            "h" | "left" => Some(ViMotion::Left),
-            "j" | "down" => Some(ViMotion::Down),
-            "k" | "up" => Some(ViMotion::Up),
-            "l" | "right" => Some(ViMotion::Right),
-            "w" => Some(ViMotion::WordRight),
-            "b" if !keystroke.modifiers.control => Some(ViMotion::WordLeft),
-            "e" => Some(ViMotion::WordRightEnd),
-            "%" => Some(ViMotion::Bracket),
-            "$" => Some(ViMotion::Last),
-            "0" => Some(ViMotion::First),
-            "^" => Some(ViMotion::FirstOccupied),
-            "H" => Some(ViMotion::High),
-            "M" => Some(ViMotion::Middle),
-            "L" => Some(ViMotion::Low),
-            "{" => Some(ViMotion::ParagraphUp),
-            "}" => Some(ViMotion::ParagraphDown),
-            _ => None,
-        };
-
-        if let Some(motion) = motion {
-            let cursor = self.last_content.cursor.point;
-            let cursor_pos = GpuiPoint {
-                x: cursor.column as f32 * self.last_content.terminal_bounds.cell_width,
-                y: cursor.line as f32 * self.last_content.terminal_bounds.line_height,
-            };
-            self.events.push_back(InternalEvent::UpdateSelection(cursor_pos));
-            self.events.push_back(InternalEvent::ViMotion(motion));
-            return;
-        }
-
-        let scroll_motion = match key.as_ref() {
-            "g" => Some(Scroll::Top),
-            "G" => Some(Scroll::Bottom),
-            "b" if keystroke.modifiers.control => Some(Scroll::PageUp),
-            "f" if keystroke.modifiers.control => Some(Scroll::PageDown),
-            "d" if keystroke.modifiers.control => {
-                let amount = self.last_content.terminal_bounds.line_height().to_f64() as i32 / 2;
-                Some(Scroll::Delta(-amount))
-            }
-            "u" if keystroke.modifiers.control => {
-                let amount = self.last_content.terminal_bounds.line_height().to_f64() as i32 / 2;
-                Some(Scroll::Delta(amount))
-            }
-            _ => None,
-        };
-
-        if let Some(scroll_motion) = scroll_motion {
-            self.events.push_back(InternalEvent::Scroll(scroll_motion));
-            return;
-        }
-
-        match key.as_ref() {
-            "v" => {
-                let point = self.last_content.cursor.point;
-                let selection_type = SelectionType::Simple;
-                let side = SelectionSide::Right;
-                let selection = Selection::new(selection_type, point, side);
-                self.events.push_back(InternalEvent::SetSelection(Some(selection)));
-            }
-
-            "V" => {
-                let point = self.last_content.cursor.point;
-                let selection_type = SelectionType::Lines;
-                let side = SelectionSide::Right;
-                let selection = Selection::new(selection_type, point, side);
-                self.events.push_back(InternalEvent::SetSelection(Some(selection)));
-            }
-
-            "escape" => {
-                self.events.push_back(InternalEvent::SetSelection(None));
-            }
-
-            "y" => {
-                self.copy(Some(false));
-            }
-
-            "i" => {
-                self.scroll_to_bottom();
-                self.toggle_vi_mode();
-            }
-            _ => {}
-        }
-    }
-
-    pub fn try_keystroke(&mut self, keystroke: &Keystroke, option_as_meta: bool) -> bool {
-        if self.vi_mode_enabled {
-            self.vi_motion(keystroke);
-            return true;
-        }
-
-        // Keep default terminal behavior
-        let esc = to_esc_str(keystroke, self.last_content.mode, option_as_meta);
+    pub fn try_keystroke(&mut self, keystroke: &Keystroke) -> bool {
+        let esc = to_esc_str(keystroke, self.last_content.mode);
         if let Some(esc) = esc {
             match esc {
                 Cow::Borrowed(string) => self.input(string.as_bytes()),
@@ -1607,13 +1405,15 @@ impl Terminal {
         }
     }
 
-    pub fn focus_in(&self) {
+    pub fn focus_in(&mut self) {
+        self.set_cursor_focused(true);
         if self.last_content.mode.contains(Modes::FOCUS_IN_OUT) {
             self.write_to_pty(b"\x1b[I");
         }
     }
 
     pub fn focus_out(&mut self) {
+        self.set_cursor_focused(false);
         if self.last_content.mode.contains(Modes::FOCUS_IN_OUT) {
             self.write_to_pty(b"\x1b[O");
         }
@@ -1627,12 +1427,6 @@ impl Terminal {
 
     pub const fn mouse_mode(&self, shift: bool) -> bool {
         self.last_content.mode.intersects(Modes::MOUSE_MODE) && !shift
-    }
-
-    /// Whether a cmd-hover or cmd-click on a link acts on the link, rather than being
-    /// left to an app that has mouse reporting on.
-    fn can_open_links(&self, shift: bool) -> bool {
-        TerminalSettings::get().open_links_in_mouse_mode || !self.mouse_mode(shift)
     }
 
     pub fn mouse_move(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -1676,7 +1470,6 @@ impl Terminal {
         if self.selection_phase == SelectionPhase::Selecting
             || !modifiers.secondary()
             || !self.last_content.terminal_bounds.bounds.contains(&position)
-            || !self.can_open_links(modifiers.shift)
         {
             self.clear_hyperlink(cx);
             return;
@@ -1774,7 +1567,7 @@ impl Terminal {
         let position = e.position - self.last_content.terminal_bounds.bounds.origin;
         let point = grid_point(position, self.last_content.terminal_bounds, self.last_content.display_offset);
 
-        if e.button == MouseButton::Left && e.modifiers.secondary() && self.can_open_links(e.modifiers.shift) {
+        if e.button == MouseButton::Left && e.modifiers.secondary() {
             self.mouse_down_hyperlink = self.find_hyperlink_at_point(point);
 
             if self.mouse_down_hyperlink.is_some() {
@@ -1826,8 +1619,6 @@ impl Terminal {
     }
 
     pub fn mouse_up(&mut self, e: &MouseUpEvent, cx: &Context<Self>) {
-        let setting = TerminalSettings::get();
-
         let position = e.position - self.last_content.terminal_bounds.bounds.origin;
         if let Some(mouse_down_hyperlink) = self.mouse_down_hyperlink.take() {
             let point = grid_point(position, self.last_content.terminal_bounds, self.last_content.display_offset);
@@ -1860,8 +1651,8 @@ impl Terminal {
                 self.write_to_pty(bytes);
             }
         } else {
-            if e.button == MouseButton::Left && setting.copy_on_select {
-                self.copy(Some(true));
+            if e.button == MouseButton::Left {
+                self.copy();
             }
 
             //Hyperlinks
@@ -1881,11 +1672,10 @@ impl Terminal {
     }
 
     ///Scroll the terminal.
-    pub fn scroll_wheel(&mut self, e: &ScrollWheelEvent, scroll_multiplier: f32) {
+    pub fn scroll_wheel(&mut self, e: &ScrollWheelEvent) {
         let mouse_mode = self.mouse_mode(e.shift);
-        let scroll_multiplier = if mouse_mode { 1. } else { scroll_multiplier };
 
-        if let Some(scroll_lines) = self.determine_scroll_lines(e, scroll_multiplier)
+        if let Some(scroll_lines) = self.determine_scroll_lines(e)
             && scroll_lines != 0
         {
             if mouse_mode {
@@ -1912,7 +1702,7 @@ impl Terminal {
         self.schedule_find_hyperlink(window.modifiers(), window.mouse_position(), cx);
     }
 
-    fn determine_scroll_lines(&mut self, e: &ScrollWheelEvent, scroll_multiplier: f32) -> Option<i32> {
+    fn determine_scroll_lines(&mut self, e: &ScrollWheelEvent) -> Option<i32> {
         let line_height = self.last_content.terminal_bounds.line_height;
         match e.touch_phase {
             /* Reset scroll state on started */
@@ -1924,7 +1714,7 @@ impl Terminal {
             TouchPhase::Moved => {
                 let old_offset = (self.scroll_px / line_height) as i32;
 
-                self.scroll_px += e.delta.pixel_delta(line_height).y * scroll_multiplier;
+                self.scroll_px += e.delta.pixel_delta(line_height).y;
 
                 let new_offset = (self.scroll_px / line_height) as i32;
 
@@ -2117,10 +1907,6 @@ impl Terminal {
         }
     }
 
-    pub const fn vi_mode_enabled(&self) -> bool {
-        self.vi_mode_enabled
-    }
-
     pub fn clone_builder(&self, cx: &App, cwd: Option<PathBuf>) -> Task<Result<TerminalBuilder, Exception>> {
         let working_directory = self.working_directory().or(cwd);
         TerminalBuilder::new(
@@ -2128,10 +1914,6 @@ impl Terminal {
             TerminalMode::interactive(),
             self.template.shell.clone(),
             self.template.env.clone(),
-            self.template.cursor_shape,
-            self.template.max_scroll_history_lines,
-            self.template.path_hyperlink_regexes.clone(),
-            self.template.path_hyperlink_timeout,
             self.template.window_id,
             cx,
         )

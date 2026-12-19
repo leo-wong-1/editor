@@ -49,12 +49,12 @@ use gpui::WeakEntity;
 use gpui::Window;
 use gpui::defer;
 use gpui::div;
+use gpui::px;
 use icons::SvgIcon;
 use project::Project;
 use rustc_hash::FxHashMap;
 use task::SpawnInTerminal;
 use terminal::Terminal;
-use terminal::terminal_settings::TerminalSettings;
 use ui::ButtonCommon as _;
 use ui::Clickable as _;
 use ui::Color;
@@ -910,7 +910,7 @@ impl Panel for TerminalPanel {
     }
 
     fn default_size(&self, _: &Window, _: &App) -> Pixels {
-        TerminalSettings::get().default_height
+        px(320.0)
     }
 
     fn is_zoomed(&self, _window: &Window, cx: &App) -> bool {
@@ -956,7 +956,7 @@ impl Panel for TerminalPanel {
     }
 
     fn icon(&self, _window: &Window, _cx: &App) -> Option<SvgIcon> {
-        TerminalSettings::get().button.then_some(icons::TERMINAL_ALT)
+        Some(icons::TERMINAL_ALT)
     }
 
     fn icon_tooltip(&self, _window: &Window, _cx: &App) -> Option<&'static str> {

@@ -23,8 +23,6 @@ gpui::actions!(
         pub ScrollToTop,
         /// Scrolls to the bottom of the terminal buffer.
         pub ScrollToBottom,
-        /// Toggles vi mode in the terminal.
-        pub ToggleViMode,
         /// Reruns this terminal's task in place.
         pub RerunTask,
         /// Renames the terminal tab.

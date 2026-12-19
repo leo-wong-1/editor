@@ -69,7 +69,6 @@ use terminal::Terminal;
 use terminal::TerminalBounds;
 use terminal::is_app_chosen_exact_color as terminal_is_app_chosen_exact_color;
 use terminal::is_default_background_color;
-use terminal::terminal_settings::TerminalSettings;
 use theme::Theme;
 use theme::contrast::ensure_minimum_contrast;
 use ui::Tooltip;
@@ -203,6 +202,8 @@ impl BatchedTextRun {
     }
 }
 
+/// Line height as a multiple of the font size.
+const LINE_HEIGHT: f32 = 1.3;
 /// 8 columns for eighth blocks; 24 lines is the LCM of eighth blocks' 8-way and
 /// sextants' 3-way splits.
 const BLOCK_SUBCELL_COLUMNS: i32 = 8;
@@ -1049,13 +1050,12 @@ impl Element for TerminalElement {
 
             let buffer_font_size = font::buffer_font_size(cx);
 
-            let terminal_settings = TerminalSettings::get();
-            let minimum_contrast = terminal_settings.minimum_contrast;
+            let minimum_contrast = theme::contrast::MINIMUM_CONTRAST;
 
             let font_family = font::buffer_font().family.clone();
             let font_features = FontFeatures::disable_ligatures();
             let font_weight = FontWeight::NORMAL;
-            let line_height = terminal_settings.line_height;
+            let line_height = LINE_HEIGHT;
             let font_size = buffer_font_size;
 
             let theme = theme::theme();

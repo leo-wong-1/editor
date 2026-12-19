@@ -14,7 +14,6 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::search::Match;
 use alacritty_terminal::term::search::RegexIter;
 use alacritty_terminal::term::search::RegexSearch;
-use log::info;
 use log::warn;
 use regex::Regex;
 use url::Url;
@@ -28,7 +27,6 @@ const WIDE_CHAR_SPACERS: Flags =
 pub(crate) struct RegexSearches {
     url_regex: Option<RegexSearch>,
     path_hyperlink_regexes: Vec<Regex>,
-    path_hyperlink_timeout: Duration,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -44,43 +42,39 @@ impl From<(String, bool, Match)> for HyperlinkMatch {
     }
 }
 
-impl Default for RegexSearches {
-    fn default() -> Self {
-        Self::new(Vec::<String>::new(), Duration::ZERO)
+impl RegexSearches {
+    pub(crate) fn new() -> Self {
+        Self { url_regex: RegexSearch::new(URL_REGEX).ok(), path_hyperlink_regexes: path_hyperlink_regexes() }
     }
 }
 
-impl RegexSearches {
-    pub(crate) fn new(
-        path_hyperlink_regexes: impl IntoIterator<Item: AsRef<str>>,
-        path_hyperlink_timeout: Duration,
-    ) -> Self {
-        Self {
-            url_regex: RegexSearch::new(URL_REGEX).ok(),
-            path_hyperlink_regexes: Self::path_hyperlink_regexes(path_hyperlink_regexes),
-            path_hyperlink_timeout,
-        }
-    }
+const PATH_HYPERLINK_TIMEOUT: Duration = Duration::from_millis(1);
 
-    fn path_hyperlink_regexes(path_hyperlink_regexes: impl IntoIterator<Item: AsRef<str>>) -> Vec<Regex> {
-        path_hyperlink_regexes
-            .into_iter()
-            .filter_map(|regex| {
-                Regex::new(regex.as_ref())
-                    .inspect_err(|error| {
-                        warn!(
-                            concat!(
-                                "Ignoring path hyperlink regex specified in ",
-                                "`terminal.path_hyperlink_regexes`:\n\n\t{}\n\nError: {}",
-                            ),
-                            regex.as_ref(),
-                            error
-                        );
-                    })
-                    .ok()
-            })
-            .collect()
-    }
+/// Python tracebacks, then a general path with an optional line/column suffix.
+fn path_hyperlink_regexes() -> Vec<Regex> {
+    let patterns = [
+        "File \"(?<path>[^\"]+)\", line (?<line>[0-9]+)".to_owned(),
+        [
+            "(?x)",
+            "(?<path>",
+            "    (",
+            "        # multi-char path: first char (not opening delimiter, space, or box drawing char)",
+            "        [^({\\[<\"'`\\ \\u2500-\\u257F]",
+            "        # middle chars: non-space, and colon/paren only if not followed by digit/paren/space",
+            "        ([^\\ :(]|[:(][^0-9()\\ ])*",
+            "        # last char: not closing delimiter or colon",
+            "        [^()}\\]>\"'`.,;:\\ ]",
+            "    |",
+            "        # single-char path: not delimiter, punctuation, space, or box drawing char",
+            "        [^(){}\\[\\]<>\"'`.,;:\\ \\u2500-\\u257F]",
+            "    )",
+            "    # optional line/column suffix (included in path for PathWithPosition::parse_str)",
+            "    (:+[0-9]+(:[0-9]+)?|:?\\([0-9]+([,:]?[0-9]+)?\\))?",
+            ")",
+        ]
+        .join("\n"),
+    ];
+    patterns.iter().map(|pattern| Regex::new(pattern).expect("built-in path regex compiles")).collect()
 }
 
 pub(crate) fn find_from_grid_point<T: EventListener>(
@@ -127,15 +121,8 @@ pub(crate) fn find_from_grid_point<T: EventListener>(
         if let Some((url, url_match)) = url_match {
             Some((url, true, url_match))
         } else {
-            path_match(
-                term,
-                line_start,
-                line_end,
-                point,
-                &mut regex_searches.path_hyperlink_regexes,
-                regex_searches.path_hyperlink_timeout,
-            )
-            .map(|(path, path_match)| (path, false, path_match))
+            path_match(term, line_start, line_end, point, &mut regex_searches.path_hyperlink_regexes)
+                .map(|(path, path_match)| (path, false, path_match))
         }
     };
 
@@ -256,17 +243,12 @@ fn path_match<T>(
     line_end: AlacPoint,
     hovered: AlacPoint,
     path_hyperlink_regexes: &mut Vec<Regex>,
-    path_hyperlink_timeout: Duration,
 ) -> Option<(String, Match)> {
-    if path_hyperlink_regexes.is_empty() || path_hyperlink_timeout.as_millis() == 0 {
-        return None;
-    }
     let search_start_time = Instant::now();
 
     let timed_out = || {
         let elapsed_time = Instant::now().saturating_duration_since(search_start_time);
-        (elapsed_time > path_hyperlink_timeout)
-            .then_some((elapsed_time.as_millis(), path_hyperlink_timeout.as_millis()))
+        (elapsed_time > PATH_HYPERLINK_TIMEOUT).then_some(elapsed_time.as_millis())
     };
 
     // Built cell by cell since `bounds_to_string` compresses tabs into one space and we
@@ -380,12 +362,27 @@ fn path_match<T>(
             return None;
         }
 
-        if let Some((timed_out_ms, timeout_ms)) = timed_out() {
+        if let Some(timed_out_ms) = timed_out() {
             warn!("Timed out processing path hyperlink regexes after {timed_out_ms}ms");
-            info!("{timeout_ms}ms time out specified in `terminal.path_hyperlink_timeout_ms`");
             return None;
         }
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_hyperlink_regexes_match_python_and_plain_paths() {
+        let regexes = path_hyperlink_regexes();
+        assert_eq!(regexes.len(), 2);
+        let captures = regexes[0].captures("File \"a/b.py\", line 12").unwrap();
+        assert_eq!(&captures["path"], "a/b.py");
+        assert_eq!(&captures["line"], "12");
+        assert_eq!(&regexes[1].captures("src/main.rs:10:5.").unwrap()["path"], "src/main.rs:10:5");
+        assert_eq!(RegexSearches::new().path_hyperlink_regexes.len(), 2);
+    }
 }

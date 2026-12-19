@@ -566,7 +566,6 @@ pub(super) fn keymap() -> Vec<KeyBinding> {
     k.bind("cmd-home", actions::terminal::ScrollToTop);
     k.bind("shift-end", actions::terminal::ScrollToBottom);
     k.bind("cmd-end", actions::terminal::ScrollToBottom);
-    k.bind("ctrl-shift-space", actions::terminal::ToggleViMode);
     k.bind("ctrl-alt-up", actions::pane::SplitUp);
     k.bind("ctrl-alt-down", actions::pane::SplitDown);
     k.bind("ctrl-alt-left", actions::pane::SplitLeft);
