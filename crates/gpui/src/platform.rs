@@ -558,6 +558,18 @@ pub struct PlatformInputHandler {
     focus_id: FocusId,
 }
 
+/// Text from an input method arrives without a key down that carries a character, so the pointer is
+/// hidden here. Empty text is a cancelled or cleared composition.
+fn hide_pointer_for_text_input(text: &str, cx: &App) {
+    if text_input_hides_pointer(text) {
+        cx.platform.hide_cursor_until_mouse_moves();
+    }
+}
+
+const fn text_input_hides_pointer(text: &str) -> bool {
+    !text.is_empty()
+}
+
 impl PlatformInputHandler {
     // lint: expect(module_cycle)
     pub(crate) fn new(cx: AsyncWindowContext, handler: Box<dyn InputHandler>, focus_id: FocusId) -> Self {
@@ -583,6 +595,7 @@ impl PlatformInputHandler {
         self.cx
             // lint: expect(module_cycle)
             .update(|window, cx| {
+                hide_pointer_for_text_input(text, cx);
                 self.handler.replace_text_in_range(replacement_range, text, window, cx);
             })
             .ok();
@@ -597,6 +610,7 @@ impl PlatformInputHandler {
         self.cx
             // lint: expect(module_cycle)
             .update(|window, cx| {
+                hide_pointer_for_text_input(new_text, cx);
                 self.handler.replace_and_mark_text_in_range(range_utf16, new_text, new_selected_range, window, cx);
             })
             .ok();
@@ -1358,6 +1372,13 @@ impl From<String> for ClipboardString {
 #[cfg(test)]
 mod tests {
     use crate::ClipboardString;
+
+    #[test]
+    fn text_input_hides_pointer_unless_empty() {
+        assert!(super::text_input_hides_pointer("a"));
+        assert!(super::text_input_hides_pointer("你"));
+        assert!(!super::text_input_hides_pointer(""));
+    }
 
     #[test]
     fn clipboard_text_hash_is_deterministic() {
