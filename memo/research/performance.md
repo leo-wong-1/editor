@@ -234,6 +234,15 @@ Each needs its own before/after.
    this; not read. Row paint replay above pays the same cost, so this
    is where its remaining gain is: a recorded batch the scene keeps whole
    (one order, one clip test, one offset).
+   Done 2026-12-19 for recordings (`spec/gpui/rendering.md`): a replay is one
+   batch in the draw order and its primitives are copied in by kind. Before
+   it, replaying rows was 8% of `Window::draw` in a scroll frame, replaying
+   cached views 3%, the scene sort 4%. A/B, scroll over lines seen before,
+   1400×800, screen locked (2 passes each): 8.19 M → 8.04 M instructions per
+   frame (−2%), paint 0.63 → 0.58 ms (−9%), draw 2.12 → 2.04 ms (−4%).
+   Screenshots at eight scroll positions are identical. Each primitive is
+   still clipped and copied per frame and the scene sorted; the rest of the
+   gain needs batches the renderer draws at an offset (`zgui.md`).
 6. **`waitUntilScheduled`**: check whether the surface hand-off needs the
    blocking wait (`spec/platform.md`).
 

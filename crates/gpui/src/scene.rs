@@ -3,6 +3,7 @@ use std::iter::Peekable;
 use std::ops::Add;
 use std::ops::Range;
 use std::ops::Sub;
+use std::rc::Rc;
 use std::slice;
 use std::time::Duration;
 
@@ -232,6 +233,7 @@ impl Scene {
                 }
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::Replayed { recording, offset, .. } => self.replay_moved(recording, *offset),
             }
         }
     }
@@ -239,36 +241,103 @@ impl Scene {
     /// `None` when an operation from `start` on is an animated sprite, which only its own scene
     /// can replay.
     pub(crate) fn record(&self, start: usize) -> Option<SceneRecording> {
-        let operations = &self.paint_operations[start..];
-        let mut moves_with_bounds = true;
-        for operation in operations {
-            match operation {
-                PaintOperation::Primitive(Primitive::MonochromeSprite(sprite)) if sprite.animation != 0 => return None,
-                PaintOperation::Primitive(Primitive::MonochromeSprite(sprite)) => {
-                    moves_with_bounds &= sprite.transformation == TransformationMatrix::unit();
-                }
-                PaintOperation::Primitive(Primitive::Path(_)) => moves_with_bounds = false,
-                PaintOperation::Primitive(_) | PaintOperation::StartLayer(_) | PaintOperation::EndLayer => {}
-            }
-        }
-        Some(SceneRecording { operations: operations.to_vec(), moves_with_bounds })
-    }
-
-    /// Adds `recording` again, moved by `offset`. The content masks stay. Only `PaintRecording::replay_offset`
-    /// decides whether a recording may move: one that doesn't move with its bounds gets a zero offset.
-    pub(crate) fn replay_moved(&mut self, recording: &SceneRecording, offset: Point<ScaledPixels>) {
-        for operation in &recording.operations {
+        let mut recording = SceneRecording { moves_with_bounds: true, flat: true, ..SceneRecording::default() };
+        let mut bounds: Option<Bounds<ScaledPixels>> = None;
+        let mut cover = |covered: Bounds<ScaledPixels>| {
+            bounds = Some(bounds.map_or(covered, |bounds| bounds.union(&covered)));
+        };
+        let mut orders: Option<(DrawOrder, DrawOrder)> = None;
+        let mut order = |low: DrawOrder, high: DrawOrder| {
+            orders = Some(orders.map_or((low, high), |(min, max)| (min.min(low), max.max(high))));
+        };
+        for operation in &self.paint_operations[start..] {
             match operation {
                 PaintOperation::Primitive(primitive) => {
-                    let mut primitive = primitive.clone();
-                    let bounds = primitive.bounds_mut();
-                    *bounds = *bounds + offset;
-                    self.insert_primitive(primitive);
+                    // lint: expect(module_cycle)
+                    cover(primitive.bounds().intersect(&primitive.content_mask().bounds));
+                    match primitive {
+                        Primitive::Shadow(shadow) => recording.shadows.push(*shadow),
+                        Primitive::Quad(quad) => recording.quads.push(*quad),
+                        Primitive::Path(path) => {
+                            recording.moves_with_bounds = false;
+                            recording.paths.push(path.clone());
+                        }
+                        Primitive::Underline(underline) => recording.underlines.push(*underline),
+                        Primitive::MonochromeSprite(sprite) => {
+                            if sprite.animation != 0 {
+                                return None;
+                            }
+                            recording.moves_with_bounds &= sprite.transformation == TransformationMatrix::unit();
+                            recording.monochrome_sprites.push(*sprite);
+                        }
+                        Primitive::PolychromeSprite(sprite) => recording.polychrome_sprites.push(*sprite),
+                    }
+                    order(primitive.order(), primitive.order());
                 }
-                PaintOperation::StartLayer(bounds) => self.push_layer(*bounds + offset),
-                PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::StartLayer(layer_bounds) => {
+                    recording.flat = false;
+                    cover(*layer_bounds);
+                }
+                PaintOperation::EndLayer => {}
+                PaintOperation::Replayed { recording: nested, offset, order: nested_order } => {
+                    cover(nested.bounds + *offset);
+                    order(*nested_order, *nested_order + (nested.max_order - nested.min_order));
+                    recording.moves_with_bounds &= nested.moves_with_bounds;
+                    recording.flat &= nested.flat;
+                    let shift = nested_order.wrapping_sub(nested.min_order);
+                    let skipped = &mut Pinned::default();
+                    append_moved(&mut recording.shadows, &nested.shadows, *offset, shift, skipped);
+                    append_moved(&mut recording.quads, &nested.quads, *offset, shift, skipped);
+                    append_moved(&mut recording.paths, &nested.paths, *offset, shift, skipped);
+                    append_moved(&mut recording.underlines, &nested.underlines, *offset, shift, skipped);
+                    append_moved(
+                        &mut recording.monochrome_sprites,
+                        &nested.monochrome_sprites,
+                        *offset,
+                        shift,
+                        skipped,
+                    );
+                    append_moved(
+                        &mut recording.polychrome_sprites,
+                        &nested.polychrome_sprites,
+                        *offset,
+                        shift,
+                        skipped,
+                    );
+                }
             }
         }
+        recording.bounds = bounds.unwrap_or_default();
+        (recording.min_order, recording.max_order) = orders.unwrap_or_default();
+        Some(recording)
+    }
+
+    /// Adds `recording` again as one batch in the draw order, moved by `offset`; the content masks stay.
+    /// Only `PaintRecording::replay_offset` decides whether a recording may move.
+    pub(crate) fn replay_moved(&mut self, recording: &Rc<SceneRecording>, offset: Point<ScaledPixels>) {
+        if recording.is_empty() {
+            return;
+        }
+        // Like primitives painted there, a recording without layers of its own joins the open layer.
+        let order = match self.layer_stack.last() {
+            Some(layer) if recording.flat && recording.min_order == recording.max_order => *layer,
+            _ => self
+                .primitive_bounds
+                .insert_span(&(recording.bounds + offset), recording.max_order - recording.min_order),
+        };
+        let shift = order.wrapping_sub(recording.min_order);
+        let pinned = &mut self.pinned;
+        let paths_start = self.paths.len();
+        append_moved(&mut self.shadows, &recording.shadows, offset, shift, pinned);
+        append_moved(&mut self.quads, &recording.quads, offset, shift, pinned);
+        append_moved(&mut self.paths, &recording.paths, offset, shift, pinned);
+        append_moved(&mut self.underlines, &recording.underlines, offset, shift, pinned);
+        append_moved(&mut self.monochrome_sprites, &recording.monochrome_sprites, offset, shift, pinned);
+        append_moved(&mut self.polychrome_sprites, &recording.polychrome_sprites, offset, shift, pinned);
+        for (index, path) in self.paths.iter_mut().enumerate().skip(paths_start) {
+            path.id = PathId(index);
+        }
+        self.paint_operations.push(PaintOperation::Replayed { recording: Rc::clone(recording), offset, order });
     }
 
     pub(crate) fn finish(&mut self) {
@@ -326,14 +395,90 @@ enum PaintOperation {
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
+    /// A recording added by [`Scene::replay_moved`], whose lowest order became `order`.
+    Replayed {
+        recording: Rc<SceneRecording>,
+        offset: Point<ScaledPixels>,
+        order: DrawOrder,
+    },
 }
 
-/// A stretch of a scene's operations, kept to be added to later scenes.
+/// The primitives of a stretch of a scene, kept by kind to be added to later scenes in bulk.
+#[derive(Default)]
 pub(crate) struct SceneRecording {
-    operations: Vec<PaintOperation>,
+    shadows: Vec<Shadow>,
+    quads: Vec<Quad>,
+    paths: Vec<Path<ScaledPixels>>,
+    underlines: Vec<Underline>,
+    monochrome_sprites: Vec<MonochromeSprite>,
+    polychrome_sprites: Vec<PolychromeSprite>,
+    /// Covers every primitive and layer recorded.
+    bounds: Bounds<ScaledPixels>,
+    /// The orders the primitives had in the scene they were recorded from.
+    min_order: DrawOrder,
+    max_order: DrawOrder,
+    /// Whether nothing recorded was in a layer of its own.
+    flat: bool,
     /// Whether moving every primitive's bounds moves the primitive: false with
     /// a path or a transformed sprite.
     pub(crate) moves_with_bounds: bool,
+}
+
+impl SceneRecording {
+    const fn is_empty(&self) -> bool {
+        self.shadows.is_empty()
+            && self.quads.is_empty()
+            && self.paths.is_empty()
+            && self.underlines.is_empty()
+            && self.monochrome_sprites.is_empty()
+            && self.polychrome_sprites.is_empty()
+    }
+}
+
+/// What [`append_moved`] reads and writes of a primitive, whatever its kind.
+trait Placed {
+    // lint: expect(module_cycle)
+    fn placement(&mut self) -> (&mut DrawOrder, &mut Bounds<ScaledPixels>, &ContentMask<ScaledPixels>);
+}
+
+macro_rules! impl_placed {
+    ($($kind:ty),*) => {$(
+        impl Placed for $kind {
+            #[inline]
+            fn placement(&mut self) -> (&mut DrawOrder, &mut Bounds<ScaledPixels>, &ContentMask<ScaledPixels>) {
+                (&mut self.order, &mut self.bounds, &self.content_mask)
+            }
+        }
+    )*};
+}
+
+// lint: expect(module_cycle)
+impl_placed!(Shadow, Quad, Path<ScaledPixels>, Underline, MonochromeSprite, PolychromeSprite);
+
+/// Appends `source` moved by `offset` with `order_shift` added to each order (wrapping, so it can lower
+/// them), leaving out what the move puts outside its content mask.
+#[inline]
+fn append_moved<T: Placed + Clone>(
+    target: &mut Vec<T>,
+    source: &[T],
+    offset: Point<ScaledPixels>,
+    order_shift: DrawOrder,
+    pinned: &mut Pinned,
+) {
+    target.reserve(source.len());
+    for primitive in source {
+        let mut primitive = primitive.clone();
+        let (order, bounds, content_mask) = primitive.placement();
+        *bounds = *bounds + offset;
+        // lint: expect(module_cycle)
+        if bounds.intersect(&content_mask.bounds).is_empty() {
+            // lint: expect(module_cycle)
+            pinned.clip(bounds, &content_mask.bounds);
+            continue;
+        }
+        *order = order.wrapping_add(order_shift);
+        target.push(primitive);
+    }
 }
 
 #[derive(Clone)]
@@ -358,14 +503,14 @@ impl Primitive {
         }
     }
 
-    const fn bounds_mut(&mut self) -> &mut Bounds<ScaledPixels> {
+    const fn order(&self) -> DrawOrder {
         match self {
-            Primitive::Shadow(shadow) => &mut shadow.bounds,
-            Primitive::Quad(quad) => &mut quad.bounds,
-            Primitive::Path(path) => &mut path.bounds,
-            Primitive::Underline(underline) => &mut underline.bounds,
-            Primitive::MonochromeSprite(sprite) => &mut sprite.bounds,
-            Primitive::PolychromeSprite(sprite) => &mut sprite.bounds,
+            Primitive::Shadow(shadow) => shadow.order,
+            Primitive::Quad(quad) => quad.order,
+            Primitive::Path(path) => path.order,
+            Primitive::Underline(underline) => underline.order,
+            Primitive::MonochromeSprite(sprite) => sprite.order,
+            Primitive::PolychromeSprite(sprite) => sprite.order,
         }
     }
 
@@ -867,6 +1012,7 @@ fn sort_in_place<T: Copy>(primitives: &mut [T], keys: &mut Vec<(u64, u32)>, key:
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
     use std::time::Duration;
 
     use super::MonochromeSprite;
@@ -931,12 +1077,12 @@ mod tests {
         scene.insert_primitive(sprite(0., true));
         scene.pop_layer();
         scene.insert_primitive(sprite(40., true));
-        let recording = scene.record(1).unwrap();
+        let recording = Rc::new(scene.record(1).unwrap());
         assert!(recording.moves_with_bounds);
 
         let mut next = Scene::default();
         next.replay_moved(&recording, point(ScaledPixels(0.), ScaledPixels(12.)));
-        assert_eq!(next.len(), scene.len() - 1);
+        assert_eq!(next.len(), 1, "a replay is one operation");
         let moved: Vec<(f32, f32)> =
             next.monochrome_sprites.iter().map(|sprite| (sprite.bounds.origin.x.0, sprite.bounds.origin.y.0)).collect();
         assert_eq!(moved, [(0., 12.), (40., 12.)]);
@@ -950,6 +1096,88 @@ mod tests {
         assert_eq!(far.pinned(), Pinned { x: 0, y: 2 });
         far.replay_moved(&recording, point(ScaledPixels(0.), ScaledPixels(0.)));
         assert_eq!(far.monochrome_sprites.len(), 2);
+    }
+
+    /// A sprite whose mask lets it move along x.
+    fn unclipped(x: f32) -> MonochromeSprite {
+        let mut sprite = sprite(x, true);
+        sprite.content_mask.bounds.origin.x = ScaledPixels(-4000.);
+        sprite.content_mask.bounds.size.width = ScaledPixels(8000.);
+        sprite
+    }
+
+    fn orders(scene: &Scene) -> Vec<(f32, u32)> {
+        scene.monochrome_sprites.iter().map(|sprite| (sprite.bounds.origin.x.0, sprite.order)).collect()
+    }
+
+    #[test]
+    fn replayed_recording_is_one_batch_in_the_draw_order() {
+        let mut scene = Scene::default();
+        scene.insert_primitive(unclipped(100.));
+        scene.insert_primitive(unclipped(108.));
+        scene.insert_primitive(unclipped(140.));
+        assert_eq!(orders(&scene), [(100., 1), (108., 2), (140., 1)]);
+        let recording = Rc::new(scene.record(0).unwrap());
+
+        // Above what its bounds overlap, in the order it was painted in, and below what comes later.
+        let mut next = Scene::default();
+        next.insert_primitive(sprite(4., true));
+        next.insert_primitive(sprite(8., true));
+        next.replay_moved(&recording, point(ScaledPixels(-100.), ScaledPixels(0.)));
+        next.insert_primitive(unclipped(44.));
+        next.insert_primitive(unclipped(300.));
+        assert_eq!(orders(&next), [(4., 1), (8., 2), (0., 3), (8., 4), (40., 3), (44., 5), (300., 1)]);
+
+        // A cached view replays the operation, and a recording around it takes its primitives in.
+        let mut replayed = Scene::default();
+        replayed.replay(0..next.len(), &next);
+        assert_eq!(orders(&replayed), orders(&next));
+        let outer = Rc::new(next.record(2).unwrap());
+        assert!(outer.moves_with_bounds);
+        let mut moved = Scene::default();
+        moved.replay_moved(&outer, point(ScaledPixels(1000.), ScaledPixels(0.)));
+        assert_eq!(orders(&moved), [(1000., 3), (1008., 4), (1040., 3), (1044., 5), (1300., 1)]);
+    }
+
+    #[test]
+    fn empty_recording_takes_no_place() {
+        let mut scene = Scene::default();
+        scene.push_layer(Bounds {
+            origin: point(ScaledPixels(0.), ScaledPixels(0.)),
+            size: size(ScaledPixels(10.), ScaledPixels(10.)),
+        });
+        scene.pop_layer();
+        let empty = Rc::new(scene.record(0).unwrap());
+
+        let mut next = Scene::default();
+        next.replay_moved(&empty, point(ScaledPixels(500.), ScaledPixels(0.)));
+        assert_eq!(next.len(), 0);
+        next.insert_primitive(unclipped(0.));
+        let outer = Rc::new(next.record(0).unwrap());
+        assert_eq!(outer.bounds, next.monochrome_sprites[0].bounds);
+    }
+
+    #[test]
+    fn replayed_recording_without_layers_joins_the_open_layer() {
+        let layer = Bounds {
+            origin: point(ScaledPixels(0.), ScaledPixels(0.)),
+            size: size(ScaledPixels(400.), ScaledPixels(16.)),
+        };
+        let mut scene = Scene::default();
+        scene.push_layer(layer);
+        scene.insert_primitive(unclipped(0.));
+        scene.insert_primitive(unclipped(8.));
+        let flat = Rc::new(scene.record(1).unwrap());
+        scene.pop_layer();
+        let layered = Rc::new(scene.record(0).unwrap());
+
+        let mut next = Scene::default();
+        next.insert_primitive(sprite(0., true));
+        next.push_layer(layer);
+        next.replay_moved(&flat, point(ScaledPixels(0.), ScaledPixels(0.)));
+        next.replay_moved(&layered, point(ScaledPixels(100.), ScaledPixels(0.)));
+        next.pop_layer();
+        assert_eq!(orders(&next), [(0., 1), (0., 2), (8., 2), (100., 3), (108., 3)]);
     }
 
     #[test]

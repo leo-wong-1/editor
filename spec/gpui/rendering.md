@@ -173,9 +173,21 @@ happens in device-pixel space (`× scale_factor`), midpoints toward zero (a
   transformed sprites don't move;
   animated sprites aren't recorded. The editor uses it for its rows
   (`editor.md`).
-  - Replaying still inserts every primitive into the scene (clip test, draw
-    order, sort), so it saves computing the primitives, not adding them:
-    about 15% of a scroll frame's instructions (`memo/research/performance.md`).
+  - A replay is one batch in the draw order. The recording keeps its
+    primitives by kind, with the orders they were painted with; a replay takes
+    one place in the bounds tree (its bounds, spanning its orders) above what
+    those bounds overlap, and copies each kind in with the offset and the
+    order shift. So what is painted later inside a batch's bounds goes above
+    the whole batch, even where it overlaps none of its primitives. A
+    recording with one order and no layer of its own joins the open layer
+    instead, as its primitives would (minimap rows). An empty recording
+    takes no place.
+  - The scene keeps a replay as one operation, so a cached view around it
+    replays it the same way, and a recording around it takes its primitives
+    in.
+  - Each primitive is still clipped and copied once per frame, and the scene
+    still sorted: a replay saves computing the primitives and most of adding
+    them (`memo/research/performance.md`).
 - A notify during a draw marks the view dirty for the next frame only. A
   parent that finds out in its own prepaint that a cached child must render
   again calls `Window::invalidate_cached_view` before prepainting the child

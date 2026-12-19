@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::ops::Range;
+use std::rc::Rc;
 
 use exception::Exception;
 use rustc_hash::FxHashMap;
@@ -87,7 +88,7 @@ const DEVICE_PIXEL_TOLERANCE: f32 = 0.01;
 /// The primitives and text a stretch of painting added, kept so later frames can add them again
 /// elsewhere ([`Window::replay_paint`]) instead of painting.
 pub struct PaintRecording {
-    scene: SceneRecording,
+    scene: Rc<SceneRecording>,
     // lint: expect(module_cycle)
     ui_texts: Vec<UiText>,
     content_mask: ContentMask<Pixels>,
@@ -131,7 +132,7 @@ impl Window {
         let ui_texts_start = self.ui_text_count();
         let pinned = self.next_frame.scene.pinned();
         paint(self);
-        let scene = self.next_frame.scene.record(scene_start)?;
+        let scene = Rc::new(self.next_frame.scene.record(scene_start)?);
         let pinned_after = self.next_frame.scene.pinned();
         Some(PaintRecording {
             movable_x: scene.moves_with_bounds && pinned.x == pinned_after.x,
@@ -960,7 +961,7 @@ mod tests {
 
     fn recording(movable_x: bool, movable_y: bool) -> PaintRecording {
         PaintRecording {
-            scene: crate::Scene::default().record(0).unwrap(),
+            scene: Rc::new(crate::Scene::default().record(0).unwrap()),
             ui_texts: Vec::new(),
             content_mask: ContentMask { bounds: Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.))) },
             opacity: 1.,

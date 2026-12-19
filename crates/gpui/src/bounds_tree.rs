@@ -100,9 +100,16 @@ where
 
     /// Returns one more than the maximum ordering of any existing intersecting bounds.
     pub(crate) fn insert(&mut self, new_bounds: &Bounds<U>) -> u32 {
+        self.insert_span(new_bounds, 0)
+    }
+
+    /// Inserts bounds that take `span` more orderings above the one returned, for a batch
+    /// with a draw order of its own inside.
+    pub(crate) fn insert_span(&mut self, new_bounds: &Bounds<U>, span: u32) -> u32 {
         // Find maximum ordering among intersecting bounds
         let max_intersecting = self.find_max_ordering(new_bounds);
-        let ordering = max_intersecting + 1;
+        let first = max_intersecting + 1;
+        let ordering = first + span;
 
         // Insert the new leaf
         let new_leaf_idx = self.insert_leaf(new_bounds, ordering);
@@ -114,7 +121,7 @@ where
             some => some,
         };
 
-        ordering
+        first
     }
 
     /// Finds the maximum ordering among all bounds that intersect with the query.
@@ -402,6 +409,19 @@ mod tests {
                 .unwrap();
             assert_eq!(tree.find_max_ordering(bounds), expected);
         }
+    }
+
+    #[test]
+    fn insert_span_takes_the_orders_above_the_one_returned() {
+        let mut tree = BoundsTree::<f32>::default();
+        let below = Bounds::new(point(0.0, 0.0), size(10.0, 10.0));
+        let batch = Bounds::new(point(5.0, 0.0), size(10.0, 10.0));
+        let apart = Bounds::new(point(40.0, 0.0), size(10.0, 10.0));
+        assert_eq!(tree.insert(&below), 1);
+        assert_eq!(tree.insert_span(&batch, 3), 2);
+        assert_eq!(tree.insert(&apart), 1);
+        assert_eq!(tree.insert(&batch), 6, "above the whole batch");
+        assert_eq!(tree.insert_span(&apart, 0), 2, "no span is a plain insert");
     }
 
     fn brute_force_order(inserted: &[(Bounds<f32>, u32)], bounds: &Bounds<f32>) -> u32 {
